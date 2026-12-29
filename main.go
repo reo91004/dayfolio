@@ -566,7 +566,8 @@ func main() {
 			mcp(root, slices.Contains(os.Args[2:], "--read"), os.Stdin, os.Stdout)
 			return
 		}
-		if len(os.Args) == 1 && showWindow() {
+		// After an update a page that is still open waits for this program, not for a new window.
+		if len(os.Args) == 1 && os.Getenv(resumeEnv) == "" && showWindow(root) {
 			return
 		}
 		shell := slices.Contains(os.Args, "--shell")
