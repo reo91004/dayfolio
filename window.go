@@ -65,14 +65,14 @@ func (a *App) events(w http.ResponseWriter, r *http.Request) {
 func (a *App) expired() bool {
 	a.clients.Lock()
 	defer a.clients.Unlock()
-	return len(a.windows) == 0 && (a.closed || time.Since(a.last) > 90*time.Second)
+	return !a.parent && len(a.windows) == 0 && (a.closed || time.Since(a.last) > 90*time.Second)
 }
 
 // waitForShell returns when the desktop window quits, also when it crashed.
 func (a *App) waitForShell() {
 	io.Copy(io.Discard, os.Stdin)
 	a.clients.Lock()
-	a.closed = true
+	a.parent, a.closed = false, true
 	a.clients.Unlock()
 	a.left <- struct{}{}
 }
@@ -101,6 +101,18 @@ func (a *App) attachment(v Request) (string, *os.File, error) {
 	return f.Name, src, e
 }
 
+const openTemp = "dayfolio-open-"
+
+// cleanOpened removes copies that openOutside made more than a week ago.
+func cleanOpened() {
+	old, _ := filepath.Glob(filepath.Join(os.TempDir(), openTemp+"*"))
+	for _, p := range old {
+		if s, e := os.Stat(p); e == nil && time.Since(s.ModTime()) > 7*24*time.Hour {
+			os.RemoveAll(p)
+		}
+	}
+}
+
 // openOutside shows a link or an attachment in the program the system uses for it. An attachment is
 // opened as a copy, because the stored original must keep its contents.
 func (a *App) openOutside(v Request) (Obj, error) {
@@ -119,7 +131,7 @@ func (a *App) openOutside(v Request) (Obj, error) {
 	if viewable[strings.ToLower(filepath.Ext(name))] == "" {
 		return nil, errors.New("이 형식은 저장한 뒤 여세요")
 	}
-	dir, e := os.MkdirTemp("", "dayfolio-open-")
+	dir, e := os.MkdirTemp("", openTemp)
 	if e != nil {
 		return nil, e
 	}

@@ -267,6 +267,7 @@ function spacesView() {
     $('#main').innerHTML = onboarding();
     return;
   }
+  watchRoom();
   roomHeading();
   if (spaceTab === 'friends') {
     $('#main').innerHTML = friendView();
@@ -1078,10 +1079,15 @@ async function spaceActions(a, v) {
   return true;
 }
 // Refresh only while a connected space is visible. Never replace a form while composing.
-setInterval(async () => {
+let roomTimer;
+function watchRoom() {
+  clearTimeout(roomTimer);
+  if (team && !app.demo && view === 'spaces') roomTimer = setTimeout(checkRoom, 15000);
+}
+async function checkRoom() {
+  watchRoom();
   if (
     !team ||
-    app?.demo ||
     view !== 'spaces' ||
     document.hidden ||
     locked ||
@@ -1107,4 +1113,4 @@ setInterval(async () => {
   } catch {
     if ($('#syncTime')) $('#syncTime').textContent = '연결 대기 중 · 마지막 조회 내용';
   }
-}, 15000);
+}

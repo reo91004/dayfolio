@@ -1,5 +1,5 @@
 """Open the built macOS app, check that its window really shows the page, and quit it. Usage: mac.py Dayfolio.app"""
-import json, os, subprocess, sys, tempfile, time, urllib.request
+import atexit, json, os, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 app = Path(sys.argv[1]).resolve()
@@ -23,6 +23,7 @@ def connected(port):
 
 with tempfile.TemporaryDirectory() as home:
     subprocess.run(["open", "-n", "--env", "DAYFOLIO_HOME=" + home, app], check=True)
+    atexit.register(subprocess.run, ["pkill", "-f", str(app / "Contents/MacOS/Dayfolio")])
     active = Path(home, ".active")
     until("engine", active.exists)
     url = active.read_text()

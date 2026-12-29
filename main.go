@@ -33,7 +33,8 @@ type App struct {
 	clients      sync.Mutex
 	windows      map[chan struct{}]bool
 	last         time.Time
-	closed       bool
+	parent       bool // the desktop window that started this program is still there
+	closed       bool // it is gone, and no other window connected since
 	left         chan struct{}
 	stopping     chan struct{}
 	updating     sync.Mutex
@@ -342,6 +343,24 @@ func opener(target string) error {
 	}
 }
 
+// running returns the address of the copy that uses this folder now.
+func running(root string) string {
+	b, e := os.ReadFile(filepath.Join(root, ".active"))
+	if e != nil || !localURL.Match(b) {
+		return ""
+	}
+	c := http.Client{Timeout: 2 * time.Second}
+	res, e := c.Get(string(b) + "ping")
+	if e != nil {
+		return ""
+	}
+	res.Body.Close()
+	if res.StatusCode != 204 {
+		return ""
+	}
+	return string(b)
+}
+
 var localURL = regexp.MustCompile(`^http://127\.0\.0\.1:[0-9]+/[a-f0-9]{32}/$`)
 
 // An updated program takes over the address of the one it replaced, so the open window only reloads.
@@ -359,34 +378,27 @@ func run(root string, noOpen bool) error {
 		return err
 	}
 	lock, err := acquire(filepath.Join(root, ".lock"))
-	for i := 0; err != nil && resume != "" && i < 50; i++ {
+	// Another copy holds the lock: it is running, just starting, or about to quit.
+	for i := 0; err != nil && i < 50; i++ {
+		if u := running(root); u != "" && resume == "" {
+			if headless {
+				return errors.New("이미 실행 중입니다. 연결 코드만 받으려면 Dayfolio pair를 실행하세요")
+			}
+			if noOpen {
+				fmt.Println(u)
+				return nil
+			}
+			return opener(u)
+		}
 		time.Sleep(200 * time.Millisecond)
 		lock, err = acquire(filepath.Join(root, ".lock"))
 	}
 	if err != nil {
-		if headless {
-			return errors.New("이미 실행 중입니다. 연결 코드만 받으려면 Dayfolio pair를 실행하세요")
-		}
-		time.Sleep(250 * time.Millisecond)
-		b, e := os.ReadFile(filepath.Join(root, ".active"))
-		if e == nil && localURL.Match(b) {
-			u := string(b)
-			c := http.Client{Timeout: 2 * time.Second}
-			if res, e := c.Get(u + "ping"); e == nil {
-				res.Body.Close()
-				if res.StatusCode == 204 {
-					if noOpen {
-						fmt.Println(u)
-						return nil
-					}
-					return opener(u)
-				}
-			}
-		}
 		return fmt.Errorf("실행 중인 창을 확인하세요. %w", err)
 	}
 	defer lock.Close()
 	cleanUpdates()
+	cleanOpened()
 	db, e := openStore(root)
 	if e != nil {
 		return e
@@ -414,7 +426,7 @@ func run(root string, noOpen bool) error {
 		return e
 	}
 	defer listener.Close()
-	app := &App{Store: db, host: listener.Addr().String(), prefix: prefix, windows: map[chan struct{}]bool{}, last: time.Now(), left: make(chan struct{}, 1), stopping: make(chan struct{}), restart: make(chan struct{}, 1)}
+	app := &App{Store: db, parent: shell, host: listener.Addr().String(), prefix: prefix, windows: map[chan struct{}]bool{}, last: time.Now(), left: make(chan struct{}, 1), stopping: make(chan struct{}), restart: make(chan struct{}, 1)}
 	db.changed = app.notify
 	u := "http://" + app.host + app.prefix
 	if e = atom(db.path(".active"), []byte(u)); e != nil {
@@ -432,16 +444,17 @@ func run(root string, noOpen bool) error {
 	}
 	drained := make(chan struct{})
 	srv := &http.Server{Handler: app, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
-	if noOpen {
-		if !headless {
+	// After an update the open window finds the same address again.
+	if resume == "" && !headless {
+		if noOpen {
 			fmt.Println(u)
-		}
-	} else if resume == "" {
-		if e = opener(u); e != nil {
+		} else if e = opener(u); e != nil {
 			return e
 		}
 	}
 	if shell {
+		// The window reads the error output only once this program stopped, and may be gone by then.
+		log.SetOutput(io.Discard)
 		go app.waitForShell()
 	}
 	srv.RegisterOnShutdown(func() { close(app.stopping) })
@@ -494,6 +507,11 @@ func run(root string, noOpen bool) error {
 	}
 	<-drained
 	if result == errRestart {
+		app.clients.Lock()
+		defer app.clients.Unlock()
+		if app.parent {
+			return errNewWindow
+		}
 		os.Setenv(resumeEnv, u)
 	}
 	return result
@@ -548,7 +566,7 @@ func main() {
 		}
 		shell := slices.Contains(os.Args, "--shell")
 		e = run(root, shell || slices.Contains(os.Args, "--no-open"))
-		if e == errRestart && shell {
+		if e == errNewWindow {
 			os.Exit(exitRestart)
 		}
 		if e == errRestart {

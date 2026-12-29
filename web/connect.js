@@ -359,8 +359,12 @@ async function checkUpdate(auto = false) {
 }
 // Text that exists only in this window.
 function unsent() {
-  const report = $('#reportText');
-  return roomDrafts.size > 0 || (!!report && report.value !== report.defaultValue);
+  return (
+    roomDrafts.size > 0 ||
+    $$('#reportText, .modal textarea, .modal input:is([type=text], [type=url]):not(#npSearch)').some(
+      (e) => e.value !== e.defaultValue,
+    )
+  );
 }
 // The new program listens on the same address, so this window only has to reload.
 async function applyUpdate() {

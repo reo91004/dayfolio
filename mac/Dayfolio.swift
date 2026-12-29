@@ -54,23 +54,25 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     engine.standardOutput = out
     engine.standardError = err
     var text = Data()
+    let address = DispatchGroup()
+    address.enter()
     out.fileHandleForReading.readabilityHandler = { h in
       let d = h.availableData
-      if d.isEmpty { h.readabilityHandler = nil }
       text.append(d)
-      guard let end = text.firstIndex(of: 10), let line = String(data: text[..<end], encoding: .utf8),
-        let u = URL(string: line)
-      else { return }
+      let end = text.firstIndex(of: 10)
+      if end == nil && !d.isEmpty { return }
       h.readabilityHandler = nil
-      DispatchQueue.main.async {
-        self.page = u
-        self.web.load(URLRequest(url: u))
+      if let end, let line = String(data: text[..<end], encoding: .utf8), let u = URL(string: line) {
+        DispatchQueue.main.async {
+          self.page = u
+          self.web.load(URLRequest(url: u))
+        }
       }
+      address.leave()
     }
     engine.terminationHandler = { p in
       let why = String(data: err.fileHandleForReading.availableData, encoding: .utf8) ?? ""
-      // Output that arrived just before the exit is handled first.
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.engineStopped(p.terminationStatus, why) }
+      address.notify(queue: .main) { self.engineStopped(p.terminationStatus, why) }
     }
     do { try engine.run() } catch { engineStopped(1, error.localizedDescription) }
   }
@@ -79,7 +81,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     if closing { return }
     // It hands over the address of a copy that was already running, then stops.
     if status == 0 && page != nil { return }
-    closing = true
     if status == exitRestart {
       let open = Process()
       open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
@@ -89,9 +90,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
       let a = NSAlert()
       a.alertStyle = .critical
       a.messageText = page == nil ? "Dayfolio를 시작하지 못했습니다" : "Dayfolio가 예기치 않게 멈췄습니다"
-      a.informativeText = why.isEmpty ? "앱을 다시 실행하세요. 저장한 일지는 그대로 있습니다." : why
+      a.informativeText =
+        page == nil ? why : "입력 중이던 내용을 복사한 뒤 앱을 다시 실행하세요. 저장한 일지는 그대로 있습니다.\n\n" + why
       a.runModal()
+      // The page stays, so that text it could not save can still be copied.
+      if page != nil { return }
     }
+    closing = true
     NSApp.terminate(nil)
   }
 

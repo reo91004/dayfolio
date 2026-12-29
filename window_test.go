@@ -48,12 +48,17 @@ func TestWindowHearsChangesAndIsMissed(t *testing.T) {
 	if a.expired() {
 		t.Fatal("stopped while a window is open")
 	}
+	a.parent = true
 	leave()
 	select {
 	case <-a.left:
 	case <-time.After(5 * time.Second):
 		t.Fatal("did not notice that the window left")
 	}
+	if a.last = time.Now().Add(-time.Hour); a.expired() {
+		t.Fatal("stopped although the desktop window is still there")
+	}
+	a.parent, a.last = false, time.Now()
 	if !a.expired() {
 		t.Fatal("kept running after the desktop window quit")
 	}

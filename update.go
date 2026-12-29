@@ -18,7 +18,7 @@ import (
 )
 
 // version is the only place to bump. release.py and the release workflow read it.
-var version = "1.4.0"
+var version = "1.5.0"
 
 // Variables so a test build can point at a local server with -ldflags -X.
 var updateAPI = "https://api.github.com/repos/reo91004/dayfolio/releases/latest"
@@ -27,6 +27,7 @@ const maxUpdate = 256 << 20
 
 var releaseRE = regexp.MustCompile(`^([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})$`)
 var errRestart = errors.New("restart")
+var errNewWindow = errors.New("the desktop window restarts the app")
 
 type Release struct {
 	Tag    string `json:"tag_name"`

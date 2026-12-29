@@ -701,9 +701,7 @@ async function copyText(s) {
 }
 function download(name, text) {
   if (native) {
-    api('download', { title: name, text })
-      .then((r) => toast('저장했습니다. ' + r.path))
-      .catch((e) => toast(e.message, true));
+    saveToDownloads({ title: name, text });
     return;
   }
   let u = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
@@ -1077,23 +1075,28 @@ document.addEventListener('visibilitychange', () => {
 // The desktop window asks before it closes. It stays open while something could be lost.
 window.readyToClose = async () => {
   if (locked) return false;
-  await saveNow();
+  await Promise.all([saveNow(), ...copying]);
   return saved === version && !unsent();
 };
 // In the desktop app, links and attachments open in the system's own programs.
 const native = navigator.userAgent.includes('DayfolioApp');
+// Copies on their way to the Downloads folder. Closing the window waits for them.
+const copying = new Set();
+function saveToDownloads(body) {
+  const job = api('download', body)
+    .then((r) => toast('저장했습니다. ' + r.path))
+    .catch((e) => toast(e.message, true))
+    .finally(() => copying.delete(job));
+  copying.add(job);
+}
 document.addEventListener('click', (e) => {
   const link = native && e.target.closest?.('a[href]');
   if (!link) return;
   e.preventDefault();
   const u = new URL(link.href);
   const file = u.origin === location.origin && u.pathname.endsWith('/file') && Object.fromEntries(u.searchParams);
-  const job = !file
-    ? api('open', { link: link.href })
-    : file.view
-      ? api('open', file)
-      : api('download', file).then((r) => toast('저장했습니다. ' + r.path));
-  job.catch((x) => toast(x.message, true));
+  if (file && !file.view) saveToDownloads(file);
+  else api('open', file || { link: link.href }).catch((x) => toast(x.message, true));
 });
 let offline = false,
   staleWarned = false;
@@ -1102,28 +1105,42 @@ function listen() {
   const events = new EventSource('events');
   let lost;
   events.onmessage = refresh;
-  events.addEventListener('message', syncLinks);
   events.onopen = () => {
     clearTimeout(lost);
-    if (offline) {
-      offline = false;
-      toast('앱에 다시 연결했습니다.');
-      refresh();
-    }
+    lost = 0;
+    if (offline) toast('앱에 다시 연결했습니다.');
+    offline = false;
+    // Changes made while nobody listened were not reported.
+    refresh();
   };
   events.onerror = () => {
-    clearTimeout(lost);
-    lost = setTimeout(() => {
+    lost ||= setTimeout(() => {
       if (!offline && !locked)
         toast('앱 연결이 끊겼습니다. 입력한 내용을 복사한 후 앱을 다시 실행하세요.', true);
       offline = true;
     }, 5000);
   };
 }
+let refreshing = false,
+  refreshAgain = false;
+// One at a time, so that a slow old answer cannot replace a newer one.
 async function refresh() {
-  if (!app || locked) return;
+  refreshAgain = true;
+  if (refreshing) return;
+  refreshing = true;
+  while (refreshAgain) {
+    if (locked) await new Promise((done) => setTimeout(done, 500));
+    else {
+      refreshAgain = false;
+      await loadChanges();
+    }
+  }
+  refreshing = false;
+}
+async function loadChanges() {
   try {
     const v = await api('inbox');
+    if (v.links) applyLinks(v);
     items = v.items;
     $('#inboxBtn').innerHTML = inboxIcon();
     if (v.rev !== state.rev && !locked && saved === version && !$('#overlay .modal')) {
