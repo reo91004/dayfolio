@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -13,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"math/big"
 	"net"
 	"net/http"
@@ -26,6 +28,9 @@ import (
 
 // Only the collaborative handler can be attached to this listener. Neither the
 // desktop handler nor its random loopback prefix are reachable from it.
+// An address is "name:port" when the public proxy passes TLS through, and
+// "https://name:port" when an HTTPS proxy ends its own TLS and forwards an
+// upgraded connection that carries ours.
 const relayPort = "47832"
 
 type RelayConfig struct {
@@ -40,9 +45,7 @@ var invalidRelay = errors.New("프록시의 공개 도메인과 수신 포트를
 
 func relayAddress(input string) (string, string, error) {
 	s := strings.ToLower(strings.TrimSpace(input))
-	if strings.HasPrefix(s, "https://") {
-		s = strings.TrimPrefix(s, "https://")
-	}
+	s, https := strings.CutPrefix(s, "https://")
 	s = strings.TrimSuffix(s, "/")
 	if !strings.Contains(s, ":") {
 		s += ":443"
@@ -68,7 +71,11 @@ func relayAddress(input string) (string, string, error) {
 	if e != nil || (n != 443 && n < 1024) || n > 65535 || strconv.Itoa(n) != port {
 		return "", "", invalidRelay
 	}
-	return name, net.JoinHostPort(name, port), nil
+	addr := net.JoinHostPort(name, port)
+	if https {
+		addr = "https://" + addr
+	}
+	return name, addr, nil
 }
 
 var nonPublic = []netip.Prefix{
@@ -120,6 +127,55 @@ var dialRelay = func(ctx context.Context, network, address string) (net.Conn, er
 	return nil, errors.New("공개 중계 주소에 연결할 수 없습니다")
 }
 
+// relayRoots verifies an HTTPS proxy's public certificate. Nil means the system's roots.
+var relayRoots *x509.CertPool
+
+// bufferedConn first returns what was read ahead of the upgraded stream.
+type bufferedConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (c bufferedConn) Read(p []byte) (int, error) { return c.r.Read(p) }
+
+// dialHTTPS opens a stream through an HTTPS proxy. The caller runs the pinned TLS inside it,
+// so the proxy sees only those records.
+func dialHTTPS(name string) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		raw, e := dialRelay(ctx, network, address)
+		if e != nil {
+			return nil, e
+		}
+		c := tls.Client(raw, &tls.Config{RootCAs: relayRoots, ServerName: name, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}})
+		deadline, _ := ctx.Deadline()
+		_ = c.SetDeadline(deadline)
+		// Proxies route by host name, which browsers send without the default port.
+		req, e := http.NewRequest("GET", "https://"+strings.TrimSuffix(address, ":443")+"/dayfolio/v1", nil)
+		if e != nil {
+			c.Close()
+			return nil, e
+		}
+		req.Header.Set("Connection", "Upgrade")
+		req.Header.Set("Upgrade", "dayfolio")
+		br := bufio.NewReader(c)
+		var res *http.Response
+		if e = req.Write(c); e == nil {
+			res, e = http.ReadResponse(br, req)
+		}
+		if e == nil && (res.StatusCode != 101 || !strings.EqualFold(res.Header.Get("Upgrade"), "dayfolio")) {
+			e = errors.New("HTTPS 프록시가 연결을 전달하지 않았습니다")
+		}
+		if e != nil {
+			c.Close()
+			return nil, e
+		}
+		_ = c.SetDeadline(time.Time{})
+		return bufferedConn{c, br}, nil
+	}
+}
+
 func (b RoomBook) makeRelay(input string) (RelayConfig, error) {
 	name, addr, e := relayAddress(input)
 	if e != nil {
@@ -128,10 +184,12 @@ func (b RoomBook) makeRelay(input string) (RelayConfig, error) {
 	if len(b.Key) != ed25519.PrivateKeySize {
 		return RelayConfig{}, errAccess
 	}
-	if b.Relay.Address == addr && len(b.Relay.Cert) > 0 {
+	// The certificate names the host only, so it stays when the kind of proxy changes.
+	addr = strings.TrimPrefix(addr, "https://")
+	if strings.TrimPrefix(b.Relay.Address, "https://") == addr && len(b.Relay.Cert) > 0 {
 		return b.Relay, nil
 	}
-	if b.Previous.Address == addr && len(b.Previous.Cert) > 0 {
+	if strings.TrimPrefix(b.Previous.Address, "https://") == addr && len(b.Previous.Cert) > 0 {
 		p := b.Previous
 		p.Verified = false
 		return p, nil
@@ -239,6 +297,34 @@ type relayConn struct {
 	net.Conn
 	release func()
 	once    sync.Once
+	r       *bufio.Reader
+}
+
+// Read tells the two kinds of proxy apart: TLS starts with a handshake record (0x16), and
+// anything else must be the HTTP upgrade that TLS then follows. This happens on the first read,
+// under the server's handshake deadline, so a slow client never holds up Accept.
+func (c *relayConn) Read(p []byte) (int, error) {
+	if c.r == nil {
+		head := &io.LimitedReader{R: c.Conn, N: 8 << 10}
+		r := bufio.NewReader(head)
+		first, e := r.Peek(1)
+		if e != nil {
+			return 0, e
+		}
+		if first[0] != 0x16 {
+			req, e := http.ReadRequest(r)
+			if e != nil || req.Method != "GET" || req.URL.Path != "/dayfolio/v1" || !strings.EqualFold(req.Header.Get("Connection"), "Upgrade") || !strings.EqualFold(req.Header.Get("Upgrade"), "dayfolio") {
+				io.WriteString(c.Conn, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+				return 0, io.EOF
+			}
+			if _, e = io.WriteString(c.Conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: dayfolio\r\n\r\n"); e != nil {
+				return 0, e
+			}
+		}
+		head.N = math.MaxInt64
+		c.r = r
+	}
+	return c.r.Read(p)
 }
 
 func (c *relayConn) Close() error { defer c.once.Do(c.release); return c.Conn.Close() }
@@ -348,7 +434,8 @@ func (db *Store) setupRelay(ctx context.Context, addr string) error {
 	if e != nil {
 		return e
 	}
-	if b.Relay.Address != "" && b.Relay.Address != route.Address {
+	direct := strings.TrimPrefix(route.Address, "https://")
+	if b.Relay.Address != "" && strings.TrimPrefix(b.Relay.Address, "https://") != direct {
 		return errors.New("기존 외부 연결을 끈 후 새 주소를 설정하세요")
 	}
 	// Commit only after a successful probe. A failed first setup (including
@@ -361,19 +448,27 @@ func (db *Store) setupRelay(ctx context.Context, addr string) error {
 		db.sharing = before
 		return e
 	}
-	c, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	v, _, e := route.endpoint().remote(c, HubRequest{Op: "probe"}, nil)
-	if e != nil || v["verified"] != true {
+	// The user need not know what kind of proxy it is: try HTTPS first, then TLS passthrough.
+	verified := false
+	for _, address := range []string{"https://" + direct, direct} {
+		b.Relay.Address = address
+		c, cancel := context.WithTimeout(ctx, 10*time.Second)
+		v, _, e := b.Relay.endpoint().remote(c, HubRequest{Op: "probe"}, nil)
+		cancel()
+		if verified = e == nil && v["verified"] == true; verified {
+			break
+		}
+	}
+	if !verified {
 		db.stopRelay()
-		if b.Relay.Verified {
-			b.Previous = b.Relay
+		if before.Relay.Verified {
+			b.Previous = before.Relay
 		}
 		b.Relay = RelayConfig{}
 		if err := db.configureHub(b); err != nil {
 			return err
 		}
-		return fmt.Errorf("외부 주소 확인 실패로 외부 연결을 껐습니다. 공개 수신 포트와 대상 %s, PROXY Protocol 끄기 설정을 확인하세요", relayPort)
+		return fmt.Errorf("외부 주소 확인 실패로 외부 연결을 껐습니다. 공개 도메인과 대상 포트 %s를 확인하세요. HTTPS 서비스는 대상 프로토콜 HTTP·인증 없음, TLS 통과 서비스는 PROXY Protocol 끄기가 필요합니다", relayPort)
 	}
 	b.Relay.Verified = true
 	if e = db.configureHub(b); e != nil {
