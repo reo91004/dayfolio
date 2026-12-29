@@ -1,7 +1,7 @@
 'use strict';
 // The same journal on one person's computers, through the server of the shared spaces. Off by default.
 const oversized = () => new Set(allFiles().filter((x) => x.f.size > app.sync.limit).map((x) => x.f.sha256)).size;
-const syncPlace = () => (app.sync.where === 'google' ? 'Google Drive' : '공동 공간 서버');
+const syncPlace = (where) => (where === 'google' ? 'Google Drive' : '공동 공간 서버');
 // The account that the open question was about. Another window may sign in to a different one.
 let askedFor;
 function syncPanel() {
@@ -40,7 +40,7 @@ function syncPanel() {
     '내 기기끼리 동기화',
     '켜짐',
     line(
-      syncPlace(),
+      syncPlace(s.where),
       btn('끄기', 'syncOff', '', 'tiny') + btn('지금 맞추기', 'syncNow', '', 'tiny'),
       (google && g.name ? esc(g.name) + ' · ' : '') + last,
     ) +
@@ -49,7 +49,7 @@ function syncPanel() {
       (google && g.expired ? lineTools(btn('Google로 다시 로그인', 'link', '', 'primary tiny', 'google')) : '') +
       (waiting ? line('받는 중인 첨부 파일', '', waiting + '개') : '') +
       (large ? line('올리지 않은 첨부 파일', '', `${bytes(s.limit)}가 넘는 파일 ${large}개는 처음 첨부한 컴퓨터에만 있습니다.`) : '') +
-      line('보관된 사본', btn('지우기', 'syncClear', '', 'tiny danger'), '모든 내 컴퓨터에서 동기화가 꺼집니다.'),
+      line('보관된 사본', btn('지우기', 'syncClear', '', 'tiny danger', s.where), '모든 내 컴퓨터에서 동기화가 꺼집니다.'),
     '글은 저장하고 몇 초 뒤에 올라갑니다. 다른 컴퓨터에서 쓴 글은 앱 창을 다시 볼 때 받습니다.' +
       (google ? '' : ' 비밀번호를 잊고 로그인된 컴퓨터도 없으면 서버에 있는 사본은 아무도 열 수 없습니다.'),
     'googleCard',
@@ -146,18 +146,19 @@ async function syncActions(a, v) {
       // The password dialog already knows which account it asked for.
       if (!$('#overlay .modal')) askedFor = app.sync.account;
       confirmBox(
-        syncPlace() + '에 있는 사본을 지울까요?',
+        syncPlace(v) + '에 있는 사본을 지울까요?',
         '되돌릴 수 없습니다. 동기화가 모든 내 컴퓨터에서 꺼지고, 각 컴퓨터에 있는 일지는 그대로 남습니다. 아직 받지 못한 첨부 파일은 받을 수 없게 됩니다.',
         'syncErase',
         '사본 지우기',
+        v,
       );
       break;
     case 'syncErase':
-      app.sync = (await api('sync', { op: 'clear', account: askedFor })).sync;
+      app.sync = (await api('sync', { op: 'clear', where: v, account: askedFor })).sync;
       closeModal();
       render();
       toast(
-        app.sync.key || app.sync.where
+        app.sync.key || v
           ? '보관된 사본을 지웠습니다.'
           : '서버에 있는 사본을 지웠습니다. 공동 공간의 서버 연결에서 비밀번호를 새로 정하세요.',
       );

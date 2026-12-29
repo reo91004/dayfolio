@@ -341,7 +341,7 @@ func TestDriveSharesTextAndFiles(t *testing.T) {
 	}
 
 	// After the copy is deleted the others stop instead of filling it again.
-	_, e = a.syncAPI(context.Background(), Request{Op: "clear"})
+	_, e = a.syncAPI(context.Background(), Request{Op: "clear", Where: "google"})
 	check(t, e)
 	if len(g.named("")) != 0 || a.journal.On {
 		t.Fatal(g.named(""))
@@ -838,6 +838,35 @@ func TestBackupAndRestoreMessages(t *testing.T) {
 	}
 }
 
+// Whoever forgot the lab's password deletes the lab's copy, also while the journal belongs to Drive.
+func TestClearingTheLabCopyKeepsDrive(t *testing.T) {
+	g := fakeGoogle(t)
+	a := computer(t)
+	work(t, a, sample, "글")
+	lab(t, a)
+	turnOn(t, a, "")
+	old := a.journal.Vault
+	g.signIn(t, a)
+	files, root := len(g.named("")), a.journal.Chain.Root
+	for _, op := range []Request{{Op: "off"}, {Op: "clear"}} {
+		_, e := a.syncAPI(context.Background(), op)
+		check(t, e)
+	}
+	if len(g.named("")) != files || a.journal.Where != "google" || a.journal.Chain.Root != root {
+		t.Fatal(g.named(""), a.journal)
+	}
+	turnOn(t, a, "")
+	if a.journal.Vault == old || a.journal.Vault == "" {
+		t.Fatal("the lab's copy is still there")
+	}
+	_, e := a.syncAPI(context.Background(), Request{Op: "on", Where: "google"})
+	check(t, e)
+	syncOnce(t, a)
+	if a.journal.Chain.Root != root || len(a.s.Entries) != 1 {
+		t.Fatal(a.journal, a.s.Entries)
+	}
+}
+
 // Another computer may have deleted the copy and made a new one since this one last looked.
 func TestClearSparesANewerCopy(t *testing.T) {
 	g := fakeGoogle(t)
@@ -845,12 +874,12 @@ func TestClearSparesANewerCopy(t *testing.T) {
 	work(t, a, sample, "글")
 	g.signIn(t, a)
 	g.signIn(t, b)
-	_, e := a.syncAPI(context.Background(), Request{Op: "clear"})
+	_, e := a.syncAPI(context.Background(), Request{Op: "clear", Where: "google"})
 	check(t, e)
 	_, e = a.syncAPI(context.Background(), Request{Op: "on", Where: "google"})
 	check(t, e)
 	files := len(g.named(""))
-	if _, e = b.syncAPI(context.Background(), Request{Op: "clear"}); !errors.Is(e, errDriveGone) || b.journal.On || len(g.named("")) != files {
+	if _, e = b.syncAPI(context.Background(), Request{Op: "clear", Where: "google"}); !errors.Is(e, errDriveGone) || b.journal.On || len(g.named("")) != files {
 		t.Fatal(e, len(g.named("")), files)
 	}
 	syncOnce(t, a)

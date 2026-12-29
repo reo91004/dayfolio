@@ -195,7 +195,7 @@ func (db *Store) syncAPI(ctx context.Context, v Request) (Obj, error) {
 		}
 		db.Unlock()
 	case "clear":
-		e = db.clearVault(ctx)
+		e = db.clearVault(ctx, v.Where)
 	default:
 		e = errors.New("잘못된 요청입니다")
 	}
@@ -378,16 +378,26 @@ func (db *Store) pauseSync() error {
 	return db.saveSync(s)
 }
 
-func (db *Store) clearVault(ctx context.Context) error {
+// clearVault deletes the copy at a place, which may be the one that is not in use.
+func (db *Store) clearVault(ctx context.Context, where string) error {
 	db.Lock()
-	s := db.journal
+	s := db.journal.at(where)
 	db.Unlock()
-	if e := db.remoteFor(s.Where).clear(ctx, s); errors.Is(e, errDriveGone) {
-		return errors.Join(e, db.stopSync(nil, e.Error(), false))
+	reason, e := "", db.remoteFor(where).clear(ctx, s)
+	if errors.Is(e, errDriveGone) {
+		reason = e.Error()
 	} else if e != nil {
 		return e
 	}
-	return db.stopSync(nil, "", false)
+	db.Lock()
+	if now := db.journal; now.Where != where {
+		defer db.Unlock()
+		cleared := s.fresh()
+		now.Parked = &cleared
+		return errors.Join(e, db.saveSync(now))
+	}
+	db.Unlock()
+	return errors.Join(e, db.stopSync(nil, reason, false))
 }
 
 // stopSync turns syncing off and forgets the copy elsewhere. The journal itself is not touched. An
