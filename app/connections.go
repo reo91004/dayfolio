@@ -334,6 +334,21 @@ func (db *Store) connectAPI(ctx context.Context, key string, v Request) (Obj, er
 			}
 			return Obj{"links": db.linkInfo(), "revoked": info["revoked"]}, nil
 		}
+		if v.Where == "google" {
+			db.Lock()
+			syncing := db.journal.Where == "google"
+			db.Unlock()
+			if syncing {
+				if e := db.pauseSync(); e != nil {
+					return nil, e
+				}
+			}
+			revoked, e := db.unlink(ctx, "google")
+			if e != nil {
+				return nil, e
+			}
+			return Obj{"links": db.linkInfo(), "revoked": revoked}, nil
+		}
 		revoked, e := db.unlink(ctx, "notion")
 		if e != nil {
 			return nil, e

@@ -23,16 +23,24 @@ import (
 // Slack is connected with a pasted token.
 var slackClientID = ""
 
+// The lab's Google "Desktop app" client, set when a release is built. Google does not treat the
+// secret of an installed app as one. While they are empty, Google Drive cannot be connected.
+var googleClientID, googleClientSecret = "", ""
+
+const driveScope = "https://www.googleapis.com/auth/drive.appdata"
+
 var (
 	notionAuth = "https://mcp.notion.com"
 	// Slack compares the redirect address exactly, so its port is fixed and listed in slack-app.json.
 	slackPort   = "47833"
+	googleAuth  = "https://accounts.google.com/o/oauth2/v2/auth"
+	googleOAuth = "https://oauth2.googleapis.com" // tokens and revocation
 	signInLimit = 5 * time.Minute
 	openURL     = opener
 	authClient  = &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 )
 
-var serviceName = map[string]string{"notion": "Notion", "slack": "Slack"}
+var serviceName = map[string]string{"notion": "Notion", "slack": "Slack", "google": "Google Drive"}
 
 // link is what may be read about a connection. The tokens are only in the secret store.
 type link struct {
@@ -91,7 +99,7 @@ func (db *Store) setLink(service string, l *link) error {
 func (db *Store) linkInfo() Obj {
 	db.linkMu.Lock()
 	defer db.linkMu.Unlock()
-	out := Obj{"slackSignIn": slackClientID != "", "slackApp": slackAppURL()}
+	out := Obj{"slackSignIn": slackClientID != "", "slackApp": slackAppURL(), "googleSignIn": googleClientID != ""}
 	for service := range serviceName {
 		l := db.links[service]
 		out[service] = Obj{"method": l.Method, "name": l.Name, "expired": l.Expired, "plain": l.Plain, "page": l.Page, "pageTitle": l.PageTitle, "pending": db.pending[service] != nil, "error": db.failed[service]}
@@ -136,6 +144,9 @@ func (db *Store) stored(service string) (grant, error) {
 }
 
 func signInAgain(service string) error {
+	if service == "google" {
+		return errors.New("Google Drive 로그인이 만료되었습니다. Google Drive에 다시 연결해 주세요")
+	}
 	return fmt.Errorf("%s 로그인이 만료되었습니다. 외부 연동에서 다시 연결해 주세요", serviceName[service])
 }
 
@@ -185,9 +196,13 @@ var errGrantDead = errors.New("grant is no longer valid")
 
 func tokenRequest(ctx context.Context, service string, form url.Values) (grant, string, error) {
 	endpoint, client := notionAuth+"/token", authClient
-	if service == "slack" {
+	switch service {
+	case "slack":
 		endpoint, client = slackRoot+"oauth.v2.access", slackClient
-	} else {
+	case "google":
+		endpoint = googleOAuth + "/token"
+		form.Set("client_secret", googleClientSecret)
+	default:
 		form.Set("resource", notionAuth+"/mcp")
 	}
 	req, e := http.NewRequestWithContext(ctx, "POST", endpoint, strings.NewReader(form.Encode()))
@@ -210,6 +225,8 @@ func tokenRequest(ctx context.Context, service string, form url.Values) (grant, 
 		tokens
 		User      tokens `json:"authed_user"` // Slack puts a user's tokens here
 		Error     string `json:"error"`
+		Scope     string `json:"scope"`
+		IDToken   string `json:"id_token"`
 		Workspace string `json:"workspace_name"`
 		Team      struct{ Name string }
 	}
@@ -230,7 +247,26 @@ func tokenRequest(ctx context.Context, service string, form url.Values) (grant, 
 	if t.Seconds > 0 {
 		g.Expires = time.Now().Unix() + t.Seconds
 	}
-	return g, r.Workspace + r.Team.Name, nil
+	name := r.Workspace + r.Team.Name
+	if service == "google" && form.Get("grant_type") == "authorization_code" {
+		// The permission page lets the user untick each item.
+		if !slices.Contains(strings.Fields(r.Scope), driveScope) {
+			return grant{}, "", errors.New("Google Drive 권한이 필요합니다. 다시 연결하면서 Drive 항목에 체크해 주세요")
+		}
+		name = email(r.IDToken)
+	}
+	return g, name, nil
+}
+
+// email reads the address out of an ID token. It came straight from Google over TLS, so its
+// signature does not need checking.
+func email(idToken string) string {
+	var claims struct{ Email string }
+	if parts := strings.Split(idToken, "."); len(parts) == 3 {
+		b, _ := base64.RawURLEncoding.DecodeString(parts[1])
+		_ = json.Unmarshal(b, &claims)
+	}
+	return claims.Email
 }
 
 func randomURLSafe() string {
@@ -291,7 +327,7 @@ func (db *Store) signInFailed(service, message string) {
 
 // connect opens the service's permission page and waits for the browser to come back.
 func (db *Store) connect(ctx context.Context, service string) error {
-	if serviceName[service] == "" || service == "slack" && slackClientID == "" {
+	if serviceName[service] == "" || service == "slack" && slackClientID == "" || service == "google" && googleClientID == "" {
 		return errors.New("이 연결은 아직 쓸 수 없습니다")
 	}
 	db.stopSignIn(service)
@@ -315,6 +351,12 @@ func (db *Store) connect(ctx context.Context, service string) error {
 		}
 		redirect, client, authorize = "http://localhost:"+port+"/callback", slackClientID, "https://slack.com/oauth/v2/authorize"
 		q = url.Values{"user_scope": {"files:write,channels:read,groups:read"}}
+	} else if service == "google" {
+		client, authorize = googleClientID, googleAuth
+		// Without consent asked again, Google leaves out the token that keeps the connection.
+		q.Set("scope", "openid email "+driveScope)
+		q.Set("access_type", "offline")
+		q.Set("prompt", "consent")
 	} else {
 		if client, e = registerNotion(ctx, redirect); e != nil {
 			l.Close()
@@ -351,10 +393,15 @@ func (db *Store) connect(ctx context.Context, service string) error {
 			return
 		}
 		form := url.Values{"code": {got.Get("code")}, "client_id": {client}, "redirect_uri": {redirect}, "code_verifier": {verifier}}
-		if service == "notion" {
+		if service != "slack" {
 			form.Set("grant_type", "authorization_code")
 		}
-		if e := db.finishSignIn(service, client, form); e != nil {
+		e := db.finishSignIn(service, client, form)
+		if e == nil && service == "google" {
+			// Signing in is all the user does to start syncing.
+			e = db.startSync(context.Background(), "google", "")
+		}
+		if e != nil {
 			db.signInFailed(service, e.Error())
 			answerPage(w, 502, "연결하지 못했습니다. Dayfolio에서 다시 시도하세요.")
 			return
@@ -384,7 +431,8 @@ func (db *Store) connect(ctx context.Context, service string) error {
 func (db *Store) finishSignIn(service, client string, form url.Values) error {
 	db.extMu.RLock()
 	defer db.extMu.RUnlock()
-	if personalLocked(db.root) {
+	// The lock does not stop syncing, which the user turns on themselves.
+	if service != "google" && personalLocked(db.root) {
 		return lockMessage
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -422,7 +470,7 @@ func (db *Store) unlink(ctx context.Context, service string) (bool, error) {
 	// A token the user pasted may be in use elsewhere, so only sign-ins are revoked.
 	if l.Method == "oauth" && !l.Expired {
 		g, e := db.stored(service)
-		revoked = e == nil && !personalLocked(db.root) && revoke(ctx, service, l.Client, g) == nil
+		revoked = e == nil && (service == "google" || !personalLocked(db.root)) && revoke(ctx, service, l.Client, g) == nil
 	}
 	if e := secretDelete(db.root, service); e != nil {
 		return false, fmt.Errorf("저장된 로그인 정보를 지우지 못했습니다. %w", e)
@@ -435,7 +483,11 @@ func revoke(ctx context.Context, service, client string, g grant) error {
 		_, e := slackCall(ctx, "auth.revoke", g.Access, url.Values{})
 		return e
 	}
-	res, e := authClient.PostForm(notionAuth+"/token", url.Values{"token": {g.Refresh}, "token_type_hint": {"refresh_token"}, "client_id": {client}})
+	endpoint := notionAuth + "/token"
+	if service == "google" {
+		endpoint = googleOAuth + "/revoke"
+	}
+	res, e := authClient.PostForm(endpoint, url.Values{"token": {g.Refresh}, "token_type_hint": {"refresh_token"}, "client_id": {client}})
 	if e != nil {
 		return e
 	}

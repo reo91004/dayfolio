@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -85,6 +86,7 @@ type Store struct {
 	slackToken  string
 	slack       SlackConfig
 	sharing     RoomBook
+	member      atomic.Value // sharing.Client.Token, readable under the journal lock
 	hubServer   *http.Server
 	relayServer *http.Server
 	extMu       sync.RWMutex
