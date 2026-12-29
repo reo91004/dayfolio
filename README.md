@@ -82,7 +82,7 @@ curl -fsSL https://raw.githubusercontent.com/reo91004/dayfolio/main/install.sh |
 창은 운영체제가 제공하는 웹 엔진(WKWebView, WebView2, WebKitGTK)으로 그립니다. 저장과 연동은 Go로 만든 엔진이 맡고, 창을 닫으면 엔진도 끝납니다. 공동 공간 서버를 켠 컴퓨터에서만 계속 실행됩니다.
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph pc["내 컴퓨터"]
     W["창 (Swift, Win32, GTK)"] <-->|"루프백 HTTP"| E["엔진 (Go)"]
     E --> D[("일지 폴더")]
