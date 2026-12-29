@@ -1,11 +1,12 @@
-"""Dayfolio release builds. Requires Go and rcodesign (or Apple's codesign)."""
+"""Dayfolio release builds. Run on macOS with Go. Prints every file it makes in dist/."""
 from pathlib import Path
-import os, plistlib, shutil, stat, struct, subprocess, sys, tempfile, zipfile
+import os, plistlib, re, shutil, struct, subprocess, sys, tempfile
 
 root=Path(__file__).resolve().parent
 os.chdir(root)
 out=Path(sys.argv[1] if len(sys.argv)>1 else "dist").resolve()
 out.mkdir(parents=True,exist_ok=True)
+version=re.search(r'^var version = "([0-9.]+)"$',Path("update.go").read_text(),re.M)[1]
 
 def build(osname,arch,dst):
     flags="-s -w"
@@ -40,8 +41,8 @@ def bundle(dir):
      "CFBundleName":"Dayfolio","CFBundleDisplayName":"Dayfolio",
      "CFBundleIdentifier":"local.dayfolio.research","CFBundleExecutable":"Dayfolio",
      "CFBundleIconFile":"Dayfolio.icns","CFBundlePackageType":"APPL",
-     "CFBundleVersion":"3","CFBundleShortVersionString":"1.2.0",
-     "LSMinimumSystemVersion":"12.0","LSUIElement":True,"NSHighResolutionCapable":True,
+     "CFBundleVersion":version,"CFBundleShortVersionString":version,
+     "LSMinimumSystemVersion":"13.0","LSUIElement":True,"NSHighResolutionCapable":True,
      "NSDocumentsFolderUsageDescription":"지정한 연구 저장소를 읽고 백업을 저장합니다.",
      "NSDownloadsFolderUsageDescription":"선택한 연구 기록과 백업을 관리합니다.",
      "NSDesktopFolderUsageDescription":"지정한 연구 저장소와 백업 폴더에 접근합니다.",
@@ -55,32 +56,19 @@ def bundle(dir):
         subprocess.run(["codesign","--force","--sign","-",str(bundle)],check=True)
         subprocess.run(["codesign","--verify","--deep","--strict",str(bundle)],check=True)
 
-def package(d,n):
-    with zipfile.ZipFile(out/(n+".zip"),"w",zipfile.ZIP_DEFLATED,compresslevel=7) as z:
-        for f in sorted(d.rglob("*")):
-            if f.is_file():
-                z.write(f,Path(n)/f.relative_to(d))
-    print("Built",n)
-
+# These names are what update.go and install.sh download. Do not rename them.
 if __name__=="__main__":
     with tempfile.TemporaryDirectory() as td:
-        tmp=Path(td)
-        for system in ["Mac","Windows","Source"]:
-            d=tmp/system
-            d.mkdir()
-            if system=="Source":
-                for ext in [".gitignore","*.go","*.mod","*.syso","*.py","*.js","*.icns","*.md"]:
-                    for f in root.glob(ext):
-                        shutil.copy(f,d)
-                for sub in ["web","tests"]:
-                    shutil.copytree(sub,d/sub,ignore=shutil.ignore_patterns("__pycache__"))
-            elif system=="Mac":
-                bundle(d)
-            else:
-                build("windows","amd64",d/"Dayfolio.exe")
-            shutil.copy("dayfolio_remote.py",d)
-            shutil.copytree("licenses",d/"licenses")
-            shutil.copy("START.txt",d)
-            shutil.copy("NETBIRD.txt",d)
-            shutil.copy("slack-app.json",d)
-            package(d,"Dayfolio-1.2-"+system)
+        d=Path(td)/"Mac"
+        d.mkdir()
+        bundle(d)
+        subprocess.run(["ditto","-c","-k","--keepParent",str(d/"Dayfolio.app"),str(out/"Dayfolio-mac.zip")],check=True)
+        (d/"Applications").symlink_to("/Applications")
+        shutil.copy("START.txt",d/"처음 실행 안내.txt")
+        subprocess.run(["hdiutil","create","-quiet","-ov","-format","UDZO","-volname","Dayfolio","-srcfolder",str(d),str(out/"Dayfolio-mac.dmg")],check=True)
+    build("windows","amd64",out/"Dayfolio-windows.exe")
+    for arch in ["amd64","arm64"]:
+        build("linux",arch,out/("Dayfolio-linux-"+arch))
+    shutil.copy("dayfolio_remote.py",out)
+    for f in sorted(out.iterdir()):
+        print(f.name,f.stat().st_size)

@@ -1,0 +1,64 @@
+# Publishes a release when a tag such as v1.3.0 is pushed. The tag must match version in update.go.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - run: grep -qx "var version = \"${GITHUB_REF_NAME#v}\"" update.go
+      - run: go vet ./... && go test ./...
+      - run: python3 release.py dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build
+          path: dist
+  setup:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: build
+          path: dist
+      - run: choco install innosetup --no-progress -y
+      - run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$($env:GITHUB_REF_NAME.TrimStart(''v''))" windows-setup.iss'
+      - name: Install, start and remove it once
+        run: |
+          Start-Process dist\Dayfolio-windows-setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
+          $dir = "$env:LOCALAPPDATA\Programs\Dayfolio"
+          $got = & "$dir\Dayfolio.exe" version | Out-String
+          if ($got.Trim() -ne $env:GITHUB_REF_NAME.TrimStart('v')) { throw "installed version: $got" }
+          Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT' -Wait
+      - uses: actions/upload-artifact@v7
+        with:
+          name: setup
+          path: dist/Dayfolio-windows-setup.exe
+  publish:
+    needs: setup
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
