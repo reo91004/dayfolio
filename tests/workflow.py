@@ -196,9 +196,11 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    p.evaluate("$('#aiText').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true}))")
    assert p.locator('.msg').count()==0
    p.press('#aiText','Enter');p.locator('.aiDraft').wait_for(timeout=15000)
-   assert p.locator('.msg.ai td').last.inner_text()=='0.91' and p.locator('.msg.ai code').first.inner_text()=='accuracy=0.91'
-   assert p.locator('.msg.ai img').count()==0 and p.locator('.msg.ai a').evaluate_all('a=>a.map(x=>x.getAttribute("href"))')==['https://example.com/a']
+   assert p.locator('.msg.reply td').last.inner_text()=='0.91' and p.locator('.msg.reply code').first.inner_text()=='accuracy=0.91'
+   assert p.locator('.msg.reply img').count()==0 and p.locator('.msg.reply a').evaluate_all('a=>a.map(x=>x.getAttribute("href"))')==['https://example.com/a']
    assert p.input_value('#work')==work,'the assistant changed the journal'
+   # An answer is as tall as what it says.
+   assert p.evaluate("(()=>{const m=$('.msg.reply');return m.getBoundingClientRect().bottom-m.lastElementChild.getBoundingClientRect().bottom<30})()")
    exists('읽은 것 3건');shot('assistant')
    for width in (756,480):
     p.set_viewport_size({'width':width,'height':860});assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),width;shot('assistant-%d'%width)

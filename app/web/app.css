@@ -2216,7 +2216,8 @@ details[open] > summary {
   min-width: 0;
   height: 30px;
   margin: 0;
-  padding: 3px 9px;
+  padding: 3px 24px 3px 9px;
+  text-overflow: ellipsis;
 }
 .aiLog {
   flex: 1;

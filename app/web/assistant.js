@@ -85,7 +85,7 @@ function aiMessage(m, i) {
   const steps = m.steps?.length
     ? `<details class="aiSteps"><summary>읽은 것 ${m.steps.length}건</summary>${m.steps.map((s) => `<div>${esc(s)}</div>`).join('')}</details>`
     : '';
-  return `<div class="msg ai">${steps}<div class="md">${md(m.text || '')}</div>
+  return `<div class="msg reply">${steps}<div class="md">${md(m.text || '')}</div>
  ${m.note ? `<p class="aiNote">${esc(m.note)}</p>` : ''}${(m.drafts || []).map(aiDraft).join('')}
  ${m.text && i !== undefined ? `<button class="link" data-ai="keep" data-v="${i}">일지에 넣기</button>` : ''}</div>`;
 }
