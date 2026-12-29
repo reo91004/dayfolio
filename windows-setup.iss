@@ -1,4 +1,4 @@
-; Per-user installer, built by the release workflow:  iscc /DVersion=1.3.0 windows-setup.iss
+; Per-user installer, built by the release workflow:  iscc /DVersion=1.3.1 windows-setup.iss
 ; It installs outside Program Files so that the app can update itself without administrator rights.
 [Setup]
 AppId={{6B0B6C0E-6B0C-4C56-9E0E-0D5A4F0B7C31}
