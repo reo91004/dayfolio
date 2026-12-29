@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -232,7 +233,7 @@ func TestHubSyncAfterALostAnswer(t *testing.T) {
 	}
 }
 
-// Three devices write, delete and sync in any order, and some answers get lost. In the end all have
+// Three devices write, delete and sync at the same time, and some answers get lost. In the end all have
 // the same journal, and nothing is missing that nobody deleted.
 func TestHubSyncNeverLosesText(t *testing.T) {
 	seed := time.Now().UnixNano()
@@ -245,9 +246,12 @@ func TestHubSyncNeverLosesText(t *testing.T) {
 	c, e := hubClient(hubName, "127.0.0.1:"+hubPort, ep.Cert, nil)
 	check(t, e)
 	calm := c.Transport
-	bad := rand.New(rand.NewSource(seed + 1))
-	c.Transport = lossy{calm, func() bool { return bad.Intn(5) == 0 }}
+	c.Transport = lossy{calm, func() bool {
+		time.Sleep(time.Duration(rand.Intn(8)) * time.Millisecond)
+		return rand.Intn(6) == 0
+	}}
 	defer func() { c.Transport = calm }()
+	var running sync.WaitGroup
 
 	days := []string{"2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04"}
 	written, deleted := map[string]bool{}, map[string]bool{}
@@ -279,8 +283,17 @@ func TestHubSyncNeverLosesText(t *testing.T) {
 			check(t, d.entry(day, Entry{}, ""))
 			d.Unlock()
 		default:
-			_ = d.syncNow(context.Background())
+			running.Add(1)
+			go func() {
+				defer running.Done()
+				_ = d.syncNow(context.Background())
+			}()
+			time.Sleep(time.Duration(r.Intn(20)) * time.Millisecond)
 		}
+	}
+	running.Wait()
+	for _, d := range list {
+		waitFiles(d)
 	}
 	c.Transport = calm
 	exchangeAll(t, list...)
