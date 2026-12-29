@@ -58,12 +58,12 @@ async function openSpaces() {
   goView('spaces');
 }
 function netNote() {
-  return `<div class="netHint"><b>개인 일지는 내 기기에 저장됩니다.</b><p>공동 공간에 직접 게시한 글·강의·파일과 공개하기로 고른 활동 날짜만 공유합니다. 서버 운영자는 공유한 내용을 볼 수 있습니다.</p></div>`;
+  return `<div class="netHint"><b>개인 일지는 이 컴퓨터에 저장됩니다.</b><p>공동 공간에 직접 게시한 글·강의·파일과 공개하기로 고른 활동 날짜만 공유합니다. 서버 운영자는 공유한 내용을 볼 수 있습니다.</p></div>`;
 }
 function guestPanel() {
   const h = hostInfo;
   if (!h.host) return '';
-  return `<div class="relayPanel"><div class="row wrap gap12"><div class="grow"><div class="flex">${ic('globe', 17)}<strong>외부 초대</strong><span class="tag">${h.relayReady ? '연결 확인됨' : '꺼짐'}</span></div><p class="sm">${h.relayReady ? esc(h.relay) + ' · 초대 코드만으로 참여할 수 있습니다.' : 'NetBird 설치 없이 참여할 수 있도록 서버에서 한 번 설정하세요.'}</p></div>${btn(h.relayReady ? '관리' : '외부 초대 설정', 'relayBox', 'settings', 'tiny')}</div></div>`;
+  return `<div class="relayPanel"><div class="row wrap gap12"><div class="grow"><div class="flex">${ic('globe', 17)}<strong>외부 초대</strong><span class="tag">${h.relayReady ? '연결 확인됨' : '꺼짐'}</span></div><p class="sm">${h.relayReady ? esc(h.relay) + ' · 초대 코드만으로 참여할 수 있습니다.' : '켜면 NetBird가 없는 사람도 초대 코드만으로 참여할 수 있습니다.'}</p></div>${btn(h.relayReady ? '관리' : '외부 초대 설정', 'relayBox', 'settings', 'tiny')}</div></div>`;
 }
 function relayBox() {
   const h = hostInfo;
@@ -84,7 +84,6 @@ function onboarding() {
   if (h.ip) {
     return (
       heading(
-        '공동 공간',
         esc(h.ip) + ' · TCP ' + esc(h.port),
         btn('다시 확인', 'refreshSpace', 'refresh-cw', 'soft'),
       ) +
@@ -92,14 +91,10 @@ function onboarding() {
     );
   }
   return (
-    heading(
-      '친구와 함께 기록하기',
-      '개인 일지와 별도로, 초대받은 사람끼리 연구와 공부 기록을 모읍니다.',
-    ) +
-    `<section class="joinArt card"><div class="hillSky">${art}</div><div><span class="eyebrow">DAYFOLIO  /  TOGETHER</span><h2>같은 목표, 각자의 기록</h2><p>목요일 발표까지 남은 일이나<br>오늘 공부한 강의를 함께 정리하세요.</p></div></section>
- <div class="two joinWays">
- <section class="card pad col joinPrimary"><span class="badgeIcon">${ic('ticket', 22)}</span><div><h2>초대 코드로 참여</h2><p>친구가 보낸 외부 초대 코드를 입력하세요. 별도 계정이나 NetBird 설치 없이 바로 참여할 수 있습니다.</p></div>${btn('초대 코드 입력', 'joinBox', 'arrow-right', 'primary')}</section>
- <section class="card pad col"><span class="badgeIcon">${ic('monitor', 22)}</span><div><h2>내 컴퓨터로 서버 열기</h2><p>항상 켜 두는 Mac mini 등에서 시작하세요. 외부 초대를 쓰려면 서버의 NetBird 중계 설정이 필요합니다.</p></div>${btn('서버 설정', 'hostBox', 'server', 'soft')}</section></div>${netNote()}`
+    heading('초대받은 사람끼리 연구와 공부 기록을 공유합니다. 개인 일지와는 따로 저장됩니다.') +
+    `<div class="two joinWays">
+ <section class="card pad col"><div><h2>초대 코드로 참여</h2><p>받은 코드를 붙여 넣으면 바로 참여합니다. 회원 가입은 없습니다.</p></div>${btn('초대 코드 입력', 'joinBox', '', 'primary')}</section>
+ <section class="card pad col"><div><h2>이 컴퓨터를 서버로 쓰기</h2><p>항상 켜 두는 컴퓨터가 있을 때 한 대에서만 설정합니다.</p></div>${btn('서버 설정', 'hostBox')}</section></div>${netNote()}`
   );
 }
 function hostBox() {
@@ -117,14 +112,14 @@ function joinBox() {
   modal(
     '초대 코드로 연결',
     `<div class="col"><label class="control">초대 코드<textarea class="txt" rows="4" id="inviteCode" autofocus spellcheck="false" placeholder="DF2-…"></textarea></label>${input('memberNick', '닉네임 · 선택', '', '비워 두면 자동 생성됩니다')}<p class="hint">DF2 코드는 이 앱만 필요합니다. DF1 코드는 내부망에서 사용합니다. 신뢰하는 사람이 보낸 코드만 입력하세요. 닉네임은 서버 사용자에게 표시됩니다.</p></div>`,
-    btn('취소', 'close') + btn('연결', 'joinHub', 'arrow-right', 'primary'),
+    btn('취소', 'close') + btn('연결', 'joinHub', '', 'primary'),
   );
 }
 function serverSettings() {
   const admin = myAccount().admin;
   modal(
-    '연결 관리',
-    `<div class="col"><div class="flex"><span class="badgeIcon">${ic('server')}</span><div><b>${esc(hostInfo.ip)} · TCP ${esc(hostInfo.port)}</b><p class="hint">${esc(myAccount().nick)} · ${admin ? '관리자' : '멤버'} · 연결됨</p></div></div>
+    '서버 연결',
+    `<div class="col"><div class="flex"><div><b>${esc(hostInfo.ip)} · TCP ${esc(hostInfo.port)}</b><p class="hint">${esc(myAccount().nick)} · ${admin ? '관리자' : '멤버'} · 연결됨</p></div></div>
  ${guestPanel()}<div>${info('user-round', '닉네임 변경', '이 서버에서 사용할 이름', 'setNickBox')}${info('laptop', '내 다른 기기 연결', '같은 계정으로 접속할 수 있는 10분짜리 코드', 'askPair')}
  ${admin ? info('user-plus', '서버에 새 사용자 초대', '친구의 첫 기기에서 한 번 사용 · 24시간 유효', 'inviteUser') + info('ban', '사용 전인 코드 모두 만료', '공간 초대와 내 기기 연결 코드 포함', 'cancelCodes') : ''}
  ${hostInfo.host ? info('power', '서버 중지', '모든 사람의 연결이 끊깁니다. 저장한 내용은 유지됩니다.', 'stopHub') : info('log-out', '이 기기 로그아웃', '개인 일지와 공동 공간은 유지됩니다.', 'signOut')}</div>${netNote()}</div>`,
@@ -140,7 +135,7 @@ async function invite(kind, room = '') {
         '새 사용자를 위한 일회용 코드입니다. 24시간 이내에 신뢰하는 상대에게만 전달하세요.';
   modal(
     label,
-    `<div class="col"><div class="shareWarn">${ic(r.external ? 'globe' : 'lock', 18)}<b>${r.external ? '외부 초대 · NetBird 설치 없이 사용' : '내부망 전용 · 같은 망에 연결된 기기에서만 사용'}</b></div><p class="detail">${esc(detail)}</p><textarea class="txt" readonly id="joinCode" spellcheck="false" rows="4">${esc(r.code)}</textarea><p class="hint">${r.external ? '상대방은 공동 공간 → 초대 코드 입력에서 붙여 넣으면 됩니다.' : '외부용 코드는 서버 기기에서 연결 관리 → 외부 초대 설정 후 다시 발급하세요.'}</p></div>`,
+    `<div class="col"><div class="shareWarn">${ic(r.external ? 'globe' : 'lock', 18)}<b>${r.external ? '외부 초대 · NetBird 설치 없이 사용' : '내부망 전용 · 같은 망에 연결된 기기에서만 사용'}</b></div><p class="detail">${esc(detail)}</p><textarea class="txt" readonly id="joinCode" spellcheck="false" rows="4">${esc(r.code)}</textarea><p class="hint">${r.external ? '상대방은 공동 공간 → 초대 코드 입력에서 붙여 넣으면 됩니다.' : '외부용 코드는 서버 기기에서 서버 연결 → 외부 초대 설정 후 다시 발급하세요.'}</p></div>`,
     (!r.external && hostInfo.host ? btn('외부 초대 설정', 'relayBox', 'globe', 'soft') : '') +
       btn('닫기', 'close') +
       btn('코드 복사', 'copyInvite', 'copy', 'primary'),
@@ -189,12 +184,12 @@ function roomHeading() {
  <div class="push flex spaceNav">${segment(
    'spaceTab',
    [
-     ['log', 'notebook-pen', '진행 일지'],
+     ['log', 'notebook-pen', '공동 일지'],
      ['friends', 'users', '친구' + (requests ? ' · ' + requests : '')],
    ],
    spaceTab,
  )}
- ${r ? icon('search', 'roomSearch', '이 공간에서 검색') : ''}${icon('refresh-cw', 'refreshSpace', '새로고침') + icon('settings', 'serverSettings', '연결 관리')}
+ ${r ? icon('search', 'roomSearch', '이 공간에서 검색') : ''}${icon('refresh-cw', 'refreshSpace', '새로고침') + icon('settings', 'serverSettings', '서버 연결')}
  ${r && spaceTab === 'log' ? btn('멤버 · ' + r.people.length + '명', 'members', 'users', 'soft') : btn('공간 만들기', 'newSpace', 'plus', 'primary')}</div><div id="inboxBtn" hidden></div>`;
 }
 function roomPicker() {
@@ -208,7 +203,7 @@ function roomPicker() {
         )
         .join('') || '<p class="hint">첫 공간을 만들어 보세요.</p>'
     }</div>`,
-    btn('연결 관리', 'serverSettings', 'settings') + btn('공간 만들기', 'newSpace', 'plus', 'primary'),
+    btn('서버 연결', 'serverSettings', 'settings') + btn('공간 만들기', 'newSpace', 'plus', 'primary'),
   );
 }
 function spacesView() {
@@ -226,7 +221,7 @@ function spacesView() {
   if (!roomNow()) {
     $('#main').innerHTML =
       (hostInfo.host && !hostInfo.relayReady ? guestPanel() : '') +
-      `<section class="card pad firstRoom"><div>${ic('notebook-pen', 34)}<h2>첫 공동 일지를 만들어 보세요</h2><p>공간마다 별도의 달력이 생깁니다. 날짜를 고르고 함께 기록하세요.</p></div><div class="flex wrap center">${btn('프로젝트 만들기', 'newSpace', 'folder-plus', 'primary') + btn('스터디 만들기', 'studySpace', 'graduation-cap')}</div></section>`;
+      `<section class="card pad firstRoom"><div>${ic('notebook-pen', 34)}<h2>아직 공간이 없습니다</h2><p>공간마다 달력이 하나씩 있고, 멤버가 함께 기록합니다.</p></div><div class="flex wrap center">${btn('프로젝트 만들기', 'newSpace', 'folder-plus', 'primary') + btn('스터디 만들기', 'studySpace', 'graduation-cap')}</div></section>`;
     return;
   }
   $('#main').innerHTML = teamJournal();
@@ -242,8 +237,7 @@ function selectRoomDay(d, focus = true) {
   closeModal();
   spaceTab = 'log';
   spacesView();
-  if (focus && innerWidth <= 960)
-    $('#sharedBook').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (focus && innerWidth <= 960) $('#sharedBook').scrollIntoView();
   else window.scrollTo(0, 0);
 }
 function roomJump() {
@@ -271,12 +265,12 @@ function indexRoom(posts) {
 }
 function roomList(map, monthOnly = true) {
   const rows = [...map].filter(([d]) => !monthOnly || d.startsWith(roomDate().slice(0, 7)));
-  return `<div class="card timeline sharedList">${rows.map(([d, v]) => `<button class="menuitem entryLine ${d === roomDate() ? 'on' : ''}" ${attrs(monthOnly ? 'roomDay' : 'roomResult', d)}><span class="miniDate">${short(d)}<small>${d.slice(0, 4)} · ${weekday(d)}</small></span><span class="grow"><span class="truncate strong">${esc(summary(v) || '공유 기록')}</span><span class="flex xs muted"><span class="truncate">${esc(v.authors.map(person).join(', '))}</span> · ${v.posts.length}건 ${v.files.length ? ic('paperclip', 13) + v.files.length : ''}</span></span>${ic('chevron-right', 15)}</button>`).join('') || empty('notebook-pen', monthOnly ? '이달에 해당하는 기록이 없습니다' : '검색 결과가 없습니다', monthOnly ? '월간 달력에서 날짜를 선택해 보세요.' : '다른 검색어를 입력해 보세요.')}</div>`;
+  return `<div class="card timeline sharedList">${rows.map(([d, v]) => `<button class="menuitem entryLine ${d === roomDate() ? 'on' : ''}" ${attrs(monthOnly ? 'roomDay' : 'roomResult', d)}><span class="miniDate">${short(d)}<small>${d.slice(0, 4)} · ${weekday(d)}</small></span><span class="grow"><span class="truncate strong">${esc(summary(v) || '공유 기록')}</span><span class="flex xs muted"><span class="truncate">${esc(v.authors.map(person).join(', '))}</span> · ${v.posts.length}건 ${v.files.length ? ic('paperclip', 13) + v.files.length : ''}</span></span>${ic('chevron-right', 15)}</button>`).join('') || empty(monthOnly ? '이달에 해당하는 기록이 없습니다' : '검색 결과가 없습니다', monthOnly ? '월간 달력에서 날짜를 선택해 보세요.' : '다른 검색어를 입력해 보세요.')}</div>`;
 }
 function roomSearch() {
   modal(
     '공동 일지 검색',
-    `<p class="hint">${esc(roomNow().name)}의 공유 기록만 검색합니다.</p><div class="searchBox flex subt">${ic('search')}<input id="roomQuery" type="search" autocomplete="off" placeholder="이름, 날짜, 내용, 강의 또는 파일명" autofocus></div><div class="subt" id="roomResults"></div>`,
+    `<p class="hint">${esc(roomNow().name)}의 공유 기록만 검색합니다.</p><div class="searchBox flex subt">${ic('search')}<input id="roomQuery" type="search" aria-label="공동 일지 검색" autocomplete="off" placeholder="이름, 날짜, 내용, 파일 이름" autofocus></div><div class="subt" id="roomResults"></div>`,
   );
   matchRoom('');
 }
@@ -341,7 +335,7 @@ function friendView() {
     const own = id === team.me,
       days = team.people[id].days || [];
     return `<section class="card pad personCard"><div class="row"><div class="flex">${personBubble(id)}<strong>${esc(person(id))}</strong>${own ? '<span class="tag">나</span>' : ''}</div>${own ? btn('공개 날짜 선택', 'chooseDays', 'calendar-check', 'tiny') : icon('ellipsis', 'friendDetails', '친구 관리', id)}</div>
-  <div class="flex wrap heatRow">${miniWeeks(days)}<div><div class="muted xs">최근 12주</div><b>${days.filter((d) => d <= dayNow() && d >= offset(dayNow(), -83)).length}일</b></div>${own ? '' : btn('둘이 시작하기', 'newSpace', 'plus', 'tiny push', id)}</div></section>`;
+  <div class="flex wrap heatRow">${miniWeeks(days)}<div><div class="muted xs">최근 12주</div><b>${days.filter((d) => d <= dayNow() && d >= offset(dayNow(), -83)).length}일</b></div>${own ? '' : btn('둘만의 공간 만들기', 'newSpace', 'plus', 'tiny push', id)}</div></section>`;
   };
   const list = ids
     .map((k) => {
@@ -350,7 +344,7 @@ function friendView() {
       return `<div class="row rosterRow wrap"><div class="flex">${personBubble(k)}<div><b>${esc(person(k))}</b><p class="hint">${friends(k) ? '친구' : sent ? '요청 보냄' : got ? '친구 요청이 왔습니다' : '같은 서버'}</p></div></div><div class="flex">${friends(k) ? '' : sent ? btn('요청 취소', 'unfriend', '', 'tiny', k) : (got ? btn('거절', 'unfriend', '', 'tiny', k) : '') + btn(got ? '수락' : '친구 신청', 'friend', 'user-plus', 'soft', k)}${icon('ellipsis', 'friendDetails', '사용자 관리', k)}</div></div>`;
     })
     .join('');
-  return `<div class="friendGrid"><div class="col"><div><h2>함께 공부한 날</h2><p class="muted sm">서로 수락한 친구만 선택한 날짜를 볼 수 있습니다.</p></div>${[team.me, ...active].map(summaryCard).join('')}</div><section class="card pad"><div class="row wrap"><h3>서버 사용자 ${ids.length + 1}명</h3>${me.admin ? btn('신규 초대', 'inviteUser', 'user-plus', 'tiny') : ''}</div>${list || empty('users', '아직 다른 사용자가 없습니다', '초대 코드를 전달해 보세요.')}</section></div>`;
+  return `<div class="friendGrid"><div class="col"><div><h2>기록한 날</h2><p class="muted sm">서로 친구인 사람에게만 공개로 고른 날짜가 보입니다.</p></div>${[team.me, ...active].map(summaryCard).join('')}</div><section class="card pad"><div class="row wrap"><h3>서버 사용자 ${ids.length + 1}명</h3>${me.admin ? btn('새 사용자 초대', 'inviteUser', 'user-plus', 'tiny') : ''}</div>${list || empty('아직 다른 사용자가 없습니다', '초대 코드를 만들어 보내세요.')}</section></div>`;
 }
 function friendDetails(k) {
   const days = team.people[k]?.days || [];
@@ -379,21 +373,21 @@ function chooseDays() {
           (d) =>
             `<label class="choice"><input type="checkbox" data-shareday="${esc(d)}" ${marked.has(d) ? 'checked' : ''}>${esc(d)} · ${esc(weekday(d))}</label>`,
         )
-        .join('') || empty('calendar-days', '내 일지에 기록한 날짜가 없습니다')),
-    btn('취소', 'close') + btn('적용', 'saveDays', 'check', 'primary'),
+        .join('') || empty('내 일지에 기록한 날짜가 없습니다')),
+    btn('취소', 'close') + btn('적용', 'saveDays', '', 'primary'),
   );
 }
 
 function sharedPost(p, r) {
   const own = team.me === p.author;
   return `<article class="post">
-   <div class="row gap4"><div class="flex grow"><span class="face" style="--person:${roomPalette[Math.max(0, r.people.indexOf(p.author)) % roomPalette.length]}">${esc(Array.from(person(p.author))[0])}</span><strong class="truncate">${esc(person(p.author))}</strong>${own ? '<span class="tag">나</span>' : ''}<span class="hint">${esc(new Date(p.created).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))}</span></div>
+   <div class="row gap4"><div class="flex grow"><span class="face" style="--person:${roomPalette[Math.max(0, r.people.indexOf(p.author)) % roomPalette.length]}">${esc(Array.from(person(p.author))[0])}</span><strong class="truncate">${esc(person(p.author))}</strong>${own ? '<span class="tag">나</span>' : ''}<span class="hint">${esc(new Date(p.created).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }))}</span></div>
    <div class="flex gap4">${own ? icon('pencil', 'editPost', '기록 편집', p.id, 'small', 15) : ''}${own || r.owner === team.me ? icon('trash-2', 'askRemovePost', '공유 기록 삭제', p.id, 'small', 15) : ''}</div></div>
    ${p.text ? `<p class="postText">${esc(p.text)}</p>` : ''}
    ${p.ask ? `<p class="postText accentLine"><b>${r.mode === 'study' ? '질문' : '논의할 점'}</b><span>${esc(p.ask)}</span></p>` : ''}
    ${p.next ? `<p class="postText accentLine"><b>다음 할 일</b><span>${esc(p.next)}</span></p>` : ''}
-   ${(p.lectures || []).map((l, i) => `<div class="lectureLine flex">${ic('circle-play', 17)}${lectureLink(l)}${icon('bookmark-plus', 'saveSharedLecture', '개인 일지에 담기', p.id + ':' + i)}</div>`).join('')}
-   ${(p.files || []).map((f) => `<div class="lectureLine flex">${ic('file', 17)}<div class="grow"><span class="truncate strong">${esc(f.name)}</span><small class="muted">${bytes(+f.size)}</small></div>${btn('내 일지에 담기', 'takeFile', 'download', 'tiny', p.id + ':' + f.id)}</div>`).join('')}
+   ${(p.lectures || []).map((l, i) => `<div class="lectureLine flex">${ic('circle-play', 17)}${lectureLink(l)}${icon('bookmark-plus', 'saveSharedLecture', '내 일지에 저장', p.id + ':' + i)}</div>`).join('')}
+   ${(p.files || []).map((f) => `<div class="lectureLine flex">${ic('file', 17)}<div class="grow"><span class="truncate strong">${esc(f.name)}</span><small class="muted">${bytes(+f.size)}</small></div>${btn('내 일지에 저장', 'takeFile', 'download', 'tiny', p.id + ':' + f.id)}</div>`).join('')}
  </article>`;
 }
 function teamJournal() {
@@ -407,18 +401,18 @@ function teamJournal() {
   roomData = indexRoom(posts);
   const rows = roomData.get(d)?.posts || [];
   const filters = `<div class="row wrap roomFilters"><div class="flex"><select aria-label="작성자" id="whoPosts"><option value="">모든 멤버</option>${r.people.map((id) => `<option value="${esc(id)}" ${id === actor ? 'selected' : ''}>${esc(person(id))}</option>`).join('')}</select>
- <label class="flex sm"><input type="checkbox" id="onlyFiles" ${filesOnly ? 'checked' : ''}>자료만</label></div>
+ <label class="flex sm"><input type="checkbox" id="onlyFiles" ${filesOnly ? 'checked' : ''}>자료가 있는 글만</label></div>
  ${actor || filesOnly ? btn('필터 해제', 'clearFeed', 'x', 'tiny') : `<span class="muted sm">${rows.length}건</span>`}</div>`;
-  const controls = `<div class="sharedCompose"><div class="row">${field('square-pen', study ? '공부한 내용' : '진행 내용')}<span class="hint" id="roomDraftState">${roomDrafts.has(draftKey()) ? '창을 닫으면 초안이 사라집니다' : '나의 기록'}</span></div>
- <textarea id="roomDraft" class="write" rows="2" aria-label="공동 일지 초안" placeholder="${study ? '오늘 공부한 내용을 적어 보세요.' : '오늘 진행한 작업을 적어 보세요.'}">${esc(roomDrafts.get(draftKey()))}</textarea>
- <div class="row wrap"><button class="link" data-a="addRoomMedia">${ic('paperclip', 15)}강의 · 자료 추가</button>
+  const controls = `<div class="sharedCompose"><div class="row">${field(study ? '공부한 내용' : '진행 내용')}<span class="hint" id="roomDraftState">${roomDrafts.has(draftKey()) ? '아직 공유 전 · 앱을 닫으면 사라집니다' : '내 초안'}</span></div>
+ <textarea id="roomDraft" class="write" rows="2" aria-label="공동 일지 초안" placeholder="${study ? '공부한 범위, 이해한 것' : '진행한 일, 결과'}">${esc(roomDrafts.get(draftKey()))}</textarea>
+ <div class="row wrap"><button class="link" data-a="addRoomMedia">${ic('paperclip', 15)}강의나 파일 추가</button>
  ${btn(roomDrafts.has(draftKey()) ? '공유 전 확인' : '기록 작성', 'compose', 'square-pen', 'soft')}</div></div>`;
   const feed = rows.length
     ? rows.map((p) => sharedPost(p, r)).join('')
     : actor || filesOnly
-      ? empty('list-filter', '조건에 맞는 기록이 없습니다', '필터를 해제하거나 다른 날짜를 선택하세요.')
+      ? empty('조건에 맞는 기록이 없습니다', '필터를 해제하거나 다른 날짜를 선택하세요.')
       : '';
-  const activity = `<section class="card activity"><div class="row"><div class="flex activityTitle">${ic('activity', 18)}${study ? '스터디 활동' : '프로젝트 활동'}</div><button data-a="roomActivity" class="link">멤버별 보기 ${ic('arrow-up-right', 14)}</button></div><div id="miniGrass"></div></section>`;
+  const activity = `<section class="card activity"><div class="row"><div class="flex activityTitle">${study ? '스터디 활동' : '프로젝트 활동'}</div><button data-a="roomActivity" class="link">멤버별 보기</button></div><div id="miniGrass"></div></section>`;
   const label = r.goal || '이 공간의 멤버와 서버 운영자가 볼 수 있습니다.';
   return `<div class="home sharedHome">
   <section class="board">${calendarTools(shown, roomDisplay, true)}${roomDisplay === 'month' ? calendarGrid(shown, d, roomData) : roomList(roomData)}${activity}</section>
@@ -490,7 +484,7 @@ function postBox(id = '', d = roomDate()) {
     `<div class="col">
  <div class="shareWarn">${ic('users', 17)}<span><b>${esc(r.name)} · ${r.people.length}명</b><br>멤버와 서버 운영자가 볼 수 있습니다. 개인 일지는 직접 고른 항목만 보냅니다.</span></div>
  ${input('postDate', '기록 날짜', postDate, '', 'date')}
- <label class="control">${s ? '공부한 내용' : '진행 내용'}<textarea id="postText" class="txt" rows="4" placeholder="${s ? '오늘 공부한 범위와 내용을 적어 보세요.' : '팀에 공유할 진행 상황만 적어 보세요.'}">${esc(p ? p.text : roomDrafts.get(draftKey()))}</textarea></label>
+ <label class="control">${s ? '공부한 내용' : '진행 내용'}<textarea id="postText" class="txt" rows="4" placeholder="${s ? '공부한 범위, 이해한 것' : '진행한 일, 결과'}">${esc(p ? p.text : roomDrafts.get(draftKey()))}</textarea></label>
  ${input('postAsk', s ? '질문' : '논의할 점', p?.ask, '선택 사항') + input('postNext', '다음 할 일', p?.next, '선택 사항')}
  ${p && (p.files?.length || p.lectures?.length) ? '<p class="hint">수정 전의 첨부 자료와 강의는 유지됩니다. 첨부를 제거하려면 글을 삭제한 뒤 다시 작성하세요.</p>' : ''}
  <details><summary>링크 직접 입력</summary><div class="col subt">${input('roomURL', '웹 주소', '', 'https://…', 'url') + input('roomLinkTitle', '링크 제목')}</div></details>
@@ -504,8 +498,8 @@ function takeItem(key, lecture = false) {
     p = postByID(post),
     obj = lecture ? p.lectures[+id] : p.files.find((f) => f.id === id);
   modal(
-    '내 일지에 담기',
-    `<div class="col"><p class="detail">${esc(lecture ? obj.title : obj.name)}<br>내 컴퓨터의 개인 일지에 저장합니다.</p>${input('takeDate', '저장할 날짜', p.date, '', 'date')}</div>`,
+    '내 일지에 저장',
+    `<div class="col"><p class="detail">${esc(lecture ? obj.title : obj.name)}<br>이 컴퓨터의 개인 일지에 저장합니다.</p>${input('takeDate', '저장할 날짜', p.date, '', 'date')}</div>`,
     btn('취소', 'close') +
       btn('저장', lecture ? 'copyLecture' : 'roomDownload', 'download', 'primary', key),
   );
@@ -516,7 +510,7 @@ document.addEventListener('input', (e) => {
   if (t.id === 'roomDraft') {
     if (t.value) roomDrafts.set(draftKey(), t.value);
     else roomDrafts.delete(draftKey());
-    $('#roomDraftState').textContent = t.value ? '창을 닫으면 초안이 사라집니다' : '나의 기록';
+    $('#roomDraftState').textContent = t.value ? '아직 공유 전 · 앱을 닫으면 사라집니다' : '내 초안';
     $('#sharedBook [data-a=compose]').lastChild.textContent = t.value ? '공유 전 확인' : '기록 작성';
     reflow(t);
   }
@@ -569,7 +563,7 @@ async function spaceActions(a, v) {
       modal(
         '닉네임 변경',
         input('nextNick', '서버 닉네임', myAccount().nick),
-        btn('취소', 'close') + btn('저장', 'changeNick', 'check', 'primary'),
+        btn('취소', 'close') + btn('저장', 'changeNick', '', 'primary'),
         'compact',
       );
       break;
@@ -612,7 +606,7 @@ async function spaceActions(a, v) {
       modal(
         'NetBird 주소 변경',
         `<div class="col"><p class="detail">서버와 각 기기에서 새 주소를 입력하세요. 기존 서버 인증서를 계속 사용합니다.</p>${input('newAddress', '서버의 NetBird IPv4 주소', hostInfo.ip)}${hostInfo.host ? '<p class="hint">현재 기기에서 선택 가능한 주소 · ' + esc(hostInfo.ips.join(', ') || '없음') + '</p>' : ''}</div>`,
-        btn('취소', 'close') + btn('변경', 'setAddress', 'check', 'primary'),
+        btn('취소', 'close') + btn('변경', 'setAddress', '', 'primary'),
       );
       break;
     case 'setAddress':

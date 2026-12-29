@@ -21,7 +21,7 @@ import (
 
 const maxFile = 2 << 30
 const maxState = 128 << 20
-const maxBackup int64 = 64 << 30
+const maxBackup int64 = 1 << 40
 
 type Project struct {
 	ID    string `json:"id"`
@@ -68,10 +68,13 @@ type Prefs struct {
 	Repo   string `json:"repo"`
 	Local  string `json:"local"`
 	Notion string `json:"notion"`
+	// Off means the app never asks GitHub for a newer release by itself.
+	NoUpdateCheck bool `json:"noUpdateCheck"`
 }
 type Store struct {
 	sync.Mutex
 	root        string
+	stale       []string // unlinked originals Windows could not delete while they were being read
 	s           State
 	p           Prefs
 	token       string
@@ -383,7 +386,7 @@ func noteMD(d string, v Entry, s State, paths map[string]string) string {
 		fmt.Fprintf(&b, "- [%s] %s\n", x, t.Text)
 	}
 	if len(v.Lectures) > 0 {
-		b.WriteString("\n## 기초 공부\n\n")
+		b.WriteString("\n## 강의\n\n")
 		for _, l := range v.Lectures {
 			fmt.Fprintf(&b, "- [%s](<%s>) %s\n", l.Title, l.URL, l.Progress)
 		}

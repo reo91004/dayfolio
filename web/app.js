@@ -18,32 +18,39 @@ function icon(n, a, t, v = '', cls = '', size = 17) {
 function btn(t, a, n = '', cls = '', v = '') {
   return `<button class="btn ${cls}" ${attrs(a, v)}>${n ? ic(n, 16) : ''}${esc(t)}</button>`;
 }
-function empty(n, t, d = '') {
-  return `<div class="empty">${ic(n, 30)}<b>${esc(t)}</b>${esc(d)}</div>`;
+function empty(t, d = '') {
+  return `<div class="empty"><b>${esc(t)}</b>${esc(d)}</div>`;
 }
 function segment(k, options, value) {
-  return `<div class="segment">${options.map(([v, n, t]) => `<button ${attrs(k, v)} class="${value === v ? 'current' : ''}" aria-label="${t}">${n ? ic(n, 15) : ''}<span>${t}</span></button>`).join('')}</div>`;
+  return `<div class="segment">${options.map(([v, n, t]) => `<button ${attrs(k, v)} class="${value === v ? 'current' : ''}" aria-pressed="${value === v}" aria-label="${t}">${n ? ic(n, 15) : ''}<span>${t}</span></button>`).join('')}</div>`;
 }
 function toast(t, err = false) {
   if (!err) $$('.toast:not(.err)').forEach((t) => t.remove());
   let el = document.createElement('div');
   el.className = 'toast' + (err ? ' err' : '');
-  el.innerHTML = ic(err ? 'circle-alert' : 'check-check') + `<span>${esc(t)}</span>`;
+  el.innerHTML = (err ? ic('circle-alert') : '') + `<span>${esc(t)}</span>`;
   el.onclick = () => el.remove();
   $('#toasts').append(el);
   setTimeout(() => el.remove(), err ? 10000 : 3300);
 }
+let opener = null;
 function closeModal() {
   if ($('#overlay [data-a=applySlack]')) currentSlack = null;
   $('#overlay').replaceChildren();
   document.body.classList.remove('modalOn');
+  $('#shell').inert = false;
+  if (opener?.isConnected) opener.focus({ preventScroll: true });
+  opener = null;
 }
 function modal(t, body, foot = '', sz = '') {
+  const from = opener || document.activeElement;
   closeModal();
+  opener = from;
   document.body.classList.add('modalOn');
+  $('#shell').inert = true;
   $('#overlay').innerHTML =
-    `<div class="veil"><section role="dialog" aria-modal="true" class="modal ${sz}" aria-label="${esc(t)}"><div class="row modalHead"><h2>${esc(t)}</h2>${icon('x', 'close', '닫기')}</div><div class="modalBody">${body}</div>${foot ? `<div class="modalFoot">${foot}</div>` : ''}</section></div>`;
-  $('#overlay [autofocus]')?.focus();
+    `<div class="veil"><section role="dialog" tabindex="-1" aria-modal="true" class="modal ${sz}" aria-label="${esc(t)}"><div class="row modalHead"><h2>${esc(t)}</h2>${icon('x', 'close', '닫기')}</div><div class="modalBody">${body}</div>${foot ? `<div class="modalFoot">${foot}</div>` : ''}</section></div>`;
+  ($('#overlay [autofocus]') || $('#overlay .modal')).focus();
 }
 function confirmBox(title, detail, action, label = '삭제', v = '', warn = true) {
   modal(
@@ -85,7 +92,7 @@ const tabs = {
   stats: ['chart-no-axes-column', '연구 통계'],
   reports: ['notebook-text', '보고서'],
   spaces: ['users', '공동 공간'],
-  connect: ['blocks', '연동 관리'],
+  connect: ['blocks', '외부 연동'],
   backup: ['hard-drive', '백업 및 복원'],
 };
 let app,
@@ -121,7 +128,7 @@ const tab = uid();
 const project = (k) => state.projects.find((p) => p.id === k);
 const tag = (p) =>
   p
-    ? `<span class="tag" style="--tone:color-mix(in srgb,${p.color} 80%,#142724);--bg:${p.color}16"><i class="dot" style="--color:${p.color}"></i><span class="truncate">${esc(p.name)}</span></span>`
+    ? `<span class="tag" style="--tone:color-mix(in srgb,${p.color} 55%,#142724);--bg:${p.color}16"><i class="dot" style="--color:${p.color}"></i><span class="truncate">${esc(p.name)}</span></span>`
     : '';
 const dot = (p) =>
   p ? `<span class="dot" title="${esc(p.name)}" style="--color:${p.color}"></span>` : '';
@@ -281,7 +288,7 @@ function goDate(d) {
   resetDraft();
   closeModal();
   render();
-  if (innerWidth < 960) $('#book').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (innerWidth < 960) $('#book').scrollIntoView();
   else window.scrollTo(0, 0);
 }
 function goView(v) {
@@ -298,7 +305,7 @@ function goView(v) {
 }
 function drawSide() {
   const nav = (v) =>
-    `<button class="nav ${view === v ? 'sel' : ''}" ${attrs('view', v)}>${ic(tabs[v][0], 19)}${tabs[v][1]}</button>`;
+    `<button class="nav ${view === v ? 'sel' : ''}" ${view === v ? 'aria-current="page"' : ''} ${attrs('view', v)}>${ic(tabs[v][0], 19)}${tabs[v][1]}</button>`;
   $('#side').innerHTML =
     `<button data-a="today" class="brand"><img src="logo.svg" alt="">Dayfolio</button>
  <nav>${['home', 'archive', 'stats', 'reports', 'spaces'].map(nav).join('')}</nav>
@@ -309,12 +316,12 @@ function drawSide() {
  <div>${state.projects.map((p) => `<div class="prjRow"><button class="nav projnav ${filter === p.id ? 'sel' : ''}" ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${Object.values(state.entries).filter((v) => v.projects?.includes(p.id)).length}</span></button>${icon('ellipsis', 'projectedit', '프로젝트 편집', p.id, 'small')}</div>`).join('')}</div>`
  }
  <div class="sideBottom">${nav('connect')}${nav('backup')}
- <button class="profile flex" data-a="showroot"><span class="avatar">${ic('user-round', 17)}</span><span><b class="sm">개인 보관함</b><span class="xs muted">${app.localOnly ? '외부 연동 잠김' : '내 컴퓨터에 저장'}</span></span>${ic('folder-open', 16)}</button></div>`;
+ <button class="profile flex" data-a="showroot">${ic('folder-open', 19)}<span><span class="sm">저장 폴더 열기</span><span class="xs muted">${app.localOnly ? '외부 연동 잠김' : '이 컴퓨터에 저장'}</span></span></button></div>`;
 }
 function header() {
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 열기 및 닫기', '', 'mobile')}
- <div class="barTitle">${tabs[view][1]}${filter && view !== 'spaces' ? `<button class="filterPill" data-a="filter" data-v="">${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span>${ic('x', 13)}</button>` : ''}</div>
- <button class="searchbar push" data-a="search">${ic('search', 16)}<span>일지 및 자료 검색</span><kbd class="push">${app.os === 'darwin' ? '⌘' : 'Ctrl'} K</kbd></button>
+ <h1 class="barTitle">${tabs[view][1]}${filter && view !== 'spaces' ? `<button class="filterPill" data-a="filter" data-v="">${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span>${ic('x', 13)}</button>` : ''}</h1>
+ <button class="searchbar push" data-a="search">${ic('search', 16)}<span>일지와 자료 검색</span><kbd class="push">${app.os === 'darwin' ? '⌘' : 'Ctrl'} K</kbd></button>
  <div id="inboxBtn">${inboxIcon()}</div>
  ${btn('가져오기', 'import', 'arrow-down-to-line', 'primary')}`;
 }
@@ -322,7 +329,7 @@ const inboxIcon = () =>
   icon(
     'inbox',
     'inbox',
-    '받은 제안 ' + items.length + '개',
+    '받은 초안 ' + items.length + '개',
     '',
     'big ' + (items.length ? 'hasItems' : ''),
     20,
@@ -347,7 +354,7 @@ function render() {
     })[view]();
 }
 function calendarTools(shown, display, shared = false) {
-  return `<div class="flex monthbar"><h1><button data-a="${shared ? 'roomJump' : 'jump'}">${monthLabel(shown)}</button></h1><div class="pager">${icon('chevron-left', shared ? 'roomMonth' : 'month', '이전 달', '-1')}${icon('chevron-right', shared ? 'roomMonth' : 'month', '다음 달', '1')}</div><button data-a="${shared ? 'roomToday' : 'today'}" class="todayBtn">오늘</button>
+  return `<div class="flex monthbar"><h2><button data-a="${shared ? 'roomJump' : 'jump'}">${monthLabel(shown)}</button></h2><div class="pager">${icon('chevron-left', shared ? 'roomMonth' : 'month', '이전 달', '-1')}${icon('chevron-right', shared ? 'roomMonth' : 'month', '다음 달', '1')}</div><button data-a="${shared ? 'roomToday' : 'today'}" class="todayBtn">오늘</button>
  <div class="push">${segment(
    shared ? 'roomMode' : 'mode',
    [
@@ -361,7 +368,7 @@ function refreshCalendar() {
   if (view !== 'home' || !$('#board')) return;
   $('#board').innerHTML = `${calendarTools(month, mode)}
  ${mode === 'month' ? calendarGrid() : timeline(daysIn().reverse())}
- <section class="card activity"><div class="row"><div class="flex activityTitle">${ic('activity', 18)}연구 활동</div><button data-a="view" data-v="stats" class="link">통계 보기 ${ic('arrow-up-right', 14)}</button></div><div id="miniGrass"></div></section>`;
+ <section class="card activity"><div class="row"><div class="flex activityTitle">연구 활동</div><button data-a="view" data-v="stats" class="link">통계 보기</button></div><div id="miniGrass"></div></section>`;
   miniGrass();
 }
 function calendarGrid(shown = month, chosen = selected, shared = null) {
@@ -377,7 +384,7 @@ function calendarGrid(shown = month, chosen = selected, shared = null) {
     let d = offset(start, j),
       v = shared ? shared.get(d) : active.has(d) ? entry(d) : null,
       count = v?.files?.length || 0;
-    grid += `<button class="cell ${j % 7 === 0 ? 'sun' : j % 7 === 6 ? 'sat' : ''} ${d.startsWith(shown) ? '' : 'other'} ${d === chosen ? 'chosen' : ''} ${d === dayNow() ? 'now' : ''}" ${attrs(shared ? 'roomDay' : 'day', d)} aria-pressed="${d === chosen}" aria-label="${d}" title="${esc(v ? summary(v).slice(0, 120) : d)}"><span class="num">${Number(d.slice(8))}</span>${
+    grid += `<button class="cell ${j % 7 === 0 ? 'sun' : j % 7 === 6 ? 'sat' : ''} ${d.startsWith(shown) ? '' : 'other'} ${d === chosen ? 'chosen' : ''} ${d === dayNow() ? 'now' : ''}" ${attrs(shared ? 'roomDay' : 'day', d)} aria-pressed="${d === chosen}" aria-label="${esc(short(d) + ' ' + weekday(d) + (v ? ', ' + summary(v).slice(0, 60) + (count ? ', 첨부 ' + count + '개' : '') : ''))}" title="${esc(v ? summary(v).slice(0, 120) : d)}"><span class="num">${Number(d.slice(8))}</span>${
       v
         ? `<span class="snip">${esc(summary(v).slice(0, 60))}</span><span class="flex marks">${
             shared
@@ -451,8 +458,8 @@ function drawTasks(focus = false) {
   $$('.taskinput').forEach(reflow);
   if (focus) $$('.taskinput').at(-1)?.focus();
 }
-function field(n, t) {
-  return `<div class="fieldTitle">${ic(n, 17)}${t}</div>`;
+function field(t) {
+  return `<div class="fieldTitle">${t}</div>`;
 }
 function dateBanner(d, tools) {
   return `<div class="banner">${art}<div class="bannerInfo"><div class="flex year">${d.slice(0, 4)}년 ${d === dayNow() ? '<span class="tag">오늘</span>' : ''}</div><h2>${short(d)}<span>${weekday(d)}</span></h2></div>${tools}</div>`;
@@ -460,14 +467,14 @@ function dateBanner(d, tools) {
 function drawBook() {
   $('#book').innerHTML = `${dateBanner(selected, icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19))}
  <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '추가' : '프로젝트 선택'}</button></div>
- <div class="field">${field('square-pen', '오늘 한 일')}<textarea class="write" id="work" aria-label="오늘 한 일" rows="1" placeholder="오늘 진행한 연구를 기록해 보세요.">${esc(draft.work)}</textarea></div>
- <div class="field">${field('lightbulb', '배운 점과 질문')}<textarea class="write" id="learn" aria-label="배운 점과 질문" rows="1" placeholder="새롭게 알게 된 내용이나 남은 질문을 적어 보세요.">${esc(draft.learn)}</textarea></div>
- <div class="field"><div class="row">${field('circle-check-big', '다음 할 일')}${icon('plus', 'taskadd', '할 일 추가', '', 'small', 17)}</div><div class="tasks" id="tasks"></div></div>
+ <div class="field">${field('오늘 한 일')}<textarea class="write" id="work" aria-label="오늘 한 일" rows="1" placeholder="진행한 일, 결과">${esc(draft.work)}</textarea></div>
+ <div class="field">${field('배운 점과 질문')}<textarea class="write" id="learn" aria-label="배운 점과 질문" rows="1" placeholder="새로 안 것, 남은 질문">${esc(draft.learn)}</textarea></div>
+ <div class="field"><div class="row">${field('다음 할 일')}${icon('plus', 'taskadd', '할 일 추가', '', 'small', 17)}</div><div class="tasks" id="tasks"></div></div>
  ${studyField()}
- <div class="field"><div class="row wrap">${field('paperclip', '첨부 자료' + (draft.files.length ? ' · ' + draft.files.length : ''))}<div class="flex gap12"><button data-a="reuseBox" class="link">${ic('link-2', 15)}보관함</button><button data-a="upload" class="link">${ic('plus', 14)}파일 추가</button></div></div>
+ <div class="field"><div class="row wrap">${field('첨부 자료' + (draft.files.length ? ' · ' + draft.files.length : ''))}<div class="flex gap12"><button data-a="reuseBox" class="link">이전 자료에서 고르기</button></div></div>
  <div>${draft.files.map((f) => fileLine(selected, f, true)).join('')}</div>
- <div class="flex zoneRow"><button data-a="upload" class="dropzone">${ic('cloud-upload', 20)}<span>드래그 또는 <b>파일 추가</b></span></button><button data-a="deck" class="dropzone deck" title="${esc(deckStatus(selected))}">${ic('presentation', 18)}발표 PPT</button></div>${slackHint()}</div></div>
- <div class="row editorFooter"><span id="saved"></span><button class="link push" data-a="shareDay">${ic('users', 15)}공유</button><button class="link" data-a="dayreport">${ic('printer', 15)}PDF 출력</button></div>`;
+ <div class="flex zoneRow"><button data-a="upload" class="dropzone"><span>파일을 끌어다 놓거나 <b>눌러서 추가</b></span></button><button data-a="deck" class="dropzone deck" title="${esc(deckStatus(selected))}">발표 PPT</button></div>${slackHint()}</div></div>
+ <div class="row editorFooter"><span id="saved"></span><button class="link push" data-a="shareDay">${ic('users', 15)}공유</button><button class="link" data-a="dayreport">${ic('notebook-text', 15)}보고서로 보기</button></div>`;
   drawTasks();
   $$('.write').forEach(reflow);
   showStatus();
@@ -495,7 +502,7 @@ function fileLine(d, f, edit) {
  ${edit && isDeck(f.name) ? icon('send', 'postDeck', 'Slack에 전송', f.id, 'small', 15) : ''}<a class="icon small" title="원본 다운로드" href="${fileURL(d, f)}" download>${ic('download', 15)}</a>${edit ? icon('x', 'rmfile', '첨부 해제', f.id, 'small', 15) : ''}</div>`;
 }
 function timeline(ds) {
-  return `<div class="card timeline">${ds.length ? ds.map((d) => entryLine(d)).join('') : empty('notebook-pen', '이달의 기록이 없습니다', '달력에서 날짜를 골라 첫 기록을 남겨보세요.')}</div>`;
+  return `<div class="card timeline">${ds.length ? ds.map((d) => entryLine(d)).join('') : empty('이달의 기록이 없습니다', '달력에서 날짜를 고르고 기록하세요.')}</div>`;
 }
 function entryLine(d) {
   let v = normalize(entry(d));
@@ -530,7 +537,7 @@ function editProject(id = '', select = false) {
   const p = project(id);
   modal(
     p ? '프로젝트 편집' : '새 프로젝트',
-    `<div class="col"><label>프로젝트 이름<input class="txt" id="pname" autofocus maxlength="44" value="${esc(p?.name)}" placeholder="예) 논문 스터디"></label><div>표시 색상<div class="flex wrap palette">${colors.map((c) => `<label style="--color:${c}"><input type="radio" value="${c}" name="color" ${(p?.color || colors[state.projects.length % colors.length]) === c ? 'checked' : ''}><span>${ic('check', 16)}</span></label>`).join('')}</div></div></div>`,
+    `<div class="col"><label>프로젝트 이름<input class="txt" id="pname" autofocus maxlength="44" value="${esc(p?.name)}" placeholder="예) 논문 스터디"></label><div>표시 색상<div class="flex wrap palette">${colors.map((c) => `<label style="--color:${c}"><input type="radio" value="${c}" name="color" aria-label="색상 ${colors.indexOf(c) + 1}" ${(p?.color || colors[state.projects.length % colors.length]) === c ? 'checked' : ''}><span>${ic('check', 16)}</span></label>`).join('')}</div></div></div>`,
     (p
       ? `<button class="link danger" style="margin-right:auto" ${attrs('projectdelete', id)}>프로젝트 삭제</button>`
       : '') +
@@ -567,7 +574,7 @@ async function projectSave(v, del, pick) {
 function openSearch() {
   modal(
     '검색',
-    `<div class="searchBox flex">${ic('search')}<input id="search" placeholder="내용, 강의 링크, 프로젝트, 할 일 또는 파일명" autofocus></div><div id="found" class="stack"></div>`,
+    `<div class="searchBox flex">${ic('search')}<input id="search" aria-label="일지 검색" placeholder="내용, 할 일, 강의, 파일 이름" autofocus></div><div id="found" class="stack"></div>`,
   );
   searchResults('');
 }
@@ -593,7 +600,7 @@ function searchResults(q) {
     });
   $('#found').innerHTML =
     `<p class="hint" style="padding:14px 5px">${q ? '검색 결과 ' + matches.length + '건' : '최근 기록'}</p>` +
-    (matches.slice(0, 100).map(entryLine).join('') || empty('search', '일지가 없습니다'));
+    (matches.slice(0, 100).map(entryLine).join('') || empty('찾는 일지가 없습니다'));
 }
 function dayMenu() {
   const menu = (n, t, a, red = '') =>
@@ -901,9 +908,10 @@ document.addEventListener('click', (e) => {
     joinHub: '서버에 연결합니다.',
     enableRelay: '설정한 외부 주소로 연결을 확인합니다.',
     refreshSpace: '공동 공간을 불러옵니다.',
+    applyUpdate: '새 버전을 내려받아 설치하고 있습니다.',
     savelocal: 'ZIP을 만들고 있습니다.',
     saveserver: '백업을 저장하고 서버로 전송합니다.',
-    pull: '서버에서 제안을 확인하고 있습니다.',
+    pull: '서버에서 초안을 확인하고 있습니다.',
     fetchgit: 'Git 기록을 찾고 있습니다.',
     attachremote: '서버 파일을 가져옵니다.',
     fetchremote: '서버 파일을 읽고 있습니다.',
@@ -958,6 +966,8 @@ document.addEventListener('change', (e) => {
       mark();
     }
   }
+  if (t.id === 'updateCheck')
+    savePrefs({ noUpdateCheck: !t.checked }).catch((e) => toast(e.message, true));
   if (t.id === 'decks') {
     uploads([...t.files], true);
     t.value = '';
@@ -998,7 +1008,8 @@ document.addEventListener('change', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => {
-  if (e.isComposing || locked) return;
+  // Safari reports the Enter that ends Hangul composition only through keyCode 229.
+  if (e.isComposing || e.keyCode === 229 || locked) return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
     if (view === 'spaces') {
@@ -1018,6 +1029,8 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape') {
+    // A post being written is closed only with its own button, as with a click outside.
+    if ($('#postText')) return;
     if ($('#overlay .modal')) closeModal();
     else document.body.classList.remove('sideOpen');
   }
@@ -1068,10 +1081,16 @@ async function poll() {
     items = v.items;
     $('#inboxBtn').innerHTML = inboxIcon();
     if (v.rev !== state.rev && !locked && saved === version && !$('#overlay .modal')) {
-      const typing = document.activeElement?.matches('input,textarea,select');
-      if (!typing && view !== 'reports' && view !== 'connect' && view !== 'backup') {
+      const busy = () =>
+        locked ||
+        saved !== version ||
+        $('#overlay .modal') ||
+        document.activeElement?.matches('input,textarea,select') ||
+        ['reports', 'connect', 'backup'].includes(view);
+      if (!busy()) {
         const newer = await api('status');
-        if (!locked && saved === version && !document.activeElement?.matches('input,textarea,select')) {
+        // The reply can arrive after the user moved on to a form.
+        if (!busy()) {
           state = newer.state;
           items = newer.items;
           prefs = newer.settings;
@@ -1102,6 +1121,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     await reloadData();
     render();
     setInterval(poll, 15000);
+    const lookForUpdate = () => app.demo || prefs.noUpdateCheck || checkUpdate(true).catch(() => {});
+    lookForUpdate();
+    setInterval(lookForUpdate, 86400000);
     window.addEventListener('resize', () => {
       if (view === 'spaces' && team && spaceTab === 'log' && roomNow()) roomGrass();
       if (view === 'home') {
@@ -1110,7 +1132,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       }
     });
   } catch (e) {
-    $('#main').innerHTML = empty('circle-alert', '연구 일지를 열 수 없습니다.', e.message);
+    $('#main').innerHTML = empty('연구 일지를 열 수 없습니다.', e.message);
     console.error(e);
   }
 });

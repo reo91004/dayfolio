@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-//go:embed web
+//go:embed web licenses
 var assets embed.FS
 
 type App struct {
@@ -33,6 +33,8 @@ type App struct {
 	clients      sync.Mutex
 	sessions     map[string]time.Time
 	last         time.Time
+	updating     sync.Mutex
+	restart      chan struct{}
 }
 
 func (a *App) track(key string, remove bool) {
@@ -100,7 +102,11 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data, e := assets.ReadFile("web/" + key)
+	dir := "web/"
+	if key == "Pretendard.txt" || key == "Lucide.txt" {
+		dir = "licenses/"
+	}
+	data, e := assets.ReadFile(dir + key)
 	if e != nil {
 		http.NotFound(w, r)
 		return
@@ -155,7 +161,7 @@ type Request struct {
 	Remote, Write, Forget                                              bool
 	Entry                                                              Entry
 	Projects                                                           []Project
-	Prefs                                                              Prefs
+	Prefs                                                              json.RawMessage
 }
 
 func (a *App) execute(key string, r *http.Request) (Obj, error) {
@@ -178,6 +184,8 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		}
 	}
 	switch key {
+	case "update":
+		return a.update(r.Context(), v)
 	case "host":
 		return a.hostConfig(v)
 	case "space":
@@ -228,9 +236,15 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return Obj{"items": inbox(a.root, a.s.Accepted), "rev": a.s.Rev}, nil
 	case "status":
 		exe, _ := os.Executable()
-		return Obj{"state": a.s, "localOnly": personalLocked(a.root), "slack": a.slackInfo(), "settings": a.p, "root": a.root, "exe": exe, "os": runtime.GOOS, "hasToken": a.token != "", "items": inbox(a.root, a.s.Accepted)}, nil
+		return Obj{"version": version, "state": a.s, "localOnly": personalLocked(a.root), "slack": a.slackInfo(), "settings": a.p, "root": a.root, "exe": exe, "os": runtime.GOOS, "hasToken": a.token != "", "items": inbox(a.root, a.s.Accepted)}, nil
 	case "prefs":
-		p := v.Prefs
+		// Only the changed fields arrive, so another window's settings survive.
+		p := a.p
+		if len(v.Prefs) > 0 {
+			if e := json.Unmarshal(v.Prefs, &p); e != nil {
+				return nil, errors.New("설정 내용을 확인해 주세요")
+			}
+		}
 		p.Last = a.p.Last
 		if v.Forget {
 			a.token = ""
@@ -302,7 +316,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	case "remote-file":
 		e = a.attach(v.Date, v.Where, filepath.Base(v.Path), bytes.NewReader(remote), 128<<20)
 	case "restore":
-		result["rollback"], e = a.restore(r.Body)
+		result["rollback"], result["damaged"], e = a.restore(r.Body)
 	default:
 		return nil, errors.New("잘못된 요청입니다")
 	}
@@ -337,6 +351,12 @@ func opener(target string, window bool) error {
 					browsers = append(browsers, filepath.Join(base, "Microsoft", "Edge", "Application", "msedge.exe"), filepath.Join(base, "Google", "Chrome", "Application", "chrome.exe"))
 				}
 			}
+		default:
+			for _, name := range []string{"google-chrome", "microsoft-edge", "chromium", "chromium-browser", "brave-browser"} {
+				if bin, e := exec.LookPath(name); e == nil {
+					browsers = append(browsers, bin)
+				}
+			}
 		}
 		for _, bin := range browsers {
 			if _, e := os.Stat(bin); e == nil {
@@ -361,12 +381,24 @@ func opener(target string, window bool) error {
 
 var localURL = regexp.MustCompile(`^http://127\.0\.0\.1:[0-9]+/[a-f0-9]{32}/$`)
 
+// An updated program takes over the address of the one it replaced, so the open window only reloads.
+const resumeEnv = "DAYFOLIO_RESUME"
+
 func run(root string, noOpen bool) error {
 	headless := len(os.Args) > 1 && os.Args[1] == "hub"
+	resume := os.Getenv(resumeEnv)
+	os.Unsetenv(resumeEnv)
+	if !localURL.MatchString(resume) {
+		resume = ""
+	}
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return err
 	}
 	lock, err := acquire(filepath.Join(root, ".lock"))
+	for i := 0; err != nil && resume != "" && i < 50; i++ {
+		time.Sleep(200 * time.Millisecond)
+		lock, err = acquire(filepath.Join(root, ".lock"))
+	}
 	if err != nil {
 		if headless {
 			return errors.New("이미 실행 중입니다. 연결 코드만 받으려면 Dayfolio pair를 실행하세요")
@@ -390,13 +422,14 @@ func run(root string, noOpen bool) error {
 		return fmt.Errorf("실행 중인 창을 확인하세요. %w", err)
 	}
 	defer lock.Close()
+	cleanUpdates()
 	db, e := openStore(root)
 	if e != nil {
 		return e
 	}
 	if headless {
-		if len(os.Args) < 4 || len(os.Args) > 5 || (len(os.Args) == 5 && os.Args[4] != "--pair") {
-			return errors.New("Dayfolio hub NETBIRD_IP NICK [--pair]")
+		if len(os.Args) < 4 || slices.ContainsFunc(os.Args[4:], func(s string) bool { return s != "--pair" && s != "--auto-update" }) {
+			return errors.New("Dayfolio hub NETBIRD_IP NICK [--pair] [--auto-update]")
 		}
 		ip := os.Args[2]
 		if old := db.sharing.Client.IP; old != "" && old != ip {
@@ -405,32 +438,40 @@ func run(root string, noOpen bool) error {
 		if _, err = db.hostConfig(Request{Op: "start", Host: ip, Nick: os.Args[3]}); err != nil {
 			return err
 		}
-		fmt.Println("Dayfolio ·", ip, "TCP", hubPort, "· 종료하려면 Ctrl+C")
-		if len(os.Args) == 5 {
-			if err = printPair(root); err != nil {
-				return err
-			}
-		}
 	}
 	db.maintain()
-	listener, e := net.Listen("tcp4", "127.0.0.1:0")
+	address, prefix := "127.0.0.1:0", "/"+id()+"/"
+	if resume != "" {
+		address, prefix, _ = strings.Cut(strings.TrimPrefix(resume, "http://"), "/")
+		prefix = "/" + prefix
+	}
+	listener, e := net.Listen("tcp4", address)
 	if e != nil {
 		return e
 	}
 	defer listener.Close()
-	app := &App{Store: db, host: listener.Addr().String(), prefix: "/" + id() + "/", sessions: map[string]time.Time{}, last: time.Now()}
+	app := &App{Store: db, host: listener.Addr().String(), prefix: prefix, sessions: map[string]time.Time{}, last: time.Now(), restart: make(chan struct{}, 1)}
 	u := "http://" + app.host + app.prefix
 	if e = atom(db.path(".active"), []byte(u)); e != nil {
 		return e
 	}
 	defer os.Remove(db.path(".active"))
+	if headless {
+		// Printed only now: relay and pair commands need .active to exist.
+		fmt.Println("Dayfolio ·", os.Args[2], "TCP", hubPort, "· 종료하려면 Ctrl+C")
+		if slices.Contains(os.Args, "--pair") {
+			if err = printPair(root); err != nil {
+				return err
+			}
+		}
+	}
 	drained := make(chan struct{})
 	srv := &http.Server{Handler: app, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	if noOpen {
 		if !headless {
 			fmt.Println(u)
 		}
-	} else {
+	} else if resume == "" {
 		if e = opener(u, true); e != nil {
 			return e
 		}
@@ -448,23 +489,70 @@ func run(root string, noOpen bool) error {
 				}
 			}
 		}()
-		go func() {
-			for range time.NewTicker(10 * time.Second).C {
-				if !db.maintain() && app.expired() {
-					srv.Shutdown(context.Background())
-					close(drained)
-					return
+	}
+	var result error
+	go func() {
+		defer close(drained)
+		tick := time.NewTicker(10 * time.Second)
+		nextUpdate := time.Now().Add(time.Hour)
+		autoUpdate := headless && slices.Contains(os.Args, "--auto-update")
+		for {
+			select {
+			case <-app.restart:
+				result = errRestart
+			case <-tick.C:
+				hosting := db.maintain()
+				if autoUpdate && time.Now().After(nextUpdate) {
+					nextUpdate = time.Now().Add(24 * time.Hour)
+					v, done, e := updateNow(context.Background())
+					if e != nil {
+						log.Print(e)
+					}
+					if e == nil && done {
+						log.Print("Dayfolio " + v + " 설치 완료 · 서버를 다시 시작합니다")
+						result = errRestart
+						break
+					}
+				}
+				if hosting || noOpen || !app.expired() {
+					continue
 				}
 			}
-		}()
-	}
+			break
+		}
+		db.closeHub()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		srv.Shutdown(ctx)
+	}()
 	if e = srv.Serve(listener); e != http.ErrServerClosed {
 		return e
 	}
 	<-drained
-	return nil
+	if result == errRestart {
+		os.Setenv(resumeEnv, u)
+	}
+	return result
 }
 func main() {
+	// Read before an update moves the running file: Linux would then report the old copy.
+	exe, exeErr := os.Executable()
+	if len(os.Args) == 2 && (os.Args[1] == "version" || os.Args[1] == "update" || os.Args[1] == "desktop") {
+		var e error
+		switch os.Args[1] {
+		case "version":
+			fmt.Println(version)
+		case "update":
+			e = updateCLI()
+		case "desktop":
+			e = desktopEntry()
+		}
+		if e != nil {
+			log.Print(e)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && (os.Args[1] == "hub" || os.Args[1] == "pair" || os.Args[1] == "relay") {
 		root, e := dataDir()
 		if e == nil {
@@ -475,6 +563,9 @@ func main() {
 			} else {
 				e = run(root, true)
 			}
+		}
+		if e == errRestart {
+			e = errors.Join(exeErr, relaunch(exe, os.Args[1:]))
 		}
 		if e != nil {
 			log.Print(e)
@@ -495,6 +586,9 @@ func main() {
 			}
 		}
 		e = run(root, slices.Contains(os.Args, "--no-open"))
+		if e == errRestart {
+			e = errors.Join(exeErr, relaunch(exe, os.Args[1:]))
+		}
 	}
 	if e != nil {
 		log.Print(e)

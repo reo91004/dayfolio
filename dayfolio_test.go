@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,7 +48,7 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer f.Close()
-	rollback, e := db.restore(f)
+	rollback, _, e := db.restore(f)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -70,7 +71,7 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer f2.Close()
-	if _, e = db.restore(f2); e != nil || db.s.Entries[sample].Learn != "복원 전" {
+	if _, _, e = db.restore(f2); e != nil || db.s.Entries[sample].Learn != "복원 전" {
 		t.Fatal("rollback failed")
 	}
 }
@@ -90,7 +91,7 @@ func TestInvalidInputs(t *testing.T) {
 	w, _ = z.Create(zipPath(sample, db.s.Entries[sample].Files[0]))
 	io.WriteString(w, "xxxx")
 	z.Close()
-	if _, e := db.restore(&buf); e == nil || db.s.Rev != rev {
+	if _, _, e := db.restore(&buf); e == nil || db.s.Rev != rev {
 		t.Fatal("corrupt file accepted")
 	}
 	if e := db.entry("2026-02-30", Entry{Work: "a"}, ""); e == nil {
@@ -191,5 +192,89 @@ func TestMCPAccess(t *testing.T) {
 	}
 	if e = db.entry(sample, Entry{Work: "review + Draft"}, list[0].ID); e != nil || len(inbox(db.root, nil)) != 0 {
 		t.Fatal(e)
+	}
+}
+
+func TestRestoreWithLostOriginal(t *testing.T) {
+	db, e := openStore(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = db.attach("2026-01-02", "note", "a.txt", strings.NewReader("body"), maxFile); e != nil {
+		t.Fatal(e)
+	}
+	if e = db.attach("2026-01-03", "note", "b.txt", strings.NewReader("second"), maxFile); e != nil {
+		t.Fatal(e)
+	}
+	good, e := db.backup(t.TempDir(), "good")
+	if e != nil {
+		t.Fatal(e)
+	}
+	f := db.s.Entries["2026-01-02"].Files[0]
+	if e = os.Remove(db.file("", f)); e != nil {
+		t.Fatal(e)
+	}
+	altered := db.s.Entries["2026-01-03"].Files[0]
+	if e = os.WriteFile(db.file("", altered), []byte("broken"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = db.backup(t.TempDir(), "bad"); e == nil {
+		t.Fatal("an ordinary backup hid the lost file")
+	}
+	src, e := os.Open(good)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer src.Close()
+	safety, damaged, e := db.restore(src)
+	if e != nil || len(damaged) != 2 {
+		t.Fatal(damaged, e)
+	}
+	if e = verifyObject(db.file("", f), db.s.Entries["2026-01-02"].Files[0]); e != nil {
+		t.Fatal(e)
+	}
+	// The safety backup made from the damaged journal can itself be restored.
+	z, e := zip.OpenReader(safety)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer z.Close()
+	if !slices.ContainsFunc(z.File, func(f *zip.File) bool { return strings.HasSuffix(f.Name, "-b.txt") }) {
+		t.Fatal("the altered file was not kept")
+	}
+	undo, e := os.Open(safety)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer undo.Close()
+	if _, _, e = db.restore(undo); e != nil || len(db.s.Entries) != 2 || len(db.s.Entries["2026-01-02"].Files) != 0 {
+		t.Fatal(e)
+	}
+}
+func TestSettingsMergeAcrossWindows(t *testing.T) {
+	db, e := openStore(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	a := &App{Store: db}
+	for _, body := range []string{`{"prefs":{"backup":"/new"}}`, `{"prefs":{"server":"lab"}}`} {
+		if _, e = a.execute("prefs", httptest.NewRequest("POST", "/", strings.NewReader(body))); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if db.p.Backup != "/new" || db.p.Server != "lab" {
+		t.Fatal(db.p)
+	}
+}
+func TestEditFileOnlyPost(t *testing.T) {
+	d := HubData{People: map[string]Member{"me": {ID: "me"}}, Rooms: map[string]Room{"r": {ID: "r", Owner: "me", People: []string{"me"}, Posts: []SharedPost{{ID: "p", Author: "me", Created: "c", Date: "2026-01-02", Files: []File{{ID: "f"}}}}}}}
+	if _, e := d.change("me", HubRequest{Op: "publish", Room: "r", Post: "p", Secret: "c", Date: "2026-01-03"}); e != nil {
+		t.Fatal(e)
+	}
+	if p := d.Rooms["r"].Posts[0]; p.Date != "2026-01-03" || len(p.Files) != 1 {
+		t.Fatal(p)
+	}
+	if _, e := d.change("me", HubRequest{Op: "publish", Room: "r", Date: "2026-01-03"}); e == nil {
+		t.Fatal("empty post accepted")
 	}
 }

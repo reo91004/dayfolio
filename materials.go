@@ -53,20 +53,30 @@ func (db *Store) sweep(old State) {
 			keep[f.SHA] = true
 		}
 	}
-	for d, v := range old.Entries {
+	gone := db.stale
+	for _, v := range old.Entries {
 		for _, f := range v.Files {
-			if !keep[f.SHA] {
-				_ = os.Remove(db.file(d, f))
-			}
+			gone = append(gone, f.SHA)
+		}
+	}
+	db.stale = nil
+	for _, sha := range gone {
+		if keep[sha] {
+			continue
+		}
+		if e := os.Remove(db.path("objects", sha)); e != nil && !os.IsNotExist(e) {
+			db.stale = append(db.stale, sha)
 		}
 	}
 }
 
-// An existing original is reused only after checking it. All writers hold the store lock.
+// place moves a verified copy into the store and reports whether the original is new.
+// An intact original is reused; a damaged one is replaced. All writers hold the store lock.
 func (db *Store) place(temp string, f File) (bool, error) {
 	dst := db.file("", f)
-	if e := verifyObject(dst, f); !os.IsNotExist(e) {
-		return false, e
+	old := verifyObject(dst, f)
+	if old == nil {
+		return false, nil
 	}
 	if e := os.MkdirAll(filepath.Dir(dst), 0700); e != nil {
 		return false, e
@@ -74,7 +84,7 @@ func (db *Store) place(temp string, f File) (bool, error) {
 	if e := os.Rename(temp, dst); e != nil {
 		return false, e
 	}
-	return true, nil
+	return os.IsNotExist(old), nil
 }
 func (db *Store) upgrade() error {
 	// A v1 journal remains usable until the v2 index is committed. Old objects are unlinked last.

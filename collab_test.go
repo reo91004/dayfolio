@@ -172,7 +172,7 @@ func TestV1UpgradeAndBackup(t *testing.T) {
 	count(2)
 	check(t, db.entry(sample, Entry{}, ""))
 	count(1)
-	_, e = db.restore(bytes.NewReader(old.Bytes()))
+	_, _, e = db.restore(bytes.NewReader(old.Bytes()))
 	check(t, e)
 	count(1)
 	check(t, db.reuse(Request{Where: sample, Date: "2026-12-31", ID: db.s.Entries[sample].Files[0].ID}))
@@ -182,7 +182,7 @@ func TestV1UpgradeAndBackup(t *testing.T) {
 		t.Fatal("bad link")
 	}
 	var b bytes.Buffer
-	check(t, db.writeArchive(&b))
+	check(t, db.writeArchive(&b, nil))
 	zr, e := zip.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()))
 	check(t, e)
 	docs := 0
@@ -194,7 +194,7 @@ func TestV1UpgradeAndBackup(t *testing.T) {
 	if docs != 1 {
 		t.Fatal(docs)
 	}
-	_, e = db.restore(bytes.NewReader(b.Bytes()))
+	_, _, e = db.restore(bytes.NewReader(b.Bytes()))
 	check(t, e)
 	count(1)
 	for d := range db.s.Entries {

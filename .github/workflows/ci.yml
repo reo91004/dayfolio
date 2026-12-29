@@ -1,0 +1,62 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The browser tests use the Chrome that comes with each runner.
+          - os: ubuntu-latest
+            chrome: /usr/bin/google-chrome
+          - os: windows-latest
+            chrome: C:\Program Files\Google\Chrome\Application\chrome.exe
+          - os: macos-latest
+            chrome: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: 1
+      CHROMIUM: ${{ matrix.chrome }}
+      DAYFOLIO_BIN: ${{ github.workspace }}/Dayfolio${{ matrix.os == 'windows-latest' && '.exe' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go build -trimpath -o "$DAYFOLIO_BIN" .
+      - run: python tests/update.py
+      - run: python tests/headless.py
+      - name: Install script keeps the working copy when the download is broken
+        if: runner.os == 'Linux'
+        run: |
+          mkdir release && cp Dayfolio release/Dayfolio-linux-amd64
+          DAYFOLIO_RELEASE="file://$PWD/release" sh install.sh
+          echo '<html>proxy error</html>' > release/Dayfolio-linux-amd64
+          ! DAYFOLIO_RELEASE="file://$PWD/release" sh install.sh
+          ~/.local/bin/dayfolio version
+          test ! -e ~/.local/bin/.dayfolio.new
+      - run: pip install playwright
+      - run: python tests/workflow.py
+        env:
+          CHECK_GIT: 1
+      - run: python tests/teams.py

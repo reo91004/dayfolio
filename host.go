@@ -168,6 +168,20 @@ func (db *Store) startHub() error {
 	}()
 	return db.startRelay()
 }
+
+// closeHub lets transfers in progress finish for a short time before the program exits.
+func (db *Store) closeHub() {
+	db.shareMu.Lock()
+	servers := []*http.Server{db.hubServer, db.relayServer}
+	db.shareMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for _, s := range servers {
+		if s != nil {
+			_ = s.Shutdown(ctx)
+		}
+	}
+}
 func (db *Store) maintain() bool {
 	db.shareMu.Lock()
 	defer db.shareMu.Unlock()

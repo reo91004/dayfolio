@@ -10,27 +10,55 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
 func zipPath(d string, f File) string { return "days/" + d + "/" + f.ID + "/" + f.Name }
-func (db *Store) writeArchive(w io.Writer) error {
+
+// writeArchive fails on a missing or altered original unless damaged collects their names.
+// Then the archive stays restorable: damaged files leave the journal and are kept beside it.
+func (db *Store) writeArchive(w io.Writer, damaged *[]string) error {
+	s := db.s
+	broken := map[string]File{}
+	if damaged != nil {
+		s.Entries = map[string]Entry{}
+		checked := map[string]bool{}
+		for d, n := range db.s.Entries {
+			files := []File{}
+			for _, f := range n.Files {
+				if !checked[f.SHA] {
+					checked[f.SHA] = true
+					if verifyObject(db.file(d, f), f) != nil {
+						broken[f.SHA] = f
+					}
+				}
+				if _, bad := broken[f.SHA]; bad {
+					*damaged = append(*damaged, d+"  "+f.Name)
+				} else {
+					files = append(files, f)
+				}
+			}
+			n.Files = files
+			s.Entries[d] = n
+		}
+	}
 	z := zip.NewWriter(w)
 	j, e := z.Create("journal.json")
 	if e != nil {
 		return e
 	}
-	if e = json.NewEncoder(j).Encode(db.s); e != nil {
+	if e = json.NewEncoder(j).Encode(s); e != nil {
 		return e
 	}
-	paths := zipNames(db.s)
+	paths := zipNames(s)
 	written := map[string]bool{}
-	for d, n := range db.s.Entries {
+	for d, n := range s.Entries {
 		md, e := z.Create("days/" + d + "/journal.md")
 		if e != nil {
 			return e
 		}
-		if _, e = io.WriteString(md, noteMD(d, n, db.s, paths)); e != nil {
+		if _, e = io.WriteString(md, noteMD(d, n, s, paths)); e != nil {
 			return e
 		}
 		for _, a := range n.Files {
@@ -57,9 +85,36 @@ func (db *Store) writeArchive(w io.Writer) error {
 			}
 		}
 	}
+	for sha, a := range broken {
+		f, e := os.Open(db.path("objects", sha))
+		if os.IsNotExist(e) {
+			continue
+		}
+		if e != nil {
+			return e
+		}
+		dest, e := z.Create("손상된 파일/" + sha[:8] + "-" + a.Name)
+		if e == nil {
+			_, e = io.Copy(dest, f)
+		}
+		f.Close()
+		if e != nil {
+			return e
+		}
+	}
+	if len(broken) > 0 {
+		list, e := z.Create("누락된 파일.txt")
+		if e != nil {
+			return e
+		}
+		if _, e = io.WriteString(list, strings.Join(*damaged, "\n")+"\n"); e != nil {
+			return e
+		}
+	}
 	return z.Close()
 }
-func (db *Store) backup(dir, prefix string) (string, error) {
+func (db *Store) backup(dir, prefix string) (string, error) { return db.archive(dir, prefix, nil) }
+func (db *Store) archive(dir, prefix string, damaged *[]string) (string, error) {
 	dir = expandHome(dir)
 	if !filepath.IsAbs(dir) {
 		return "", errors.New("백업 폴더는 전체 경로를 지정하세요")
@@ -73,7 +128,7 @@ func (db *Store) backup(dir, prefix string) (string, error) {
 	}
 	defer os.Remove(f.Name())
 	name := filepath.Join(dir, prefix+"-"+time.Now().Format("20060102-150405")+"-"+id()[:6]+".zip")
-	e = db.writeArchive(f)
+	e = db.writeArchive(f, damaged)
 	if e == nil {
 		e = f.Sync()
 	}
@@ -89,44 +144,46 @@ func (db *Store) backup(dir, prefix string) (string, error) {
 	}
 	return name, nil
 }
-func (db *Store) restore(r io.Reader) (string, error) {
+
+// restore returns the safety backup it made and the files that backup could not keep intact.
+func (db *Store) restore(r io.Reader) (string, []string, error) {
 	t, e := os.MkdirTemp(db.root, ".restore-")
 	if e != nil {
-		return "", e
+		return "", nil, e
 	}
 	defer os.RemoveAll(t)
 	archive := filepath.Join(t, "restore.zip")
 	if _, _, e = writeBlob(archive, r, maxBackup); e != nil {
-		return "", e
+		return "", nil, e
 	}
 	z, e := zip.OpenReader(archive)
 	if e != nil {
-		return "", errors.New("올바른 Dayfolio 백업 ZIP을 선택하세요")
+		return "", nil, errors.New("올바른 Dayfolio 백업 ZIP을 선택하세요")
 	}
 	defer z.Close()
 	index := map[string]*zip.File{}
 	for _, f := range z.File {
 		if index[f.Name] != nil {
-			return "", errors.New("백업에 같은 이름의 항목이 있습니다")
+			return "", nil, errors.New("백업에 같은 이름의 항목이 있습니다")
 		}
 		index[f.Name] = f
 	}
 	jf := index["journal.json"]
 	if jf == nil || jf.UncompressedSize64 > maxState {
-		return "", errors.New("백업의 일지 정보가 올바르지 않습니다")
+		return "", nil, errors.New("백업의 일지 정보가 올바르지 않습니다")
 	}
 	rd, e := jf.Open()
 	if e != nil {
-		return "", e
+		return "", nil, e
 	}
 	b, e := io.ReadAll(io.LimitReader(rd, maxState+1))
 	rd.Close()
 	if e != nil || len(b) > maxState {
-		return "", errors.New("일지 정보가 손상되었습니다")
+		return "", nil, errors.New("일지 정보가 손상되었습니다")
 	}
 	var s State
 	if json.Unmarshal(b, &s) != nil || s.validate() != nil {
-		return "", errors.New("복원할 수 없는 일지 형식입니다")
+		return "", nil, errors.New("복원할 수 없는 일지 형식입니다")
 	}
 	// Never extract user-supplied paths. Only restore referenced blobs with fresh local IDs.
 	tmp := Store{root: t}
@@ -146,11 +203,11 @@ func (db *Store) restore(r io.Reader) (string, error) {
 			}
 			sum += f.Size
 			if sum > maxBackup || a == nil || a.UncompressedSize64 != uint64(f.Size) {
-				return "", fmt.Errorf("첨부파일을 확인할 수 없습니다. %s", f.Name)
+				return "", nil, fmt.Errorf("첨부파일을 확인할 수 없습니다. %s", f.Name)
 			}
 			src, e := a.Open()
 			if e != nil {
-				return "", e
+				return "", nil, e
 			}
 			dst := tmp.file(d, f)
 			if _, ok := unique[f.SHA]; ok {
@@ -163,13 +220,15 @@ func (db *Store) restore(r io.Reader) (string, error) {
 			unique[f.SHA] = f
 			src.Close()
 			if e != nil || size != f.Size || sha != f.SHA {
-				return "", fmt.Errorf("파일 무결성 확인 실패. %s", f.Name)
+				return "", nil, fmt.Errorf("파일 무결성 확인 실패. %s", f.Name)
 			}
 		}
 	}
-	old, e := db.backup(db.path("rollback"), "before-restore")
+	// A lost original must not block restoring the good backup that brings it back.
+	var damaged []string
+	old, e := db.archive(db.path("rollback"), "before-restore", &damaged)
 	if e != nil {
-		return "", e
+		return "", nil, e
 	}
 	s.Version = 2
 	added := []string{}
@@ -184,15 +243,15 @@ func (db *Store) restore(r io.Reader) (string, error) {
 	for _, f := range unique {
 		fresh, e := db.place(tmp.file("", f), f)
 		if e != nil {
-			return "", e
+			return "", nil, e
 		}
 		if fresh {
 			added = append(added, db.file("", f))
 		}
 	}
 	if e := db.commit(s); e != nil {
-		return "", e
+		return "", nil, e
 	}
 	committed = true
-	return old, nil
+	return old, damaged, nil
 }

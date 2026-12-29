@@ -17,5 +17,6 @@ func acquire(p string) (*os.File, error) {
 	}
 	return os.NewFile(uintptr(h), p), nil
 }
-func hideWindow(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
-func detach(c *exec.Cmd)     {}
+func relaunch(exe string, args []string) error { return start(exe, args...) }
+func hideWindow(c *exec.Cmd)                   { c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
+func detach(c *exec.Cmd)                       {}

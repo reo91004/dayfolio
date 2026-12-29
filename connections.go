@@ -47,7 +47,7 @@ var sshArgs = []string{"-oBatchMode=yes", "-oConnectTimeout=10", "-oStrictHostKe
 
 func sshCmd(ctx context.Context, host, script string) (*exec.Cmd, error) {
 	if !remoteHost.MatchString(host) {
-		return nil, errors.New("SSH 별칭 또는 user@host 형식으로 입력하세요")
+		return nil, errors.New("SSH 서버 이름 또는 user@host 형식으로 입력하세요")
 	}
 	cmd := exec.CommandContext(ctx, "ssh", append([]string{"-T"}, append(sshArgs, "--", host, script)...)...)
 	hideWindow(cmd)
@@ -84,7 +84,7 @@ func runCmd(c *exec.Cmd, max int64) ([]byte, error) {
 }
 func uploadBackup(host, folder, f string) error {
 	if !remoteHost.MatchString(host) || !remoteFolder.MatchString(folder) {
-		return errors.New("SSH 별칭과 서버의 기존 폴더 경로를 확인하세요. 영문, 숫자, / . _ - 사용 가능")
+		return errors.New("SSH 서버 이름과 서버의 기존 폴더 경로를 확인하세요. 영문, 숫자, / . _ - 사용 가능")
 	}
 	if ctrl.MatchString(f) || strings.ContainsAny(f, "\"*?[]") {
 		return errors.New("백업 폴더에 특수문자가 있습니다")
@@ -233,7 +233,7 @@ func serverDrafts(host, date string) ([]Suggestion, error) {
 		}
 		var s Suggestion
 		if len(line) > 131072 || json.Unmarshal(line, &s) != nil || len(s.ID) != 32 || !ident.MatchString(s.ID) || s.Date != date || strings.TrimSpace(s.Text) == "" {
-			return nil, errors.New("서버의 제안 파일에 잘못된 항목이 있습니다")
+			return nil, errors.New("서버의 초안 파일에 잘못된 항목이 있습니다")
 		}
 		s.ID = "remote-" + s.ID
 		s.Source = strings.TrimSpace(host + " · " + s.Source)
