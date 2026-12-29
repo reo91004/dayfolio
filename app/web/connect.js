@@ -343,7 +343,7 @@ function backupView() {
  ${app.demo ? '' : `<section class="card pad"><h2>업데이트</h2>
  <p>지금 버전은 ${esc(app.version)}입니다.</p>
  <label class="choice"><input type="checkbox" id="updateCheck" ${prefs.noUpdateCheck ? '' : 'checked'}>새 버전이 나오면 알리기</label>
- <div>${btn('지금 확인', 'checkUpdate')}</div><p class="hint">앱을 열 때와 하루에 한 번 GitHub에서 새 버전이 있는지 확인합니다. 일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다.</p><p class="hint">글꼴과 아이콘 라이선스: <a href="Pretendard.txt" target="_blank">Pretendard</a>, <a href="Lucide.txt" target="_blank">Lucide</a></p></section>`}
+ <div>${btn('지금 확인', 'checkUpdate')}</div><p class="hint">앱을 열 때와 하루에 한 번 GitHub에서 새 버전이 있는지 확인합니다. 일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다.</p><p class="hint">오픈소스 라이선스: ${[['Pretendard.txt', 'Pretendard'], ['Lucide.txt', 'Lucide'], ['go-webview2.txt', 'go-webview2'], ['golang.org-x-sys.txt', 'golang.org/x/sys']].map(([f, n]) => `<a href="${f}" target="_blank">${n}</a>`).join(', ')}</p></section>`}
  <section class="card pad"><h2>저장 폴더</h2>
  <code class="command">${esc(app.root)}</code><div>${btn('저장 폴더 열기', 'showroot', 'folder-open')}</div><p class="hint">어느 날짜에도 첨부되지 않은 파일은 이 폴더에서 삭제됩니다. 백업 ZIP은 암호화되지 않습니다.</p></section></div>`;
 }
@@ -413,7 +413,8 @@ async function connectActions(a, v, el) {
         `<div class="col">${input('pullhost', 'SSH 서버 이름 또는 user@host', prefs.server, '예) lab-server')}${input('pulldate', '가져올 날짜', selected, '', 'date')}
  <p class="detail">고른 날짜의 초안만 가져옵니다. 이미 받은 초안은 건너뜁니다.</p>
  <details><summary>Linux 서버에서 한 번만 설정하기</summary>
- <p class="hint">압축에 포함된 dayfolio_remote.py를 서버의 홈 폴더로 복사하고 서버에서 사용할 도구의 명령을 실행하세요. Python 3.8 이상이 필요합니다.</p>
+ <p class="hint">서버의 홈 폴더에서 파일을 내려받고, 서버에서 쓰는 도구의 명령을 실행하세요. Python 3.8 이상이 필요합니다.</p>
+ <code class="command">curl -fLO https://github.com/reo91004/dayfolio/releases/latest/download/dayfolio_remote.py</code>
  <code class="command">codex mcp add dayfolio -- python3 "$HOME/dayfolio_remote.py"</code>
  <code class="command">claude mcp add --transport stdio --scope user dayfolio -- python3 "$HOME/dayfolio_remote.py"</code>
  <p class="hint">도구를 다시 열어 Dayfolio에 오늘 한 일을 제안해 달라고 요청하세요. 제안은 서버의 ~/.local/share/dayfolio 안에 날짜별로 남습니다.</p></details></div>`,

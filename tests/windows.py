@@ -106,7 +106,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-window-", ignore_cleanup_error
 
     def build(version, exe):
         flags = f"-H=windowsgui -X main.version={version} -X main.updateAPI={base}latest"
-        subprocess.run(["go", "build", "-buildvcs=false", "-trimpath", "-tags", "uitest", "-ldflags=" + flags, "-o", exe, "."], cwd=root, check=True, timeout=120)
+        subprocess.run(["go", "build", "-buildvcs=false", "-trimpath", "-tags", "uitest", "-ldflags=" + flags, "-o", exe, "./app"], cwd=root, check=True, timeout=120)
 
     exe = tmp / "app" / "Dayfolio.exe"
     build("1.0.0", exe)
@@ -216,22 +216,43 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-window-", ignore_cleanup_error
         shot("updated", h)
         close(h)
 
-        # The engine stops under a loaded page: the window stays, and closing it asks first.
-        for kind in ("-like '*--type=renderer*'", "-notlike '*--type=*'"):
-            h = start()
-            connect()
-            powershell("Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | "
-                       f"Where-Object {{ $_.CommandLine -like '*{tmp.name}*' -and $_.CommandLine {kind} }} | "
-                       "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }")
-            box = until("the engine message", lambda: windows("#32770"))[0]
-            shot("stopped", box)
+        def kill(process, command_line):
+            powershell(f"Get-CimInstance Win32_Process -Filter \"Name='{process}'\" | "
+                       f"Where-Object {{ $_.CommandLine -like '*{tmp.name}*' -and $_.CommandLine -like '{command_line}' }} | "
+                       "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
+
+        def dismiss(name):
+            box = until("the message", lambda: windows("#32770"))[0]
+            shot(name, box)
             post(box, WM_CLOSE)
             until("the message to leave", lambda: not windows("#32770"))
-            assert windows("Dayfolio") == [h]
-            post(h, WM_CLOSE)
-            box = until("the question", lambda: windows("#32770"))[0]
-            post(box, WM_COMMAND, IDYES)
-            gone()
+
+        # The server stops under a loaded page: the window keeps the text, and closing it asks first.
+        h = start()
+        page = connect()
+        kill("Dayfolio.exe", "*--shell*")
+        dismiss("server-stopped")
+        page.fill("#work", "서버가 멈춘 뒤에 남은 글")
+        post(h, WM_CLOSE)
+        box = until("the question", lambda: windows("#32770"), 15)[0]
+        post(box, WM_COMMAND, IDNO)
+        until("the question to leave", lambda: not windows("#32770"))
+        assert windows("Dayfolio") == [h]
+        assert page.input_value("#work") == "서버가 멈춘 뒤에 남은 글"
+        shot("server-kept", h)
+        post(h, WM_CLOSE)
+        box = until("the question", lambda: windows("#32770"), 15)[0]
+        post(box, WM_COMMAND, IDYES)
+        gone()
+
+        # The page's process stops: the page is loaded again.
+        h = start()
+        connect()
+        kill("msedgewebview2.exe", "*--type=renderer*")
+        dismiss("renderer-stopped")
+        connect()
+        shot("renderer-back", h)
+        close(h)
 
         # A server that cannot start is explained in a dialog.
         (data / "journal.json").write_text("broken")

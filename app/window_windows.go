@@ -78,7 +78,7 @@ type desktop struct {
 	stderr   bytes.Buffer
 	ready    bool
 	loaded   bool // the page has appeared, so it may hold typed text
-	broken   bool // the engine stopped, so the view must not be called again
+	address  string
 	question int  // number of the latest close question
 	closing  bool // that question is still open
 }
@@ -152,11 +152,11 @@ func (d *desktop) run() error {
 	if e = server.Start(); e != nil {
 		return e
 	}
-	address, e := bufio.NewReader(out).ReadString('\n')
+	line, e := bufio.NewReader(out).ReadString('\n')
 	if e != nil {
-		e = server.Wait()
-		return d.serverError(e)
+		return d.startError(server.Wait())
 	}
+	d.address = strings.TrimSpace(line)
 	if e = d.create(); e != nil {
 		return e
 	}
@@ -165,7 +165,7 @@ func (d *desktop) run() error {
 		d.post(wmServerExit, uintptr(server.ProcessState.ExitCode()), 0)
 	}()
 	d.embed()
-	d.view.Navigate(strings.TrimSpace(address))
+	d.view.Navigate(d.address)
 
 	var msg struct {
 		Window         uintptr
@@ -182,7 +182,8 @@ func (d *desktop) run() error {
 	return nil
 }
 
-func (d *desktop) serverError(e error) error {
+// serverText is what the --shell process said, or how it ended when it said nothing.
+func (d *desktop) serverText(e error) string {
 	if text := strings.TrimSpace(d.stderr.String()); text != "" {
 		// Drop the date and time that the log package puts in front.
 		const stamp = "2006/01/02 15:04:05 "
@@ -191,9 +192,13 @@ func (d *desktop) serverError(e error) error {
 				text = text[len(stamp):]
 			}
 		}
-		return errors.New("Dayfolio를 시작하지 못했습니다.\n" + text)
+		return text
 	}
-	return fmt.Errorf("Dayfolio가 멈췄습니다. 앱을 다시 실행하세요. %v", e)
+	return fmt.Sprint(e)
+}
+
+func (d *desktop) startError(e error) error {
+	return errors.New("Dayfolio를 시작하지 못했습니다.\n" + d.serverText(e))
 }
 
 func (d *desktop) create() error {
@@ -346,7 +351,7 @@ func (d *desktop) embed() {
 }
 
 func (d *desktop) focus() {
-	if d.ready && !d.broken && user("IsIconic", d.hwnd) == 0 {
+	if d.ready && user("IsIconic", d.hwnd) == 0 {
 		// Fails harmlessly while the window is hidden.
 		d.view.GetController().MoveFocus(edge.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC)
 	}
@@ -368,10 +373,6 @@ func (d *desktop) close() {
 	d.closing = true
 	d.question++
 	n := d.question
-	if d.broken {
-		d.post(wmAnswer, uintptr(n), 0)
-		return
-	}
 	d.view.Eval(fmt.Sprintf("Promise.resolve().then(()=>window.readyToClose()).then(ok=>ok?'close':'ask',()=>'ask').then(a=>window.chrome.webview.postMessage(a+':%d'))", n))
 	time.AfterFunc(5*time.Second, func() { d.post(wmAnswer, uintptr(n), 0) })
 }
@@ -408,15 +409,15 @@ func (d *desktop) handle(hwnd, message, wp, lp uintptr) uintptr {
 		d.answer(int(wp), lp == 1)
 		return 0
 	case wmEngineStopped:
-		reason := fmt.Sprintf("화면 엔진 프로세스가 종료되었습니다. (종류 %d)", wp)
-		if !d.loaded {
-			d.alert("화면 엔진을 실행하지 못했습니다. 앱을 다시 실행하세요.\n" + reason)
-			os.Exit(1)
+		// The page is gone with its process, and whatever was typed into it.
+		if wp == edge.COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED && d.loaded {
+			d.alert("화면이 예기치 않게 멈췄습니다. 다시 불러옵니다.")
+			d.view.Navigate(d.address)
+			return 0
 		}
-		// The window stays, so that what is still on screen can be copied. Closing it asks first.
-		d.broken = true
-		d.alert("입력 중이던 내용을 복사한 뒤 앱을 다시 실행하세요. 저장한 일지는 그대로 있습니다.\n\n" + reason)
-		return 0
+		d.ready = false // the view must not be called while the message is up
+		d.alert("화면 엔진이 멈췄습니다. 앱을 다시 실행하세요. 저장한 일지는 그대로 있습니다.")
+		os.Exit(1)
 	case wmServerExit:
 		switch int(wp) {
 		case 0: // Another copy, such as a hosting one, already serves the page.
@@ -432,12 +433,18 @@ func (d *desktop) handle(hwnd, message, wp, lp uintptr) uintptr {
 			}
 			os.Exit(0)
 		default:
-			d.alert(d.serverError(fmt.Errorf("종료 코드 %d", int32(wp))).Error())
-			os.Exit(1)
+			e := fmt.Errorf("종료 코드 %d", int32(wp))
+			if !d.loaded {
+				d.alert(d.startError(e).Error())
+				os.Exit(1)
+			}
+			// The window stays, so that what was typed can be copied. The page cannot save any
+			// more, so closing it asks first.
+			d.alert("Dayfolio가 멈췄습니다. 입력 중이던 내용을 복사한 뒤 앱을 다시 실행하세요. 저장한 일지는 그대로 있습니다.\n\n" + d.serverText(e))
 		}
 		return 0
 	case wmSize:
-		if d.ready && !d.broken {
+		if d.ready {
 			const minimized = 1
 			// A hidden view stops drawing, and the page saves when it is hidden.
 			d.view.GetController().PutIsVisible(wp != minimized)
@@ -446,7 +453,7 @@ func (d *desktop) handle(hwnd, message, wp, lp uintptr) uintptr {
 			}
 		}
 	case wmMove, wmMoving:
-		if d.ready && !d.broken {
+		if d.ready {
 			d.view.NotifyParentWindowPositionChanged()
 		}
 	case wmActivate:

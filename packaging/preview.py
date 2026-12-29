@@ -1,7 +1,7 @@
 """Bundle a standalone offline demo with clearly marked sample content."""
 from pathlib import Path
 import sys,base64,re
-web=Path(__file__).parent/"web"
+web=Path(__file__).parent.parent/"app/web"
 def data(name,mime):
     return "data:"+mime+";base64,"+base64.b64encode((web/name).read_bytes()).decode()
 def read(x):

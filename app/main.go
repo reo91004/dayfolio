@@ -89,7 +89,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir := "web/"
-	if key == "Pretendard.txt" || key == "Lucide.txt" {
+	if strings.HasSuffix(key, ".txt") {
 		dir = "licenses/"
 	}
 	data, e := assets.ReadFile(dir + key)

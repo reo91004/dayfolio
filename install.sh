@@ -39,6 +39,9 @@ Linux)
   mv -f "$bin/.dayfolio.new" "$bin/dayfolio"
   "$bin/dayfolio" desktop
   echo "설치 완료: $bin/dayfolio"
+  if ! PATH="$PATH:/usr/sbin:/sbin" ldconfig -p | grep -q 'libwebkit2gtk-4\.1\.so\.0'; then
+    echo "앱 창을 열려면 WebKitGTK가 필요합니다. 다음 명령을 실행하세요: sudo apt install libwebkit2gtk-4.1-0"
+  fi
   ;;
 *)
   echo "Windows에서는 Dayfolio-windows-setup.exe를 사용하세요." >&2

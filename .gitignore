@@ -1,34 +1,30 @@
-# Local build outputs
+# Build outputs
 /Dayfolio
-/Dayfolio.app/
 /Dayfolio.exe
 /dist/
-*.zip
-*.log
-.DS_Store
+/app/dayfolio-window-*
 __pycache__/
-*.pyc
-.env
-.env.*
-# Private profile and running state
+.DS_Store
+# Journals, sign-ins and server keys, in case a data folder is placed inside the checkout
 .active
 .lock
 .personal-local
-settings.json
 journal.json
+settings.json
 slack.json
 rooms.json
 hub.json
-*.pem
-*.key
-*.p12
-*.jsonl
 /hub/
 /objects/
 /history/
 /inbox/
 /rollback/
 /slack-receipts/
-/files/
 /dismissed/
-*.tmp
+*.jsonl
+*.zip
+*.pem
+*.key
+*.p12
+.env
+.env.*

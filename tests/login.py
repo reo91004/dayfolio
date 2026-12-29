@@ -7,7 +7,7 @@ root = Path(__file__).resolve().parent.parent
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     tmp = Path(tmp)
     exe = tmp / ("Dayfolio.exe" if os.name == "nt" else "Dayfolio")
-    subprocess.run(["go", "build", "-buildvcs=false", "-tags", "uitest", "-o", exe, "."], cwd=root, check=True)
+    subprocess.run(["go", "build", "-buildvcs=false", "-tags", "uitest", "-o", exe, "./app"], cwd=root, check=True)
     (tmp / "web").mkdir()
     quiet = type("Quiet", (http.server.SimpleHTTPRequestHandler,), {"log_message": lambda *a: None})
     web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(quiet, directory=tmp / "web"))

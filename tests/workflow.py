@@ -119,7 +119,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
     msg=messages[-1]
     msg['params']['arguments']['text']='서버 작업 요약'
     msg['params']['arguments']['source']='Claude Code'
-    out=subprocess.check_output([sys.executable,Path(__file__).parent.parent/'dayfolio_remote.py'], input=(json.dumps(msg)+'\n').encode(),env=remoteenv)
+    out=subprocess.check_output([sys.executable,Path(__file__).parent.parent/'packaging/dayfolio_remote.py'], input=(json.dumps(msg)+'\n').encode(),env=remoteenv)
     assert not json.loads(out)['result']['isError']
     click('import');click('pullbox');p.fill('#pullhost','testlab');click('pull')
     exists('서버 작업 요약');click('review');click('accept')

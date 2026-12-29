@@ -30,13 +30,10 @@ func desktopEntry() error {
 		return e
 	}
 	quoted := `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", "$", `\$`, "%", "%%").Replace(exe) + `"`
-	entry := "[Desktop Entry]\nType=Application\nName=Dayfolio\nComment=연구 일지\nExec=" + quoted + "\nIcon=" + icon + "\nTerminal=false\nCategories=Office;\n"
+	entry := "[Desktop Entry]\nType=Application\nName=Dayfolio\nComment=연구 일지\nExec=" + quoted + "\nIcon=" + icon + "\nTerminal=false\nStartupWMClass=dayfolio\nCategories=Office;\n"
 	if e = atom(filepath.Join(data, "applications", "dayfolio.desktop"), []byte(entry)); e != nil {
 		return e
 	}
 	fmt.Println("앱 목록에 Dayfolio를 추가했습니다")
 	return nil
 }
-
-// showWindow is for systems with a window program.
-func showWindow() bool { return false }

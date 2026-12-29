@@ -1,117 +1,122 @@
+<div align="center">
+
+<img src="app/web/logo.svg" width="84" alt="">
+
 # Dayfolio
 
-Dayfolio는 Mac(Apple Silicon·Intel), Windows, Ubuntu에서 자기 창으로 실행되는 개인 연구 일지입니다. 달력에서 날짜별로 메모, 할 일, 강의 진도와 파일을 기록합니다. 같은 내용의 첨부는 여러 날에 연결해도 원본 하나만 저장합니다. 한글 글꼴, 아이콘, 화면 코드는 실행 파일에 들어 있습니다.
+**연구한 날을 달력에 남기고, 필요한 기록만 함께 봅니다.**
 
-- [시작과 업데이트, 연동과 백업](START.txt)에서 첫 실행 방법과 기존 일지 이전 방식을 확인할 수 있습니다.
-- [Mac mini 서버 운영과 초대](NETBIRD.txt)에서 모니터가 없는 서버의 터미널 명령, 권한 회수와 서버 백업을 확인할 수 있습니다.
+[![release](https://img.shields.io/github/v/release/reo91004/dayfolio?label=release&color=0b7a62)](https://github.com/reo91004/dayfolio/releases/latest)
+[![ci](https://img.shields.io/github/actions/workflow/status/reo91004/dayfolio/ci.yml?branch=main&label=ci)](https://github.com/reo91004/dayfolio/actions/workflows/ci.yml)
+![platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Ubuntu-native%20window-0b7a62)
+
+[설치](#설치) · [사용 설명서](docs/guide.md) · [공동 공간 서버](docs/server.md) · [개발](docs/development.md)
+
+</div>
+
+<img src="docs/images/journal.webp" alt="달력에서 고른 날짜의 한 일, 질문, 할 일, 강의와 첨부를 오른쪽에 보여 주는 연구 일지 화면">
+
+Dayfolio는 하루 단위로 쓰는 연구 일지입니다. 한 일과 질문, 할 일, 강의 진도, 논문과 결과 파일을 날짜에 붙여 두면 검색, 통계, 주간 보고서가 그 기록에서 만들어집니다. 일지는 내 컴퓨터에만 저장되며 계정이나 인터넷 없이 쓸 수 있습니다. (화면은 모두 예시 데이터입니다.)
+
+## 기능
+
+| | |
+| --- | --- |
+| **연구 일지** | 0.5초 뒤 자동 저장, 프로젝트 태그, 내용과 파일명 검색(⌘K · Ctrl+K) |
+| **자료 보관함** | 끌어다 놓아 첨부. 같은 파일은 여러 날에 붙여도 원본 하나만 보관 |
+| **강의 진도** | 링크와 멈춘 위치를 적어 두고 다음 날 이어서 기록 |
+| **보고서와 통계** | 기간과 프로젝트로 주간 미팅 초안을 만들고 Markdown, PDF, Notion으로 내보내기 |
+| **공동 공간** | 스터디와 프로젝트마다 같은 달력을 두고, 직접 고른 글과 파일만 공유 |
+| **외부 연동** | Notion, Slack, Claude Code, Codex를 버튼으로 연결. Git과 SSH 서버의 기록 가져오기 |
+| **백업** | 날짜별 Markdown과 원본 파일이 든 ZIP. 복원 전에 파일을 검증하고 기존 일지를 따로 보관 |
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/stats.webp" alt="연간 기록과 프로젝트별 기록 일수를 보여 주는 연구 통계 화면"></td>
+<td width="50%"><img src="docs/images/report.webp" alt="한 주의 일지를 프로젝트별로 묶은 보고서 초안 화면"></td>
+</tr>
+</table>
 
 ## 설치
 
 | 운영체제 | 방법 |
 | --- | --- |
-| Mac (macOS 13 이상) | [Dayfolio-mac.dmg](https://github.com/reo91004/dayfolio/releases/latest/download/Dayfolio-mac.dmg)를 열어 Applications로 끌어다 놓기 |
-| Windows 10·11 (x64) | [Dayfolio-windows-setup.exe](https://github.com/reo91004/dayfolio/releases/latest/download/Dayfolio-windows-setup.exe) 실행 |
-| Ubuntu 등 Linux, 또는 터미널로 설치하는 Mac | `curl -fsSL https://raw.githubusercontent.com/reo91004/dayfolio/main/install.sh \| sh` |
-
-유료 개발자 인증서로 서명하지 않아 Mac과 Windows에서 처음 실행할 때 경고가 나옵니다. 여는 방법은 [START.txt](START.txt)의 ‘시작하기’에 있습니다. 새 버전은 앱 안의 알림에서 한 번에 설치합니다.
-
-## 공동 공간 달력
-
-상단의 공간 이름과 왼쪽의 내 공간 목록에서 프로젝트와 스터디를 전환합니다. 개인 연구 일지와 같은 월간 달력에서 날짜를 선택하면 오른쪽에 멤버별 기록, 질문, 다음 할 일, 파일과 강의가 표시됩니다. 작성자와 자료 필터, 목록 보기, 공간 내 검색과 활동 표도 지원합니다. 개인 일지와 각 공동 공간은 선택한 날짜와 데이터를 구분합니다.
-
-달력의 입력 칸은 창을 닫으면 사라지는 임시 초안입니다. 공유 전 내용과 첨부를 확인하고 ‘이 공간에 공유’를 눌러 게시합니다. 개인 일지는 로컬에 자동 저장됩니다.
-
-## 저장과 공유 범위
-
-| 기능 | 보관 위치와 동작 |
-| --- | --- |
-| 달력, 첨부, 강의, 검색, 통계, 보고서 | 사용 중인 기기. 계정과 인터넷 없이 작동합니다. |
-| Notion, Slack, SSH, SFTP, 원격 Git, MCP 일지 읽기 | 새 설치 시 잠김. 기존 설치는 설정을 유지합니다. ‘외부 연동’에서 한꺼번에 잠글 수 있습니다. |
-| 친구, 프로젝트와 스터디 | 직접 게시한 글·파일·강의, 선택한 활동 날짜, 닉네임과 참여 정보를 운영자 서버에서 관리합니다. |
-| 백업 | 개인 ZIP과 공동 공간 백업의 범위가 다릅니다. 서버 키가 들어 있는 `rooms.json`은 공유하지 마세요. |
-
-## 공동 공간 서버와 로그인
-
-저장소의 `server.json`에 공개 서버가 있으면 앱의 ‘공동 공간’에 로그인 화면이 나옵니다. 닉네임과 비밀번호로 가입하면 만드는 공간이 모두 그 서버에 저장됩니다. `server.json`이 없으면 초대 코드로 참여하거나 직접 서버를 켭니다. 서버를 공개하는 방법은 [NETBIRD.txt](NETBIRD.txt) 3절에 있습니다.
-
-## 친구가 코드만으로 참여하려면
-
-1. 운영자가 NetBird로 연결된 Mac mini에서 Dayfolio의 공동 공간 서버를 시작합니다. 서버 운영은 선택 사항입니다.
-2. [NetBird Reverse Proxy](https://docs.netbird.io/manage/reverse-proxy)의 HTTPS 서비스로 Mac mini의 47832만 연결합니다. 대상 프로토콜은 HTTP이고 서비스에 로그인·인증은 걸지 않습니다. TLS를 그대로 통과시키는 프록시도 쓸 수 있습니다. 인터넷에서 연결할 수 있는 주소이므로 기관의 서비스 공개 규정을 먼저 확인하세요.
-3. Mac mini의 ‘공동 공간 → 서버 연결 → 외부 초대 설정’에서 공개 도메인과 수신 포트를 검증합니다. 공간 멤버 관리에서 한 명씩 초대합니다.
-4. 친구는 Dayfolio 1.2 이상에서 ‘공동 공간 → 초대 코드 입력’에 `DF2-` 코드를 붙여 넣습니다. NetBird 설치와 가입이 필요 없습니다. 24시간 유효한 일회용 코드입니다. 본인 계정 연결용 코드는 친구에게 보내지 마세요.
-
-개인 일지 화면은 기기 내부의 임의 포트로만 제공합니다. 기존 내부 연결은 TCP 47831과 `DF1-` 코드를 사용합니다. 외부 연결은 별도 포트에서 공동 공간 API만 처리합니다. TLS 1.3으로 전송하면서 코드에 든 서버 인증서를 확인합니다. 서버 운영자가 공유된 데이터를 열람할 수 있습니다. 저장 파일 자체의 암호화는 제공하지 않습니다.
-
-## 로컬 빌드
-
-Go 1.24 이상이 필요합니다. 실행 시 외부 Go 모듈이나 Node.js는 필요 없습니다.
+| **macOS 13 이상** (Apple Silicon · Intel) | [Dayfolio-mac.dmg](https://github.com/reo91004/dayfolio/releases/latest/download/Dayfolio-mac.dmg)를 열고 Applications로 끌어다 놓기 |
+| **Windows 10 · 11** (x64) | [Dayfolio-windows-setup.exe](https://github.com/reo91004/dayfolio/releases/latest/download/Dayfolio-windows-setup.exe) 실행. 관리자 권한이 필요 없습니다 |
+| **Ubuntu 22.04 이상** (x64 · ARM64) | 아래 두 줄 실행 |
 
 ```sh
-go test -buildvcs=false ./...
-go vet -buildvcs=false ./...
-go build -buildvcs=false -trimpath -o Dayfolio .
+sudo apt install libwebkit2gtk-4.1-0
+curl -fsSL https://raw.githubusercontent.com/reo91004/dayfolio/main/install.sh | sh
+```
+
+유료 개발자 인증서로 서명하지 않아 처음 실행할 때 macOS와 Windows가 경고를 띄웁니다. 여는 방법은 [사용 설명서](docs/guide.md)에 있습니다. 새 버전이 나오면 앱에 알림이 뜨고, ‘업데이트’를 누르면 내려받은 파일을 검증한 뒤 교체합니다.
+
+## 공동 공간
+
+<img src="docs/images/space.webp" alt="스터디 멤버들의 기록이 날짜별로 모인 공동 공간 달력">
+
+연구실이나 스터디에서 컴퓨터 한 대를 서버로 켜 두면 됩니다. 멤버는 앱에서 닉네임과 비밀번호로 가입하거나 초대 코드를 붙여 넣습니다. VPN 설치나 별도 계정은 필요 없습니다.
+
+- 올린 글과 파일, 골라서 공개한 날짜만 서버로 갑니다. 개인 일지는 자동으로 올라가지 않습니다.
+- 앱과 서버는 TLS 1.3으로 직접 암호화해 통신합니다. 중간의 프록시는 내용을 볼 수 없습니다.
+- 서버 운영자는 공유된 글과 파일을 볼 수 있습니다. 서버 디스크의 파일은 따로 암호화하지 않습니다.
+
+서버를 켜고 공개하는 방법, 모니터 없는 컴퓨터에서 돌리는 방법은 [공동 공간 서버](docs/server.md)에 정리했습니다.
+
+## 외부 연동
+
+새로 설치하면 잠겨 있고, ‘외부 연동’에서 잠금을 풀어야 동작합니다.
+
+| 도구 | 연결 | 하는 일 |
+| --- | --- | --- |
+| Notion | 버튼을 누르고 브라우저에서 허용 | 페이지 가져오기, 일지와 보고서를 새 페이지로 보내기 |
+| Slack | 연구실에서 앱을 한 번 만든 뒤 연결 | 발표 자료를 고른 채널로 보내기 |
+| Claude Code · Codex | ‘연결’ 버튼이 MCP 서버를 등록 | 작업 요약을 초안으로 받기, 허용하면 저장된 일지 읽기 |
+| Git · SSH | 저장소 경로나 SSH 별칭 입력 | 그날의 커밋, 서버의 파일과 초안 가져오기 |
+
+로그인 정보는 macOS 키체인, Windows 암호화 저장소, Linux 보안 저장소에 보관합니다.
+
+## 동작 방식
+
+창은 운영체제가 제공하는 웹 엔진(WKWebView, WebView2, WebKitGTK)으로 그립니다. 저장과 연동은 Go로 만든 엔진이 맡고, 창을 닫으면 엔진도 끝납니다. 공동 공간 서버를 켠 컴퓨터에서만 계속 실행됩니다.
+
+```mermaid
+flowchart LR
+  subgraph pc [내 컴퓨터]
+    W["창<br/>Swift · Win32 · GTK"] <-->|루프백 HTTP| E["엔진<br/>Go"]
+    E --> D[("일지 폴더")]
+  end
+  E <-->|"TLS 1.3"| H["공동 공간 서버<br/>같은 프로그램"]
+  E -.->|잠금을 풀었을 때| X["Notion · Slack · SSH"]
+  C["Claude Code · Codex"] -.->|MCP| E
+```
+
+변경이 있을 때만 엔진이 창에 알리므로 주기적으로 도는 작업이 거의 없습니다. Intel Mac mini에서 쟀을 때, 열어 둔 채 쓰지 않는 앱은 CPU를 1초에 약 0.3ms 썼습니다. 브라우저 창을 쓰던 이전 버전은 약 12ms였습니다.
+
+| 폴더 | 내용 |
+| --- | --- |
+| [`app/`](app) | 엔진, 공동 공간 서버, 화면(`app/web/`), Windows 창 |
+| [`mac/`](mac) · [`linux/`](linux) | macOS 창(Swift), Linux 창(C) |
+| [`packaging/`](packaging) | 배포 파일, 설치 프로그램, 아이콘, 체험판 |
+| [`tests/`](tests) | 실제 앱과 창을 띄우는 통합 테스트 |
+| [`docs/`](docs) | 사용 설명서, 서버 운영, 개발 문서 |
+
+## 직접 빌드하기
+
+Go 1.24 이상이 필요합니다.
+
+```sh
+git clone https://github.com/reo91004/dayfolio && cd dayfolio
+go test ./app
+go build -o Dayfolio ./app
 ./Dayfolio
 ```
 
-Windows의 PowerShell에서는 다음 두 줄로 빌드하고 실행합니다.
+이렇게 만든 실행 파일은 Windows에서는 자기 창으로, macOS와 Linux에서는 기본 브라우저로 열립니다. 창까지 포함한 빌드, 테스트, 새 버전 배포는 [개발 문서](docs/development.md)를 보세요.
 
-```powershell
-go build -buildvcs=false -trimpath -ldflags='-H=windowsgui' -o Dayfolio.exe .
-.\Dayfolio.exe
-```
+버그와 제안은 [이슈](https://github.com/reo91004/dayfolio/issues)로 남겨 주세요. 일지 내용이나 초대 코드가 화면에 보이지 않는지 먼저 확인해 주세요.
 
-- `Dayfolio --no-open`은 창을 열지 않고 터미널에 이번 세션의 로컬 주소를 표시합니다. 개발할 때 브라우저로 여는 용도이며 주소를 공유하지 마세요.
-- `go run .`처럼 창 프로그램 없이 실행하면 기본 브라우저로 엽니다.
-- `Dayfolio version`은 버전을 표시하고 `Dayfolio update`는 새 버전을 설치합니다. Linux의 `Dayfolio desktop`은 앱 목록에 추가합니다.
-- `DAYFOLIO_HOME`에 별도 데이터 폴더의 절대 경로를 지정할 수 있습니다. 테스트에는 새 폴더를 사용하세요.
-- `Dayfolio mcp`는 표준 입출력으로 제안 도구를 제공합니다. 연동 잠금을 풀고 명시적으로 `--read`를 추가할 때만 일지 읽기를 제공합니다.
-- `NOTION_TOKEN`을 환경 변수로 받을 수 있습니다. 기본값은 없음입니다. Notion API 버전은 2026-12-01입니다.
+## 오픈소스
 
-## 새 버전 배포
-
-1. `update.go`의 `version`을 올리고 main에 병합합니다.
-2. 같은 번호의 태그를 올립니다. 예) `git tag v1.5.0 && git push origin v1.5.0`
-
-GitHub Actions(`.github/workflows/release.yml`)가 테스트하고 모든 설치 파일을 만들어 릴리스로 게시합니다. 설치된 앱은 최신 릴리스를 확인하고, GitHub가 기록한 SHA-256과 맞는 파일만 설치합니다. 파일 이름은 `update.go`와 `install.sh`가 사용하므로 바꾸지 마세요.
-
-로컬에서 만들 때는 Xcode 명령어 도구가 있는 macOS에서 다음을 실행합니다. Mac 앱은 임시 서명하며 Windows 설치 프로그램은 Inno Setup이 있는 Windows에서 `windows-setup.iss`로 만듭니다.
-
-```sh
-python3 release.py dist
-python3 preview.py dist/Dayfolio-Preview.html
-```
-
-앱 아이콘은 web/logo.svg에서 렌더링했습니다. rsrc_windows_amd64.syso는 go-winres 0.3.3으로 만든 아이콘과 매니페스트입니다.
-
-## 테스트
-
-```sh
-python3 -m pip install playwright
-python3 -m playwright install chromium
-DAYFOLIO_BIN="$PWD/Dayfolio" CHECK_GIT=1 python3 tests/workflow.py
-DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/teams.py
-DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/headless.py
-python3 tests/update.py
-python3 tests/login.py
-python3 tests/mac.py /Applications/Dayfolio.app
-```
-
-`update.py`는 로컬 릴리스 서버로 실행 중인 앱과 서버를 실제로 교체해 봅니다. Python 3.10 이상이 필요합니다. 통합 테스트는 별도 임시 폴더에 기록을 만든 후 삭제합니다. Chromium 실행 파일 경로는 CHROMIUM으로 지정할 수 있습니다. CHECK_SSH는 로컬 테스트용 별칭 testlab이 임시 폴더를 공유하는 경우에만 사용하세요. 실제 서버에 사용할 옵션이 아닙니다. Go 단위 테스트에서 Notion과 Slack 요청은 모의 응답으로 검증합니다. 협업 테스트는 127.0.0.1의 TCP 47831, 47832를 사용합니다. relay_test.go는 로컬 TCP 중계기로 외부 초대 경로를 검증합니다. 실제 NetBird 도메인은 필요하지 않습니다. 여러 협업 테스트를 동시에 실행하면 포트가 충돌할 수 있습니다.
-
-## 주요 파일
-
-- main.go에서 실행, 단일 인스턴스, 루프백 HTTP 화면, 저장 요청의 버전 확인을 처리합니다.
-- window.go는 창과 엔진의 약속(`--shell`), 변경 알림, 파일 열기와 저장을 맡습니다. mac/Dayfolio.swift는 macOS 창입니다.
-- data.go는 일지와 파일을 관리하고 backup.go는 ZIP 생성, 검증, 복원을 처리합니다.
-- materials.go는 내용별 원본과 구버전 변환, slack.go는 발표 파일 전송을 처리합니다.
-- host.go는 초대 코드, 인증서와 데스크톱 연결을 관리합니다. hub.go는 개인 일지에 접근하지 않는 별도 공유 API입니다.
-- password.go는 비밀번호 저장과 시도 횟수 제한을 맡습니다. uitest.go는 tests/login.py만 쓰며 배포본에 들어가지 않습니다.
-- relay.go와 relay_cli.go는 외부 초대와 서버 관리를 처리합니다. privacy.go는 개인 일지 연동 잠금을 관리합니다.
-- web/extra.js는 보관함 연결, 기초 공부와 전송 설정을 담당합니다. web/spaces.js는 공동 공간 화면을 제공합니다.
-- update.go는 새 버전 확인과 교체, desktop_linux.go는 Linux 앱 목록 등록을 맡습니다.
-- connections.go는 Notion, Git과 OpenSSH 연동을 처리합니다.
-- mcp.go는 로컬 MCP 서버입니다. dayfolio_remote.py는 Linux용 제안 전용 MCP 서버입니다.
-- web/app.js에는 달력과 편집기, web/views.js에는 보관함, 통계 및 보고서, web/connect.js에는 연동과 백업 화면이 있습니다.
-- preview.js와 preview.py는 실제로 데이터를 저장하지 않는 별도 체험판에만 쓰입니다.
-- Pretendard Variable과 Lucide의 라이선스는 licenses 폴더에 포함됩니다.
+[Pretendard](https://github.com/orioncactus/pretendard), [Lucide](https://lucide.dev), [go-webview2](https://github.com/wailsapp/go-webview2), [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)를 사용합니다. 각 라이선스는 [`app/licenses/`](app/licenses)에 있으며 앱의 ‘백업 및 복원’에서도 볼 수 있습니다.

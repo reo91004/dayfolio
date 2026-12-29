@@ -2,18 +2,16 @@
 from pathlib import Path
 import os, plistlib, re, shutil, struct, subprocess, sys, tempfile
 
-root=Path(__file__).resolve().parent
+root=Path(__file__).resolve().parent.parent
 os.chdir(root)
-out=Path(sys.argv[1] if len(sys.argv)>1 else "dist").resolve()
-out.mkdir(parents=True,exist_ok=True)
-version=re.search(r'^var version = "([0-9.]+)"$',Path("update.go").read_text(),re.M)[1]
+version=re.search(r'^var version = "([0-9.]+)"$',Path("app/update.go").read_text(),re.M)[1]
 
-def build(osname,arch,dst):
+def build(osname,arch,dst,tags=""):
     flags="-s -w"
     if osname=="windows":
         flags+=" -H=windowsgui"
     env=dict(os.environ,GOOS=osname,GOARCH=arch,CGO_ENABLED="0")
-    subprocess.run(["go","build","-buildvcs=false","-trimpath","-ldflags="+flags,"-o",str(dst),"."],check=True,env=env)
+    subprocess.run(["go","build","-buildvcs=false","-trimpath","-tags="+tags,"-ldflags="+flags,"-o",str(dst),"./app"],check=True,env=env)
 
 def mac_window(dst):
     # The page needs nothing newer than the systems the app already supports.
@@ -46,7 +44,7 @@ def bundle(dir):
     exe.chmod(0o755)
     mac_window(dir.parent/"window")
     shutil.copy(dir.parent/"window",mac/"DayfolioApp")
-    shutil.copy("Dayfolio.icns",res)
+    shutil.copy("packaging/Dayfolio.icns",res)
     (contents/"Info.plist").write_bytes(plistlib.dumps({
      "CFBundleName":"Dayfolio","CFBundleDisplayName":"Dayfolio",
      "CFBundleIdentifier":"local.dayfolio.research","CFBundleExecutable":"DayfolioApp",
@@ -65,18 +63,26 @@ def bundle(dir):
 
 # These names are what update.go and install.sh download. Do not rename them.
 if __name__=="__main__":
+    args=[a for a in sys.argv[1:] if a!="--no-linux-window"]
+    # linux/build.sh makes the Linux window programs, one on each architecture. Without them the Linux
+    # downloads open in a browser, so leaving them out has to be asked for.
+    linux_window="--no-linux-window" not in sys.argv
+    missing=[f for f in ["app/dayfolio-window-"+a for a in ["amd64","arm64"]] if linux_window and not Path(f).is_file()]
+    if missing:
+        sys.exit("Missing "+" and ".join(missing)+". Build them with linux/build.sh on Linux, or pass --no-linux-window.")
+    out=Path(args[0] if args else "dist").resolve()
+    out.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory() as td:
         d=Path(td)/"Mac"
         d.mkdir()
         bundle(d)
         subprocess.run(["ditto","-c","-k","--keepParent",str(d/"Dayfolio.app"),str(out/"Dayfolio-mac.zip")],check=True)
         (d/"Applications").symlink_to("/Applications")
-        shutil.copy("START.txt",d/"처음 실행 안내.txt")
+        shutil.copy("packaging/first-run.txt",d/"처음 실행 안내.txt")
         subprocess.run(["hdiutil","create","-quiet","-ov","-format","UDZO","-volname","Dayfolio","-srcfolder",str(d),str(out/"Dayfolio-mac.dmg")],check=True)
     build("windows","amd64",out/"Dayfolio-windows.exe")
     for arch in ["amd64","arm64"]:
-        build("linux",arch,out/("Dayfolio-linux-"+arch))
-    for f in ["dayfolio_remote.py","slack-app.json","START.txt","NETBIRD.txt"]:
-        shutil.copy(f,out)
+        build("linux",arch,out/("Dayfolio-linux-"+arch),"window" if linux_window else "")
+    shutil.copy("packaging/dayfolio_remote.py",out)
     for f in sorted(out.iterdir()):
         print(f.name,f.stat().st_size)
