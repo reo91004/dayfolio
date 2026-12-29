@@ -44,25 +44,10 @@ function grass(a, b, ds, shared = null) {
 function scale() {
   return `<span class="flex scale">적음 ${[0, 1, 2, 3, 4].map((i) => `<i class="square lv${i}"></i>`).join('')} 많음</span>`;
 }
+// Low rows have room for one line of text only.
 function fitBoard() {
-  const cal = $('.cal'),
-    act = $('.activity');
-  if (!cal || !act) return;
-  if (innerWidth <= 960) {
-    cal.style.height = '';
-    cal.classList.add('tight');
-    return;
-  }
-  const rows = Number(cal.style.getPropertyValue('--rows'));
-  const area =
-    innerHeight -
-    cal.getBoundingClientRect().top -
-    window.scrollY -
-    act.offsetHeight -
-    parseFloat(getComputedStyle(act).marginTop) -
-    parseFloat(getComputedStyle($('#main')).paddingBottom);
-  cal.style.height = Math.max(rows * (innerHeight <= 830 ? 65 : 77) + 40, Math.min(775, area)) + 'px';
-  cal.classList.toggle('tight', (cal.offsetHeight - 40) / rows < 90);
+  const cal = $('.cal');
+  if (cal) cal.classList.toggle('tight', cal.lastElementChild.offsetHeight < 88);
 }
 function miniGrass(shared = null, shown = month) {
   const el = $('#miniGrass');

@@ -133,6 +133,7 @@ func (db *Store) configureHub(b RoomBook) error {
 		return e
 	}
 	db.sharing = b
+	db.member.Store(b.Client.Token)
 	return nil
 }
 func (db *Store) startHub() error {
@@ -280,7 +281,7 @@ func (db *Store) hostConfig(v Request) (Obj, error) {
 		if e := db.configureHub(RoomBook{}); e != nil {
 			return nil, e
 		}
-		if e := db.stopSync("", true); e != nil {
+		if e := db.hubAccount(nil); e != nil {
 			return nil, e
 		}
 		b = db.sharing
@@ -428,6 +429,10 @@ func (ep Endpoint) ask(ctx context.Context, q HubRequest, body io.Reader, bodySi
 	if e != nil || json.Unmarshal(b, &failed) != nil {
 		return nil, errors.New("공동 공간의 응답을 읽지 못했습니다")
 	}
+	// A server from 1.5 wants the password itself and knows nothing of journals.
+	if strings.HasPrefix(failed.Error, "비밀번호는 8자 이상") || failed.Error == "지원하지 않는 서버 작업입니다" {
+		return nil, refusal("서버 프로그램이 오래되었습니다. 서버 관리자에게 업데이트를 요청하세요")
+	}
 	if failed.Error != "" {
 		return nil, refusal(failed.Error)
 	}
@@ -482,9 +487,7 @@ func (db *Store) joinHub(ctx context.Context, v Request) (Obj, error) {
 	if e = db.configureHub(RoomBook{Client: ep}); e != nil {
 		return nil, e
 	}
-	db.Lock()
-	defer db.Unlock()
-	return out, db.saveSync(JournalSync{Key: key})
+	return out, db.hubAccount(key)
 }
 
 // lock prepares a new password: the value to sign in with, and the journal's key locked with it.
@@ -516,7 +519,7 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 	var key journalKey
 	if v.Op == "password" {
 		db.Lock()
-		key = db.journal.Key
+		key = db.journal.at("").Key // the key of a Google Drive journal is never locked with this password
 		db.Unlock()
 		if key == nil {
 			key = newJournalKey()
@@ -577,14 +580,14 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 		db.shareMu.Lock()
 		defer db.shareMu.Unlock()
 		if db.sharing.Client.Token == ep.Token {
-			e = errors.Join(db.configureHub(RoomBook{}), db.stopSync("", true))
+			e = errors.Join(db.configureHub(RoomBook{}), db.hubAccount(nil))
 		}
 	}
 	if v.Op == "password" {
 		db.Lock()
 		defer db.Unlock()
-		if db.journal.Key == nil {
-			e = db.saveSync(JournalSync{Key: key})
+		if db.journal.at("").Key == nil {
+			e = db.setHubKey(key)
 		}
 	}
 	return out, e

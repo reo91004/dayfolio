@@ -24,33 +24,84 @@ function empty(t, d = '') {
 function segment(k, options, value) {
   return `<div class="segment">${options.map(([v, n, t]) => `<button ${attrs(k, v)} class="${value === v ? 'current' : ''}" aria-pressed="${value === v}" aria-label="${t}">${n ? ic(n, 15) : ''}<span>${t}</span></button>`).join('')}</div>`;
 }
+// Views are redrawn as a whole, also while the user types, so movement starts from the action that
+// caused it and never from CSS. It runs once and costs nothing afterwards.
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const ease = 'cubic-bezier(.2,0,0,1)';
+// A spring that settles without swinging, and one with a little life for small things.
+const spring = (curve) => (CSS.supports('animation-timing-function', curve) ? curve : ease);
+const smooth = spring('linear(0,.068,.208,.363,.505,.625,.721,.796,.852,.894,.924,.946,.962,.974,.982,.987,.991,.994,.996,.997,1)');
+const lively = spring('linear(0,.065,.206,.37,.526,.659,.766,.847,.906,.946,.973,.989,.999,1.004,1.006,1.006,1.006,1.005,1.004,1.003,1)');
+function appear(el, from, ms = 400, easing = smooth) {
+  if (!el || (calm.matches && from.opacity === undefined)) return;
+  if (calm.matches) from = { opacity: from.opacity };
+  el.animate([from, {}], { duration: ms, easing });
+}
+async function vanish(el, to, ms = 120) {
+  if (!el || calm.matches) return el?.remove();
+  el.inert = true;
+  // A page in the background does not finish its animations.
+  await Promise.race([
+    el.animate([{}, to], { duration: ms, easing: ease, fill: 'forwards' }).finished,
+    new Promise((done) => setTimeout(done, ms + 100)),
+  ]);
+  el.remove();
+}
 function toast(t, err = false) {
   if (!err) $$('.toast:not(.err)').forEach((t) => t.remove());
   let el = document.createElement('div');
   el.className = 'toast' + (err ? ' err' : '');
   el.innerHTML = (err ? ic('circle-alert') : '') + `<span>${esc(t)}</span>`;
-  el.onclick = () => el.remove();
+  const out = () => vanish(el, { opacity: 0, transform: 'translateY(-10px)' }, 160);
+  el.onclick = out;
   $('#toasts').append(el);
-  setTimeout(() => el.remove(), err ? 10000 : 3300);
+  appear(el, { opacity: 0, transform: 'translateY(-14px)' }, 450, lively);
+  setTimeout(out, err ? 10000 : 3300);
 }
 let opener = null;
-function closeModal() {
+function closeModal(replaced = false) {
   if ($('#overlay [data-a=applySlack]')) currentSlack = null;
+  const veil = $('#overlay .veil');
   $('#overlay').replaceChildren();
+  $$('body > .veil').forEach((e) => e.remove());
+  if (veil && !replaced && !calm.matches) {
+    // Only its picture stays for a moment. Nothing may find its fields any more.
+    veil.querySelectorAll('[id],[data-a]').forEach((e) => (e.removeAttribute('id'), e.removeAttribute('data-a')));
+    document.body.append(veil);
+    vanish(veil, { opacity: 0 }, 130);
+  }
   document.body.classList.remove('modalOn');
   $('#shell').inert = false;
   if (opener?.isConnected) opener.focus({ preventScroll: true });
   opener = null;
 }
 function modal(t, body, foot = '', sz = '') {
-  const from = opener || document.activeElement;
-  closeModal();
+  const from = opener || document.activeElement,
+    replaced = !!$('#overlay .modal');
+  closeModal(true);
   opener = from;
   document.body.classList.add('modalOn');
   $('#shell').inert = true;
   $('#overlay').innerHTML =
     `<div class="veil"><section role="dialog" tabindex="-1" aria-modal="true" class="modal ${sz}" aria-label="${esc(t)}"><div class="row modalHead"><h2>${esc(t)}</h2>${icon('x', 'close', '닫기')}</div><div class="modalBody">${body}</div>${foot ? `<div class="modalFoot">${foot}</div>` : ''}</section></div>`;
+  if (!replaced && !sz.startsWith('menu')) {
+    appear($('#overlay .veil'), { opacity: 0 }, 160, ease);
+    appear($('#overlay .modal'), { transform: 'translateY(8px) scale(.97)' });
+  }
   ($('#overlay [autofocus]') || $('#overlay .modal')).focus();
+}
+// A menu next to the button that opened it. From the macOS menu bar there is no button.
+function menu(button, title, body, foot = '', cls = '') {
+  const at = button?.isConnected && button.getBoundingClientRect();
+  modal(title, body, foot, at ? 'menu ' + cls : 'compact');
+  if (!at) return;
+  const m = $('#overlay .modal');
+  m.parentNode.classList.add('clear');
+  m.style.maxHeight = innerHeight - 16 + 'px';
+  m.style.top = Math.max(8, Math.min(at.bottom + 5, innerHeight - m.offsetHeight - 8)) + 'px';
+  m.style.left = Math.max(8, Math.min(at.left, innerWidth - m.offsetWidth - 8)) + 'px';
+  m.style.transformOrigin = `${at.left + at.width / 2 - m.offsetLeft}px 0`;
+  appear(m, { opacity: 0, transform: 'scale(.95)' }, 260, lively);
 }
 function confirmBox(title, detail, action, label = '삭제', v = '', warn = true) {
   modal(
@@ -95,6 +146,7 @@ const tabs = {
   connect: ['blocks', '외부 연동'],
   backup: ['hard-drive', '백업 및 동기화'],
 };
+const settingsOpen = () => view === 'connect' || view === 'backup';
 let app,
   state,
   prefs,
@@ -304,6 +356,25 @@ async function run(f, msg = '') {
     el.remove();
   }
 }
+// The calendar stands above the day and not beside it.
+const stacked = () => $('#desk').clientWidth < 600;
+// Redraws a calendar and lets the frame of the chosen day slide over from the old one.
+function moveDay(draw, book) {
+  const old = $('.cal .ring')?.getBoundingClientRect(),
+    shown = $('.cal')?.dataset.month,
+    day = $('.cal .chosen')?.dataset.v;
+  draw();
+  const cal = $('.cal'),
+    ring = $('.cal .ring');
+  if (!cal || !shown || $('.cal .chosen')?.dataset.v === day) return;
+  if (cal.dataset.month !== shown)
+    appear(cal, { opacity: 0, transform: `translateX(${cal.dataset.month > shown ? 24 : -24}px)` });
+  else if (ring && old?.width) {
+    const now = ring.getBoundingClientRect();
+    appear(ring, { transform: `translate(${old.x - now.x}px,${old.y - now.y}px)` });
+  }
+  appear($(book), { opacity: 0.35 }, 180, ease);
+}
 function goDate(d) {
   if (!/^\d{4}-\d\d-\d\d$/.test(d) || isNaN(+dt(d))) return;
   selected = d;
@@ -312,11 +383,12 @@ function goDate(d) {
   if (filter && !entry(d)?.projects?.includes(filter) && entry(d)) filter = '';
   resetDraft();
   closeModal();
-  render();
-  if (innerWidth < 960) $('#book').scrollIntoView();
+  moveDay(render, '#book');
+  if (stacked()) $('#book').scrollIntoView();
   else window.scrollTo(0, 0);
 }
 function goView(v) {
+  const other = view !== v;
   view = v;
   closeModal();
   if (v === 'reports') {
@@ -327,29 +399,32 @@ function goView(v) {
   if (v === 'stats') statsYear = +month.slice(0, 4);
   render();
   window.scrollTo(0, 0);
+  // Only what was just drawn moves. Chromium keeps an old style of an element that moves again, and
+  // #main then stayed inert after a dialog.
+  if (other) for (const el of $('#main').children) appear(el, { opacity: 0, transform: 'translateY(6px)' }, 320);
   if (staleTimer) refresh();
 }
 function drawSide() {
-  const nav = (v) =>
-    `<button class="nav ${view === v ? 'sel' : ''}" ${view === v ? 'aria-current="page"' : ''} ${attrs('view', v)}>${ic(tabs[v][0], 19)}${tabs[v][1]}</button>`;
+  const nav = (v, badge = '') =>
+    `<button class="nav ${view === v ? 'sel' : ''}" ${view === v ? 'aria-current="page"' : ''} ${attrs('view', v)}>${ic(tabs[v][0], 17)}${tabs[v][1]}${badge}</button>`;
+  const badge = (n, t, cls = '') => `<span class="push badge ${cls}" title="${t}" aria-label="${t}">${ic(n, 14)}</span>`;
   $('#side').innerHTML =
-    `<button data-a="today" class="brand"><img src="logo.svg" alt="">Dayfolio</button>
- <nav>${['home', 'archive', 'stats', 'reports', 'spaces'].map(nav).join('')}</nav>
+    `<div class="sideTop">${native && app.os === 'darwin' ? '<span></span>' : '<button data-a="today" class="brand"><img src="logo.svg" alt="">Dayfolio</button>'}${icon('panel-left', 'sidebar', '사이드바 가리기')}</div>
+ <nav>${['home', 'archive', 'stats', 'reports', 'spaces'].map((v) => nav(v)).join('')}</nav>
  ${
    view === 'spaces' && team
      ? roomNavigation()
-     : ` <div class="prjs"><div class="row">프로젝트${icon('plus', 'projectadd', '프로젝트 추가', '', 'small', 16)}</div></div>
- <div>${state.projects.map((p) => `<div class="prjRow"><button class="nav projnav ${filter === p.id ? 'sel' : ''}" ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${Object.values(state.entries).filter((v) => v.projects?.includes(p.id)).length}</span></button>${icon('ellipsis', 'projectedit', '프로젝트 편집', p.id, 'small')}</div>`).join('')}</div>`
+     : `<div class="prjs"><div class="row">프로젝트${icon('plus', 'projectadd', '프로젝트 추가', '', 'small', 15)}</div></div>
+ <div>${state.projects.map((p) => `<div class="prjRow"><button class="nav projnav ${filter === p.id ? 'sel' : ''}" ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${Object.values(state.entries).filter((v) => v.projects?.includes(p.id)).length}</span></button>${icon('ellipsis', 'projectedit', '프로젝트 편집', p.id, 'small', 15)}</div>`).join('')}</div>`
  }
- <div class="sideBottom">${nav('connect')}${nav('backup')}
- <button class="profile flex" data-a="showroot">${ic('folder-open', 19)}<span><span class="sm">저장 폴더 열기</span><span class="xs muted">${app.sync?.on ? (synced() ? '내 기기끼리 동기화 중' : '동기화 확인 필요') : app.localOnly ? '외부 연동 잠김' : '이 컴퓨터에 저장'}</span></span></button></div>`;
+ <div class="sideBottom">${nav('connect', app.localOnly ? badge('lock', '잠김') : '')}${nav('backup', app.sync?.error ? badge('circle-alert', '동기화를 확인하세요', 'warn') : '')}</div>`;
 }
 function header() {
-  $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 열기 및 닫기', '', 'mobile')}
- <h1 class="barTitle">${tabs[view][1]}${filter && view !== 'spaces' ? `<button class="filterPill" data-a="filter" data-v="">${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span>${ic('x', 13)}</button>` : ''}</h1>
- <button class="searchbar push" data-a="search">${ic('search', 16)}<span>일지와 자료 검색</span><kbd class="push">${app.os === 'darwin' ? '⌘' : 'Ctrl'} K</kbd></button>
+  $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}
+ <h1 class="barTitle">${settingsOpen() ? '설정' : tabs[view][1]}${filter && view !== 'spaces' ? `<button class="filterPill" data-a="filter" data-v="">${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span>${ic('x', 13)}</button>` : ''}</h1>
+ <button class="searchbar push" data-a="search">${ic('search', 16)}<span>검색</span><kbd class="push">${app.os === 'darwin' ? '⌘' : 'Ctrl'} K</kbd></button>
  <div id="inboxBtn">${inboxIcon()}</div>
- ${btn('가져오기', 'import', 'arrow-down-to-line', 'primary')}`;
+ ${btn('가져오기', 'import', 'arrow-down-to-line')}`;
 }
 const inboxIcon = () =>
   icon(
@@ -357,8 +432,8 @@ const inboxIcon = () =>
     'inbox',
     '받은 초안 ' + items.length + '개',
     '',
-    'big ' + (items.length ? 'hasItems' : ''),
-    20,
+    items.length ? 'hasItems' : '',
+    18,
   );
 function render() {
   document.body.classList.remove('sideOpen');
@@ -392,8 +467,9 @@ function calendarTools(shown, display, shared = false) {
 }
 function refreshCalendar() {
   if (view !== 'home' || !$('#board')) return;
+  $('#board').dataset.mode = mode;
   $('#board').innerHTML = `${calendarTools(month, mode)}
- ${mode === 'month' ? calendarGrid() : timeline(daysIn().reverse())}
+ ${calendarGrid()}${timeline(daysIn().reverse())}
  <section class="card activity"><div class="row"><div class="flex activityTitle">연구 활동</div><button data-a="view" data-v="stats" class="link">통계 보기</button></div><div id="miniGrass"></div></section>`;
   miniGrass();
 }
@@ -403,14 +479,14 @@ function calendarGrid(shown = month, chosen = selected, shared = null) {
     start = offset(first, -dt(first).getDay()),
     n = Math.ceil((dt(first).getDay() + dt(end).getDate()) / 7),
     active = shared || new Set(days());
-  let grid = `<div class="card cal" style="--rows:${n}">`;
+  let grid = `<div class="card cal" data-month="${shown}" style="--rows:${n}">`;
   for (let j = 0; j < 7; j++)
     grid += `<div class="dow ${!j ? 'sun' : j === 6 ? 'sat' : ''}">${weekdays[j]}</div>`;
   for (let j = 0; j < n * 7; j++) {
     let d = offset(start, j),
       v = shared ? shared.get(d) : active.has(d) ? entry(d) : null,
       count = v?.files?.length || 0;
-    grid += `<button class="cell ${j % 7 === 0 ? 'sun' : j % 7 === 6 ? 'sat' : ''} ${d.startsWith(shown) ? '' : 'other'} ${d === chosen ? 'chosen' : ''} ${d === dayNow() ? 'now' : ''}" ${attrs(shared ? 'roomDay' : 'day', d)} aria-pressed="${d === chosen}" aria-label="${esc(short(d) + ' ' + weekday(d) + (v ? ', ' + summary(v).slice(0, 60) + (count ? ', 첨부 ' + count + '개' : '') : ''))}" title="${esc(v ? summary(v).slice(0, 120) : d)}"><span class="num">${Number(d.slice(8))}</span>${
+    grid += `<button class="cell ${j % 7 === 0 ? 'sun' : j % 7 === 6 ? 'sat' : ''} ${d.startsWith(shown) ? '' : 'other'} ${d === chosen ? 'chosen' : ''} ${d === dayNow() ? 'now' : ''}" ${attrs(shared ? 'roomDay' : 'day', d)} aria-pressed="${d === chosen}" aria-label="${esc(short(d) + ' ' + weekday(d) + (v ? ', ' + summary(v).slice(0, 60) + (count ? ', 첨부 ' + count + '개' : '') : ''))}" title="${esc(v ? summary(v).slice(0, 120) : d)}">${d === chosen ? '<i class="ring"></i>' : ''}<span class="num">${Number(d.slice(8))}</span>${
       v
         ? `<span class="snip">${esc(summary(v).slice(0, 60))}</span><span class="flex marks">${
             shared
@@ -527,18 +603,22 @@ function fileLine(d, f, edit) {
  ${edit ? `<select class="kindSelect" aria-label="자료 분류" data-kind="${f.id}">${kindOptions(f.kind)}</select>` : `<button class="link" ${attrs('day', d)}>${d}</button>`}
  ${edit && isDeck(f.name) ? icon('send', 'postDeck', 'Slack에 전송', f.id, 'small', 15) : ''}<a class="icon small" title="원본 다운로드" href="${fileURL(d, f)}" download>${ic('download', 15)}</a>${edit ? icon('x', 'rmfile', '첨부 해제', f.id, 'small', 15) : ''}</div>`;
 }
+const listDate = (d) =>
+  `<span class="miniDate"><span>${+d.slice(5, 7)}월 </span><span class="day">${+d.slice(8)}일</span><small>${d.slice(0, 4)} · ${weekday(d)}</small></span>`;
 function timeline(ds) {
   return `<div class="card timeline">${ds.length ? ds.map((d) => entryLine(d)).join('') : empty('이달의 기록이 없습니다', '달력에서 날짜를 고르고 기록하세요.')}</div>`;
 }
 function entryLine(d) {
   let v = normalize(entry(d));
-  return `<button class="menuitem entryLine ${d === selected ? 'on' : ''}" ${attrs('day', d)}><span class="miniDate">${short(d)}<small>${d.slice(0, 4)} · ${weekday(d)}</small></span><span class="grow"><span class="truncate strong">${esc(summary(v) || '제목 없는 기록')}</span><span class="flex wrap xs muted">${v.projects.map((k) => tag(project(k))).join('')}${v.files.length ? ic('paperclip', 13) + v.files.length : ''}</span></span>${ic('chevron-right', 15)}</button>`;
+  return `<button class="menuitem entryLine ${d === selected ? 'on' : ''}" ${attrs('day', d)}>${listDate(d)}<span class="grow"><span class="truncate strong">${esc(summary(v) || '제목 없는 기록')}</span><span class="flex wrap xs muted">${v.projects.map((k) => tag(project(k))).join('')}${v.files.length ? ic('paperclip', 13) + v.files.length : ''}</span></span>${ic('chevron-right', 15)}</button>`;
 }
 
 function addTask() {
   let t = draft.tasks.at(-1);
-  if (!t || t.text.trim()) draft.tasks.push({ text: '', done: false });
+  const fresh = !t || t.text.trim();
+  if (fresh) draft.tasks.push({ text: '', done: false });
   drawTasks(true);
+  if (fresh) appear($('.task:last-child'), { opacity: 0, transform: 'translateY(-6px)' }, 300);
 }
 function pickProjects() {
   modal(
@@ -628,18 +708,17 @@ function searchResults(q) {
     `<p class="hint" style="padding:14px 5px">${q ? '검색 결과 ' + matches.length + '건' : '최근 기록'}</p>` +
     (matches.slice(0, 100).map(entryLine).join('') || empty('찾는 일지가 없습니다'));
 }
-function dayMenu() {
-  const menu = (n, t, a, red = '') =>
-    `<button class="menuitem ${red}" data-a="${a}">${ic(n, 18)}${t}</button>`;
-  modal(
+function dayMenu(button) {
+  const item = (n, t, a, red = '') =>
+    `<button class="menuitem ${red}" data-a="${a}">${ic(n, 17)}${t}</button>`;
+  menu(
+    button,
     long(selected),
-    menu('notebook-text', '주간 보고서 보기', 'week') +
-      menu('copy', '일지 텍스트 복사', 'daycopy') +
-      menu('users', '공동 공간에 선택 공유', 'shareDay') +
-      menu('send', 'Notion으로 내보내기', 'daynotion') +
-      menu('trash-2', '이날의 일지 삭제', 'daydelete', 'danger'),
-    '',
-    'compact',
+    item('notebook-text', '주간 보고서 보기', 'week') +
+      item('copy', '일지 텍스트 복사', 'daycopy') +
+      item('users', '공동 공간에 선택 공유', 'shareDay') +
+      item('send', 'Notion으로 내보내기', 'daynotion') +
+      item('trash-2', '이날의 일지 삭제', 'daydelete', 'danger'),
   );
 }
 async function uploads(fs, deck = false) {
@@ -743,10 +822,26 @@ function jump() {
     'compact',
   );
 }
+// From this width on, the sidebar stands beside the page. See app.css.
+const sideInline = matchMedia('(min-width: 1000px)');
+// Over the page, the open sidebar has the keyboard. It comes before its button in the page.
+let beforeSide = null;
+function toggleSide() {
+  if (sideInline.matches) document.body.classList.toggle('noSide');
+  else if (document.body.classList.toggle('sideOpen')) {
+    beforeSide = document.activeElement;
+    $('#side button').focus();
+  } else beforeSide?.focus({ preventScroll: true });
+}
+// The key and the menu bar search in what is on the screen.
+function search() {
+  if (view !== 'spaces' || !team || !roomNow()) run(() => openSearch());
+  else if (!$('#overlay .modal')) roomSearch();
+}
 async function action(a, v, el) {
   switch (a) {
     case 'sidebar':
-      document.body.classList.toggle('sideOpen');
+      toggleSide();
       break;
     case 'view':
       if (v === 'spaces') {
@@ -755,10 +850,13 @@ async function action(a, v, el) {
       }
       goView(v);
       break;
+    case 'settings':
+      if (!settingsOpen()) goView('connect');
+      break;
     case 'filter': {
       filter = v === filter ? '' : v;
       reportCustom = '';
-      if (view === 'connect' || view === 'backup' || view === 'spaces') view = 'home';
+      if (settingsOpen() || view === 'spaces') view = 'home';
       if (view === 'home' && filter && !draft.projects.includes(filter)) {
         const match = daysIn().at(-1) || days().at(-1);
         if (match) {
@@ -780,7 +878,7 @@ async function action(a, v, el) {
       month = x;
       selected = month + '-01';
       resetDraft();
-      render();
+      moveDay(render, '#book');
       break;
     }
     case 'day':
@@ -806,11 +904,12 @@ async function action(a, v, el) {
       break;
     case 'taskremove':
       draft.tasks.splice(+v, 1);
+      await vanish(el.closest('.task'), { opacity: 0, transform: 'translateX(-8px)' });
       drawTasks();
       mark();
       break;
     case 'daymenu':
-      dayMenu();
+      dayMenu(el);
       break;
     case 'week':
       goView('reports');
@@ -902,10 +1001,26 @@ async function action(a, v, el) {
         await connectActions(a, v, el);
   }
 }
+// The menu bar of the macOS window calls this.
+window.menuAction = (a) => {
+  if (locked || $('#overlay .modal')) return;
+  // Typing goes on when the sidebar beside the page comes or goes.
+  if (a === 'sidebar') toggleSide();
+  else if (a === 'search') search();
+  else run(() => action(a, ''));
+};
+// A dialog closes when a click begins beside it, and not when text selected in it ends there. On macOS
+// the top of the window is its title bar, also over a dialog.
+let beside = false;
+document.addEventListener('mousedown', (e) => {
+  const onBar = native && app?.os === 'darwin' && e.clientY < $('#bar').offsetHeight && !$('#overlay .menu');
+  beside = e.target.classList.contains('veil') && !onBar;
+});
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-a]');
   if (locked) return;
-  if ((e.target.classList.contains('veil') && !$('#postText')) || b?.dataset.a === 'close') {
+  if (!e.target.closest('#side, [data-a=sidebar]')) document.body.classList.remove('sideOpen');
+  if ((beside && e.target.classList.contains('veil') && !$('#postText')) || b?.dataset.a === 'close') {
     closeModal();
     return;
   }
@@ -985,6 +1100,7 @@ document.addEventListener('change', (e) => {
     }
     draft.tasks[i].done = t.checked;
     t.closest('.task').classList.toggle('done', t.checked);
+    appear(t, { transform: 'scale(.7)' }, 450, lively);
     mark();
   }
   if (t.dataset.kind) {
@@ -1026,13 +1142,17 @@ document.addEventListener('change', (e) => {
   if (t.id === 'zip' && t.files.length) {
     restoreFile = t.files[0];
     t.value = '';
-    confirmBox(
-      '이 백업으로 복원할까요?',
-      restoreFile.name +
-        ' 파일로 모든 일지와 프로젝트를 교체합니다. 복원 직전의 자료는 별도 ZIP으로 보관합니다.',
-      'restoreok',
-      '복원하기',
-    );
+    run(async () => {
+      // The restore replaces what is there now and nothing that arrives while the question is open.
+      restoreRev = (await api('inbox')).rev;
+      confirmBox(
+        '이 백업으로 복원할까요?',
+        restoreFile.name +
+          ' 파일로 모든 일지와 프로젝트를 교체합니다. 복원 직전의 자료는 별도 ZIP으로 보관합니다.',
+        'restoreok',
+        '복원하기',
+      );
+    });
   }
 });
 document.addEventListener('keydown', (e) => {
@@ -1055,18 +1175,19 @@ document.addEventListener('keydown', (e) => {
   }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
-    if (view === 'spaces' && team && roomNow()) {
-      if (!$('#overlay .modal')) roomSearch();
-      return;
-    }
-    run(() => openSearch());
+    search();
+    return;
+  }
+  if ((e.metaKey || e.ctrlKey) && e.key === ',') {
+    e.preventDefault();
+    menuAction('settings');
     return;
   }
   if (e.key === 'Escape') {
     // A post being written is closed only with its own button, as with a click outside.
     if ($('#postText')) return;
     if ($('#overlay .modal')) closeModal();
-    else document.body.classList.remove('sideOpen');
+    else if ($('.sideOpen')) toggleSide();
   }
   if (e.key === 'Enter' && e.target.matches('textarea.taskinput') && !e.shiftKey) {
     e.preventDefault();
@@ -1111,6 +1232,10 @@ window.readyToClose = async () => {
 };
 // In the desktop app, links and attachments open in the system's own programs.
 const native = navigator.userAgent.includes('DayfolioApp');
+// A web page's own menu, with "Reload", has no place in an app. Text keeps the system's menu.
+document.addEventListener('contextmenu', (e) => {
+  if (native && !e.target.closest('input,textarea,a') && getSelection().isCollapsed) e.preventDefault();
+});
 // Copies on their way to the Downloads folder. Closing the window waits for them.
 const copying = new Set();
 function saveToDownloads(body) {
@@ -1216,13 +1341,24 @@ window.addEventListener('DOMContentLoaded', async () => {
     const lookForUpdate = () => app.demo || prefs.noUpdateCheck || checkUpdate(true).catch(() => {});
     lookForUpdate();
     setInterval(lookForUpdate, 86400000);
-    window.addEventListener('resize', () => {
+    // The width also changes when the sidebar comes or goes.
+    let width = 0;
+    new ResizeObserver(([e]) => {
+      if (e.contentRect.width === width) return;
+      width = e.contentRect.width;
       if (view === 'spaces' && team && spaceTab === 'log' && roomNow()) roomGrass();
-      if (view === 'home') {
-        miniGrass();
-        $$('.write,.taskinput').forEach(reflow);
-      }
+      if (view === 'home') miniGrass();
+      $$('.write,.taskinput').forEach(reflow);
+    }).observe($('#main'));
+    // The first lines were measured in a stand-in font.
+    document.fonts.addEventListener('loadingdone', () => $$('.write,.taskinput').forEach(reflow));
+    window.addEventListener('resize', () => {
+      fitBoard();
+      // A menu belongs to the place where its button was.
+      if ($('#overlay .menu')) closeModal();
     });
+    const scrolled = () => document.body.classList.toggle('scrolled', scrollY > 0);
+    window.addEventListener('scroll', scrolled, { passive: true });
   } catch (e) {
     $('#main').innerHTML = empty('연구 일지를 열 수 없습니다.', e.message);
     console.error(e);

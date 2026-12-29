@@ -13,11 +13,13 @@ func personalLocked(root string) bool {
 	return !os.IsNotExist(e)
 }
 
-var lockMessage = errors.New("개인 일지 외부 연동이 잠겨 있습니다. 외부 연동에서 설정을 확인하세요")
+var lockMessage = errors.New("외부 연동이 잠겨 있습니다. ‘외부 연동’에서 잠금을 풀 수 있습니다")
 
 func personalOutbound(key string, v Request) bool {
 	switch key {
-	case "connect", "notion", "notion-search", "slack-channels", "slack-send", "pull", "remote-read", "remote-file":
+	case "connect":
+		return v.Where != "google" // signing in there only starts syncing
+	case "notion", "notion-search", "slack-channels", "slack-send", "pull", "remote-read", "remote-file":
 		return true
 	case "git", "backup":
 		return v.Remote

@@ -17,6 +17,8 @@ type Vault struct {
 	Seq   int64 // of the last change
 	Items map[string]VaultItem
 	Files map[string]int64 // attachments and their sizes
+	// The ID of the key that opens it. A server that went back to 1.5 drops it from the account.
+	Key string
 }
 type VaultItem struct {
 	Seq  int64
@@ -91,11 +93,13 @@ func (h *Hub) newVaultKey(me string, k WrappedKey) error {
 	if e != nil {
 		return e
 	}
-	if len(v.Items) > 0 {
-		return errors.New("동기화한 일지가 서버에 있습니다. 동기화를 켠 기기에서 비밀번호를 바꾸거나, 서버에 있는 일지 사본을 먼저 지우세요")
+	if v.Key != k.ID {
+		if len(v.Items) > 0 {
+			return errors.New("동기화한 일지가 서버에 있습니다. 동기화를 켠 기기에서 비밀번호를 바꾸거나, 서버에 있는 일지 사본을 먼저 지우세요")
+		}
+		// Devices that still hold the old key must not add to a journal that nobody else could read.
+		v.ID, v.Key = id(), k.ID
 	}
-	// Devices that still hold the old key must not add to a journal that nobody else could read.
-	v.ID = id()
 	return h.saveVault(me, v)
 }
 
@@ -145,6 +149,12 @@ func (h *Hub) journal(me, device string, key WrappedKey, q HubRequest, r io.Read
 	}
 	switch q.Op {
 	case "journal":
+		if key.ID != "" && v.Key != key.ID {
+			v.Key = key.ID
+			if e = h.saveVault(me, v); e != nil {
+				return nil, nil, e
+			}
+		}
 		names := []string{}
 		for k, it := range v.Items {
 			if it.Seq > q.Since {

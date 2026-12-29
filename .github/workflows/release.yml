@@ -18,9 +18,9 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          # A package mirror sometimes hangs.
+          # A package mirror sometimes hangs or is slow.
           for try in 1 2; do
-            sudo timeout 180 apt-get update && sudo timeout 180 apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev && break
+            sudo timeout 300 apt-get update && sudo timeout 300 apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev && break
             [ $try = 1 ] && sudo dpkg --configure -a || exit 1
           done
       - run: sh linux/build.sh
@@ -48,6 +48,9 @@ jobs:
           path: app
           merge-multiple: true
       - run: python3 packaging/release.py dist
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       - uses: actions/upload-artifact@v7
         with:
           name: build

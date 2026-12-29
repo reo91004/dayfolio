@@ -20,7 +20,6 @@ import (
 	"github.com/wailsapp/go-webview2/pkg/edge"
 	"github.com/wailsapp/go-webview2/webviewloader"
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 )
 
 const (
@@ -32,7 +31,6 @@ const (
 	wmActivate      = 0x0006
 	wmClose         = 0x0010
 	wmEndSession    = 0x0016
-	wmSettingChange = 0x001A
 	wmMove          = 0x0003
 	wmMoving        = 0x0216
 	wmDPIChanged    = 0x02E0
@@ -243,7 +241,7 @@ func (d *desktop) create() error {
 	if d.hwnd == 0 {
 		return errors.New("창을 만들지 못했습니다")
 	}
-	d.theme()
+	d.tint()
 	d.place()
 	// Needed after an update, when no click started this process.
 	user("SetForegroundWindow", d.hwnd)
@@ -291,16 +289,12 @@ func (d *desktop) savePlacement() {
 	}
 }
 
-// theme matches the title bar to the system's light or dark setting.
-func (d *desktop) theme() {
-	dark := int32(0)
-	if k, e := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE); e == nil {
-		if light, _, e := k.GetIntegerValue("AppsUseLightTheme"); e == nil && light == 0 {
-			dark = 1
-		}
-		k.Close()
+// tint gives the title bar the colours of the page's sidebar, which are light in every system theme.
+// Windows 10 does not know these attributes and keeps its own title bar.
+func (d *desktop) tint() {
+	for attribute, colour := range map[uintptr]uint32{34: 0x00E5E6E0, 35: 0x00F8F8F6, 36: 0x00352F20} { // border, title bar, text
+		dwmapi.NewProc("DwmSetWindowAttribute").Call(d.hwnd, attribute, uintptr(unsafe.Pointer(&colour)), unsafe.Sizeof(colour))
 	}
-	dwmapi.NewProc("DwmSetWindowAttribute").Call(d.hwnd, 20, uintptr(unsafe.Pointer(&dark)), unsafe.Sizeof(dark))
 }
 
 func (d *desktop) embed() {
@@ -473,8 +467,6 @@ func (d *desktop) handle(hwnd, message, wp, lp uintptr) uintptr {
 		r := *(**rect)(unsafe.Pointer(&lp))
 		user("SetWindowPos", hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), 0x14)
 		return 0
-	case wmSettingChange:
-		d.theme()
 	case wmEndSession:
 		if wp != 0 {
 			d.savePlacement()

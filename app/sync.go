@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"maps"
 	"os"
 	"slices"
@@ -14,10 +15,13 @@ import (
 )
 
 // JournalSync is this computer's side of a journal that one person's devices share through their
-// server. It is off until the user turns it on. The whole journal stays on every device.
+// server or their Google Drive. It is off until the user turns it on. The whole journal stays on
+// every device.
 type JournalSync struct {
+	Where string // "" is the lab server, "google" is Google Drive. The rest belongs to that place.
 	On    bool
 	Key   journalKey
+	Chain chain  // this computer's place in Google Drive
 	Vault string // the server's copy that the rest belongs to
 	Seq   int64  // its last change that this computer has seen
 	Seqs  map[string]int64
@@ -26,6 +30,8 @@ type JournalSync struct {
 	Entries  map[string]Entry
 	// Requests without an answer yet. Each may still have changed the server's copy.
 	Sent []journalPush
+	// The same for the other place, for when the user comes back to it.
+	Parked *JournalSync
 }
 type journalPush struct {
 	ID    string
@@ -47,29 +53,50 @@ func (s JournalSync) copy() JournalSync {
 	return s
 }
 
-// fresh keeps only the key. The next exchange then joins both journals and removes nothing.
-func (s JournalSync) fresh() JournalSync { return JournalSync{Key: s.Key} }
+// fresh keeps only the key and the place. The next exchange then joins both journals and removes nothing.
+func (s JournalSync) fresh() JournalSync { return JournalSync{Where: s.Where, Key: s.Key} }
+
+// at returns what is known about a place. The place used until now is parked.
+func (s JournalSync) at(where string) JournalSync {
+	if s.Where == where {
+		return s
+	}
+	there := JournalSync{Where: where}
+	if s.Parked != nil {
+		there = *s.Parked // there are only two places
+	}
+	s.On, s.Parked = false, nil
+	there.Parked = &s
+	return there
+}
 
 // arrived returns the last value of this computer that the server took for an item, although the
 // answer got lost. What others wrote after it is then a change of that value. It is known now, so
 // it no longer counts as sent without an answer.
 func (s *JournalSync) arrived(date string, pushes map[string]string) (last journalItem, ok bool) {
+	landed := map[string]bool{}
 	for _, id := range pushes {
-		n := slices.IndexFunc(s.Sent, func(p journalPush) bool { return p.ID == id })
-		if n < 0 {
+		landed[id] = true // the others are requests of other devices
+	}
+	dated := func(v journalItem) bool { return v.Date == date }
+	n := -1
+	for i, p := range s.Sent {
+		if !landed[p.ID] {
 			continue
 		}
-		dated := func(v journalItem) bool { return v.Date == date }
-		if i := slices.IndexFunc(s.Sent[n].Items, dated); i >= 0 {
-			last, ok = s.Sent[n].Items[i], true
+		n = i
+		if j := slices.IndexFunc(p.Items, dated); j >= 0 {
+			last, ok = p.Items[j], true
 		}
-		s.Sent = slices.Clone(s.Sent)
-		for i := range n + 1 {
-			s.Sent[i].Items = slices.DeleteFunc(slices.Clone(s.Sent[i].Items), dated)
-		}
-		s.Sent = slices.DeleteFunc(s.Sent, func(p journalPush) bool { return len(p.Items) == 0 })
-		break // the others are requests of other devices
 	}
+	if n < 0 {
+		return last, ok
+	}
+	s.Sent = slices.Clone(s.Sent)
+	for i := range n + 1 {
+		s.Sent[i].Items = slices.DeleteFunc(slices.Clone(s.Sent[i].Items), dated)
+	}
+	s.Sent = slices.DeleteFunc(s.Sent, func(p journalPush) bool { return len(p.Items) == 0 })
 	return last, ok
 }
 
@@ -118,7 +145,7 @@ func (db *Store) syncSoon(d time.Duration) {
 	}
 }
 
-// syncInfo is what the window shows. The caller holds the journal lock.
+// syncInfo is what the window shows. "key" says that the lab server needs no password. The caller holds the journal lock.
 func (db *Store) syncInfo() Obj {
 	last, missing := "", []string{}
 	if !db.sync.last.IsZero() {
@@ -132,14 +159,30 @@ func (db *Store) syncInfo() Obj {
 	if text == "" {
 		text = db.sync.fileErr
 	}
-	return Obj{"on": db.journal.On, "key": len(db.journal.Key) > 0, "error": text, "last": last, "missing": missing, "limit": shareFileLimit}
+	return Obj{"on": db.journal.On, "key": len(db.journal.at("").Key) > 0, "where": db.journal.Where, "account": db.account(), "error": text, "last": last, "missing": missing, "limit": shareFileLimit}
+}
+
+// account names the place, the member and the copy that a dialog shows. Another window may sign in to
+// a different account before the user answers. The caller holds the journal lock.
+func (db *Store) account() string {
+	member, _ := db.member.Load().(string)
+	google, _ := db.linked("google")
+	return digest(strings.Join([]string{db.journal.Where, member, google.Name, db.journal.Vault}, "\x00"))[:16]
 }
 
 func (db *Store) syncAPI(ctx context.Context, v Request) (Obj, error) {
 	var e error
+	if v.Account != "" && (v.Op == "on" || v.Op == "off" || v.Op == "clear") {
+		db.Lock()
+		now := db.account()
+		db.Unlock()
+		if v.Account != now {
+			return nil, errors.New("동기화하는 계정이나 사본이 바뀌었습니다. 내용을 다시 확인한 뒤 시도하세요")
+		}
+	}
 	switch v.Op {
 	case "on":
-		e = db.startSync(ctx, v.Password)
+		e = db.startSync(ctx, v.Where, v.Password)
 	case "off":
 		e = db.pauseSync()
 	case "now":
@@ -152,7 +195,7 @@ func (db *Store) syncAPI(ctx context.Context, v Request) (Obj, error) {
 		}
 		db.Unlock()
 	case "clear":
-		e = db.clearVault(ctx)
+		e = db.clearVault(ctx, v.Where)
 	default:
 		e = errors.New("잘못된 요청입니다")
 	}
@@ -182,40 +225,136 @@ type journalPage struct {
 	Items map[string]VaultItem
 	Files map[string]int64
 	Key   WrappedKey
+	Chain chain `json:"-"` // where Google Drive goes on
+}
+
+// journalPlace is where one person's devices keep their journal: the lab server or Google Drive.
+type journalPlace interface {
+	// pull returns what changed after s.Seq.
+	pull(ctx context.Context, s JournalSync) (journalPage, error)
+	// push offers changes. A change that another device made first makes the offer late.
+	push(ctx context.Context, s JournalSync, id string, items []VaultRef, body []byte) (pushed, error)
+	putFile(ctx context.Context, vault, name string, size int64, src io.Reader) error
+	getFile(ctx context.Context, vault, name string) (io.ReadCloser, error)
+	drop(ctx context.Context, s JournalSync, unused []VaultRef) error
+	// clear deletes the copy that s belongs to.
+	clear(ctx context.Context, s JournalSync) error
+}
+
+// pushed is what became of an offer. Seq and Chain are what this computer has seen now.
+type pushed struct {
+	Seq   int64
+	Saved map[string]int64
+	Late  int
+	Chain chain
+}
+
+func (db *Store) remoteFor(where string) journalPlace {
+	if where == "google" {
+		return drive{db}
+	}
+	return labServer{db.hub()}
+}
+
+type labServer struct{ ep Endpoint }
+
+func (l labServer) pull(ctx context.Context, s JournalSync) (page journalPage, e error) {
+	_, e = l.ep.ask(ctx, HubRequest{Op: "journal", Since: s.Seq}, nil, 0, &page)
+	return page, e
+}
+func (l labServer) push(ctx context.Context, s JournalSync, id string, items []VaultRef, body []byte) (pushed, error) {
+	var out pushed
+	q := HubRequest{Op: "journal-put", Vault: s.Vault, Push: id, Items: items}
+	if _, e := l.ep.ask(ctx, q, bytes.NewReader(body), int64(len(body)), &out); e != nil {
+		return out, e
+	}
+	// Only when nobody else wrote in between is there nothing to ask for again.
+	if out.Seq != s.Seq+int64(len(out.Saved)) {
+		out.Seq = s.Seq
+	}
+	return out, nil
+}
+func (l labServer) putFile(ctx context.Context, vault, name string, size int64, src io.Reader) error {
+	_, _, e := l.ep.remote(ctx, HubRequest{Op: "journal-file-put", Vault: vault, Items: []VaultRef{{Name: name, Size: size}}}, src, size)
+	return e
+}
+func (l labServer) getFile(ctx context.Context, vault, name string) (io.ReadCloser, error) {
+	return l.ep.ask(ctx, HubRequest{Op: "journal-file", Vault: vault, Items: []VaultRef{{Name: name}}}, nil, 0, nil)
+}
+func (l labServer) drop(ctx context.Context, s JournalSync, unused []VaultRef) error {
+	_, _, e := l.ep.remote(ctx, HubRequest{Op: "journal-drop", Vault: s.Vault, Since: s.Seq, Items: unused}, nil, 0)
+	return e
+}
+func (l labServer) clear(ctx context.Context, s JournalSync) error {
+	var page journalPage
+	if _, e := l.ep.ask(ctx, HubRequest{Op: "journal", Since: 1 << 62}, nil, 0, &page); e != nil {
+		return e
+	}
+	if s.Vault != "" && s.Vault != page.ID {
+		return errors.New("서버에 있는 사본이 다른 기기에서 새로 만들어졌습니다. ‘지금 맞추기’를 누른 뒤 다시 확인하세요")
+	}
+	_, _, e := l.ep.remote(ctx, HubRequest{Op: "journal-clear", Vault: page.ID}, nil, 0)
+	return e
 }
 
 var errNoKey = errors.New("이 기기에서 일지를 열려면 비밀번호가 필요합니다")
 
-func (db *Store) startSync(ctx context.Context, password string) error {
+// serverKey returns the key of the journal on the lab server, from this computer or with the password.
+func (db *Store) serverKey(ctx context.Context, password string) (journalKey, error) {
 	ep := db.hub()
 	if ep.Token == "" {
-		return errors.New("먼저 로그인하세요")
+		return nil, errors.New("먼저 로그인하세요")
 	}
 	db.Lock()
-	key := db.journal.Key
+	key := db.journal.at("").Key
 	db.Unlock()
-	if key == nil {
-		var page journalPage
-		if _, e := ep.ask(ctx, HubRequest{Op: "journal", Since: 1 << 62}, nil, 0, &page); e != nil {
-			return e
-		}
-		if page.Key.ID == "" {
-			return errors.New("이 계정에는 아직 비밀번호가 없습니다. 공동 공간의 서버 연결에서 먼저 정하세요")
-		}
-		if password == "" {
-			return errNoKey
-		}
-		var e error
-		if key, e = page.Key.unwrap(password); e != nil {
-			return e
-		}
+	if key != nil {
+		return key, nil
+	}
+	var page journalPage
+	if _, e := ep.ask(ctx, HubRequest{Op: "journal", Since: 1 << 62}, nil, 0, &page); e != nil {
+		return nil, e
+	}
+	if page.Key.ID == "" {
+		return nil, errors.New("이 계정에는 아직 비밀번호가 없습니다. 공동 공간의 서버 연결에서 먼저 정하세요")
+	}
+	if password == "" {
+		return nil, errNoKey
+	}
+	return page.Key.unwrap(password)
+}
+
+func (db *Store) startSync(ctx context.Context, where, password string) error {
+	var key journalKey
+	var at chain
+	var e error
+	switch where {
+	case "":
+		key, e = db.serverKey(ctx, password)
+	case "google":
+		db.Lock()
+		s := db.journal.at(where)
+		db.Unlock()
+		key, at, e = drive{db}.join(ctx, s)
+	default:
+		e = errors.New("잘못된 요청입니다")
+	}
+	if e != nil {
+		return e
 	}
 	db.Lock()
-	// The journal as it was before anything from the server came in.
+	// The journal as it was before anything from elsewhere came in.
 	before, _ := json.Marshal(db.s)
-	e := atom(db.path("history", "before-sync-"+time.Now().Format("20060102-150405")+".json"), before)
+	e = atom(db.path("history", "before-sync-"+time.Now().Format("20060102-150405")+".json"), before)
 	if e == nil {
-		s := db.journal
+		s := db.journal.at(where)
+		// What this computer knows about one place or copy says nothing about another.
+		if s.Chain.Root != at.Root {
+			s = JournalSync{Where: where, Chain: at, Parked: s.Parked}
+		}
+		if db.journal.Where != where || db.journal.Chain.Root != at.Root {
+			db.sync.stored, db.sync.missing, db.sync.last = map[string]int64{}, nil, time.Time{}
+		}
 		s.On, s.Key = true, key
 		e = db.saveSync(s)
 	}
@@ -239,28 +378,68 @@ func (db *Store) pauseSync() error {
 	return db.saveSync(s)
 }
 
-func (db *Store) clearVault(ctx context.Context) error {
-	ep := db.hub()
-	var page journalPage
-	if _, e := ep.ask(ctx, HubRequest{Op: "journal", Since: 1 << 62}, nil, 0, &page); e != nil {
+// clearVault deletes the copy at a place, which may be the one that is not in use.
+func (db *Store) clearVault(ctx context.Context, where string) error {
+	db.Lock()
+	s := db.journal.at(where)
+	db.Unlock()
+	reason, e := "", db.remoteFor(where).clear(ctx, s)
+	if errors.Is(e, errDriveGone) {
+		reason = e.Error()
+	} else if e != nil {
 		return e
 	}
-	if _, _, e := ep.remote(ctx, HubRequest{Op: "journal-clear", Vault: page.ID}, nil, 0); e != nil {
-		return e
+	db.Lock()
+	if now := db.journal; now.Where != where {
+		defer db.Unlock()
+		cleared := s.fresh()
+		now.Parked = &cleared
+		return errors.Join(e, db.saveSync(now))
 	}
-	return db.stopSync("", false)
+	db.Unlock()
+	return errors.Join(e, db.stopSync(nil, reason, false))
 }
 
-// stopSync turns syncing off and forgets the server's copy. The journal itself is not touched.
-func (db *Store) stopSync(reason string, forgetKey bool) error {
+// stopSync turns syncing off and forgets the copy elsewhere. The journal itself is not touched. An
+// exchange passes its key: when the user has turned to another copy meanwhile, that one goes on.
+func (db *Store) stopSync(from journalKey, reason string, forgetKey bool) error {
 	db.Lock()
 	defer db.Unlock()
+	if from != nil && !db.still(from) {
+		return errStopped
+	}
 	s := db.journal.fresh()
+	s.Parked = db.journal.Parked
 	if forgetKey {
 		s.Key = nil
 	}
 	db.sync.err, db.sync.fileErr, db.sync.missing = reason, "", nil
 	return db.saveSync(s)
+}
+
+// inDrive reports that this journal belongs to Google Drive, which signing in or out of the lab
+// server must not touch. The caller holds the journal lock.
+func (db *Store) inDrive() bool {
+	_, linked := db.linked("google")
+	return db.journal.Where == "google" && linked
+}
+
+// hubAccount starts over for another account on the lab server.
+func (db *Store) hubAccount(key journalKey) error {
+	db.Lock()
+	defer db.Unlock()
+	return db.setHubKey(key)
+}
+
+// setHubKey forgets the lab server's copy and keeps the key. The caller holds the journal lock.
+func (db *Store) setHubKey(key journalKey) error {
+	if db.inDrive() {
+		s := db.journal
+		s.Parked = &JournalSync{Key: key}
+		return db.saveSync(s)
+	}
+	db.sync.err, db.sync.fileErr, db.sync.missing = "", "", nil
+	return db.saveSync(JournalSync{Key: key, Parked: db.journal.at("").Parked})
 }
 
 // syncNow exchanges the text at once and leaves the attachments to the background.
@@ -303,13 +482,18 @@ func (db *Store) syncNow(ctx context.Context) error {
 }
 
 func (db *Store) exchange(ctx context.Context) error {
-	ep := db.hub()
+	db.Lock()
+	where := db.journal.Where
+	db.Unlock()
+	at := db.remoteFor(where) // not under the journal lock, which signing out takes last
 	for range 5 {
-		if e := db.pull(ctx, ep); e != nil {
+		if e := db.pull(ctx, at); e == errMoved {
+			continue
+		} else if e != nil {
 			return e
 		}
 		for {
-			sent, late, e := db.push(ctx, ep)
+			sent, late, e := db.push(ctx, at)
 			if e != nil {
 				return e
 			}
@@ -317,7 +501,7 @@ func (db *Store) exchange(ctx context.Context) error {
 				break // another device was faster
 			}
 			if !sent {
-				return nil
+				return db.compact(ctx)
 			}
 		}
 	}
@@ -333,26 +517,40 @@ func (db *Store) still(key journalKey) bool {
 
 // pull brings in what other devices changed. All pages are read before anything is applied, because
 // a day can name a project from a later page.
-func (db *Store) pull(ctx context.Context, ep Endpoint) error {
+func (db *Store) pull(ctx context.Context, at journalPlace) error {
 	db.Lock()
-	key, vault, seq := db.journal.Key, db.journal.Vault, db.journal.Seq
+	from := db.journal
 	db.Unlock()
+	key, vault, seq := from.Key, from.Vault, from.Seq
 	items, page := map[string]VaultItem{}, journalPage{More: true}
 	for page.More {
-		page = journalPage{}
-		if _, e := ep.ask(ctx, HubRequest{Op: "journal", Since: seq}, nil, 0, &page); e != nil {
+		next := from
+		next.Seq = seq
+		var e error
+		page, e = at.pull(ctx, next)
+		var moved movedDrive
+		switch {
+		case errors.As(e, &moved):
+			return db.moveTo(key, moved)
+		case errors.Is(e, errDriveGone):
+			return errors.Join(e, db.stopSync(key, e.Error(), false))
+		case e != nil:
 			return e
+		}
+		// A server that went back to 1.5 has dropped it. The key here still opens the journal.
+		if page.Key.ID == "" {
+			return errors.New("서버에서 비밀번호 정보가 사라졌습니다. 공동 공간의 서버 연결에서 비밀번호를 다시 정하세요")
 		}
 		if page.Key.ID != key.id() {
 			e := errors.New("다른 기기에서 비밀번호를 새로 정했습니다. 동기화를 다시 켜고 새 비밀번호를 입력하세요")
-			return errors.Join(e, db.stopSync(e.Error(), true))
+			return errors.Join(e, db.stopSync(key, e.Error(), true))
 		}
 		if vault == "" {
 			vault = page.ID
 		}
 		if page.ID != vault || page.Seq < seq {
 			e := errors.New("서버에 있던 일지 사본이 지워졌습니다. 동기화를 다시 켜면 이 기기의 일지를 올립니다")
-			return errors.Join(e, db.stopSync(e.Error(), false))
+			return errors.Join(e, db.stopSync(key, e.Error(), false))
 		}
 		maps.Copy(items, page.Items)
 		seq = page.Seq
@@ -404,7 +602,7 @@ func (db *Store) pull(ctx context.Context, ep Endpoint) error {
 	for name, it := range items {
 		s.Seqs[name] = it.Seq
 	}
-	s.Vault, s.Seq = vault, seq
+	s.Vault, s.Seq, s.Chain = vault, seq, page.Chain
 	if !sameState(n, db.s) {
 		db.sync.own = true
 		e := db.commit(n)
@@ -453,12 +651,12 @@ func (db *Store) unsent() []journalItem {
 	return out
 }
 
-// push offers a batch of changes. The server refuses those that another device changed since.
-func (db *Store) push(ctx context.Context, ep Endpoint) (sent, late bool, e error) {
+// push offers a batch of changes. Those that another device changed since are refused.
+func (db *Store) push(ctx context.Context, at journalPlace) (sent, late bool, e error) {
 	db.Lock()
 	s, key := db.journal.copy(), db.journal.Key
 	list := db.unsent()
-	q, body := HubRequest{Op: "journal-put", Vault: s.Vault, Push: id()}, []byte{}
+	push, refs, body := id(), []VaultRef{}, []byte{}
 	for i, v := range list {
 		b, _ := json.Marshal(v)
 		name := key.itemName(v.Date)
@@ -467,23 +665,18 @@ func (db *Store) push(ctx context.Context, ep Endpoint) (sent, late bool, e erro
 			list = list[:i]
 			break
 		}
-		q.Items = append(q.Items, VaultRef{Name: name, Seq: s.Seqs[name], Size: int64(len(b))})
+		refs = append(refs, VaultRef{Name: name, Seq: s.Seqs[name], Size: int64(len(b))})
 		body = append(body, b...)
 	}
 	if len(list) > 0 {
-		s.Sent = append(slices.Clone(s.Sent), journalPush{q.Push, list})
+		s.Sent = append(slices.Clone(s.Sent), journalPush{push, list})
 		e = db.saveSync(s)
 	}
 	db.Unlock()
 	if len(list) == 0 || e != nil {
 		return false, false, e
 	}
-	var out struct {
-		Seq   int64
-		Saved map[string]int64
-		Late  int
-	}
-	_, e = ep.ask(ctx, q, bytes.NewReader(body), int64(len(body)), &out)
+	out, e := at.push(ctx, s, push, refs, body)
 	db.Lock()
 	defer db.Unlock()
 	if !db.still(key) {
@@ -491,7 +684,7 @@ func (db *Store) push(ctx context.Context, ep Endpoint) (sent, late bool, e erro
 	}
 	s = db.journal.copy()
 	if no := refusal(""); errors.As(e, &no) {
-		s.Sent = slices.DeleteFunc(slices.Clone(s.Sent), func(p journalPush) bool { return p.ID == q.Push })
+		s.Sent = slices.DeleteFunc(slices.Clone(s.Sent), func(p journalPush) bool { return p.ID == push })
 		return false, false, errors.Join(e, db.saveSync(s))
 	} else if e != nil {
 		return false, false, e
@@ -509,10 +702,7 @@ func (db *Store) push(ctx context.Context, ep Endpoint) (sent, late bool, e erro
 			s.Entries[v.Date] = v.Entry
 		}
 	}
-	// Nobody else wrote in between, so there is nothing to ask for again.
-	if out.Seq == s.Seq+int64(len(out.Saved)) {
-		s.Seq = out.Seq
-	}
+	s.Seq, s.Chain = out.Seq, out.Chain
 	// A request that is still on its way can no longer change anything that this one changed.
 	if out.Late == 0 {
 		s.Sent = nil
@@ -530,7 +720,8 @@ func (db *Store) syncFiles() {
 	var trouble error
 	for {
 		db.Lock()
-		on, key, vault, seq := db.journal.On, db.journal.Key, db.journal.Vault, db.journal.Seq
+		now := db.journal
+		on, key, vault := now.On, now.Key, now.Vault
 		used, missing, todo := map[string]bool{}, map[string]bool{}, []File{}
 		if on {
 			for _, v := range db.s.Entries {
@@ -575,12 +766,12 @@ func (db *Store) syncFiles() {
 		if !on {
 			return
 		}
-		ep := db.hub()
+		at := db.remoteFor(now.Where)
 		if len(todo) == 0 {
 			if settled && len(unused) > 0 {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()
-				_, _, _ = ep.remote(ctx, HubRequest{Op: "journal-drop", Vault: vault, Since: seq, Items: unused[:min(len(unused), 1000)]}, nil, 0)
+				_ = at.drop(ctx, now, unused[:min(len(unused), 1000)])
 			}
 			return
 		}
@@ -596,7 +787,7 @@ func (db *Store) syncFiles() {
 			if missing[f.SHA] {
 				move = db.fetchFile
 			}
-			if e := move(ep, key, vault, f); e != nil {
+			if e := move(at, key, vault, f); e != nil {
 				trouble = e
 				if e.Error() == errVault.Error() {
 					return
@@ -606,7 +797,7 @@ func (db *Store) syncFiles() {
 	}
 }
 
-func (db *Store) sendFile(ep Endpoint, key journalKey, vault string, f File) error {
+func (db *Store) sendFile(at journalPlace, key journalKey, vault string, f File) error {
 	path := db.file("", f)
 	if e := verifyObject(path, f); e != nil {
 		return e
@@ -617,7 +808,7 @@ func (db *Store) sendFile(ep Endpoint, key journalKey, vault string, f File) err
 	}
 	defer src.Close()
 	ref := VaultRef{Name: key.fileName(f.SHA), Size: sealedSize(f.Size)}
-	if _, _, e = ep.remote(context.Background(), HubRequest{Op: "journal-file-put", Vault: vault, Items: []VaultRef{ref}}, key.sealFile(f.SHA, src), ref.Size); e != nil {
+	if e = at.putFile(context.Background(), vault, ref.Name, ref.Size, key.sealFile(f.SHA, src)); e != nil {
 		return e
 	}
 	db.Lock()
@@ -626,10 +817,10 @@ func (db *Store) sendFile(ep Endpoint, key journalKey, vault string, f File) err
 	return nil
 }
 
-func (db *Store) fetchFile(ep Endpoint, key journalKey, vault string, f File) error {
+func (db *Store) fetchFile(at journalPlace, key journalKey, vault string, f File) error {
 	ctx, cancel := context.WithTimeout(context.Background(), transferTime(f.Size))
 	defer cancel()
-	r, e := ep.ask(ctx, HubRequest{Op: "journal-file", Vault: vault, Items: []VaultRef{{Name: key.fileName(f.SHA)}}}, nil, 0, nil)
+	r, e := at.getFile(ctx, vault, key.fileName(f.SHA))
 	if e != nil {
 		return e
 	}

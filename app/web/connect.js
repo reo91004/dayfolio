@@ -1,5 +1,6 @@
 'use strict';
 let restoreFile,
+  restoreRev,
   proposal = null,
   outgoing,
   remoteMode = false;
@@ -9,8 +10,18 @@ function input(id, t, value = '', placeholder = '', type = 'text') {
 function info(n, title, desc, a, v, extra = '') {
   return `<button class="menuitem integration" ${attrs(a, v)}>${ic(n, 18)}<span class="grow"><b>${esc(title)}</b><small>${esc(desc)}</small></span>${extra}${ic('chevron-right', 16)}</button>`;
 }
-function importMenu() {
-  modal(
+// Settings are groups of rows: a name on the left, what can be done on the right.
+const line = (name, tools = '', about = '') =>
+  `<div class="line"><div class="grow"><b>${name}</b>${about ? `<small>${about}</small>` : ''}</div>${tools}</div>`;
+const lineTools = (...tools) => `<div class="line">${tools.join('')}</div>`;
+const lineSwitch = (id, name, on, about = '') =>
+  `<label class="line"><span class="grow"><b>${name}</b>${about ? `<small>${about}</small>` : ''}</span><input type="checkbox" class="switch" id="${id}" ${on ? 'checked' : ''}></label>`;
+function group(title, state, rows, note = '', id = '') {
+  return `<section class="group" ${id && `id="${id}"`}><div class="row groupHead"><h2>${title}</h2><span class="muted sm">${state}</span></div><div class="rows">${rows}</div>${note ? `<p class="hint">${note}</p>` : ''}</section>`;
+}
+function importMenu(button) {
+  menu(
+    button,
     '가져오기 · ' + short(selected),
     `<div class="stack">
  ${info('inbox', '받은 초안', 'Codex와 Claude Code가 보낸 작업 요약', 'inbox', '', items.length ? `<span class="tag">${items.length}</span>` : '')}
@@ -19,34 +30,60 @@ function importMenu() {
  ${info('git-branch', 'Git 커밋', '이날의 커밋 제목', 'git')}
  ${info('terminal', 'SSH 파일', '서버의 파일을 첨부하거나 내용만 가져오기', 'ssh')}
  ${info('messages-square', '작업 기록 파일', 'Codex·Claude Code 대화 기록(JSONL), Markdown, TXT', 'textfile')}</div>`,
-    btn('외부 연동 설정', 'view', 'settings', 'soft', 'connect'),
+    btn('외부 연동 설정', 'view', 'settings', 'tiny', 'connect'),
+    'broad',
   );
 }
+const settingsTabs = () =>
+  segment(
+    'view',
+    ['connect', 'backup'].map((v) => [v, '', tabs[v][1]]),
+    view,
+  );
 function connectView() {
-  $('#main').innerHTML =
-    heading(
-      '연동은 모두 선택 사항입니다. 연결하지 않아도 일지를 쓰는 데 지장이 없습니다.',
-    ) +
-    `<section class="card accessPanel"><div class="row wrap gap12"><div class="grow"><div class="flex">${ic(app.localOnly ? 'shield-check' : 'shield', 19)}<b>개인 일지 외부 연동</b><span class="tag">${app.localOnly ? '잠김' : '개별 설정'}</span></div><p class="sm muted">${app.localOnly ? 'Notion, Slack, 원격 SSH·SFTP와 MCP 일지 읽기를 차단했습니다. 공동 공간에 직접 공유한 내용과 내 기기끼리의 동기화는 계속됩니다.' : '일지는 이 기기에 저장됩니다. 선택한 연동과 직접 공유하는 내용만 외부로 보냅니다.'}</p></div>${btn(app.localOnly ? '잠금 해제' : '외부 연동 잠그기', 'lockBox', app.localOnly ? 'lock-open' : 'lock', 'soft')}</div></section>
- <div class="settingsGrid"><section class="card pad"><div><h2>Codex · Claude Code</h2><p class="muted sm">하루 작업을 요약해 일지 초안으로 받기</p></div>
- <p>‘연결’을 누르면 이 컴퓨터의 도구에 Dayfolio를 등록합니다. 앱을 다른 폴더로 옮기면 다시 연결하세요.</p>
- <label class="choice"><input type="checkbox" id="allowRead" ${app.localOnly ? 'disabled' : ''}>저장된 일지 읽기도 허용 <span class="muted xs">선택 · 연결할 때 적용</span></label>
- <div id="commands" class="col"></div><p class="hint">도구를 다시 열고 “오늘 한 작업을 Dayfolio에 제안해 줘”라고 요청하세요. 첨부 파일과 토큰은 도구에 전달되지 않습니다.</p>
- <div class="flex wrap">${btn('받은 초안 ' + items.length + '개', 'inbox', 'inbox', 'soft')}${btn('서버에서 가져오기', 'pullbox', 'server')}</div></section>
+  const fieldLine = (...a) => `<div class="line">${input(...a)}</div>`;
+  $('#main').innerHTML = `<div class="settings">
+ ${settingsTabs()}
+ ${group(
+   '개인 일지',
+   app.localOnly ? '잠김' : '항목별 설정',
+   line(
+     '외부 연동 ' + (app.localOnly ? '잠금' : '허용'),
+     btn(app.localOnly ? '잠금 해제' : '모두 잠그기', 'lockBox', app.localOnly ? 'lock-open' : 'lock', 'tiny'),
+     app.localOnly
+       ? 'Notion, Slack, 원격 SSH·SFTP와 MCP 일지 읽기를 막았습니다.'
+       : '아래에서 연결한 서비스로만 내용을 보냅니다.',
+   ),
+   '연동은 모두 선택 사항입니다. 공동 공간에 직접 공유한 내용과 내 기기끼리의 동기화는 잠가도 계속됩니다.',
+ )}
+ ${group(
+   'Codex · Claude Code',
+   '하루 작업을 요약해 초안으로 받기',
+   '<div id="commands"></div>' +
+     lineSwitch('allowRead', '저장된 일지 읽기 허용', false, '연결을 누를 때 적용합니다.') +
+     line('받은 초안', btn('서버에서 가져오기', 'pullbox', '', 'tiny') + btn('열기', 'inbox', '', 'tiny'), items.length + '개'),
+   '연결한 뒤 도구를 다시 열고 “오늘 한 작업을 Dayfolio에 제안해 줘”라고 요청하세요. 첨부 파일과 토큰은 도구에 전달하지 않습니다. 앱을 다른 폴더로 옮기면 다시 연결하세요.',
+ )}
  ${notionPanel()}
- ${slackPanel()}<section class="card pad"><div><h2>SSH 서버</h2><p class="muted sm">파일, Git 기록, 백업에 사용</p></div>
- <p>터미널에서 <b>ssh 서버이름</b>으로 비밀번호 없이 접속되는 서버만 쓸 수 있습니다.</p>
- ${input('sshHost', '서버', prefs.server, '예) lab-server')}${input('repoRemote', '서버의 Git 저장소', prefs.repo, '예) ~/projects/research')}${input('sshFolder', 'SFTP 백업 폴더', prefs.remote, '예) backups (이미 있는 폴더)')}
- <div class="flex wrap">${btn('설정 저장', 'saveSSH', '', 'soft')}${btn('파일 가져오기', 'ssh', 'download')}</div></section>
- <section class="card pad"><div><h2>이 컴퓨터의 작업 기록</h2><p class="muted sm">Git 커밋과 대화 기록 파일</p></div>
- <p>고른 날짜의 커밋 제목을 가져옵니다. 일지에 넣기 전에 고칠 수 있습니다.</p>
- ${input('repoLocal', 'Git 저장소 폴더', prefs.local, app.os === 'windows' ? 'C:\\Users\\Researcher\\repo' : '~/Documents/Repository')}
- <div class="flex wrap">${btn('설정 저장', 'saveLocal', '', 'soft')}${btn('커밋 보기', 'git', 'git-branch')}</div>
- <p class="hint">대화 기록(JSONL)에서는 고른 날짜의 답변만 가져옵니다. 개인 정보가 있는지 확인하고 추가하세요.</p>
- ${btn('기록 파일 선택', 'textfile', 'file-text')}</section></div>`;
+ ${slackPanel()}
+ ${group(
+   'SSH 서버',
+   '파일, Git 기록, 백업에 사용',
+   fieldLine('sshHost', '서버', prefs.server, '예) lab-server') +
+     fieldLine('repoRemote', '서버의 Git 저장소', prefs.repo, '예) ~/projects/research') +
+     fieldLine('sshFolder', 'SFTP 백업 폴더', prefs.remote, '예) backups (이미 있는 폴더)') +
+     lineTools(btn('설정 저장', 'saveSSH', '', 'tiny'), btn('파일 가져오기', 'ssh', '', 'tiny')),
+   '터미널에서 <b>ssh 서버이름</b>으로 비밀번호 없이 접속되는 서버만 쓸 수 있습니다.',
+ )}
+ ${group(
+   '이 컴퓨터의 작업 기록',
+   'Git 커밋과 대화 기록 파일',
+   fieldLine('repoLocal', 'Git 저장소 폴더', prefs.local, app.os === 'windows' ? 'C:\\Users\\Researcher\\repo' : '~/Documents/Repository') +
+     lineTools(btn('설정 저장', 'saveLocal', '', 'tiny'), btn('커밋 보기', 'git', '', 'tiny'), btn('기록 파일 선택', 'textfile', '', 'tiny')),
+   '고른 날짜의 커밋 제목과 대화 기록(JSONL)의 답변만 가져옵니다. 일지에 넣기 전에 고칠 수 있습니다.',
+ )}</div>`;
   if (app.localOnly) {
-    for (const sel of ['[data-a=ssh]', '[data-a=pullbox]'])
-      $$('.settingsGrid ' + sel).forEach((e) => (e.disabled = true));
+    for (const id of ['#allowRead', '.settings [data-a=ssh]', '.settings [data-a=pullbox]']) $(id).disabled = true;
   }
   lockCards();
   drawCommands();
@@ -91,20 +128,16 @@ function drawCommands() {
                 ? '다른 위치의 앱에 연결됨'
                 : '연결됨' + (s.read ? ' · 일지 읽기 허용' : ''),
         buttons = s?.found
-          ? btn(s.added ? '다시 연결' : '연결', 'toolAdd', '', s.added ? 'tiny' : 'soft', k) +
+          ? btn(s.added ? '다시 연결' : '연결', 'toolAdd', '', 'tiny', k) +
             (s.added ? btn('연결 해제', 'toolRemove', '', 'tiny', k) : '')
           : '';
-      return `<div><div class="row wrap sm"><span class="grow"><b>${n}</b> <span class="muted">${state}</span></span>${buttons}</div>${
-        s && !s.found
-          ? `<div class="row sm">터미널 명령 ${icon('copy', 'copycmd', '명령 복사')}</div><code class="command">${esc(t)}</code>`
-          : `<details><summary class="hint">터미널 명령</summary><div class="row sm">직접 실행할 때 ${icon('copy', 'copycmd', '명령 복사')}</div><code class="command">${esc(t)}</code></details>`
-      }</div>`;
+      return `<div class="line"><div class="grow"><b>${n}</b><small>${state}</small></div>${buttons}<details ${s && !s.found ? 'open' : ''}><summary class="hint">터미널 명령</summary><div class="row sm">직접 실행할 때 ${icon('copy', 'copycmd', '명령 복사')}</div><code class="command">${esc(t)}</code></details></div>`;
     })
     .join('');
 }
 function plainNote(l) {
   return l?.plain
-    ? '<p class="hint">이 컴퓨터의 보안 저장소를 쓸 수 없어 로그인 정보를 저장 폴더의 파일(본인만 읽기)에 보관합니다.</p>'
+    ? '이 컴퓨터의 보안 저장소를 쓸 수 없어 로그인 정보를 저장 폴더의 파일(본인만 읽기)에 보관합니다.'
     : '';
 }
 // Why a connection is not usable yet.
@@ -116,20 +149,32 @@ function linkNote(l) {
       : l?.expired
         ? '로그인이 만료되었습니다. 다시 연결해 주세요.'
         : '';
-  return t ? `<p class="sm" role="status"><b>${esc(t)}</b></p>` : '';
+  return t ? `<div class="line" role="status"><b>${esc(t)}</b></div>` : '';
 }
 const signedIn = (l) => l?.method === 'oauth' && !l.expired;
 function notionPanel() {
   const l = app.links?.notion || {},
-    head = `<section class="card pad" id="notionCard"><div><h2>Notion</h2><p class="muted sm">${esc(notionLabel())}</p></div>`;
+    panel = (rows, note) => group('Notion', esc(notionLabel()), rows, [note, plainNote(l)].filter(Boolean).join(' '), 'notionCard');
   if (signedIn(l))
-    return `${head}<p>페이지를 골라 본문을 가져오거나, 그 아래에 일지를 새 페이지로 만듭니다.</p>
- <p class="sm">고른 페이지 · <b>${esc(l.page && l.page === prefs.notion ? l.pageTitle : prefs.notion || '없음')}</b></p>${plainNote(l)}
- <div class="flex wrap">${btn('페이지 고르기', 'notionPages', 'file-text', 'soft')}${btn('가져오기', 'notion', 'download')}${btn('연결 해제', 'unlink', '', 'tiny', 'notion')}</div></section>`;
-  return `${head}<p>‘Notion 연결’을 누르면 브라우저에 Notion이 열립니다. 허용하면 끝입니다.</p>${linkNote(l)}
- <div class="flex wrap">${btn(l.pending ? '브라우저 다시 열기' : 'Notion 연결', 'link', '', 'soft', 'notion')}${app.hasToken ? btn('가져오기', 'notion', 'download') + btn('연결 해제', 'unlink', '', 'tiny', 'notion') : ''}</div>
- <details ${l.method === 'token' ? 'open' : ''}><summary class="sm">직접 토큰 입력</summary><div class="col"><p class="hint">Notion에서 <a target="_blank" rel="noopener" href="https://www.notion.so/my-integrations">내부 연결</a>을 만들고 사용할 페이지에 연결을 추가하세요.</p>
- ${notionInputs()}<div class="flex wrap">${btn('설정 저장', 'saveNotion', '', 'soft')}${btn('연결 확인', 'testNotion', 'circle-check')}</div></div></details>${plainNote(l)}</section>`;
+    return panel(
+      line(
+        '고른 페이지',
+        btn('페이지 고르기', 'notionPages', '', 'tiny'),
+        esc(l.page && l.page === prefs.notion ? l.pageTitle : prefs.notion || '없음'),
+      ) + lineTools(btn('본문 가져오기', 'notion', '', 'tiny'), btn('연결 해제', 'unlink', '', 'tiny', 'notion')),
+      '페이지를 골라 본문을 가져오거나, 그 아래에 일지를 새 페이지로 만듭니다.',
+    );
+  return panel(
+    line(
+      'Notion 계정',
+      (app.hasToken ? btn('가져오기', 'notion', '', 'tiny') + btn('연결 해제', 'unlink', '', 'tiny', 'notion') : '') +
+        btn(l.pending ? '브라우저 다시 열기' : 'Notion 연결', 'link', '', 'tiny', 'notion'),
+      '브라우저에서 허용하면 끝입니다.',
+    ) +
+      linkNote(l) +
+      `<div class="line"><details ${l.method === 'token' ? 'open' : ''}><summary class="sm">직접 토큰 입력</summary><div class="col"><p class="hint">Notion에서 <a target="_blank" rel="noopener" href="https://www.notion.so/my-integrations">내부 연결</a>을 만들고 사용할 페이지에 연결을 추가하세요.</p>
+ ${notionInputs()}<div class="flex wrap">${btn('설정 저장', 'saveNotion', '', 'tiny')}${btn('연결 확인', 'testNotion', '', 'tiny')}</div></div></details></div>`,
+  );
 }
 function pagePicker() {
   return `${input('npSearch', '페이지 제목으로 찾기', '', '예) 연구 노트')}<div>${btn('찾기', 'notionFind', 'search', 'soft')}</div><div class="stack" id="npResults"></div>`;
@@ -137,12 +182,12 @@ function pagePicker() {
 function redraw(service) {
   const card = $('#' + service + 'Card');
   if (!card) return;
-  card.outerHTML = service === 'notion' ? notionPanel() : slackPanel();
+  card.outerHTML = { notion: notionPanel, slack: slackPanel, google: syncPanel }[service]();
   lockCards();
 }
 // The sign-in finishes in the browser, and the app then tells every window.
 function applyLinks(v) {
-  for (const service of ['notion', 'slack']) {
+  for (const service of ['notion', 'slack', 'google']) {
     const before = app.links?.[service],
       after = v.links[service],
       changed =
@@ -153,9 +198,9 @@ function applyLinks(v) {
     if (service === 'slack') {
       if (v.slack) app.slack = v.slack;
       slackChannels = null;
-    } else app.hasToken = after.method !== '' && !after.expired;
+    } else if (service === 'notion') app.hasToken = after.method !== '' && !after.expired;
     if (before?.pending && !after.pending)
-      toast(after.error || (service === 'notion' ? 'Notion' : 'Slack') + '에 연결했습니다.', !!after.error);
+      toast(after.error || { notion: 'Notion', slack: 'Slack', google: 'Google' }[service] + '에 연결했습니다.', !!after.error);
     redraw(service);
     if (service === 'slack') loadChannels();
   }
@@ -322,30 +367,46 @@ function inboxBox() {
     btn('외부 연동 설정', 'view', 'settings', 'soft', 'connect'),
   );
 }
+const showFolder = { darwin: 'Finder에서 보기', windows: '탐색기에서 보기' };
 function backupView() {
-  $('#main').innerHTML =
-    heading(
-      '개인 일지는 이 컴퓨터에 저장됩니다. 내 다른 컴퓨터와 맞추거나 ZIP으로 백업할 수 있습니다. 공동 공간의 글과 자료는 들어 있지 않습니다.',
-    ) +
-    `<div class="settingsGrid">${syncCard()}<section class="card pad">
- <h2>이 컴퓨터에 백업</h2>
- <p>컴퓨터가 고장 나도 복원할 수 있게 외장 드라이브 같은 다른 저장 장치를 고르세요.</p>
- ${input('localBackup', '백업 폴더 경로', prefs.backup)}
- <div class="flex wrap">${btn('백업 만들기', 'savelocal', 'download', 'primary')}${btn('폴더 열기', 'showbackup', 'folder-open')}</div>
- <div class="noteBox"><b>최근 백업</b><p>${esc(prefs.last || '아직 백업하지 않았습니다.')}</p></div></section>
- <section class="card pad"><h2>서버에도 백업</h2>
- <p>이 컴퓨터에 백업한 뒤 같은 ZIP을 서버로 복사합니다. 서버에 이미 있는 폴더를 입력하세요.</p>
- ${input('serverBackup', 'SSH 서버 이름', prefs.server, '예) lab-server')}${input('folderBackup', '서버 폴더', prefs.remote, '예) backups 또는 /home/user/backups')}
- <div>${btn('백업 후 서버에 전송', 'askserver', 'upload', 'soft')}</div></section>
- <section class="card pad"><h2>ZIP에서 복원</h2>
- <p>지금 있는 일지와 프로젝트를 백업의 내용으로 바꿉니다. 바꾸기 전에 현재 기록을 자동으로 백업합니다.${app.sync?.on ? ' 동기화는 꺼집니다.' : ''}</p>
- <div>${btn('백업 ZIP 선택', 'restore', 'archive-restore')}</div><p class="hint">연동 설정과 받은 초안은 바뀌지 않습니다.</p></section>
- ${app.demo ? '' : `<section class="card pad"><h2>업데이트</h2>
- <p>지금 버전은 ${esc(app.version)}입니다.</p>
- <label class="choice"><input type="checkbox" id="updateCheck" ${prefs.noUpdateCheck ? '' : 'checked'}>새 버전이 나오면 알리기</label>
- <div>${btn('지금 확인', 'checkUpdate')}</div><p class="hint">앱을 열 때와 하루에 한 번 GitHub에서 새 버전이 있는지 확인합니다. 일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다.</p><p class="hint">오픈소스 라이선스: ${[['Pretendard.txt', 'Pretendard'], ['Lucide.txt', 'Lucide'], ['go-webview2.txt', 'go-webview2'], ['golang.org-x-sys.txt', 'golang.org/x/sys']].map(([f, n]) => `<a href="${f}" target="_blank">${n}</a>`).join(', ')}</p></section>`}
- <section class="card pad"><h2>저장 폴더</h2>
- <code class="command">${esc(app.root)}</code><div>${btn('저장 폴더 열기', 'showroot', 'folder-open')}</div><p class="hint">어느 날짜에도 첨부되지 않은 파일은 이 폴더에서 삭제됩니다. 백업 ZIP은 암호화되지 않습니다.</p></section></div>`;
+  const fieldLine = (...a) => `<div class="line">${input(...a)}</div>`,
+    open = showFolder[app.os] || '폴더 열기';
+  $('#main').innerHTML = `<div class="settings">
+ ${settingsTabs()}
+ ${group(
+   '일지가 있는 곳',
+   '이 컴퓨터',
+   `<div class="line"><div class="grow"><b>일지 폴더</b><small class="path">${esc(app.root)}</small></div>${btn(open, 'showroot', '', 'tiny')}</div>`,
+   '글과 첨부 파일이 모두 이 폴더에 있습니다. 어느 날짜에도 첨부되지 않은 파일은 여기에서 지웁니다.',
+ )}
+ ${syncPanel()}
+ ${group(
+   '백업',
+   esc(prefs.last ? '최근 ' + prefs.last : '아직 백업하지 않았습니다'),
+   fieldLine('localBackup', '백업 폴더', prefs.backup) +
+     lineTools(btn('백업 만들기', 'savelocal', '', 'primary tiny'), btn('백업 폴더 보기', 'showbackup', '', 'tiny')) +
+     fieldLine('serverBackup', 'SSH 서버', prefs.server, '예) lab-server') +
+     fieldLine('folderBackup', '서버 폴더', prefs.remote, '예) backups (이미 있는 폴더)') +
+     lineTools(btn('백업하고 서버에도 전송', 'askserver', '', 'tiny')),
+   '컴퓨터가 고장 나도 복원할 수 있게 외장 드라이브 같은 다른 저장 장치를 고르세요. 백업 ZIP은 암호화되지 않으며, 공동 공간의 글과 자료는 들어 있지 않습니다.',
+ )}
+ ${group(
+   '복원',
+   '',
+   line('백업 ZIP에서 복원', btn('ZIP 선택', 'restore', '', 'tiny'), '지금 있는 일지와 프로젝트를 백업의 내용으로 바꿉니다.'),
+   `바꾸기 전에 현재 기록을 자동으로 백업합니다. 연동 설정과 받은 초안은 바뀌지 않습니다.${app.sync?.on ? ' 동기화는 꺼집니다.' : ''}`,
+ )}
+ ${
+   app.demo
+     ? ''
+     : group(
+         '업데이트',
+         '버전 ' + esc(app.version),
+         lineSwitch('updateCheck', '새 버전이 나오면 알리기', !prefs.noUpdateCheck, '앱을 열 때와 하루에 한 번 GitHub에서 확인합니다.') +
+           line('새 버전 확인', btn('지금 확인', 'checkUpdate', '', 'tiny')),
+         `일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다. 오픈소스 라이선스: ${[['Pretendard.txt', 'Pretendard'], ['Lucide.txt', 'Lucide'], ['go-webview2.txt', 'go-webview2'], ['golang.org-x-sys.txt', 'golang.org/x/sys']].map(([f, n]) => `<a href="${f}" target="_blank">${n}</a>`).join(', ')}`,
+       )
+ }</div>`;
 }
 async function checkUpdate(auto = false) {
   const r = await api('update', { auto });
@@ -359,7 +420,7 @@ async function checkUpdate(auto = false) {
 function unsent() {
   return (
     roomDrafts.size > 0 ||
-    $$('#reportText, .modal textarea, .modal input:is([type=text], [type=url]):not(#npSearch)').some(
+    $$('#reportText, #overlay textarea, #overlay input:is([type=text], [type=url]):not(#npSearch)').some(
       (e) => e.value !== e.defaultValue,
     )
   );
@@ -397,7 +458,7 @@ async function connectActions(a, v, el) {
       break;
     }
     case 'import':
-      importMenu();
+      importMenu(el);
       break;
     case 'showroot':
     case 'showbackup':
@@ -667,7 +728,7 @@ async function connectActions(a, v, el) {
     }
 
     case 'restoreok': {
-      let r = await api('restore', {}, restoreFile, { rev: (await api('inbox')).rev });
+      let r = await api('restore', {}, restoreFile, { rev: restoreRev });
       restoreFile = null;
       await reloadData();
       filter = '';

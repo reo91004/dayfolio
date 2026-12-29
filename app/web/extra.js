@@ -95,7 +95,6 @@ let slackChannels = null,
 function slackPanel() {
   const s = app.slack || {},
     l = app.links?.slack || {},
-    on = (x) => (x ? 'checked' : ''),
     signIn = app.links?.slackSignIn,
     label = app.localOnly
       ? '외부 연동 잠김'
@@ -104,17 +103,30 @@ function slackPanel() {
         : s.auto
           ? '연결하면 자동 전송을 재개합니다'
           : '연결 안 됨',
-    head = `<section class="card pad" id="slackCard"><div><h2>Slack</h2><p class="muted sm">${esc(label)}</p></div>`,
+    panel = (rows, note) => group('Slack', esc(label), rows, [note, plainNote(l)].filter(Boolean).join(' '), 'slackCard'),
     unlink = s.hasToken || l.method || s.channel ? btn('연결 해제', 'unlink', '', 'tiny', 'slack') : '';
   if (!s.hasToken) {
-    const token = `${input('slackToken', '봇 토큰', '', 'xoxb-…', 'password')}<div>${btn('토큰으로 연결', 'slackToken', '', 'soft')}</div>`;
-    return `${head}${
-      signIn
-        ? `<p>‘Slack 연결’을 누르면 브라우저에 Slack이 열립니다. 허용한 뒤 채널을 고르면 끝입니다.</p>${linkNote(l)}<div class="flex wrap">${btn(l.pending ? '브라우저 다시 열기' : 'Slack 연결', 'link', '', 'soft', 'slack')}${unlink}</div>
- <details><summary class="sm">직접 토큰 입력</summary><div class="col">${token}</div></details>`
-        : `<p>Slack 앱을 한 번 만들어 워크스페이스에 설치하고 채널에 초대한 뒤, Bot User OAuth Token을 넣으세요.</p>${linkNote(l)}
- <div><a class="btn soft" target="_blank" rel="noopener" href="${esc(app.links?.slackApp || 'https://api.slack.com/apps')}">Slack 앱 만들기</a></div>${token}<div>${unlink}</div>`
-    }</section>`;
+    const token = `<div class="line">${input('slackToken', '봇 토큰', '', 'xoxb-…', 'password')}</div>${lineTools(btn('토큰으로 연결', 'slackToken', '', 'tiny'))}`;
+    return signIn
+      ? panel(
+          line(
+            'Slack 계정',
+            unlink + btn(l.pending ? '브라우저 다시 열기' : 'Slack 연결', 'link', '', 'tiny', 'slack'),
+            '브라우저에서 허용한 뒤 채널을 고르면 끝입니다.',
+          ) +
+            linkNote(l) +
+            `<div class="line"><details><summary class="sm">직접 토큰 입력</summary>${token}</details></div>`,
+        )
+      : panel(
+          line(
+            'Slack 앱',
+            `${unlink}<a class="btn tiny" target="_blank" rel="noopener" href="${esc(app.links?.slackApp || 'https://api.slack.com/apps')}">Slack 앱 만들기</a>`,
+            '한 번 만들어 워크스페이스에 설치하고 채널에 초대하세요.',
+          ) +
+            linkNote(l) +
+            token,
+          '앱 설정의 Bot User OAuth Token을 넣으세요.',
+        );
   }
   const list = slackChannels || [];
   const options =
@@ -126,13 +138,15 @@ function slackPanel() {
   const channel = slackChannelError
     ? input('slackChannel', '채널 ID', s.channel, 'C0123456789')
     : `<label class="control">채널<select class="txt" id="slackChannel"><option value="">${slackChannels || slackChannelError ? '채널을 고르세요' : '채널 목록을 불러오는 중…'}</option>${options.map((c) => `<option value="${esc(c.id)}" data-name="${esc(c.name)}" ${c.id === s.channel ? 'selected' : ''}>#${esc(c.name)}</option>`).join('')}</select></label>`;
-  return `${head}${channel}
- <p class="hint">${esc(slackChannelError) || '내가 들어가 있는 채널만 나옵니다. 봇 토큰이면 채널에 앱을 먼저 초대하세요.'} <button class="link" data-a="slackReload">목록 새로고침</button></p>
- <label class="choice"><input type="checkbox" id="slackAuto" ${on(s.auto)}>새로 첨부한 발표 PPT 자동 전송</label>
- <label class="choice"><input type="checkbox" id="slackThursday" ${on(s.thursday !== false)}>목요일 일지에 첨부할 때만</label>
- <label class="choice"><input type="checkbox" id="slackAll" ${on(s.all)}>일반 파일 추가로 첨부한 PPT도 포함</label>
- <p class="hint">PPT와 PPTX만 첨부 시점에 전송합니다. 같은 채널로 보낸 동일 원본은 건너뜁니다. 설정을 저장해도 기존 파일은 전송하지 않습니다.</p>${plainNote(l)}
- <div class="flex wrap">${btn('설정 저장', 'askSlack', '', 'soft')}${unlink}</div></section>`;
+  return panel(
+    `<div class="line">${channel}</div>` +
+      line('채널 목록', btn('새로고침', 'slackReload', '', 'tiny'), esc(slackChannelError) || '내가 들어가 있는 채널만 나옵니다. 봇 토큰이면 채널에 앱을 먼저 초대하세요.') +
+      lineSwitch('slackAuto', '새로 첨부한 발표 PPT 자동 전송', s.auto) +
+      lineSwitch('slackThursday', '목요일 일지에 첨부할 때만', s.thursday !== false) +
+      lineSwitch('slackAll', '일반 파일로 첨부한 PPT도 포함', s.all) +
+      lineTools(btn('설정 저장', 'askSlack', '', 'tiny'), unlink),
+    'PPT와 PPTX만 첨부할 때 보냅니다. 같은 채널로 보낸 동일 원본은 건너뜁니다. 설정을 저장해도 기존 파일은 보내지 않습니다.',
+  );
 }
 async function loadChannels(again = false) {
   if (app.demo || app.localOnly || !app.slack?.hasToken || (!again && (slackChannels || slackChannelError)))
@@ -236,7 +250,7 @@ async function extraActions(a, v) {
   switch (a) {
     case 'lockBox':
       confirmBox(
-        app.localOnly ? '개인 일지 외부 연동 허용' : '개인 일지 외부 연동 잠그기',
+        app.localOnly ? '외부 연동 잠금 해제' : '외부 연동 잠그기',
         app.localOnly
           ? '이전에 설정한 연동을 다시 사용합니다. Slack 자동 전송이 켜져 있으면 규칙에 따라 새로 첨부한 PPT부터 보냅니다.'
           : 'Notion과 Slack 전송, 원격 SSH·SFTP, MCP 일지 읽기를 차단합니다. 개인 일지 작성, 로컬 백업, 공동 공간과 직접 여는 웹 링크에는 영향을 주지 않습니다.',

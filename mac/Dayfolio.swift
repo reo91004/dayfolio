@@ -4,12 +4,43 @@ import AppKit
 import WebKit
 
 let exitRestart: Int32 = 75
+// The height of the page's own top bar. See --bar in app.css.
+let barHeight: CGFloat = 52
+
+// The page reaches up to the top edge. The window's buttons belong in the middle of its top bar, and AppKit
+// moves them back to its own place at every layout.
+final class Window: NSWindow {
+  var bar = barHeight
+  var full = false
+
+  override func layoutIfNeeded() {
+    super.layoutIfNeeded()
+    let b = [ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { standardWindowButton($0) }
+    guard !full, b.count == 3, let box = b[0].superview?.superview else { return }
+    let step = b[1].frame.minX - b[0].frame.minX
+    let place = NSRect(x: 0, y: frame.height - bar, width: frame.width, height: bar)
+    if box.frame != place { box.frame = place }
+    for (i, b) in b.enumerated() {
+      let p = NSPoint(x: 19 + CGFloat(i) * step, y: (bar - b.frame.height) / 2)
+      if b.frame.origin != p { b.setFrameOrigin(p) }
+    }
+  }
+}
+
+final class Page: WKWebView {
+  // As in any title bar, the click that activates the window can already drag it.
+  override func acceptsFirstMouse(for e: NSEvent?) -> Bool {
+    guard let e, let w = window as? Window else { return false }
+    return e.locationInWindow.y > bounds.height - w.bar
+  }
+}
 
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate,
   WKScriptMessageHandler
 {
-  var window: NSWindow!
+  var window: Window!
   var web: WKWebView!
+  var mouseDown: NSEvent?
   let engine = Process()
   let toEngine = Pipe()
   var page: URL?
@@ -25,13 +56,37 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
       WKUserScript(
         source: "window.print = () => webkit.messageHandlers.print.postMessage(document.title)",
         injectionTime: .atDocumentStart, forMainFrameOnly: true))
-    web = WKWebView(frame: .zero, configuration: c)
+    c.userContentController.add(self, name: "bar")
+    c.userContentController.addUserScript(
+      WKUserScript(
+        source: """
+          document.documentElement.style.setProperty('--lights', '\(lights)px');
+          addEventListener('mousedown', (e) => {
+            const t = e.target, bar = t.closest('#bar, .sideTop') || t.matches('.veil') && e.clientY < \(barHeight);
+            if (e.button || !bar || t.closest('button, a, input')) return;
+            e.preventDefault();
+            webkit.messageHandlers.bar.postMessage(e.detail === 2 ? 'zoom' : 'drag');
+          });
+          """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) {
+      self.mouseDown = $0
+      return $0
+    }
+    web = Page(frame: .zero, configuration: c)
     web.uiDelegate = self
     web.navigationDelegate = self
-    window = NSWindow(
+    web.allowsLinkPreview = false
+    window = Window(
       contentRect: NSRect(x: 0, y: 0, width: 1450, height: 950),
-      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered,
+      defer: false)
     window.title = "Dayfolio"
+    window.titleVisibility = .hidden
+    window.titlebarAppearsTransparent = true
+    window.tabbingMode = .disallowed
+    // The page has no dark colours.
+    window.appearance = NSAppearance(named: .aqua)
+    window.backgroundColor = .white
     window.minSize = NSSize(width: 480, height: 480)
     window.contentView = web
     window.delegate = self
@@ -41,6 +96,43 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
     startEngine()
+  }
+
+  // MARK: Top bar
+
+  // The room that the page leaves for the window's buttons, in the page's own pixels.
+  var lights: CGFloat { window?.full == true ? 0 : 84 / (web?.pageZoom ?? 1) }
+
+  func fitBar() {
+    window.bar = barHeight * web.pageZoom
+    window.layoutIfNeeded()
+    web.evaluateJavaScript("document.documentElement.style.setProperty('--lights', '\(lights)px')")
+  }
+
+  func webView(_ v: WKWebView, didFinish n: WKNavigation!) { fitBar() }
+
+  func windowWillEnterFullScreen(_ n: Notification) {
+    window.full = true
+    fitBar()
+  }
+
+  func windowDidExitFullScreen(_ n: Notification) {
+    window.full = false
+    fitBar()
+  }
+
+  func barMessage(_ what: String) {
+    if window.full { return }
+    if what == "drag" {
+      // A click that ended before its message arrived must not leave the window stuck to the pointer.
+      if let mouseDown, NSEvent.pressedMouseButtons & 1 == 1 { window.performDrag(with: mouseDown) }
+      return
+    }
+    switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+    case "Minimize": window.performMiniaturize(nil)
+    case "None": break
+    default: window.performZoom(nil)
+    }
   }
 
   // MARK: Engine
@@ -172,6 +264,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
   }
 
   func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+    if m.name == "bar" { return barMessage(m.body as? String ?? "") }
     let info = NSPrintInfo.shared.copy() as! NSPrintInfo
     info.horizontalPagination = .fit
     info.isVerticallyCentered = false
@@ -182,9 +275,16 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
   }
 
-  @objc func bigger(_ s: Any?) { web.pageZoom = min(web.pageZoom + 0.1, 2) }
-  @objc func smaller(_ s: Any?) { web.pageZoom = max(web.pageZoom - 0.1, 0.5) }
-  @objc func actualSize(_ s: Any?) { web.pageZoom = 1 }
+  func zoom(_ z: CGFloat) {
+    web.pageZoom = min(max(z, 0.5), 2)
+    fitBar()
+  }
+  @objc func bigger(_ s: Any?) { zoom(web.pageZoom + 0.1) }
+  @objc func smaller(_ s: Any?) { zoom(web.pageZoom - 0.1) }
+  @objc func actualSize(_ s: Any?) { zoom(1) }
+
+  // The identifier of such a menu item is the name of an action in app.js.
+  @objc func pageAction(_ i: NSMenuItem) { web.evaluateJavaScript("menuAction('\(i.identifier!.rawValue)')") }
 }
 
 func menuBar(_ app: App) -> NSMenu {
@@ -205,19 +305,30 @@ func menuBar(_ app: App) -> NSMenu {
     i.target = to
     return i
   }
+  func page(_ t: String, _ name: String, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+    let i = item(t, #selector(App.pageAction(_:)), key, mods, to: app)
+    i.identifier = NSUserInterfaceItemIdentifier(name)
+    return i
+  }
   _ = menu("Dayfolio", [
     item("Dayfolio에 관하여", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), .separator(),
+    page("설정…", "settings", ","), .separator(),
     item("Dayfolio 가리기", #selector(NSApplication.hide(_:)), "h"),
     item("기타 가리기", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]), .separator(),
     item("Dayfolio 종료", #selector(NSApplication.terminate(_:)), "q"),
+  ])
+  _ = menu("파일", [
+    page("가져오기…", "import", "i"), .separator(), page("Finder에서 일지 폴더 보기", "showroot"),
   ])
   _ = menu("편집", [
     item("실행 취소", Selector(("undo:")), "z"), item("다시 실행", Selector(("redo:")), "z", [.command, .shift]),
     .separator(),
     item("오려두기", #selector(NSText.cut(_:)), "x"), item("복사하기", #selector(NSText.copy(_:)), "c"),
     item("붙여넣기", #selector(NSText.paste(_:)), "v"), item("전체 선택", #selector(NSText.selectAll(_:)), "a"),
+    .separator(), page("일지와 자료 검색…", "search", "f"),
   ])
   _ = menu("보기", [
+    page("오늘", "today", "t"), page("사이드바 보기/가리기", "sidebar", "s", [.command, .control]), .separator(),
     item("실제 크기", #selector(App.actualSize(_:)), "0", to: app), item("확대", #selector(App.bigger(_:)), "+", to: app),
     item("축소", #selector(App.smaller(_:)), "-", to: app), .separator(),
     item("전체 화면 시작", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
