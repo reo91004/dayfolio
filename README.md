@@ -1,6 +1,6 @@
 # Dayfolio
 
-Dayfolio는 Mac, Windows, Ubuntu에서 쓰는 개인 연구 일지입니다. 달력에서 날짜별로 메모, 할 일, 강의 진도와 파일을 기록합니다. 같은 내용의 첨부는 여러 날에 연결해도 원본 하나만 저장합니다. 한글 글꼴, 아이콘, 화면 코드는 실행 파일에 들어 있습니다.
+Dayfolio는 Mac(Apple Silicon·Intel), Windows, Ubuntu에서 자기 창으로 실행되는 개인 연구 일지입니다. 달력에서 날짜별로 메모, 할 일, 강의 진도와 파일을 기록합니다. 같은 내용의 첨부는 여러 날에 연결해도 원본 하나만 저장합니다. 한글 글꼴, 아이콘, 화면 코드는 실행 파일에 들어 있습니다.
 
 - [시작과 업데이트, 연동과 백업](START.txt)에서 첫 실행 방법과 기존 일지 이전 방식을 확인할 수 있습니다.
 - [Mac mini 서버 운영과 초대](NETBIRD.txt)에서 모니터가 없는 서버의 터미널 명령, 권한 회수와 서버 백업을 확인할 수 있습니다.
@@ -71,7 +71,7 @@ go build -buildvcs=false -trimpath -ldflags='-H=windowsgui' -o Dayfolio.exe .
 ## 새 버전 배포
 
 1. `update.go`의 `version`을 올리고 main에 병합합니다.
-2. 같은 번호의 태그를 올립니다. 예) `git tag v1.3.1 && git push origin v1.3.1`
+2. 같은 번호의 태그를 올립니다. 예) `git tag v1.5.0 && git push origin v1.5.0`
 
 GitHub Actions(`.github/workflows/release.yml`)가 테스트하고 모든 설치 파일을 만들어 릴리스로 게시합니다. 설치된 앱은 최신 릴리스를 확인하고, GitHub가 기록한 SHA-256과 맞는 파일만 설치합니다. 파일 이름은 `update.go`와 `install.sh`가 사용하므로 바꾸지 마세요.
 
