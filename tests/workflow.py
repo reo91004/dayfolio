@@ -1,0 +1,165 @@
+"""Run after building. Set DAYFOLIO_BIN and optionally CHROMIUM to full paths. Uses a fresh temp journal."""
+import os,sys,subprocess,json,tempfile,zipfile,hashlib,atexit,datetime
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright() as pw:
+ home=Path(tmp)
+ env={**os.environ,'DAYFOLIO_HOME':str(home/'data')}
+ binary=os.environ['DAYFOLIO_BIN']
+ process=subprocess.Popen([binary,'--no-open'],stdout=subprocess.PIPE,env=env)
+ atexit.register(process.terminate)
+ base=process.stdout.readline().decode().strip()
+ assert base
+ b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'),args=['--no-zygote','--disable-dev-shm-usage'])
+ p=b.new_page(viewport={'width':1440,'height':940},locale='ko-KR',timezone_id='Asia/Seoul')
+ p.set_default_timeout(4000)
+ errors=[]
+ p.on('pageerror',lambda e: errors.append(str(e)))
+ p.on('console',lambda msg: print(msg.text) if msg.type=='error' else None)
+ p.goto(base)
+ def click(a,v=None,root=''):
+  p.locator(root+'[data-a="'+a+'"]'+('' if v==None else '[data-v="'+v+'"]')).first.click()
+  p.locator('.lock').wait_for(state='detached')
+ def shot(name):
+  if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/'+name+'.png',full_page=True)
+ def exists(t):p.get_by_text(t,exact=False).first.wait_for(state='visible')
+ def saved():p.get_by_text("저장됨",exact=True).wait_for()
+ def load_files(selector,docs):
+  p.set_input_files(selector,[dict(name=k,mimeType='application/octet-stream',buffer=v) for k,v in docs.items()])
+  p.locator('.lock').wait_for(state='detached')
+ def state():return json.loads((home/'data/journal.json').read_text())
+ try:
+  p.locator('#work').wait_for()
+  D=p.evaluate("selected");y,m,j=map(int,D.split('-'))
+  date=datetime.date(y,m,j)
+  first=date.replace(day=1)
+  dt2=str(date-datetime.timedelta(days=1))
+  click('pickprojects')
+  p.check('[data-choose="study"]');p.check('[data-choose="reading"]');click('picksave')
+  p.fill('#work','논문 3절 정리\n실험 결과 비교')
+  p.fill('#learn','측정 단위와 표본 수를 확인하기')
+  p.fill('[data-task="0"]','서론 수정')
+  p.press('[data-task="0"]','Enter')
+  p.fill('[data-task="1"]','그래프 점검')
+  p.check('[data-check="0"]')
+  click('day',dt2,'.cal ')
+  p.fill('#work','다른 날 기록')
+  click('today')
+  assert p.input_value('#work').startswith('논문 3절')
+  assert p.is_checked('[data-check="0"]')
+  data={'연구 노트.md':'메모 내용'.encode(),'example.pdf':b'%PDF-1.7\nTest doc','graph.csv':b'a,b\n1,2','x.html':b'<script>alert(1)</script>'}
+  load_files('#files',data)
+  exists('example.pdf')
+  assert len(state()['entries'][D]['files'])==4
+  p.locator('.kindSelect').first.select_option('paper');saved()
+  p.reload();exists('example.pdf')
+  with p.expect_download() as down:p.locator('a[download]').first.click()
+  assert Path(down.value.path()).read_bytes()==data['연구 노트.md']
+  click('search');p.fill('#search','실험 결과 비교');click('day',D,'#found ')
+  click('rmfile');click('unbind')
+  assert len(state()['entries'][D]['files'])==3
+  click('projectadd');p.fill('#pname','새 연구');click('projectsave')
+  assert len(state()['projects'])==5
+  click('view','archive')
+  p.fill('#aq','example');assert p.locator('.fileline').count()==1
+  click('view','stats');exists('연간 기록');shot('stats')
+  click('view','reports');exists('보고서 초안')
+  assert '그래프 점검' in p.input_value('#reportText')
+  click('reportKind','full');p.fill('#rangeStart',dt2);p.fill('#rangeEnd',D);p.locator('#rangeEnd').blur()
+  assert '다른 날 기록' in p.input_value('#reportText')
+  shot('report')
+  p.evaluate('window.print=()=>window.didPrint=true')
+  click('print')
+  assert p.evaluate('window.didPrint')
+  pdf=p.pdf(prefer_css_page_size=True,print_background=True)
+  assert pdf.startswith(b'%PDF')
+  if os.getenv('SHOTS'):Path(os.environ['SHOTS']+'/ui.pdf').write_bytes(pdf)
+  click('view','connect')
+  assert p.is_disabled('#allowRead')
+  click('lockBox');click('toggleLocal')
+  assert not p.is_disabled('#allowRead')
+  p.check('#allowRead');assert '--read' in p.locator('#commands').inner_text()
+  shot('connect')
+  # MCP makes suggestions even if the journal UI and server are busy.
+  messages=[
+   {'jsonrpc':'2.0','method':'initialize','id':1,'params':{'protocolVersion':'2025-06-18'}},
+   {'jsonrpc':'2.0','method':'notifications/initialized'},
+   {'jsonrpc':'2.0','method':'tools/list','id':2},
+   {'jsonrpc':'2.0','method':'tools/call','id':3,'params':{'name':'suggest_entry','arguments':{'date':D,'source':'Codex','project':'실험','text':'저장한 작업 요약','learn':'설계 질문','next':['노트 검토']}}}
+  ]
+  result=subprocess.check_output([binary,'mcp'],input=('\n'.join(json.dumps(x) for x in messages)+'\n').encode(),env=env)
+  resp=[json.loads(l) for l in result.splitlines()]
+  assert len(resp)==3 and len(resp[1]['result']['tools'])==1 and resp[-1]['result']['isError']==False
+  click('inbox');click('review');click('accept')
+  assert '저장한 작업 요약' in p.input_value('#work')
+  assert 'experiment' in state()['entries'][D]['projects']
+  assert not list((home/'data/inbox').glob('*.json'))
+  raw=[
+    {'timestamp':D+'T06:00:00Z','type':'event_msg','payload':{'type':'agent_message','message':'Codex 작업'}},
+    {'timestamp':D+'T07:00:00Z','type':'assistant','message':{'role':'assistant','content':[{'type':'text','text':'Claude 작업'},{'type':'thinking','thinking':'excluded'}]}},
+    {'timestamp':dt2+'T06:00:00Z','type':'event_msg','payload':{'type':'agent_message','message':'excluded'}}
+  ]
+  load_files('#logfile',{'test.jsonl':b'\n'.join(json.dumps(x).encode() for x in raw)})
+  assert p.input_value('#addText')=='Codex 작업\n\nClaude 작업'
+  click('accept')
+  print('Journal, attachment, dashboard, print, MCP, log ingestion OK')
+  if os.getenv('CHECK_GIT'):
+   repo=home/'repo'
+   subprocess.run(['git','init','-q',str(repo)],check=True)
+   subprocess.run(['git','-C',str(repo),'-c','user.name=Researcher','-c','user.email=example@example.test','commit','-q','--allow-empty','-m','로컬 커밋 검증'],check=True)
+   click('import');click('git')
+   p.fill('#path',str(repo));click('fetchgit')
+   assert '로컬 커밋 검증' in p.input_value('#addText')
+   click('accept')
+   print('Git OK')
+  if os.getenv('CHECK_SSH'):
+   if os.getenv('REMOTE_SIM_HOME'):
+    remoteenv={**env,'HOME':os.environ['REMOTE_SIM_HOME']}
+    msg=messages[-1]
+    msg['params']['arguments']['text']='서버 작업 요약'
+    msg['params']['arguments']['source']='Claude Code'
+    out=subprocess.check_output([sys.executable,Path(__file__).parent.parent/'dayfolio_remote.py'], input=(json.dumps(msg)+'\n').encode(),env=remoteenv)
+    assert not json.loads(out)['result']['isError']
+    click('import');click('pullbox');p.fill('#pullhost','testlab');click('pull')
+    exists('서버 작업 요약');click('review');click('accept')
+    assert '서버 작업 요약' in p.input_value('#work')
+    click('import');click('pullbox');p.fill('#pullhost','testlab');click('pull')
+    exists('새 제안이 없습니다');click('close')
+    print('Remote MCP inbox (idempotent import) OK')
+   click('import');click('git');click('repoMode','remote')
+   p.fill('#server','testlab');p.fill('#path',str(repo));click('fetchgit')
+   assert '로컬 커밋 검증' in p.input_value('#addText');click('accept')
+   path=home/"my file's notes.txt";path.write_text("SSH 원본 파일")
+   click('import');click('ssh');p.fill('#server','testlab');p.fill('#path',str(path));click('fetchremote')
+   assert p.input_value('#addText')=='SSH 원본 파일';click('accept')
+   click('import');click('ssh');p.fill('#server','testlab');p.fill('#path',str(path));click('attachremote')
+   exists("my file's notes.txt");print('SSH Git, file & text import OK')
+  bef=state()
+  shot('populated')
+  click('view','backup');p.fill('#localBackup',str(home/'backup'));click('savelocal')
+  back=next((home/'backup').glob('*.zip'))
+  with zipfile.ZipFile(back) as z:
+   assert json.loads(z.read('journal.json'))==bef
+   for f in bef['entries'][D]['files']:
+    assert hashlib.sha256(z.read(f'materials/{f["sha256"]}/{f["name"]}')).hexdigest()==f['sha256']
+  if os.getenv('CHECK_SSH'):
+   (home/'remote').mkdir()
+   p.fill('#serverBackup','testlab');p.fill('#folderBackup',str(home/'remote'));click('askserver');click('saveserver')
+   assert next((home/'remote').glob('*.zip')).read_bytes() in [f.read_bytes() for f in (home/'backup').glob('*.zip')]
+   print('SFTP backup OK')
+  click('view','home','#side ');click('daymenu');click('daydelete');click('clearentry');assert D not in state()['entries']
+  click('view','backup');p.set_input_files('#zip',str(back));click('restoreok');exists('복원을 완료했습니다.')
+  assert state()['entries'][D]['work']==bef['entries'][D]['work']
+  assert len(state()['entries'][D]['files'])==len(bef['entries'][D]['files'])
+  assert len(list((home/'data/rollback').glob('*.zip')))==1
+  assert not errors,errors
+  print('ZIP backup, restore, rollback OK')
+ except:
+  print('ERRORS',errors,p.locator('body').inner_text()[-1300:])
+  shot('failed')
+  raise
+ finally:
+  b.close()
+  process.terminate()
+  process.wait()

@@ -1,0 +1,362 @@
+'use strict';
+const materialID = (f) => f.sha256 || f.id;
+const allFiles = () =>
+  Object.entries(state.entries)
+    .sort(([a], [b]) => b.localeCompare(a))
+    .flatMap(([date, v]) => (v.files || []).map((f) => ({ date, f })));
+let counterState, counts;
+function fileUses(f) {
+  if (counterState !== state.rev || app.demo) {
+    counts = new Map();
+    for (let x of allFiles()) {
+      let k = materialID(x.f);
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
+    counterState = state.rev;
+  }
+  return counts.get(materialID(f)) || 0;
+}
+const linkInfo = (f) => {
+  const n = fileUses(f);
+  return n > 1 ? ' · ' + n + '곳 연결' : '';
+};
+const uniqueFiles = (files) => [...new Map(files.map((f) => [materialID(f), f])).values()];
+const uniqueBytes = (fs) => uniqueFiles(fs).reduce((a, x) => a + x.size, 0);
+const removeHint = (f) =>
+  f.name +
+  (fileUses(f) > 1
+    ? '의 이 날짜 연결만 해제합니다. 다른 날짜에는 그대로 남습니다.'
+    : '의 마지막 연결입니다. 앱이 보관한 원본도 삭제됩니다. 컴퓨터에서 직접 첨부한 파일과 이전 백업은 유지됩니다.');
+function storageOverview(fs) {
+  const total = fs.reduce((a, x) => a + x.size, 0),
+    n = uniqueBytes(fs);
+  return `<div class="row wrap measure"><div><h3>원본 ${uniqueFiles(fs).length}개 <span class="muted sm">· 날짜별 첨부 ${fs.length}개</span></h3><div class="hint">현재 목록 기준</div></div><div><b>${bytes(n)}</b>${total > n ? `<span class="tag">중복 ${bytes(total - n)} 절약</span>` : ''}</div></div>`;
+}
+function reusePicker() {
+  modal(
+    '보관함에서 연결',
+    `<div class="searchBox flex">${ic('search')}<input id="reuseSearch" autofocus placeholder="파일명 또는 이전 날짜로 찾기"></div><p class="hint subt">${long(selected)}에 연결합니다. 이미 첨부한 원본은 제외됩니다.</p><div id="picks"></div>`,
+  );
+  $('#reuseSearch').oninput = drawPicks;
+  drawPicks();
+}
+function drawPicks() {
+  const q = value('#reuseSearch').toLowerCase(),
+    seen = new Set(draft.files.map(materialID));
+  const list = allFiles().filter(({ date, f }) => {
+    if (seen.has(materialID(f)) || !(date + ' ' + f.name).toLowerCase().includes(q)) return false;
+    seen.add(materialID(f));
+    return true;
+  });
+  $('#picks').innerHTML =
+    list
+      .slice(0, 150)
+      .map(({ date, f }) =>
+        info('file-text', f.name, date + ' · ' + bytes(f.size) + linkInfo(f), 'reuseOne', f.id),
+      )
+      .join('') ||
+    empty(
+      'folder-open',
+      '연결할 자료가 없습니다',
+      '다른 날짜에 저장한 파일을 여기에서 찾을 수 있습니다.',
+    );
+}
+const isDeck = (name) => /\.pptx?$/i.test(name);
+function eligibleSlack(d, deck) {
+  const s = app.slack || {};
+  return !app.localOnly && s.auto && (deck || s.all) && (!s.thursday || dt(d).getDay() === 4);
+}
+function deckStatus(d) {
+  if (app.localOnly) return '외부 연동 잠김 · 개인 일지에만 저장';
+  let s = app.slack || {};
+  if (!s.auto) return '개인 일지에만 첨부 · 연동 관리에서 Slack 자동 전송 설정';
+  if (!eligibleSlack(d, true)) return '목요일 일지만 자동 전송 · 이날은 개인 일지에만 저장';
+  if (!s.hasToken) return 'Slack 토큰 필요 · 개인 일지에만 저장';
+  return (s.all ? '모든 PPT' : '발표 PPT') + ' 첨부 시 Slack ' + s.channel + '에 자동 전송';
+}
+function slackHint() {
+  return app.slack?.auto
+    ? `<button class="link slackNote" data-a="view" data-v="connect">${ic('send', 13)}${esc(deckStatus(selected))}</button>`
+    : '';
+}
+function slackSend(d, f, auto, deck) {
+  return api('slack-send', {
+    date: d,
+    id: f.id,
+    channel: app.slack.channel,
+    auto,
+    mode: deck ? 'deck' : 'normal',
+  });
+}
+function slackPanel() {
+  const s = app.slack || {},
+    on = (x) => (x ? 'checked' : '');
+  return `<section class="card pad"><div class="flex gap12"><span class="badgeIcon">${ic('send', 21)}</span><div><h2>Slack</h2><p class="muted sm">${app.localOnly ? '외부 연동 잠김' : s.auto && s.hasToken ? '자동 전송 켜짐' : s.auto ? '토큰을 입력하면 자동 전송을 재개합니다' : '발표 자료 자동 전송 꺼짐'}</p></div></div>
+ <p><a target="_blank" rel="noopener" href="https://api.slack.com/apps">Slack 앱</a>에 <b>files:write</b> 권한을 주고 대상 채널에 초대하세요. 설정을 저장해도 기존 파일은 전송하지 않습니다.</p>
+ ${input('slackChannel', '채널 ID', s.channel, 'C0123456789') + input('slackToken', '봇 토큰', '', s.hasToken ? '현재 토큰 유지' : 'xoxb-…', 'password')}
+ <label class="choice"><input type="checkbox" id="slackAuto" ${on(s.auto)}>새로 첨부한 발표 PPT 자동 전송</label>
+ <label class="choice"><input type="checkbox" id="slackThursday" ${on(s.thursday !== false)}>목요일 일지에 첨부할 때만</label>
+ <label class="choice"><input type="checkbox" id="slackAll" ${on(s.all)}>일반 파일 추가로 첨부한 PPT도 포함</label>
+ <p class="hint">PPT와 PPTX만 첨부 시점에 전송합니다. 같은 채널로 보낸 동일 원본은 건너뜁니다. 봇 토큰은 실행 중에만 보관합니다.</p>
+ <div class="flex wrap">${btn('설정 저장', 'askSlack', 'check', 'soft')}${s.channel || s.hasToken ? btn('연결 해제', 'clearSlack', '', 'tiny') : ''}</div></section>`;
+}
+let notionVerified = '',
+  currentSlack;
+function notionLabel() {
+  if (app.localOnly) return '외부 연동 잠김';
+  return app.hasToken
+    ? notionVerified && notionVerified === prefs.notion
+      ? '페이지 읽기 확인됨'
+      : '토큰 설정됨 · 권한 미확인'
+    : '미연결 · 토큰 필요';
+}
+function validURL(v) {
+  try {
+    const u = new URL(v);
+    return (
+      /^https?:\/\//i.test(v) &&
+      !!u.hostname &&
+      !u.username &&
+      !u.password &&
+      !/[\s\\<>]/.test(v) &&
+      v.length <= 4096
+    );
+  } catch {
+    return false;
+  }
+}
+function lectureText(l) {
+  return '- ' + l.title + ' · ' + l.url + (l.progress ? ' · ' + l.progress : '');
+}
+function lectureLink(l) {
+  return validURL(l.url)
+    ? `<a class="grow lecAnchor" target="_blank" rel="noopener noreferrer" href="${esc(l.url)}"><span class="truncate strong">${esc(l.title)}</span><small class="truncate muted">${esc(new URL(l.url).hostname)}${l.progress ? ' · ' + esc(l.progress) : ''}</small></a>`
+    : `<span class="grow">${esc(l.title)}</span>`;
+}
+function studyField() {
+  return `<div class="field study"><div class="row wrap">${field('graduation-cap', '기초 공부')}<div class="flex gap12"><button class="link" data-a="resume">${ic('history', 14)}이어보기</button><button class="link" data-a="lecture">${ic('plus', 14)}강의 링크</button></div></div>
+ ${draft.lectures.map((l, i) => `<div class="flex lectureLine">${ic('circle-play', 17)}${lectureLink(l)}${icon('pencil', 'lecture', '강의 수정', i, 'small', 15)}${icon('x', 'rmlecture', '강의 삭제', i, 'small', 15)}</div>`).join('')}</div>`;
+}
+let previousLectures = [];
+function resumePicker() {
+  const used = new Set(draft.lectures.map((l) => l.url));
+  previousLectures = [];
+  for (let d of Object.keys(state.entries).sort().reverse()) {
+    if (d >= selected) continue;
+    for (let l of entry(d).lectures || []) {
+      if (used.has(l.url)) continue;
+      used.add(l.url);
+      previousLectures.push({ l, d });
+    }
+  }
+  modal(
+    '이전 강의 이어보기',
+    `<p class="hint subt">가장 최근에 본 지점을 가져와 오늘의 진도를 따로 기록합니다.</p>` +
+      (previousLectures
+        .map(({ l, d }, i) =>
+          info('circle-play', l.title, d + (l.progress ? ' · ' + l.progress : ''), 'resumeItem', i),
+        )
+        .join('') ||
+        empty('graduation-cap', '이전 강의가 없습니다', '일지에 강의 링크를 먼저 추가하세요.')),
+    btn('새 링크', 'lecture', 'plus', 'primary'),
+  );
+}
+function editLecture(v = '', from = null) {
+  let l = from || draft.lectures[v] || {};
+  modal(
+    v === '' ? '강의 링크 추가' : '강의 수정',
+    `<div class="col"><p class="hint">${long(selected)} · 기초 공부</p>${input('lectureURL', '강의 링크', l.url, 'https://…', 'url')}${input('lectureTitle', '강의 이름', l.title, '예) 선형대수 3강') + input('lectureProgress', '진도 · 메모', l.progress, '예) 23:40까지 · 기저와 차원')}</div>`,
+    btn('취소', 'close') + btn('저장', 'saveLecture', 'check', 'primary', v),
+  );
+  $('#lectureURL').focus();
+}
+async function keepLecture() {
+  version++;
+  await saveNow();
+  closeModal();
+  drawBook();
+  reportCustom = '';
+}
+
+async function extraActions(a, v) {
+  switch (a) {
+    case 'lockBox':
+      confirmBox(
+        app.localOnly ? '개인 일지 외부 연동 허용' : '개인 일지 외부 연동 잠그기',
+        app.localOnly
+          ? '이전에 설정한 연동을 다시 사용합니다. Slack 자동 전송이 켜져 있으면 규칙에 따라 새로 첨부한 PPT부터 보냅니다.'
+          : 'Notion과 Slack 전송, 원격 SSH·SFTP, MCP 일지 읽기를 차단합니다. 개인 일지 작성, 로컬 백업, 공동 공간과 직접 여는 웹 링크에는 영향을 주지 않습니다.',
+        'toggleLocal',
+        app.localOnly ? '잠금 해제' : '잠그기',
+        '',
+        false,
+      );
+      break;
+    case 'toggleLocal':
+      app.localOnly = (await api('privacy', { write: !app.localOnly })).localOnly;
+      closeModal();
+      connectView();
+      drawSide();
+      toast(app.localOnly ? '외부 연동을 잠갔습니다.' : '기존 설정을 다시 사용합니다.');
+      break;
+    case 'reuseBox':
+      reusePicker();
+      break;
+    case 'reuseOne': {
+      const row = allFiles().find((x) => x.f.id === v);
+      state = (
+        await api('reuse', {
+          id: v,
+          date: selected,
+          where: row.date,
+          rev: state.rev,
+          project: !entry(selected) ? filter : '',
+        })
+      ).state;
+      resetDraft();
+      closeModal();
+      render();
+      toast('원본을 복사하지 않고 연결했습니다.');
+      break;
+    }
+    case 'lecture':
+      editLecture(v);
+      break;
+    case 'resume':
+      resumePicker();
+      break;
+    case 'resumeItem':
+      editLecture('', previousLectures[+v].l);
+      $('#lectureProgress').select();
+      break;
+    case 'rmlecture':
+      confirmBox(
+        '이 강의 링크를 삭제할까요?',
+        draft.lectures[+v].title + ' · ' + short(selected) + '의 기록만 삭제합니다.',
+        'deleteLecture',
+        '삭제',
+        v,
+      );
+      break;
+    case 'deleteLecture':
+      draft.lectures.splice(+v, 1);
+      await keepLecture();
+      break;
+    case 'saveLecture': {
+      const url = value('#lectureURL');
+      if (!validURL(url)) throw Error('http 또는 https로 시작하는 강의 링크를 입력하세요.');
+      const title = value('#lectureTitle') || new URL(url).hostname,
+        progress = value('#lectureProgress');
+      if (
+        new TextEncoder().encode(title).length > 500 ||
+        new TextEncoder().encode(progress).length > 1024
+      )
+        throw Error('강의 이름이나 메모를 줄여 주세요.');
+      draft.lectures[v === '' ? draft.lectures.length : +v] = { url, title, progress };
+      await keepLecture();
+      break;
+    }
+    case 'testNotion': {
+      const page = value('#np'),
+        token = value('#nt');
+      notionVerified = '';
+      await api('notion', { page, token, write: false });
+      await savePrefs({ notion: page }, token);
+      notionVerified = page;
+      connectView();
+      toast('Notion 페이지 읽기 권한을 확인했습니다.');
+      break;
+    }
+    case 'askSlack': {
+      currentSlack = {
+        token: value('#slackToken'),
+        channel: value('#slackChannel'),
+        auto: $('#slackAuto').checked,
+        thursday: $('#slackThursday').checked,
+        mode: $('#slackAll').checked ? 'all' : 'deck',
+      };
+      if (!/^[CG][A-Z0-9]{6,22}$/.test(currentSlack.channel)) {
+        currentSlack = null;
+        throw Error('C 또는 G로 시작하는 Slack 채널 ID를 입력하세요.');
+      }
+      if (currentSlack.auto) {
+        if (!currentSlack.token && !app.slack?.hasToken) throw Error('Slack 봇 토큰을 입력하세요.');
+        $('#slackToken').value = '';
+        confirmBox(
+          'Slack 자동 전송 켜기',
+          currentSlack.channel +
+            ' 채널로 ' +
+            (currentSlack.thursday ? '목요일' : '모든 날짜') +
+            ' 일지에 ' +
+            (currentSlack.mode === 'all'
+              ? '일반 첨부를 포함해 새로 올리는 모든 PPT'
+              : '발표 PPT 버튼으로 새로 올린 파일') +
+            '를 즉시 전송합니다. 해당 채널의 멤버가 다운로드할 수 있습니다.',
+          'applySlack',
+          '켜기',
+          '',
+          false,
+        );
+        break;
+      }
+      await applySlack();
+      break;
+    }
+    case 'applySlack':
+      await applySlack();
+      break;
+    case 'clearSlack':
+      currentSlack = { forget: true };
+      await applySlack();
+      break;
+    case 'postDeck': {
+      const f = draft.files.find((x) => x.id === v);
+      if (!app.slack?.hasToken || !app.slack?.channel) {
+        confirmBox(
+          'Slack 연결 필요',
+          '연동 관리에서 대상 채널 ID와 봇 토큰을 설정하세요. 자동 전송을 켜지 않아도 수동 전송할 수 있습니다.',
+          'view',
+          '연동 관리',
+          'connect',
+          false,
+        );
+        break;
+      }
+      confirmBox(
+        'Slack으로 전송할까요?',
+        f.name +
+          ' 파일을 ' +
+          app.slack.channel +
+          ' 채널로 보냅니다. 공개 범위와 이전 전송 내역을 확인하세요.',
+        'sendDeck',
+        '전송',
+        v,
+        false,
+      );
+      break;
+    }
+    case 'sendDeck': {
+      const r = await slackSend(
+        selected,
+        draft.files.find((x) => x.id === v),
+        false,
+        true,
+      );
+      closeModal();
+      toast(r.sent ? 'Slack으로 전송했습니다.' : '같은 채널에 이미 보낸 원본입니다.');
+      break;
+    }
+    default:
+      return false;
+  }
+  return true;
+}
+async function applySlack() {
+  const s = currentSlack;
+  currentSlack = null;
+  if (!s) return;
+  closeModal();
+  app.slack = await api('slack-save', s);
+  connectView();
+  toast(s.forget ? 'Slack 연결을 해제했습니다.' : '전송 설정을 저장했습니다.');
+}

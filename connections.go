@@ -1,0 +1,268 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func expandHome(s string) string {
+	if s == "~" || strings.HasPrefix(s, "~/") {
+		if h, e := os.UserHomeDir(); e == nil {
+			return filepath.Join(h, strings.TrimPrefix(strings.TrimPrefix(s, "~"), "/"))
+		}
+	}
+	return s
+}
+
+var remoteHost = regexp.MustCompile(`^([a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+var remoteFolder = regexp.MustCompile(`^[a-zA-Z0-9_./][a-zA-Z0-9_./-]*$`)
+var ctrl = regexp.MustCompile(`[[:cntrl:]]`)
+
+func shellq(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
+func remotePath(s string) (string, error) {
+	if s == "" || len(s) > 2048 || ctrl.MatchString(s) {
+		return "", errors.New("서버 경로를 확인해 주세요")
+	}
+	if strings.HasPrefix(s, "~/") {
+		return "\"$HOME\"/" + shellq(s[2:]), nil
+	}
+	return shellq(s), nil
+}
+
+var sshArgs = []string{"-oBatchMode=yes", "-oConnectTimeout=10", "-oStrictHostKeyChecking=yes", "-oClearAllForwardings=yes", "-oForwardAgent=no"}
+
+func sshCmd(ctx context.Context, host, script string) (*exec.Cmd, error) {
+	if !remoteHost.MatchString(host) {
+		return nil, errors.New("SSH 별칭 또는 user@host 형식으로 입력하세요")
+	}
+	cmd := exec.CommandContext(ctx, "ssh", append([]string{"-T"}, append(sshArgs, "--", host, script)...)...)
+	hideWindow(cmd)
+	return cmd, nil
+}
+func runCmd(c *exec.Cmd, max int64) ([]byte, error) {
+	var errlog bytes.Buffer
+	c.Stderr = &errlog
+	out, e := c.StdoutPipe()
+	if e != nil {
+		return nil, e
+	}
+	if e = c.Start(); e != nil {
+		return nil, e
+	}
+	b, e := io.ReadAll(io.LimitReader(out, max+1))
+	if int64(len(b)) > max {
+		c.Process.Kill()
+		c.Wait()
+		return nil, errors.New("가져올 파일이 너무 큽니다")
+	}
+	ec := c.Wait()
+	if e != nil {
+		return nil, e
+	}
+	if ec != nil {
+		msg := strings.TrimSpace(errlog.String())
+		if len(msg) > 600 {
+			msg = msg[:600]
+		}
+		return nil, fmt.Errorf("실행 실패 (%v) %s", ec, msg)
+	}
+	return b, nil
+}
+func uploadBackup(host, folder, f string) error {
+	if !remoteHost.MatchString(host) || !remoteFolder.MatchString(folder) {
+		return errors.New("SSH 별칭과 서버의 기존 폴더 경로를 확인하세요. 영문, 숫자, / . _ - 사용 가능")
+	}
+	if ctrl.MatchString(f) || strings.ContainsAny(f, "\"*?[]") {
+		return errors.New("백업 폴더에 특수문자가 있습니다")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	c := exec.CommandContext(ctx, "sftp", append([]string{"-b", "-"}, append(sshArgs, "--", host)...)...)
+	hideWindow(c)
+	dst := path.Join(folder, filepath.Base(f))
+	c.Stdin = strings.NewReader(fmt.Sprintf("put \"%s\" \"%s.part\"\nrename \"%s.part\" \"%s\"\n", filepath.ToSlash(f), dst, dst, dst))
+	_, e := runCmd(c, 1<<20)
+	return e
+}
+func gitLog(d, repo, host string, remote bool) (string, error) {
+	start, e := time.ParseInLocation("2006-01-02", d, time.Local)
+	if e != nil {
+		return "", e
+	}
+	end := start.AddDate(0, 0, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	args := []string{"log", "-n", "250", "--no-show-signature", "--since=@" + strconv.FormatInt(start.Unix(), 10), "--until=@" + strconv.FormatInt(end.Unix()-1, 10), "--pretty=format:%h %s  ·  %an"}
+	var cmd *exec.Cmd
+	if remote {
+		p, e := remotePath(repo)
+		if e != nil {
+			return "", e
+		}
+		q := []string{}
+		for _, x := range args {
+			q = append(q, shellq(x))
+		}
+		cmd, e = sshCmd(ctx, host, "git --no-pager -C "+p+" "+strings.Join(q, " "))
+		if e != nil {
+			return "", e
+		}
+	} else {
+		repo = expandHome(repo)
+		if !filepath.IsAbs(repo) {
+			return "", errors.New("로컬 저장소의 전체 경로를 입력하세요")
+		}
+		cmd = exec.CommandContext(ctx, "git", append([]string{"--no-pager", "-C", repo}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0")
+		hideWindow(cmd)
+	}
+	b, e := runCmd(cmd, 2<<20)
+	return strings.TrimSpace(string(b)), e
+}
+func remoteRead(host, name string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	p, e := remotePath(name)
+	if e != nil {
+		return nil, e
+	}
+	cmd, e := sshCmd(ctx, host, "test -f "+p+" && head -c 134217729 < "+p)
+	if e != nil {
+		return nil, e
+	}
+	return runCmd(cmd, 128<<20)
+}
+
+var notionID = regexp.MustCompile(`(?i)[a-f0-9]{8}-?[a-f0-9]{4}-?[a-f0-9]{4}-?[a-f0-9]{4}-?[a-f0-9]{12}$`)
+
+func pageID(s string) string {
+	s = strings.TrimSpace(s)
+	if u, e := url.Parse(s); e == nil {
+		s = strings.TrimSuffix(u.Path, "/")
+	}
+	return strings.ReplaceAll(notionID.FindString(s), "-", "")
+}
+
+var notionRoot = "https://api.notion.com/v1"
+
+func notion(token, page, title, content string, write bool) (Obj, error) {
+	p := pageID(page)
+	if p == "" {
+		return nil, errors.New("Notion 페이지 링크나 32자리 ID를 확인해 주세요")
+	}
+	if token == "" {
+		return nil, errors.New("Notion 연결 토큰을 입력하세요")
+	}
+	method := "GET"
+	dest := notionRoot + "/pages/" + p + "/markdown"
+	var body []byte
+	if write {
+		if strings.TrimSpace(title) == "" || strings.TrimSpace(content) == "" {
+			return nil, errors.New("제목과 내용이 필요합니다")
+		}
+		method = "POST"
+		dest = notionRoot + "/pages"
+		body, _ = json.Marshal(Obj{"parent": Obj{"type": "page_id", "page_id": p}, "properties": Obj{"title": Obj{"type": "title", "title": []Obj{{"type": "text", "text": Obj{"content": title}}}}}, "markdown": content, "notifications": Obj{"mode": "silent"}})
+		if len(body) > 490000 {
+			return nil, errors.New("내용이 너무 깁니다. 기간을 줄여주세요")
+		}
+	}
+	req, e := http.NewRequest(method, dest, bytes.NewReader(body))
+	if e != nil {
+		return nil, e
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Notion-Version", "2026-12-01")
+	req.Header.Set("Authorization", "Bearer "+token)
+	c := http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, e := c.Do(req)
+	if e != nil {
+		return nil, e
+	}
+	defer res.Body.Close()
+	var v struct {
+		Markdown, URL, Message string
+		Truncated              bool
+	}
+	if e = json.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&v); e != nil {
+		return nil, fmt.Errorf("Notion 응답 오류 (%d)", res.StatusCode)
+	}
+	if res.StatusCode >= 300 {
+		return nil, fmt.Errorf("Notion %d · %s", res.StatusCode, v.Message)
+	}
+	if write && v.URL == "" {
+		return nil, errors.New("생성 결과를 확인할 수 없습니다. 재시도 전 Notion을 확인하세요")
+	}
+	return Obj{"text": v.Markdown, "url": v.URL, "truncated": v.Truncated}, nil
+}
+
+// Pull one day only. Reading the server never changes the server's files.
+func serverDrafts(host, date string) ([]Suggestion, error) {
+	if !validDate(date) {
+		return nil, errors.New("날짜를 확인해 주세요")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	p := "\"$HOME/.local/share/dayfolio/" + date + ".jsonl\""
+	cmd, e := sshCmd(ctx, host, "if test -f "+p+"; then head -c 16777217 < "+p+"; fi")
+	if e != nil {
+		return nil, e
+	}
+	data, e := runCmd(cmd, 16<<20)
+	if e != nil {
+		return nil, e
+	}
+	result := []Suggestion{}
+	for _, line := range bytes.Split(data, []byte("\n")) {
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
+		}
+		var s Suggestion
+		if len(line) > 131072 || json.Unmarshal(line, &s) != nil || len(s.ID) != 32 || !ident.MatchString(s.ID) || s.Date != date || strings.TrimSpace(s.Text) == "" {
+			return nil, errors.New("서버의 제안 파일에 잘못된 항목이 있습니다")
+		}
+		s.ID = "remote-" + s.ID
+		s.Source = strings.TrimSpace(host + " · " + s.Source)
+		result = append(result, s)
+	}
+	return result, nil
+}
+func (db *Store) collect(rows []Suggestion) (int, error) {
+	added := 0
+	seen := map[string]bool{}
+	for _, k := range db.s.Accepted {
+		seen[k] = true
+	}
+	for _, s := range rows {
+		if seen[s.ID] {
+			continue
+		}
+		if _, e := os.Stat(db.path("dismissed", s.ID)); e == nil {
+			continue
+		}
+		dst := db.path("inbox", s.ID+".json")
+		if _, e := os.Stat(dst); e == nil {
+			continue
+		}
+		b, _ := json.Marshal(s)
+		if err := atom(dst, b); err != nil {
+			return added, err
+		}
+		added++
+	}
+	return added, nil
+}
