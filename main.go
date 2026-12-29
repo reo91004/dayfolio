@@ -225,14 +225,6 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		exe, _ := os.Executable()
 		return Obj{"version": version, "state": a.s, "localOnly": personalLocked(a.root), "slack": a.slackInfo(), "links": a.linkInfo(), "settings": a.p, "root": a.root, "exe": exe, "os": runtime.GOOS, "hasToken": a.hasNotion(), "items": inbox(a.root, a.s.Accepted)}, nil
 	case "prefs":
-		// Only the changed fields arrive, so another window's settings survive.
-		p := a.p
-		if len(v.Prefs) > 0 {
-			if e := json.Unmarshal(v.Prefs, &p); e != nil {
-				return nil, errors.New("설정 내용을 확인해 주세요")
-			}
-		}
-		p.Last = a.p.Last
 		// The secret store is asked without the journal lock.
 		if v.Forget || v.Token != "" {
 			a.Unlock()
@@ -242,6 +234,14 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 				return nil, e
 			}
 		}
+		// Only the changed fields arrive, so another window's settings survive.
+		p := a.p
+		if len(v.Prefs) > 0 {
+			if e := json.Unmarshal(v.Prefs, &p); e != nil {
+				return nil, errors.New("설정 내용을 확인해 주세요")
+			}
+		}
+		p.Last = a.p.Last
 		if err := a.preferences(p); err != nil {
 			return nil, err
 		}

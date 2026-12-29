@@ -157,7 +157,8 @@ func (db *Store) access(ctx context.Context, service, stale string) (string, err
 		return g.Access, nil
 	}
 	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {g.Refresh}, "client_id": {l.Client}}
-	next, _, e := tokenRequest(ctx, service, form)
+	// A window that closes now must not lose the rotated token on its way back.
+	next, _, e := tokenRequest(context.WithoutCancel(ctx), service, form)
 	if errors.Is(e, errGrantDead) {
 		l.Expired = true
 		e = errors.Join(secretDelete(db.root, service), db.setLink(service, &l))
