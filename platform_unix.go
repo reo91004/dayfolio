@@ -30,4 +30,3 @@ func diskFree(p string) (uint64, error) {
 	return uint64(s.Bavail) * uint64(s.Bsize), e
 }
 func hideWindow(c *exec.Cmd) {}
-func detach(c *exec.Cmd)     { c.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }

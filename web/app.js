@@ -1166,7 +1166,7 @@ async function loadChanges() {
         }
       } else if (!staleWarned) {
         staleWarned = true;
-        toast('다른 창에서 변경된 내용이 있습니다. 입력 중인 내용을 보관하고 새로고침하세요.', true);
+        toast('다른 창에서 일지를 바꿨습니다. 입력을 마치면 불러옵니다.', true);
       }
     }
     // Something here kept the newer journal from being shown. Look again soon.

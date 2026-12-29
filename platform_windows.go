@@ -32,4 +32,3 @@ func diskFree(p string) (uint64, error) {
 }
 func relaunch(exe string, args []string) error { return start(exe, args...) }
 func hideWindow(c *exec.Cmd)                   { c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
-func detach(c *exec.Cmd)                       {}

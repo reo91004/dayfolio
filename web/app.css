@@ -13,7 +13,6 @@
   --line: #dde4e3;
   --edge: #84928f;
   --grey: #f6f8f9;
-  --white: #fff;
 }
 * {
   box-sizing: border-box;
@@ -122,13 +121,10 @@ p {
 .brand,
 .nav,
 .barTitle,
-.sectionTitle,
 .link,
-.crumb,
 .fieldTitle,
 .status,
-.pager,
-.dotline {
+.pager {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -178,9 +174,6 @@ p {
 }
 .gap12 {
   gap: 12px;
-}
-.gap16 {
-  gap: 16px;
 }
 .strong {
   font-weight: 640;
@@ -397,9 +390,6 @@ a.btn {
   font-size: 12.5px;
   padding: 0 10px;
   gap: 5px;
-}
-.btn.lg {
-  height: 40px;
 }
 .icon.hasItems {
   position: relative;
@@ -869,8 +859,7 @@ textarea::placeholder {
   border-radius: 10px;
   padding: 12px;
 }
-.dropzone:hover,
-.dropzone.over {
+.dropzone:hover {
   border-color: #11a88d;
   background: #eef9f6;
 }

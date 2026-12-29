@@ -293,7 +293,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return Obj{}, err
 	}
 	if a.s.Rev != v.Rev {
-		return nil, errors.New("다른 창에서 저장했습니다. 현재 내용을 복사한 뒤 새로고침하세요")
+		return nil, errors.New("다른 창에서 일지를 바꿨습니다. 현재 내용을 복사한 뒤 앱을 다시 실행하세요")
 	}
 	result := Obj{}
 	var e error
@@ -319,11 +319,9 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	result["state"] = a.s
 	return result, nil
 }
+
 func start(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
-	if len(args) > 0 && args[0] == "--serve" {
-		detach(cmd)
-	}
 	if e := cmd.Start(); e != nil {
 		return e
 	}
