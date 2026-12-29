@@ -9,7 +9,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     def desktop(name):
         process=subprocess.Popen([os.environ['DAYFOLIO_BIN'],'--no-open'],env={**os.environ,'DAYFOLIO_HOME':str(Path(tmp)/name)},stdout=subprocess.PIPE)
         running.append(process)
-        p=browser.new_page(viewport=dict(width=1440,height=940),timezone_id='Asia/Seoul',locale='ko-KR')
+        p=browser.new_page(viewport=dict(width=1440,height=940),locale='ko-KR')
         p.on('pageerror',lambda e:errors.append(str(e)))
         p.on('console',lambda x:print('error',x.text) if x.type=='error' else None)
         p.set_default_timeout(16000)

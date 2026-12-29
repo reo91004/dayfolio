@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
  base=process.stdout.readline().decode().strip()
  assert base
  b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'),args=['--no-zygote','--disable-dev-shm-usage'])
- p=b.new_page(viewport={'width':1440,'height':940},locale='ko-KR',timezone_id='Asia/Seoul')
+ p=b.new_page(viewport={'width':1440,'height':940},locale='ko-KR')
  p.set_default_timeout(4000)
  errors=[]
  p.on('pageerror',lambda e: errors.append(str(e)))
