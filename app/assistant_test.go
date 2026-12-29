@@ -349,6 +349,9 @@ E
 	if !strings.Contains(w.Body.String(), "중지했습니다") {
 		t.Fatal(w.Body.String())
 	}
+	if _, e = a.assistant(context.Background(), Request{Op: "new", ID: "f1"}); e != nil || len(db.loadChat("f1").Messages) != 0 {
+		t.Fatal("the conversation stayed", e)
+	}
 	a.setPersonalLock(true)
 	if out = ask("claude", "x"); !strings.Contains(out, "잠겨") {
 		t.Fatal(out)

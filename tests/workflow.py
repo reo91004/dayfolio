@@ -137,7 +137,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    subprocess.run(['git','-C',str(repo),'-c','user.name=Researcher','-c','user.email=example@example.test','commit','-q','--allow-empty','-m','로컬 커밋 검증'],check=True)
    def addfolder(path,host=''):
     p.fill('#folderPath',str(path));p.fill('#folderHost',host);click('folderSave')
-   click('import');click('git');click('folderEdit','','#overlay ');addfolder(repo)
+   click('import');click('git');click('folderEdit',None,'#overlay ');addfolder(repo)
    click('import');click('git');click('fetchgit')
    assert '로컬 커밋 검증' in p.input_value('#addText')
    click('accept')
@@ -156,7 +156,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
     click('import');click('pullbox');p.fill('#pullhost','testlab');click('pull')
     exists('새 초안이 없습니다');click('close')
     print('Remote MCP inbox (idempotent import) OK')
-   click('view','connect');click('folderEdit','','#folderCard ');p.fill('#folderName','testlab');addfolder(repo,'testlab')
+   click('view','connect');click('folderEdit',None,'#folderCard ');p.fill('#folderName','testlab');addfolder(repo,'testlab')
    click('view','home','#side ')
    click('import');click('git');p.select_option('#pick',label='testlab · testlab');click('fetchgit')
    assert '로컬 커밋 검증' in p.input_value('#addText');click('accept')
@@ -186,7 +186,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   print('ZIP backup, restore, rollback OK')
   if os.name!='nt':
    lab=home/'lab project';lab.mkdir();(lab/'results.txt').write_text('accuracy=0.91\n');(lab/'.env').write_text('TOKEN=1\n')
-   click('view','connect');click('folderEdit','','#folderCard ');p.fill('#folderPath',str(lab));p.fill('#folderName','실험 폴더');click('folderSave');exists('실험 폴더');shot('folders')
+   p.keyboard.press('Escape');click('view','connect');click('folderEdit',None,'#folderCard ');p.fill('#folderPath',str(lab));p.fill('#folderName','실험 폴더');click('folderSave');exists('실험 폴더');shot('folders')
    click('view','home','#side ');p.locator('#book [data-a=view][data-v=assistant]').click();p.locator('#ai').wait_for()
    p.select_option('#aiFolder',label='실험 폴더');p.locator('[data-ai=consent]').wait_for();assert p.locator('#aiText').count()==0
    p.locator('[data-ai=consent]').click();p.locator('#aiText').wait_for()
@@ -205,13 +205,18 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    assert p.locator('#ai').bounding_box()['y']<p.locator('#book').bounding_box()['y']
    p.set_viewport_size({'width':1440,'height':940})
    assert p.locator('#ai').bounding_box()['x']<p.locator('#book').bounding_box()['x']
-   click('review','','#ai ');click('accept')
+   click('review',None,'#ai ');click('accept')
    assert '도우미가 정리한 결과' in p.input_value('#work') and p.locator('#ai').count()==1
    exists('일지 초안은 처리했습니다.')
-   p.locator('[data-ai=keep]').click();assert '정확도' in p.input_value('#addText');click('close','','#overlay ')
+   p.locator('[data-ai=keep]').click();assert '정확도' in p.input_value('#addText');click('close',None,'#overlay ')
    p.fill('#aiText','기다려');p.press('#aiText','Enter');p.locator('#aiAnswer').get_by_text('기다리는 중').first.wait_for()
    p.fill('#learn','답을 기다리며 쓰기');saved()
    p.locator('[data-ai=stop]').click();exists('중지했습니다');p.locator('[data-ai=send]').wait_for()
+   # The tool itself ended, long before the stand-in would have: the app stored the stopped answer.
+   for _ in range(50):
+    if any(m.get('note')=='중지했습니다' for f in (home/'data/assistant').glob('*[!p].json') for m in json.loads(f.read_text())['messages']):break
+    p.wait_for_timeout(100)
+   else:raise AssertionError('the tool was not stopped')
    p.reload();p.locator('#side [data-a=view][data-v=assistant]').click();p.locator('#aiFolder').wait_for()
    p.select_option('#aiFolder',label='실험 폴더');exists('결과를 알려 줘')
    p.locator('[data-ai=new]').click();p.locator('.msg').first.wait_for(state='detached')

@@ -66,16 +66,19 @@ func (db *Store) folder(id string) (Folder, []Project, bool) {
 
 // assistant serves everything about a conversation except the answer itself.
 func (a *App) assistant(ctx context.Context, v Request) (Obj, error) {
-	if v.Op == "consent" {
-		return Obj{}, atom(a.path("assistant", "consent"), []byte("Dayfolio\n"))
-	}
 	if !ident.MatchString(v.ID) && v.ID != "" {
 		return nil, errors.New("잘못된 요청입니다")
 	}
+	if v.Op == "consent" {
+		if e := atom(a.path("assistant", "consent"), []byte("Dayfolio\n")); e != nil {
+			return nil, e
+		}
+	}
+	a.answering.Lock()
+	defer a.answering.Unlock()
+	busy := a.answers[v.ID] != nil
 	if v.Op == "new" {
-		a.answering.Lock()
-		defer a.answering.Unlock()
-		if a.answers[v.ID] != nil {
+		if busy {
 			return nil, errors.New("답변을 마치거나 중지한 뒤 새 대화를 시작하세요")
 		}
 		if e := os.Remove(a.chatFile(v.ID)); e != nil && !os.IsNotExist(e) {
@@ -87,9 +90,6 @@ func (a *App) assistant(ctx context.Context, v Request) (Obj, error) {
 		c = a.loadChat(v.ID)
 	}
 	_, e := os.Stat(a.path("assistant", "consent"))
-	a.answering.Lock()
-	busy := a.answers[v.ID] != nil
-	a.answering.Unlock()
 	return Obj{"tools": Obj{"claude": findTool("claude") != "", "codex": findTool("codex") != ""}, "consent": e == nil, "busy": busy, "tool": c.Tool, "messages": c.Messages}, nil
 }
 
@@ -340,7 +340,9 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(Obj{"error": e.Error()})
 	}
 	var v struct{ Folder, Tool, Text, Date string }
-	if e := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&v); e != nil || strings.TrimSpace(v.Text) == "" || toolNames[v.Tool] == "" || !validDate(v.Date) || !ident.MatchString(v.Folder) {
+	// The whole body is read: only then does the server notice that the window gave up, which is how 중지 works.
+	body, e := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if e != nil || json.Unmarshal(body, &v) != nil || strings.TrimSpace(v.Text) == "" || toolNames[v.Tool] == "" || !validDate(v.Date) || !ident.MatchString(v.Folder) {
 		fail(errors.New("요청 내용을 확인해 주세요"))
 		return
 	}
@@ -389,7 +391,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	reach, done := newReader(folder)
-	e := reach.check(ctx)
+	e = reach.check(ctx)
 	done()
 	if e != nil {
 		fail(e)
