@@ -220,7 +220,7 @@ func TestMoveInterrupted(t *testing.T) {
 	// A tool registered before the move fails at the call and finds the folder once it is back.
 	var out bytes.Buffer
 	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"suggest_entry","arguments":{"text":"x"}}}` + "\n"
-	mcp(dataDir, false, strings.NewReader(call), &out)
+	mcp(dataDir, false, nil, strings.NewReader(call), &out)
 	if !strings.Contains(out.String(), `"isError":true`) {
 		t.Fatal(out.String())
 	}

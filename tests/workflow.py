@@ -3,9 +3,34 @@ import os,sys,subprocess,json,tempfile,zipfile,hashlib,atexit,datetime
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
+FAKE_CLAUDE=r'''
+import sys,json,subprocess,time
+if sys.argv[1]!='-p':sys.exit(1)
+prompt=sys.stdin.read()
+def out(v):print(json.dumps(v),flush=True)
+def say(t):out({'type':'stream_event','event':{'type':'content_block_delta','delta':{'type':'text_delta','text':t}}})
+out({'type':'system','subtype':'init','session_id':'fake-session'})
+if '기다려' in prompt:
+ say('기다리는 중');time.sleep(60)
+c=json.load(open(sys.argv[sys.argv.index('--mcp-config')+1]))['mcpServers']['dayfolio']
+calls=[('list_files',{}),('read_file',{'path':'results.txt'}),('suggest_entry',{'text':'도우미가 정리한 결과','next':['시드 바꿔 다시']})]
+lines=[{'jsonrpc':'2.0','id':i,'method':'tools/call','params':{'name':n,'arguments':a}} for i,(n,a) in enumerate(calls)]
+r=subprocess.check_output([c['command'],*c['args']],input=''.join(json.dumps(x)+'\n' for x in lines).encode())
+found=json.loads(r.splitlines()[1])['result']['content'][0]['text'].splitlines()[1]
+for n,a in calls:out({'type':'assistant','message':{'content':[{'type':'tool_use','name':'mcp__dayfolio__'+n,'input':a}]}})
+for t in ['## 결과\n\n- **정확도**: `',found,'`\n\n| 시드 | 값 |\n|---|---|\n| 7 | 0.91 |\n\n<img src=x onerror=alert(1)> [원문](javascript:alert(1)) [문서](https://example.com/a)']:say(t)
+out({'type':'result','subtype':'success','is_error':False,'result':''})
+'''
+
 with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright() as pw:
  home=Path(tmp)
  env={**os.environ,'DAYFOLIO_HOME':str(home/'data')}
+ # A stand-in for Claude Code that really reads through the MCP server Dayfolio gives it.
+ if os.name!='nt':
+  (home/'bin').mkdir()
+  (home/'bin/claude').write_text('#!'+sys.executable+'\n'+FAKE_CLAUDE)
+  (home/'bin/claude').chmod(0o700)
+  env['PATH']=str(home/'bin')+os.pathsep+env['PATH']
  binary=os.environ['DAYFOLIO_BIN']
  process=subprocess.Popen([binary,'--no-open'],stdout=subprocess.PIPE,env=env)
  atexit.register(process.terminate)
@@ -110,8 +135,10 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    repo=home/'repo'
    subprocess.run(['git','init','-q',str(repo)],check=True)
    subprocess.run(['git','-C',str(repo),'-c','user.name=Researcher','-c','user.email=example@example.test','commit','-q','--allow-empty','-m','로컬 커밋 검증'],check=True)
-   click('import');click('git')
-   p.fill('#path',str(repo));click('fetchgit')
+   def addfolder(path,host=''):
+    p.fill('#folderPath',str(path));p.fill('#folderHost',host);click('folderSave')
+   click('import');click('git');click('folderEdit',None,'#overlay ');addfolder(repo)
+   click('import');click('git');click('fetchgit')
    assert '로컬 커밋 검증' in p.input_value('#addText')
    click('accept')
    print('Git OK')
@@ -129,13 +156,14 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
     click('import');click('pullbox');p.fill('#pullhost','testlab');click('pull')
     exists('새 초안이 없습니다');click('close')
     print('Remote MCP inbox (idempotent import) OK')
-   click('import');click('git');click('repoMode','remote')
-   p.fill('#server','testlab');p.fill('#path',str(repo));click('fetchgit')
+   click('view','connect');click('folderEdit',None,'#folderCard ');p.fill('#folderName','testlab');addfolder(repo,'testlab')
+   click('view','home','#side ')
+   click('import');click('git');p.select_option('#pick',label='testlab · testlab');click('fetchgit')
    assert '로컬 커밋 검증' in p.input_value('#addText');click('accept')
    path=home/"my file's notes.txt";path.write_text("SSH 원본 파일")
-   click('import');click('ssh');p.fill('#server','testlab');p.fill('#path',str(path));click('fetchremote')
+   click('import');click('ssh');p.fill('#path',str(path));click('fetchremote')
    assert p.input_value('#addText')=='SSH 원본 파일';click('accept')
-   click('import');click('ssh');p.fill('#server','testlab');p.fill('#path',str(path));click('attachremote')
+   click('import');click('ssh');p.fill('#path',str(path));click('attachremote')
    exists("my file's notes.txt");print('SSH Git, file & text import OK')
   bef=state()
   shot('populated')
@@ -156,12 +184,51 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert len(state()['entries'][D]['files'])==len(bef['entries'][D]['files'])
   assert len(list((home/'data/rollback').glob('*.zip')))==1
   print('ZIP backup, restore, rollback OK')
+  if os.name!='nt':
+   lab=home/'lab project';lab.mkdir();(lab/'results.txt').write_text('accuracy=0.91\n');(lab/'.env').write_text('TOKEN=1\n')
+   p.keyboard.press('Escape');click('view','connect');click('folderEdit',None,'#folderCard ');p.fill('#folderPath',str(lab));p.fill('#folderName','실험 폴더');click('folderSave');exists('실험 폴더');shot('folders')
+   click('view','home','#side ');p.locator('#book [data-a=view][data-v=assistant]').click();p.locator('#ai').wait_for()
+   p.select_option('#aiFolder',label='실험 폴더');p.locator('[data-ai=consent]').wait_for();assert p.locator('#aiText').count()==0
+   p.locator('[data-ai=consent]').click();p.locator('#aiText').wait_for()
+   work=p.input_value('#work')
+   # Shift+Enter and the Enter that ends Hangul composition do not send.
+   p.fill('#aiText','결과를 알려 줘');p.press('#aiText','Shift+Enter')
+   p.evaluate("$('#aiText').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true}))")
+   assert p.locator('.msg').count()==0
+   p.press('#aiText','Enter');p.locator('.aiDraft').wait_for(timeout=15000)
+   assert p.locator('.msg.reply td').last.inner_text()=='0.91' and p.locator('.msg.reply code').first.inner_text()=='accuracy=0.91'
+   assert p.locator('.msg.reply img').count()==0 and p.locator('.msg.reply a').evaluate_all('a=>a.map(x=>x.getAttribute("href"))')==['https://example.com/a']
+   assert p.input_value('#work')==work,'the assistant changed the journal'
+   # An answer is as tall as what it says.
+   assert p.evaluate("(()=>{const m=$('.msg.reply');return m.getBoundingClientRect().bottom-m.lastElementChild.getBoundingClientRect().bottom<30})()")
+   exists('읽은 것 3건');shot('assistant')
+   for width in (756,480):
+    p.set_viewport_size({'width':width,'height':860});assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),width;shot('assistant-%d'%width)
+   assert p.locator('#ai').bounding_box()['y']<p.locator('#book').bounding_box()['y']
+   p.set_viewport_size({'width':1440,'height':940})
+   assert p.locator('#ai').bounding_box()['x']<p.locator('#book').bounding_box()['x']
+   click('review',None,'#ai ');click('accept')
+   assert '도우미가 정리한 결과' in p.input_value('#work') and p.locator('#ai').count()==1
+   exists('일지 초안은 처리했습니다.')
+   p.locator('[data-ai=keep]').click();assert '정확도' in p.input_value('#addText');click('close',None,'#overlay ')
+   p.fill('#aiText','기다려');p.press('#aiText','Enter');p.locator('#aiAnswer').get_by_text('기다리는 중').first.wait_for()
+   p.fill('#learn','답을 기다리며 쓰기');saved()
+   p.locator('[data-ai=stop]').click();exists('중지했습니다');p.locator('[data-ai=send]').wait_for()
+   # The tool itself ended, long before the stand-in would have: the app stored the stopped answer.
+   for _ in range(50):
+    if any(m.get('note')=='중지했습니다' for f in (home/'data/assistant').glob('*[!p].json') for m in json.loads(f.read_text())['messages']):break
+    p.wait_for_timeout(100)
+   else:raise AssertionError('the tool was not stopped')
+   p.reload();p.locator('#side [data-a=view][data-v=assistant]').click();p.locator('#aiFolder').wait_for()
+   p.select_option('#aiFolder',label='실험 폴더');exists('결과를 알려 줘')
+   p.locator('[data-ai=new]').click();p.locator('.msg').first.wait_for(state='detached')
+   print('Research assistant OK')
   # A narrow window, half of a small screen, half of a large one, and a whole one.
   p.keyboard.press('Escape');click('view','home','#side ');p.fill('#work','좁은 화면에서도 끝까지 보여야 하는 글입니다. '*4);saved()
   for width in (480,756,960,1440):
    p.set_viewport_size({'width':width,'height':860})
    inline=width>=1000
-   for view in ('archive','stats','reports','spaces','connect','backup','home'):
+   for view in ('archive','stats','reports','spaces','connect','backup','assistant','home'):
     if not inline:p.locator('#bar [data-a=sidebar]').click()
     p.locator(f'#side [data-a=view][data-v={view}]').click()
     p.locator('.sideOpen').wait_for(state='detached')

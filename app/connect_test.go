@@ -420,7 +420,7 @@ func TestSlackSignInAndSecrets(t *testing.T) {
 		}
 		return e
 	}))
-	text, e := callTool(db.root, true, "read_journal", json.RawMessage(`{"date":"`+sample+`"}`))
+	text, e := callTool(db.root, true, nil, "read_journal", json.RawMessage(`{"date":"`+sample+`"}`))
 	check(t, e)
 	clean("mcp", []byte(text))
 

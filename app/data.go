@@ -71,6 +71,8 @@ type Prefs struct {
 	Repo   string `json:"repo"`
 	Local  string `json:"local"`
 	Notion string `json:"notion"`
+	// Folders are the research folders. Repo and Local are only read from settings of earlier versions.
+	Folders []Folder `json:"folders"`
 	// Off means the app never asks GitHub for a newer release by itself.
 	NoUpdateCheck bool `json:"noUpdateCheck"`
 }
@@ -236,6 +238,9 @@ func openStore(root string) (*Store, error) {
 		}
 	} else if !errors.Is(e, os.ErrNotExist) {
 		return nil, e
+	}
+	if db.p.Folders == nil {
+		db.p.Folders = oldFolders(db.p)
 	}
 	if db.p.Backup == "" {
 		home, _ := os.UserHomeDir()

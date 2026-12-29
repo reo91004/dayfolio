@@ -47,11 +47,12 @@ func remotePath(s string) (string, error) {
 
 var sshArgs = []string{"-oBatchMode=yes", "-oConnectTimeout=10", "-oStrictHostKeyChecking=yes", "-oClearAllForwardings=yes", "-oForwardAgent=no"}
 
-func sshCmd(ctx context.Context, host, script string) (*exec.Cmd, error) {
+func sshCmd(ctx context.Context, host, script string, opts ...string) (*exec.Cmd, error) {
 	if !remoteHost.MatchString(host) {
 		return nil, errors.New("SSH 서버 이름 또는 user@host 형식으로 입력하세요")
 	}
-	cmd := exec.CommandContext(ctx, "ssh", append([]string{"-T"}, append(sshArgs, "--", host, script)...)...)
+	args := append(append([]string{"-T"}, sshArgs...), opts...)
+	cmd := exec.CommandContext(ctx, "ssh", append(args, "--", host, script)...)
 	hideWindow(cmd)
 	return cmd, nil
 }
@@ -442,11 +443,7 @@ func runTool(ctx context.Context, path string, args ...string) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir, _ = os.UserHomeDir()
-	// Tools installed with npm start through "env node", which needs the same folders.
-	env := slices.DeleteFunc(os.Environ(), func(s string) bool {
-		return strings.HasPrefix(s, "NOTION_TOKEN=") || strings.HasPrefix(s, "DAYFOLIO_SLACK_TOKEN=")
-	})
-	cmd.Env = append(env, "PATH="+strings.Join(append([]string{filepath.Dir(path)}, toolDirs()...), string(os.PathListSeparator)))
+	cmd.Env = toolEnv(path)
 	cmd.WaitDelay = 5 * time.Second
 	hideWindow(cmd)
 	out, e := cmd.CombinedOutput()
@@ -454,6 +451,15 @@ func runTool(ctx context.Context, path string, args ...string) (string, error) {
 		return string(out), fmt.Errorf("실행 실패 (%v) %.600s", e, strings.TrimSpace(string(out)))
 	}
 	return string(out), nil
+}
+
+// toolEnv leaves this app's tokens out. Tools installed with npm start through "env node", which needs
+// the same folders.
+func toolEnv(path string) []string {
+	env := slices.DeleteFunc(os.Environ(), func(s string) bool {
+		return strings.HasPrefix(s, "NOTION_TOKEN=") || strings.HasPrefix(s, "DAYFOLIO_SLACK_TOKEN=")
+	})
+	return append(env, "PATH="+strings.Join(append([]string{filepath.Dir(path)}, toolDirs()...), string(os.PathListSeparator)))
 }
 
 var engineExecutable = os.Executable

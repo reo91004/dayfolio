@@ -496,6 +496,7 @@ func (a *App) folderAPI(ctx context.Context, v Request) (Obj, error) {
 	if !a.updating.TryLock() {
 		return nil, errors.New("업데이트를 설치하고 있습니다")
 	}
+	a.stopAnswers() // the assistant's tools write here too
 	// It stays locked: the program ends now.
 	if e = a.relocate(dest); e != nil {
 		a.updating.Unlock()

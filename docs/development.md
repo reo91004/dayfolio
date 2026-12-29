@@ -84,7 +84,7 @@ macOS와 Linux에서는 이렇게 만든 실행 파일이나 `go run ./app`에 �
 | `Dayfolio version` | 버전을 표시합니다. |
 | `Dayfolio update` | 새 버전을 설치합니다. |
 | `Dayfolio desktop` | Linux의 앱 목록에 추가합니다. |
-| `Dayfolio mcp` | 표준 입출력으로 초안 제안 도구를 제공합니다. 일지 읽기는 연동 잠금을 풀고 `--read`를 추가할 때만 제공합니다. |
+| `Dayfolio mcp` | 표준 입출력으로 초안 제안 도구를 제공합니다. 일지 읽기는 연동 잠금을 풀고 `--read`를 추가할 때만 제공합니다. `--folder ID --tool 이름`은 연구 도우미가 쓰며, 그 연구 폴더의 읽기 전용 도구를 더합니다. |
 | `Dayfolio hub`, `pair`, `relay` | [모니터 없는 서버](server.md#모니터-없는-서버)를 실행하고 관리합니다. |
 
 ### 환경 변수
@@ -195,8 +195,14 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 | [privacy.go](../app/privacy.go) | 개인 일지 연동 잠금 |
 | [relocate.go](../app/relocate.go) | 일지 폴더 옮기기와 지금 폴더 찾기 |
 | [mcp.go](../app/mcp.go) | 로컬 MCP 서버 |
+| [folder.go](../app/folder.go) | 연구 폴더, 그 안의 목록·읽기·검색·Git 기록(로컬과 SSH) |
+| [assistant.go](../app/assistant.go) | 연구 도우미의 Claude Code·Codex 실행과 대화 |
 | [update.go](../app/update.go) | 새 버전 확인과 교체 |
 | [desktop_linux.go](../app/desktop_linux.go) | Linux 앱 목록 등록 |
+
+### 연구 도우미
+
+메시지마다 사용자의 `claude`나 `codex`를 한 번 실행하고, 다음 메시지는 그 도구의 세션을 이어 씁니다. 메시지는 표준 입력으로만 넘깁니다. 도구의 내장 기능은 끄고(`--tools ""`, `--disable`에 해당하는 Codex 설정), `Dayfolio mcp --folder`만 MCP 서버로 줍니다. 명령줄에는 폴더의 ID만 있고 경로와 서버 이름은 설정에서 읽습니다. 폴더 도구는 정해진 명령만 실행하며, 모든 링크를 따라간 실제 경로가 폴더 안일 때만 엽니다. SSH에서는 서버에 설치하는 것 없이 `sh` 스크립트로 같은 확인을 하고, OpenSSH의 ControlMaster로 연결 하나를 나눠 씁니다. 새 도구를 더할 때는 쓰기, 임의 명령, 네트워크 접근이 없어야 합니다.
 
 ### 공동 공간
 
@@ -247,6 +253,7 @@ Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날
 | [extra.js](../app/web/extra.js) | 보관함 연결, 강의, Slack 전송 설정 |
 | [spaces.js](../app/web/spaces.js) | 공동 공간 화면 |
 | [sync.js](../app/web/sync.js) | 동기화 설정과 로그인 창 |
+| [assistant.js](../app/web/assistant.js) | 연구 도우미의 대화 화면 |
 
 ### 창과 배포
 

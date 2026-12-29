@@ -38,6 +38,8 @@ type App struct {
 	left         chan struct{}
 	stopping     chan struct{}
 	updating     sync.Mutex
+	answering    sync.Mutex
+	answers      map[string]answering // the research folders with an answer on its way
 	restart      chan struct{}
 }
 
@@ -70,6 +72,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(key, "api/") {
 		if r.Method != "POST" || r.Header.Get("X-Dayfolio") != "1" {
 			http.Error(w, "invalid request", 403)
+			return
+		}
+		if key == "api/ask" {
+			a.ask(w, r) // the answer is streamed
 			return
 		}
 		v, err := a.execute(strings.TrimPrefix(key, "api/"), r)
@@ -166,7 +172,11 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return nil, errors.New("요청 내용을 확인해 주세요")
 	}
 	if key == "privacy" {
-		return a.setPersonalLock(v.Write)
+		out, e := a.setPersonalLock(v.Write)
+		if e == nil && v.Write {
+			a.stopAnswers()
+		}
+		return out, e
 	}
 	if personalOutbound(key, v) {
 		a.extMu.RLock()
@@ -176,6 +186,10 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		}
 	}
 	switch key {
+	case "assistant":
+		return a.assistant(r.Context(), v)
+	case "ssh-hosts":
+		return Obj{"hosts": sshHosts()}, nil
 	case "open":
 		return a.openOutside(v)
 	case "download":
@@ -243,10 +257,16 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		}
 		// Only the changed fields arrive, so another window's settings survive.
 		p := a.p
+		p.Folders = nil // decoded afresh, never into the list in use
 		if len(v.Prefs) > 0 {
 			if e := json.Unmarshal(v.Prefs, &p); e != nil {
 				return nil, errors.New("설정 내용을 확인해 주세요")
 			}
+		}
+		if p.Folders == nil {
+			p.Folders = a.p.Folders
+		} else if e := validFolders(p.Folders); e != nil {
+			return nil, e
 		}
 		p.Last = a.p.Last
 		if err := a.preferences(p); err != nil {
@@ -597,11 +617,14 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "mcp" {
 		// The folder is looked up at every call, because the journal can move while a tool is running.
-		folder := dataDir
+		folder, home := dataDir, ""
 		if i := slices.Index(os.Args, "--home"); i > 0 && i+1 < len(os.Args) {
-			folder = func() (string, error) { return os.Args[i+1], nil }
+			home = os.Args[i+1]
+			folder = func() (string, error) { return home, nil }
 		}
-		mcp(folder, slices.Contains(os.Args[2:], "--read"), os.Stdin, os.Stdout)
+		scope, done := assistantScope(home, os.Args[2:])
+		defer done()
+		mcp(folder, slices.Contains(os.Args[2:], "--read"), scope, os.Stdin, os.Stdout)
 		return
 	}
 	root, e := dataDir()
