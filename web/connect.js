@@ -264,10 +264,14 @@ async function checkUpdate(auto = false) {
       `<span class="grow">Dayfolio ${esc(r.latest)} 버전이 나왔습니다. 지금은 ${esc(r.version)}입니다.</span><a href="${esc(r.page)}" target="_blank" rel="noopener">바뀐 점</a>${btn('업데이트', 'applyUpdate', '', 'primary tiny')}`;
   return r;
 }
+// Text that exists only in this window.
+function unsent() {
+  const report = $('#reportText');
+  return roomDrafts.size > 0 || (!!report && report.value !== report.defaultValue);
+}
 // The new program listens on the same address, so this window only has to reload.
 async function applyUpdate() {
-  const report = $('#reportText');
-  if (roomDrafts.size || (report && report.value !== report.defaultValue))
+  if (unsent())
     throw Error('공유하지 않은 초안이나 고친 보고서가 있습니다. 공유하거나 복사한 뒤 업데이트하세요.');
   const r = await api('update', { write: true });
   if (!r.restarting) {

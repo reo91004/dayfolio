@@ -69,7 +69,11 @@ func callTool(root string, read bool, name string, args json.RawMessage) (string
 		v.Created = time.Now().UTC().Format(time.RFC3339Nano)
 		v.ID = id()
 		b, _ := json.Marshal(v)
-		return "Queued for review on " + v.Date + ". The user must accept it in Dayfolio.", atom(filepath.Join(root, "inbox", v.ID+".json"), b)
+		if e := atom(filepath.Join(root, "inbox", v.ID+".json"), b); e != nil {
+			return "", e
+		}
+		nudge(root)
+		return "Queued for review on " + v.Date + ". The user must accept it in Dayfolio.", nil
 	case "read_journal":
 		if personalLocked(root) {
 			return "", lockMessage

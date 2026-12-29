@@ -263,6 +263,7 @@ func (db *Store) collect(rows []Suggestion) (int, error) {
 			return added, err
 		}
 		added++
+		db.changed()
 	}
 	return added, nil
 }

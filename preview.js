@@ -138,7 +138,6 @@ api = async function (key, b = {}, bin = null, q = {}) {
   } else throw Error('데스크톱 앱에서 사용할 수 있는 기능입니다.');
   return { state: db };
 };
-poll = async () => {};
 const realHeader = header;
 header = () => {
   realHeader();

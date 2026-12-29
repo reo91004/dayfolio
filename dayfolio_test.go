@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 func fixture(t *testing.T) *Store {
@@ -110,7 +109,7 @@ func TestInvalidInputs(t *testing.T) {
 	}
 }
 func TestLocalBoundary(t *testing.T) {
-	a := &App{Store: fixture(t), prefix: "/secret/", host: "127.0.0.1:4040", sessions: map[string]time.Time{}}
+	a := &App{Store: fixture(t), prefix: "/secret/", host: "127.0.0.1:4040"}
 	for _, c := range []struct {
 		host, orig, key, token string
 		status                 int

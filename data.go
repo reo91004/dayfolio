@@ -78,6 +78,7 @@ type Store struct {
 	s           State
 	p           Prefs
 	token       string
+	changed     func() // tells open windows that the journal or the received drafts changed
 	slackMu     sync.Mutex
 	slackToken  string
 	slack       SlackConfig
@@ -207,7 +208,7 @@ func atom(path string, b []byte) error {
 }
 func (db *Store) path(s ...string) string { return filepath.Join(db.root, filepath.Join(s...)) }
 func openStore(root string) (*Store, error) {
-	db := &Store{root: root, token: os.Getenv("NOTION_TOKEN")}
+	db := &Store{root: root, token: os.Getenv("NOTION_TOKEN"), changed: func() {}}
 	b, e := os.ReadFile(db.path("journal.json"))
 	if errors.Is(e, os.ErrNotExist) {
 		// Fresh installs start with personal outbound integrations disabled.
@@ -286,6 +287,7 @@ func (db *Store) commit(s State) error {
 	if old.Version == 2 {
 		db.sweep(old)
 	}
+	db.changed()
 	return nil
 }
 func (db *Store) clone() State {

@@ -31,35 +31,15 @@ type App struct {
 	*Store
 	host, prefix string
 	clients      sync.Mutex
-	sessions     map[string]time.Time
+	windows      map[chan struct{}]bool
 	last         time.Time
+	closed       bool
+	left         chan struct{}
+	stopping     chan struct{}
 	updating     sync.Mutex
 	restart      chan struct{}
 }
 
-func (a *App) track(key string, remove bool) {
-	a.clients.Lock()
-	defer a.clients.Unlock()
-	a.last = time.Now()
-	if key == "" {
-		return
-	}
-	if remove {
-		delete(a.sessions, key)
-	} else {
-		a.sessions[key] = a.last
-	}
-}
-func (a *App) expired() bool {
-	a.clients.Lock()
-	defer a.clients.Unlock()
-	for key, t := range a.sessions {
-		if time.Since(t) > 12*time.Hour {
-			delete(a.sessions, key)
-		}
-	}
-	return len(a.sessions) == 0 && time.Since(a.last) > 90*time.Second
-}
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -71,12 +51,17 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := strings.TrimPrefix(r.URL.Path, a.prefix)
-	if key == "ping" || key == "leave" {
-		a.track(r.URL.Query().Get("tab"), key == "leave")
+	switch key {
+	case "nudge":
+		a.notify()
+		fallthrough
+	case "ping":
 		w.WriteHeader(204)
 		return
+	case "events":
+		a.events(w, r)
+		return
 	}
-	a.track("", false)
 	if key == "file" && r.Method == "GET" {
 		a.serveFile(w, r)
 		return
@@ -116,6 +101,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	http.ServeContent(w, r, key, time.Time{}, bytes.NewReader(data))
 }
+
+// viewable lists the attachments that open directly. Everything else is only downloaded.
+var viewable = map[string]string{".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8", ".csv": "text/plain; charset=utf-8"}
+
 func (a *App) serveFile(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	d := q.Get("date")
@@ -136,7 +125,7 @@ func (a *App) serveFile(w http.ResponseWriter, r *http.Request) {
 	disp := "attachment"
 	kind := "application/octet-stream"
 	if q.Get("view") == "1" {
-		kind = map[string]string{".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8", ".csv": "text/plain; charset=utf-8"}[ext]
+		kind = viewable[ext]
 		if kind != "" {
 			disp = "inline"
 		} else {
@@ -184,6 +173,10 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		}
 	}
 	switch key {
+	case "open":
+		return a.openOutside(v)
+	case "download":
+		return a.download(v)
 	case "update":
 		return a.update(r.Context(), v)
 	case "host":
@@ -263,7 +256,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		if info, e := os.Stat(folder); !filepath.IsAbs(folder) || e != nil || !info.IsDir() {
 			return nil, errors.New("저장 폴더가 아직 없습니다")
 		}
-		return Obj{}, opener(folder, false)
+		return Obj{}, opener(folder)
 	case "backup":
 		name, e := a.backup(a.p.Backup, "Dayfolio")
 		if e != nil {
@@ -297,6 +290,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		if os.IsNotExist(err) {
 			err = nil
 		}
+		a.changed()
 		return Obj{}, err
 	}
 	if a.s.Rev != v.Rev {
@@ -337,43 +331,14 @@ func start(name string, args ...string) error {
 	go cmd.Wait()
 	return nil
 }
-func opener(target string, window bool) error {
-	if window && os.Getenv("DAYFOLIO_BROWSER") != "default" {
-		var browsers []string
-		switch runtime.GOOS {
-		case "darwin":
-			for _, app := range []string{"Google Chrome", "Microsoft Edge", "Brave Browser"} {
-				browsers = append(browsers, "/Applications/"+app+".app/Contents/MacOS/"+app)
-			}
-		case "windows":
-			for _, p := range []string{"ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"} {
-				if base := os.Getenv(p); base != "" {
-					browsers = append(browsers, filepath.Join(base, "Microsoft", "Edge", "Application", "msedge.exe"), filepath.Join(base, "Google", "Chrome", "Application", "chrome.exe"))
-				}
-			}
-		default:
-			for _, name := range []string{"google-chrome", "microsoft-edge", "chromium", "chromium-browser", "brave-browser"} {
-				if bin, e := exec.LookPath(name); e == nil {
-					browsers = append(browsers, bin)
-				}
-			}
-		}
-		for _, bin := range browsers {
-			if _, e := os.Stat(bin); e == nil {
-				if start(bin, "--app="+target, "--window-size=1450,950") == nil {
-					return nil
-				}
-			}
-		}
-	}
+
+// opener shows a link, a file or a folder in the program the system uses for it.
+func opener(target string) error {
 	switch runtime.GOOS {
 	case "darwin":
 		return start("/usr/bin/open", target)
 	case "windows":
-		if window {
-			return start("rundll32.exe", "url.dll,FileProtocolHandler", target)
-		}
-		return start("explorer.exe", target)
+		return start("rundll32.exe", "url.dll,FileProtocolHandler", target)
 	default:
 		return start("xdg-open", target)
 	}
@@ -386,6 +351,7 @@ const resumeEnv = "DAYFOLIO_RESUME"
 
 func run(root string, noOpen bool) error {
 	headless := len(os.Args) > 1 && os.Args[1] == "hub"
+	shell := slices.Contains(os.Args, "--shell")
 	resume := os.Getenv(resumeEnv)
 	os.Unsetenv(resumeEnv)
 	if !localURL.MatchString(resume) {
@@ -415,7 +381,7 @@ func run(root string, noOpen bool) error {
 						fmt.Println(u)
 						return nil
 					}
-					return opener(u, true)
+					return opener(u)
 				}
 			}
 		}
@@ -450,7 +416,8 @@ func run(root string, noOpen bool) error {
 		return e
 	}
 	defer listener.Close()
-	app := &App{Store: db, host: listener.Addr().String(), prefix: prefix, sessions: map[string]time.Time{}, last: time.Now(), restart: make(chan struct{}, 1)}
+	app := &App{Store: db, host: listener.Addr().String(), prefix: prefix, windows: map[chan struct{}]bool{}, last: time.Now(), left: make(chan struct{}, 1), stopping: make(chan struct{}), restart: make(chan struct{}, 1)}
+	db.changed = app.notify
 	u := "http://" + app.host + app.prefix
 	if e = atom(db.path(".active"), []byte(u)); e != nil {
 		return e
@@ -472,35 +439,33 @@ func run(root string, noOpen bool) error {
 			fmt.Println(u)
 		}
 	} else if resume == "" {
-		if e = opener(u, true); e != nil {
+		if e = opener(u); e != nil {
 			return e
 		}
-		go func() {
-			time.Sleep(7 * time.Second)
-			app.clients.Lock()
-			unseen := len(app.sessions) == 0 && time.Since(app.last) > 6*time.Second
-			app.clients.Unlock()
-			if unseen && os.Getenv("DAYFOLIO_BROWSER") != "default" {
-				if runtime.GOOS == "darwin" {
-					start("/usr/bin/open", u)
-				}
-				if runtime.GOOS == "windows" {
-					start("rundll32.exe", "url.dll,FileProtocolHandler", u)
-				}
-			}
-		}()
 	}
+	if shell {
+		go app.waitForShell()
+	}
+	srv.RegisterOnShutdown(func() { close(app.stopping) })
 	var result error
 	go func() {
 		defer close(drained)
-		tick := time.NewTicker(10 * time.Second)
+		// A server reopens its port soon after the network returns. A desktop app may sleep.
+		pause := time.Minute
+		if headless {
+			pause = 10 * time.Second
+		}
+		tick := time.NewTicker(pause)
 		nextUpdate := time.Now().Add(time.Hour)
 		autoUpdate := headless && slices.Contains(os.Args, "--auto-update")
 		for {
 			select {
 			case <-app.restart:
 				result = errRestart
+			case <-app.left:
 			case <-tick.C:
+			}
+			if result == nil {
 				hosting := db.maintain()
 				if autoUpdate && time.Now().After(nextUpdate) {
 					nextUpdate = time.Now().Add(24 * time.Hour)
@@ -514,7 +479,8 @@ func run(root string, noOpen bool) error {
 						break
 					}
 				}
-				if hosting || noOpen || !app.expired() {
+				// While this computer serves shared spaces it keeps running without a window.
+				if hosting || (noOpen && !shell) || !app.expired() {
 					continue
 				}
 			}
@@ -579,13 +545,11 @@ func main() {
 			mcp(root, slices.Contains(os.Args[2:], "--read"), os.Stdin, os.Stdout)
 			return
 		}
-		if runtime.GOOS == "darwin" && !slices.Contains(os.Args, "--no-open") && !slices.Contains(os.Args, "--serve") {
-			// LaunchServices can reopen the app while the loopback helper is still alive.
-			if bin, err := os.Executable(); err == nil && start(bin, "--serve") == nil {
-				return
-			}
+		shell := slices.Contains(os.Args, "--shell")
+		e = run(root, shell || slices.Contains(os.Args, "--no-open"))
+		if e == errRestart && shell {
+			os.Exit(exitRestart)
 		}
-		e = run(root, slices.Contains(os.Args, "--no-open"))
 		if e == errRestart {
 			e = errors.Join(exeErr, relaunch(exe, os.Args[1:]))
 		}
@@ -594,8 +558,8 @@ func main() {
 		log.Print(e)
 		if root != "" {
 			atom(filepath.Join(root, "startup-error.txt"), []byte(e.Error()))
-			if !slices.Contains(os.Args, "--no-open") {
-				opener(root, false)
+			if !slices.Contains(os.Args, "--no-open") && !slices.Contains(os.Args, "--shell") {
+				opener(root)
 			}
 		}
 		os.Exit(1)

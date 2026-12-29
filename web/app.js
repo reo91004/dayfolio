@@ -124,7 +124,6 @@ const uid = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(
     '',
   );
-const tab = uid();
 const project = (k) => state.projects.find((p) => p.id === k);
 const tag = (p) =>
   p
@@ -701,6 +700,12 @@ async function copyText(s) {
   }
 }
 function download(name, text) {
+  if (native) {
+    api('download', { title: name, text })
+      .then((r) => toast('저장했습니다. ' + r.path))
+      .catch((e) => toast(e.message, true));
+    return;
+  }
   let u = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
   let a = document.createElement('a');
   a.href = u;
@@ -1066,18 +1071,57 @@ window.addEventListener('beforeunload', (e) => {
     e.returnValue = '';
   }
 });
-window.addEventListener('pagehide', () => navigator.sendBeacon('leave?tab=' + tab, ''));
-window.addEventListener('pageshow', () => fetch('ping?tab=' + tab).catch(() => {}));
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) saveNow().catch(() => {});
-  else poll();
+});
+// The desktop window asks before it closes. It stays open while something could be lost.
+window.readyToClose = async () => {
+  if (locked) return false;
+  await saveNow();
+  return saved === version && !unsent();
+};
+// In the desktop app, links and attachments open in the system's own programs.
+const native = navigator.userAgent.includes('DayfolioApp');
+document.addEventListener('click', (e) => {
+  const link = native && e.target.closest?.('a[href]');
+  if (!link) return;
+  e.preventDefault();
+  const u = new URL(link.href);
+  const file = u.origin === location.origin && u.pathname.endsWith('/file') && Object.fromEntries(u.searchParams);
+  const job = !file
+    ? api('open', { link: link.href })
+    : file.view
+      ? api('open', file)
+      : api('download', file).then((r) => toast('저장했습니다. ' + r.path));
+  job.catch((x) => toast(x.message, true));
 });
 let offline = false,
   staleWarned = false;
-async function poll() {
+// The app reports changes made in another window or by Codex and Claude Code. Nothing runs while it is quiet.
+function listen() {
+  const events = new EventSource('events');
+  let lost;
+  events.onmessage = refresh;
+  events.onopen = () => {
+    clearTimeout(lost);
+    if (offline) {
+      offline = false;
+      toast('앱에 다시 연결했습니다.');
+      refresh();
+    }
+  };
+  events.onerror = () => {
+    clearTimeout(lost);
+    lost = setTimeout(() => {
+      if (!offline && !locked)
+        toast('앱 연결이 끊겼습니다. 입력한 내용을 복사한 후 앱을 다시 실행하세요.', true);
+      offline = true;
+    }, 5000);
+  };
+}
+async function refresh() {
   if (!app || locked) return;
   try {
-    await fetch('ping?tab=' + tab);
     const v = await api('inbox');
     items = v.items;
     $('#inboxBtn').innerHTML = inboxIcon();
@@ -1106,22 +1150,15 @@ async function poll() {
         toast('다른 창에서 변경된 내용이 있습니다. 입력 중인 내용을 보관하고 새로고침하세요.', true);
       }
     }
-    if (offline) {
-      offline = false;
-      toast('앱에 다시 연결했습니다.');
-    }
   } catch {
-    if (!offline) {
-      toast('로컬 앱 연결이 끊겼습니다. 입력한 내용을 복사한 후 앱을 다시 실행하세요.', true);
-      offline = true;
-    }
+    // The open connection reports a lost app.
   }
 }
 window.addEventListener('DOMContentLoaded', async () => {
   try {
     await reloadData();
     render();
-    setInterval(poll, 15000);
+    if (!app.demo) listen();
     const lookForUpdate = () => app.demo || prefs.noUpdateCheck || checkUpdate(true).catch(() => {});
     lookForUpdate();
     setInterval(lookForUpdate, 86400000);
