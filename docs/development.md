@@ -190,6 +190,7 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 | [backup.go](../app/backup.go) | ZIP 생성, 검증, 복원 |
 | [connections.go](../app/connections.go) | Git과 OpenSSH 연동, Notion 토큰 연결, Claude Code와 Codex 등록 |
 | [notion.go](../app/notion.go), [oauth.go](../app/oauth.go) | Notion 계정 연결, 브라우저 로그인 |
+| [notionsync.go](../app/notionsync.go), [notionmd.go](../app/notionmd.go) | 일지와 Notion 데이터베이스를 양쪽으로 맞추기, 일반 글과 Notion Markdown 변환 |
 | [slack.go](../app/slack.go), [slack-app.json](../app/slack-app.json) | 발표 파일 전송, Slack 앱 설정 |
 | [privacy.go](../app/privacy.go) | 개인 일지 연동 잠금 |
 | [relocate.go](../app/relocate.go) | 일지 폴더 옮기기와 지금 폴더 찾기 |
@@ -233,6 +234,8 @@ go build -ldflags "-X main.googleClientID=ID -X main.googleClientSecret=SECRET" 
 ```
 
 릴리스는 저장소의 Actions 비밀 값 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`을 사용합니다.
+
+Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날마다 Notion이 돌려준 본문과, 그 본문이 담고 있는 Dayfolio의 글을 `notion-sync.json`에 함께 기억합니다. 양쪽 모두 자기 기억과 다를 때만 바뀐 것으로 보므로 서로 고쳐 쓰기를 반복하지 않습니다. 쓸 때는 달라진 줄만 정확한 문자열 치환으로 바꿔, Notion에서 넣은 서식과 블록을 남깁니다. 시험은 [notionsync_test.go](../app/notionsync_test.go)의 모의 Notion을 쓰며, 실제 Notion의 답 형식이 모의와 다를 수 있습니다.
 
 ### 화면
 

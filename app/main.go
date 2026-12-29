@@ -194,7 +194,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return a.configureSlack(v)
 	case "slack-send":
 		return a.sendSlack(r.Context(), v)
-	case "connect", "disconnect", "notion", "notion-search", "notion-pick", "slack-channels", "tools":
+	case "connect", "disconnect", "notion", "notion-search", "notion-pick", "notion-sync", "slack-channels", "tools":
 		return a.connectAPI(r.Context(), key, v)
 	case "git":
 		t, e := gitLog(v.Date, v.Path, v.Host, v.Remote)
@@ -227,10 +227,10 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	defer a.Unlock()
 	switch key {
 	case "inbox":
-		return Obj{"items": inbox(a.root, a.s.Accepted), "rev": a.s.Rev, "sync": a.syncInfo(), "links": a.linkInfo(), "slack": a.slackInfo()}, nil
+		return Obj{"items": inbox(a.root, a.s.Accepted), "rev": a.s.Rev, "sync": a.syncInfo(), "mirror": a.notionInfo(), "links": a.linkInfo(), "slack": a.slackInfo()}, nil
 	case "status":
 		exe, _ := os.Executable()
-		return Obj{"version": version, "state": a.s, "sync": a.syncInfo(), "localOnly": personalLocked(a.root), "slack": a.slackInfo(), "links": a.linkInfo(), "settings": a.p, "root": a.root, "exe": exe, "home": otherHome(a.root), "os": runtime.GOOS, "hasToken": a.hasNotion(), "items": inbox(a.root, a.s.Accepted)}, nil
+		return Obj{"version": version, "state": a.s, "sync": a.syncInfo(), "mirror": a.notionInfo(), "localOnly": personalLocked(a.root), "slack": a.slackInfo(), "links": a.linkInfo(), "settings": a.p, "root": a.root, "exe": exe, "home": otherHome(a.root), "os": runtime.GOOS, "hasToken": a.hasNotion(), "items": inbox(a.root, a.s.Accepted)}, nil
 	case "prefs":
 		// The secret store is asked without the journal lock.
 		if v.Forget || v.Token != "" {
@@ -461,6 +461,7 @@ func run(root string, noOpen bool) error {
 	app := &App{Store: db, parent: shell && resume == "", host: listener.Addr().String(), prefix: prefix, windows: map[chan struct{}]bool{}, last: time.Now(), left: make(chan struct{}, 1), stopping: make(chan struct{}), restart: make(chan struct{}, 1)}
 	db.changed = app.notify
 	go db.syncNow(context.Background())
+	go db.notionNow(context.Background())
 	u := "http://" + app.host + app.prefix
 	if e = atom(db.path(".active"), []byte(u)); e != nil {
 		return e

@@ -93,7 +93,7 @@ function connectView() {
 }
 function lockCards() {
   if (app.localOnly)
-    $$('#notionCard :is(input,select,button:not([data-a=unlink])), #slackCard :is(input,select,button:not([data-a=unlink]))').forEach(
+    $$('#notionCard :is(input,select,button:not([data-a=unlink],[data-a=mirrorOff])), #slackCard :is(input,select,button:not([data-a=unlink]))').forEach(
       (e) => (e.disabled = true),
     );
 }
@@ -152,6 +152,53 @@ function linkNote(l) {
   return t ? `<div class="line" role="status"><b>${esc(t)}</b></div>` : '';
 }
 const signedIn = (l) => l?.method === 'oauth' && !l.expired;
+// The journal kept in a database of the picked page, both ways.
+function mirrorRows(l) {
+  const m = app.mirror || {},
+    // Two computers that both write to Notion would make two rows of a day.
+    one = app.sync?.on
+      ? line('한 컴퓨터에서만 켜세요', '', '‘내 기기끼리 동기화’를 쓰면 다른 컴퓨터의 글은 동기화를 거쳐 Notion에 갑니다.')
+      : '';
+  if (!m.on)
+    return (
+      (m.note ? line('일지 맞추기 꺼짐', '', esc(m.note)) : '') +
+      (signedIn(l)
+        ? line(
+            '일지 맞추기',
+            btn('이 페이지에 연구 일지 맞추기', 'mirrorAsk', '', 'primary tiny'),
+            '고른 페이지에 데이터베이스를 만들고 하루를 한 줄씩 둡니다.',
+          ) + one
+        : '')
+    );
+  const last = m.last
+      ? new Date(m.last).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) + '에 맞췄습니다.'
+      : '아직 맞추지 못했습니다.',
+    open = m.url?.startsWith('https://')
+      ? ` <a target="_blank" rel="noopener" href="${esc(m.url)}">Notion에서 열기</a>`
+      : '';
+  return (
+    line(
+      '일지 맞추기 켜짐',
+      btn('끄기', 'mirrorOff', '', 'tiny') + btn('지금 맞추기', 'mirrorNow', '', 'tiny'),
+      (m.busy ? '맞추는 중입니다.' : last) + open,
+    ) +
+    (m.error ? line('맞추지 못했습니다', '', esc(m.error)) : '') +
+    (m.note ? line('일부를 쓰지 않았습니다', '', esc(m.note)) : '') +
+    one
+  );
+}
+function applyMirror(m) {
+  if (!m || JSON.stringify(m) === JSON.stringify(app.mirror)) return;
+  app.mirror = m;
+  drawSide();
+  if (!$('#overlay .modal') && !document.activeElement?.matches('#notionCard input')) redraw('notion');
+}
+// Rows may have been written in Notion while this window was in the background.
+function lookAtNotion() {
+  if (app?.mirror?.on && !app.localOnly && !document.hidden) api('notion-sync', { op: 'look' }).catch(() => {});
+}
+window.addEventListener('focus', lookAtNotion);
+document.addEventListener('visibilitychange', lookAtNotion);
 function notionPanel() {
   const l = app.links?.notion || {},
     panel = (rows, note) => group('Notion', esc(notionLabel()), rows, [note, plainNote(l)].filter(Boolean).join(' '), 'notionCard');
@@ -161,7 +208,9 @@ function notionPanel() {
         '고른 페이지',
         btn('페이지 고르기', 'notionPages', '', 'tiny'),
         esc(l.page && l.page === prefs.notion ? l.pageTitle : prefs.notion || '없음'),
-      ) + lineTools(btn('본문 가져오기', 'notion', '', 'tiny'), btn('연결 해제', 'unlink', '', 'tiny', 'notion')),
+      ) +
+        mirrorRows(l) +
+        lineTools(btn('본문 가져오기', 'notion', '', 'tiny'), btn('연결 해제', 'unlink', '', 'tiny', 'notion')),
       '페이지를 골라 본문을 가져오거나, 그 아래에 일지를 새 페이지로 만듭니다.',
     );
   return panel(
@@ -172,7 +221,8 @@ function notionPanel() {
       '브라우저에서 허용하면 끝입니다.',
     ) +
       linkNote(l) +
-      `<div class="line"><details ${l.method === 'token' ? 'open' : ''}><summary class="sm">직접 토큰 입력</summary><div class="col"><p class="hint">Notion에서 <a target="_blank" rel="noopener" href="https://www.notion.so/my-integrations">내부 연결</a>을 만들고 사용할 페이지에 연결을 추가하세요.</p>
+      mirrorRows(l) +
+      `<div class="line"><details ${l.method === 'token' ? 'open' : ''}><summary class="sm">직접 토큰 입력</summary><div class="col"><p class="hint">Notion에서 <a target="_blank" rel="noopener" href="https://www.notion.so/my-integrations">내부 연결</a>을 만들고 사용할 페이지에 연결을 추가하세요. 토큰으로는 가져오기와 새 페이지 내보내기만 됩니다. 일지 맞추기는 ‘Notion 연결’이 필요합니다.</p>
  ${notionInputs()}<div class="flex wrap">${btn('설정 저장', 'saveNotion', '', 'tiny')}${btn('연결 확인', 'testNotion', '', 'tiny')}</div></div></details></div>`,
   );
 }
@@ -209,6 +259,7 @@ async function syncLinks() {
   try {
     const v = await api('inbox');
     if (app && v.links) applyLinks(v);
+    if (app) applyMirror(v.mirror);
   } catch {
     // The open connection reports a lost app.
   }
@@ -571,6 +622,30 @@ async function connectActions(a, v, el) {
       toast('일지에 추가했습니다.');
       break;
     }
+    case 'mirrorAsk': {
+      const l = app.links?.notion;
+      if (!prefs.notion) throw Error('먼저 페이지를 골라 주세요.');
+      confirmBox(
+        '연구 일지를 Notion과 맞출까요?',
+        `일지 ${Object.keys(state.entries).length}일을 ‘${l?.page === prefs.notion ? l.pageTitle : '고른 페이지'}’ 안의 ‘Dayfolio 연구 일지’ 데이터베이스에 씁니다. 데이터베이스가 없으면 새로 만들고, 있으면 합칩니다. 그 밖의 Notion 내용은 고치지 않습니다.`,
+        'mirrorOn',
+        '맞추기 시작',
+        '',
+        false,
+      );
+      break;
+    }
+    case 'mirrorOn':
+    case 'mirrorOff':
+    case 'mirrorNow': {
+      const op = a.slice(6).toLowerCase(),
+        r = await api('notion-sync', { op });
+      if (op === 'on') closeModal();
+      applyMirror(r.mirror);
+      redraw('notion');
+      if (op !== 'now') toast(op === 'on' ? '맞추기를 켰습니다.' : '맞추기를 껐습니다. 양쪽 글은 그대로 있습니다.');
+      break;
+    }
     case 'link':
       applyLinks(await api('connect', { where: v }));
       break;
@@ -610,6 +685,7 @@ async function connectActions(a, v, el) {
         r = await api('notion-pick', { page: v, title });
       prefs = r.settings;
       app.links = r.links;
+      applyMirror(r.mirror);
       redraw('notion');
       if ($('#overlay #npDialog')) {
         $('#npDialog').value = v;

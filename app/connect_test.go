@@ -62,6 +62,8 @@ type fakeService struct {
 	challenge                 string
 	dead                      bool
 	revoked, calls, refreshIn []string
+	// tool answers the Notion tools that notionsync_test.go stores pages for.
+	tool func(name string, args Obj) (string, error)
 }
 
 func (f *fakeService) tokens() (string, string) {
@@ -150,7 +152,19 @@ func (f *fakeService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"notion-create-pages": Obj{"pages": []Obj{{"url": page}}},
 		}[msg.Params.Name]
 		inner, _ := json.Marshal(text)
-		data, _ := json.Marshal(Obj{"jsonrpc": "2.0", "id": msg.ID, "result": Obj{"content": []Obj{{"type": "text", "text": string(inner)}}}})
+		out, failed := string(inner), false
+		if f.tool != nil {
+			var e error
+			out, e = f.tool(msg.Params.Name, msg.Params.Arguments)
+			if e == errLost {
+				w.WriteHeader(502)
+				return
+			}
+			if e != nil {
+				out, failed = e.Error(), true
+			}
+		}
+		data, _ := json.Marshal(Obj{"jsonrpc": "2.0", "id": msg.ID, "result": Obj{"isError": failed, "content": []Obj{{"type": "text", "text": out}}}})
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprintf(w, "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\"}\n\nevent: message\ndata: %s\n\n", data)
 	case "/api/conversations.list":

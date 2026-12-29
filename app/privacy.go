@@ -31,6 +31,9 @@ func personalOutbound(key string, v Request) bool {
 	return false
 }
 func (db *Store) setPersonalLock(enabled bool) (Obj, error) {
+	if enabled {
+		defer db.noting.interrupt()()
+	}
 	db.extMu.Lock()
 	defer db.extMu.Unlock()
 	if enabled {

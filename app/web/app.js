@@ -424,7 +424,7 @@ function drawSide() {
      : `<div class="prjs"><div class="row">프로젝트${icon('plus', 'projectadd', '프로젝트 추가', '', 'small', 15)}</div></div>
  <div>${state.projects.map((p) => `<div class="prjRow"><button class="nav projnav ${filter === p.id ? 'sel' : ''}" ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${Object.values(state.entries).filter((v) => v.projects?.includes(p.id)).length}</span></button>${icon('ellipsis', 'projectedit', '프로젝트 편집', p.id, 'small', 15)}</div>`).join('')}</div>`
  }
- <div class="sideBottom">${nav('connect', app.localOnly ? badge('lock', '잠김') : '')}${nav('backup', app.sync?.error ? badge('circle-alert', '동기화를 확인하세요', 'warn') : '')}</div>`;
+ <div class="sideBottom">${nav('connect', app.localOnly ? badge('lock', '잠김') : app.mirror?.on && app.mirror.error ? badge('circle-alert', 'Notion 맞추기를 확인하세요', 'warn') : '')}${nav('backup', app.sync?.error ? badge('circle-alert', '동기화를 확인하세요', 'warn') : '')}</div>`;
 }
 function header() {
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}
@@ -1305,6 +1305,7 @@ async function loadChanges() {
     const v = await api('inbox');
     if (v.links) applyLinks(v);
     applySync(v.sync);
+    applyMirror(v.mirror);
     items = v.items;
     $('#inboxBtn').innerHTML = inboxIcon();
     const newer = () => v.rev !== state.rev || elsewhere;
