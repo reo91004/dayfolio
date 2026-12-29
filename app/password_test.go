@@ -44,7 +44,7 @@ func TestPasswordAccounts(t *testing.T) {
 	me := out["me"].(string)
 	for _, q := range []HubRequest{
 		signing("another one", HubRequest{Op: "signup", Nick: "JISU", Secret: id() + id()}),
-		signing("1234567", HubRequest{Op: "signup", Nick: "Short", Secret: id() + id()}),
+		signing("", HubRequest{Op: "signup", Nick: "Empty", Secret: id() + id()}),
 		signing("", HubRequest{Op: "login", Nick: "Admin", Secret: id() + id()}),
 		signing("correct horse", HubRequest{Op: "login", Nick: "Nobody", Secret: id() + id()}),
 		signing("without a token", HubRequest{Op: "password"}),

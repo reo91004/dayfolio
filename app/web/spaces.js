@@ -54,14 +54,32 @@ async function fetchTeam() {
     }
   }
 }
+function firstPage() {
+  spaceTab = 'log';
+  clearFeed();
+  roomDisplay = 'month';
+}
 async function openSpaces() {
-  if (view !== 'spaces') {
-    spaceTab = 'log';
-    clearFeed();
-    roomDisplay = 'month';
-  }
+  if (view !== 'spaces') firstPage();
   await fetchTeam();
   goView('spaces');
+}
+// The server can be far away. The page opens with what is known, and its answer follows.
+let firstAnswer = null;
+function loadTeam() {
+  firstAnswer ||= fetchTeam().finally(() => {
+    firstAnswer = null;
+    if (view === 'spaces') spacesView();
+  });
+}
+function visitSpaces() {
+  if (view !== 'spaces') firstPage();
+  if (!team) loadTeam();
+  goView('spaces');
+  if (team && Date.now() - lastFetched > 12000) {
+    if ($('#syncTime')) $('#syncTime').textContent = '새 기록 확인 중';
+    watchRoom(0);
+  }
 }
 function netNote() {
   return `<div class="netHint"><b>개인 일지는 이 컴퓨터에 저장됩니다.</b><p>공동 공간에 직접 게시한 글·강의·파일과 공개하기로 고른 활동 날짜만 공유합니다. 서버 운영자는 공유한 내용을 볼 수 있습니다.</p></div>`;
@@ -118,7 +136,7 @@ function onboarding() {
 function signupBox() {
   modal(
     '새로 가입',
-    `<div class="col">${input('signName', '닉네임', value('#loginName'), '서버 사용자에게 보이는 이름')}${input('signPass', '비밀번호', '', '8자 이상', 'password')}<p class="hint">다른 컴퓨터에서도 이 닉네임과 비밀번호로 로그인합니다. 다른 곳에서 쓰는 비밀번호는 쓰지 마세요.</p></div>`,
+    `<div class="col">${input('signName', '닉네임', value('#loginName'), '서버 사용자에게 보이는 이름')}${input('signPass', '비밀번호', '', '', 'password')}<p class="hint">다른 컴퓨터에서도 이 닉네임과 비밀번호로 로그인합니다. 다른 곳에서 쓰는 비밀번호는 쓰지 마세요.</p></div>`,
     btn('취소', 'close') + btn('가입', 'signup', '', 'primary'),
   );
   $('#signName').focus();
@@ -126,7 +144,7 @@ function signupBox() {
 function passwordBox() {
   modal(
     team.password ? '비밀번호 변경' : '비밀번호 설정',
-    `<div class="col">${input('newPass', '새 비밀번호', '', '8자 이상', 'password')}<p class="hint">이 비밀번호로 동기화한 일지를 엽니다. 서버가 앱에 공개되어 있으면 다른 컴퓨터에서 닉네임 <b>${esc(myAccount().nick)}</b>과(와) 함께 로그인할 때도 씁니다. 이미 로그인한 기기는 계속 연결됩니다.</p></div>`,
+    `<div class="col">${input('newPass', '새 비밀번호', '', '', 'password')}<p class="hint">이 비밀번호로 동기화한 일지를 엽니다. 서버가 앱에 공개되어 있으면 다른 컴퓨터에서 닉네임 <b>${esc(myAccount().nick)}</b>과(와) 함께 로그인할 때도 씁니다. 이미 로그인한 기기는 계속 연결됩니다.</p></div>`,
     btn('취소', 'close') + btn('저장', 'savePassword', '', 'primary', team.me),
   );
   $('#newPass').focus();
@@ -265,7 +283,9 @@ function spacesView() {
   drawSide();
   if (!team) {
     header();
-    $('#main').innerHTML = onboarding();
+    $('#main').innerHTML = firstAnswer
+      ? `<div class="empty waiting" role="status">${ic('loader-circle', 24)}서버에서 기록을 가져오는 중</div>`
+      : onboarding();
     return;
   }
   watchRoom();
@@ -1081,9 +1101,9 @@ async function spaceActions(a, v, el) {
 }
 // Refresh only while a connected space is visible. Never replace a form while composing.
 let roomTimer;
-function watchRoom() {
+function watchRoom(wait = 15000) {
   clearTimeout(roomTimer);
-  if (team && !app.demo && view === 'spaces') roomTimer = setTimeout(checkRoom, 15000);
+  if (team && !app.demo && view === 'spaces') roomTimer = setTimeout(checkRoom, wait);
 }
 async function checkRoom() {
   watchRoom();

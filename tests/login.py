@@ -46,6 +46,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     try:
         start("server", "hub", "127.0.0.1", "admin")
         a = desktop("a")
+        a.locator('[data-a="joinBox"]').wait_for()
         assert a.locator("#loginName").count() == 0, "no server is published yet"
         admin("relay", "study.example.org:443")
         (tmp / "web/server.json").write_text(admin("relay", "json"))
@@ -62,9 +63,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         a.fill("#loginName", "지수")
         click(a, "signupBox")
         shot(a, "signup")
-        a.fill("#signPass", "short")
         click(a, "signup")
-        a.get_by_text("8자 이상으로").wait_for()
+        a.get_by_text("비밀번호를 입력하세요").wait_for()
         a.fill("#signPass", "correct horse")
         a.press("#signPass", "Enter")
         a.locator('[data-a="newSpace"]').first.wait_for()
@@ -72,6 +72,24 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         a.fill("#roomTitle", "랩 프로젝트")
         click(a, "createSpace")
         assert "랩 프로젝트" in a.locator(".spaceTitle").inner_text()
+
+        # The server's answer can take long. The page opens without it, and shows what is known.
+        held = []
+        a.route("**/api/space*", held.append)
+        a.reload()
+        click(a, "view", "spaces")
+        a.locator(".waiting").wait_for()
+        for request in held:
+            request.continue_()
+        a.unroute("**/api/space*")
+        a.locator(".spaceTitle", has_text="랩 프로젝트").wait_for()
+        click(a, "view", "home")
+        a.evaluate("lastFetched = 0")
+        a.route("**/api/space*", lambda request: None)
+        click(a, "view", "spaces")
+        assert "랩 프로젝트" in a.locator(".spaceTitle").inner_text()
+        a.get_by_text("새 기록 확인 중").wait_for()
+        a.unroute("**/api/space*")
 
         # The same account opens on another computer with the nickname and password.
         b = desktop("b")
@@ -160,7 +178,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         click(c, "serverSettings")
         shot(c, "settings")
         click(c, "passwordBox")
-        c.fill("#newPass", "admin password")
+        c.fill("#newPass", "짧음")
         click(c, "savePassword")
         click(c, "serverSettings")
         click(c, "signups")
@@ -219,7 +237,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         click(d, "confirmOut")
         d.locator("#loginName").wait_for()
         saved = (tmp / "server/hub/hub.json").read_text()
-        assert "correct horse" not in saved and "admin password" not in saved
+        assert "correct horse" not in saved and "짧음" not in saved
         assert not errors, errors
         print("Sign-up, sign-in, journal sync, password recovery, closed sign-up OK")
     except BaseException:

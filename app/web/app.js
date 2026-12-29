@@ -312,7 +312,7 @@ async function saveNow() {
         refresh();
       }
       failed = '';
-      refreshCalendar();
+      keepList(refreshCalendar);
       drawSide();
     } catch (e) {
       failed = e.message;
@@ -358,12 +358,19 @@ async function run(f, msg = '') {
 }
 // The calendar stands above the day and not beside it.
 const stacked = () => $('#desk').clientWidth < 600;
+// The list of the same month stays where it was scrolled to.
+function keepList(draw) {
+  const shown = $('.cal')?.dataset.month,
+    top = $('.timeline')?.scrollTop;
+  draw();
+  if (top && $('.cal')?.dataset.month === shown) $('.timeline').scrollTop = top;
+}
 // Redraws a calendar and lets the frame of the chosen day slide over from the old one.
 function moveDay(draw, book) {
   const old = $('.cal .ring')?.getBoundingClientRect(),
     shown = $('.cal')?.dataset.month,
     day = $('.cal .chosen')?.dataset.v;
-  draw();
+  keepList(draw);
   const cal = $('.cal'),
     ring = $('.cal .ring');
   if (!cal || !shown || $('.cal .chosen')?.dataset.v === day) return;
@@ -845,7 +852,7 @@ async function action(a, v, el) {
       break;
     case 'view':
       if (v === 'spaces') {
-        await openSpaces();
+        visitSpaces();
         break;
       }
       goView(v);
@@ -1338,6 +1345,8 @@ window.addEventListener('DOMContentLoaded', async () => {
     await reloadData();
     render();
     if (!app.demo) listen();
+    // A member's first answer can take seconds, so it is asked for before the page is opened.
+    if (!app.demo && (await api('host')).ip) loadTeam();
     const lookForUpdate = () => app.demo || prefs.noUpdateCheck || checkUpdate(true).catch(() => {});
     lookForUpdate();
     setInterval(lookForUpdate, 86400000);
