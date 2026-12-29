@@ -19,6 +19,8 @@ import (
 	"unicode/utf8"
 )
 
+var firstProjects = []Project{{"study", "기초 공부", "#4782ea"}, {"reading", "논문 읽기", "#9166d8"}, {"experiment", "실험", "#e89a43"}, {"meeting", "랩 미팅", "#17a48a"}}
+
 const maxFile = 2 << 30
 const maxState = 128 << 20
 const maxBackup int64 = 1 << 40
@@ -88,6 +90,8 @@ type Store struct {
 	extMu       sync.RWMutex
 	hubData     *Hub
 	shareMu     sync.Mutex
+	journal     JournalSync
+	sync        syncing
 	accounts
 }
 type Obj = map[string]any
@@ -216,7 +220,7 @@ func openStore(root string) (*Store, error) {
 		if _, e = db.setPersonalLock(true); e != nil {
 			return nil, e
 		}
-		s := State{2, id(), []Project{{"study", "기초 공부", "#4782ea"}, {"reading", "논문 읽기", "#9166d8"}, {"experiment", "실험", "#e89a43"}, {"meeting", "랩 미팅", "#17a48a"}}, map[string]Entry{}, []string{}}
+		s := State{2, id(), slices.Clone(firstProjects), map[string]Entry{}, []string{}}
 		e = db.commit(s)
 	} else if e == nil {
 		e = json.Unmarshal(b, &db.s)
@@ -288,6 +292,7 @@ func (db *Store) commit(s State) error {
 	if old.Version == 2 {
 		db.sweep(old)
 	}
+	db.syncSoon(syncDelay)
 	db.changed()
 	return nil
 }
@@ -325,11 +330,7 @@ func (db *Store) entry(d string, v Entry, accepted string) error {
 		n.Accepted = append(n.Accepted, accepted)
 	}
 	v.Updated = time.Now().Format(time.RFC3339)
-	if strings.TrimSpace(v.Work+v.Learn) == "" && len(v.Tasks)+len(v.Files)+len(v.Projects)+len(v.Lectures) == 0 {
-		delete(n.Entries, d)
-	} else {
-		n.Entries[d] = v
-	}
+	n.put(d, v)
 	if e := db.commit(n); e != nil {
 		return e
 	}
@@ -338,13 +339,21 @@ func (db *Store) entry(d string, v Entry, accepted string) error {
 	}
 	return nil
 }
+
+// rebase carries an edit over to a day that changed elsewhere since the edit began. The caller holds the lock.
+func (db *Store) rebase(d string, base, mine Entry) Entry {
+	now := db.s.Entries[d]
+	v := mergeEntry(base, mine, now)
+	v.Files = slices.DeleteFunc(v.Files, func(f File) bool { return !slices.ContainsFunc(now.Files, func(x File) bool { return x.ID == f.ID }) })
+	v.Projects = slices.DeleteFunc(v.Projects, func(x string) bool {
+		return !slices.ContainsFunc(db.s.Projects, func(p Project) bool { return p.ID == x })
+	})
+	return v
+}
 func (db *Store) projects(ps []Project) error {
 	n := db.clone()
 	n.Projects = ps
-	for k, v := range n.Entries {
-		v.Projects = slices.DeleteFunc(slices.Clone(v.Projects), func(x string) bool { return !slices.ContainsFunc(ps, func(p Project) bool { return p.ID == x }) })
-		n.Entries[k] = v
-	}
+	n.dropUnknownProjects()
 	return db.commit(n)
 }
 func writeBlob(path string, src io.Reader, limit int64) (int64, string, error) {

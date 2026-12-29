@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const hubPort = "47831"
@@ -74,7 +75,7 @@ func printPair(root string) error {
 	if len(b.Key) == 0 || !b.Enabled {
 		return errors.New("실행 중인 서버에서만 발급할 수 있습니다")
 	}
-	v, _, e := b.Client.remote(context.Background(), HubRequest{Op: "pair"}, nil)
+	v, _, e := b.Client.remote(context.Background(), HubRequest{Op: "pair"}, nil, 0)
 	if e != nil {
 		return e
 	}
@@ -279,6 +280,9 @@ func (db *Store) hostConfig(v Request) (Obj, error) {
 		if e := db.configureHub(RoomBook{}); e != nil {
 			return nil, e
 		}
+		if e := db.stopSync("", true); e != nil {
+			return nil, e
+		}
 		b = db.sharing
 	}
 	shown, port := b.Client.IP, hubPort
@@ -331,14 +335,32 @@ func hubClient(name, addr string, cert []byte, dial func(context.Context, string
 	c, _ := hubClients.LoadOrStore(addr+string(cert), &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
 	return c.(*http.Client), nil
 }
-func (ep Endpoint) remote(ctx context.Context, q HubRequest, files []*os.File) (Obj, io.ReadCloser, error) {
+
+// remote sends one request, followed by size bytes from body.
+func (ep Endpoint) remote(ctx context.Context, q HubRequest, body io.Reader, size int64) (Obj, io.ReadCloser, error) {
+	var out Obj
+	r, e := ep.ask(ctx, q, body, size, &out)
+	if e == nil && r == nil && out == nil {
+		e = errors.New("공동 공간의 응답을 읽지 못했습니다")
+	}
+	return out, r, e
+}
+
+// refusal is the server's own answer that it did not do what was asked.
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+
+// ask reads the answer into out, except for a file, which it returns.
+func (ep Endpoint) ask(ctx context.Context, q HubRequest, body io.Reader, bodySize int64, out any) (io.ReadCloser, error) {
+	file := q.Op == "download" || q.Op == "journal-file"
 	name, addr := hubName, net.JoinHostPort(ep.IP, hubPort)
 	dial := (&net.Dialer{Timeout: 6 * time.Second}).DialContext
 	if ep.Public != "" {
 		var e error
 		name, addr, e = relayAddress(ep.Public)
 		if e != nil {
-			return nil, nil, e
+			return nil, e
 		}
 		dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 			return dialRelay(ctx, network, address)
@@ -347,36 +369,36 @@ func (ep Endpoint) remote(ctx context.Context, q HubRequest, files []*os.File) (
 			dial = dialHTTPS(name)
 		}
 	} else if !hubAddr(ep.IP) {
-		return nil, nil, errors.New("서버를 시작하거나 초대 코드를 입력하세요")
+		return nil, errors.New("서버를 시작하거나 초대 코드를 입력하세요")
 	} else if slices.Contains(candidateIPs(), ep.IP) {
 		addr = net.JoinHostPort("127.0.0.1", hubPort)
 	}
 	c, e := hubClient(name, addr, ep.Cert, dial)
 	if e != nil {
-		return nil, nil, e
+		return nil, e
 	}
 	meta, e := json.Marshal(q)
 	if e != nil {
-		return nil, nil, e
+		return nil, e
 	}
 	size := int64(len(meta))
 	if size > 1<<20 {
-		return nil, nil, errors.New("보낼 내용을 줄여 주세요")
+		return nil, errors.New("보낼 내용을 줄여 주세요")
 	}
-	parts := []io.Reader{bytes.NewReader(meta)}
-	for i, f := range files {
-		size += q.Files[i].Size
-		parts = append(parts, io.LimitReader(f, q.Files[i].Size))
+	var send io.Reader = bytes.NewReader(meta)
+	if bodySize > 0 {
+		send = io.MultiReader(send, io.LimitReader(body, bodySize))
+		size += bodySize
 	}
-	if q.Op != "download" {
+	if !file {
 		// A server that answers in drips must not hold the app for good. A download has its own limit.
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, transferTime(size))
 		defer cancel()
 	}
-	req, e := http.NewRequestWithContext(ctx, "POST", "https://"+strings.TrimPrefix(addr, "https://")+"/dayfolio/v1", io.MultiReader(parts...))
+	req, e := http.NewRequestWithContext(ctx, "POST", "https://"+strings.TrimPrefix(addr, "https://")+"/dayfolio/v1", send)
 	if e != nil {
-		return nil, nil, e
+		return nil, e
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("Dayfolio-Meta", strconv.Itoa(len(meta)))
@@ -390,25 +412,29 @@ func (ep Endpoint) remote(ctx context.Context, q HubRequest, files []*os.File) (
 	res, e := c.Do(req)
 	if e != nil {
 		if ep.Public != "" {
-			return nil, nil, errors.New("공동 공간에 연결하지 못했습니다. 서버 운영자에게 외부 주소와 초대 코드 상태를 확인해 주세요")
+			return nil, errors.New("공동 공간에 연결하지 못했습니다. 서버 운영자에게 외부 주소와 초대 코드 상태를 확인해 주세요")
 		}
-		return nil, nil, errors.New("서버에 연결하지 못했습니다. NetBird 연결, 접근 정책, 서버 실행 상태와 인증서를 확인하세요")
+		return nil, errors.New("서버에 연결하지 못했습니다. NetBird 연결, 접근 정책, 서버 실행 상태와 인증서를 확인하세요")
 	}
-	if q.Op == "download" && res.StatusCode == 200 && res.Header.Get("Content-Type") == "application/octet-stream" {
-		return nil, res.Body, nil
+	if file && res.StatusCode == 200 && res.Header.Get("Content-Type") == "application/octet-stream" {
+		return res.Body, nil
 	}
 	defer res.Body.Close()
-	var out Obj
-	if json.NewDecoder(io.LimitReader(res.Body, 2*maxHubJSON)).Decode(&out) != nil || out == nil {
-		return nil, nil, errors.New("공동 공간의 응답을 읽지 못했습니다")
+	if res.StatusCode == 429 {
+		return nil, refusal("서버가 바쁩니다. 잠시 뒤에 다시 시도하세요")
 	}
-	if msg, ok := out["error"].(string); ok {
-		return nil, nil, errors.New(msg)
+	b, e := io.ReadAll(io.LimitReader(res.Body, 2*maxHubJSON))
+	var failed struct{ Error string }
+	if e != nil || json.Unmarshal(b, &failed) != nil {
+		return nil, errors.New("공동 공간의 응답을 읽지 못했습니다")
 	}
-	if res.StatusCode != 200 || q.Op == "download" {
-		return nil, nil, errors.New("서버에서 요청을 처리하지 못했습니다")
+	if failed.Error != "" {
+		return nil, refusal(failed.Error)
 	}
-	return out, nil, nil
+	if res.StatusCode != 200 || file || json.Unmarshal(b, out) != nil {
+		return nil, errors.New("서버에서 요청을 처리하지 못했습니다")
+	}
+	return nil, nil
 }
 func (db *Store) joinHub(ctx context.Context, v Request) (Obj, error) {
 	db.shareMu.Lock()
@@ -416,8 +442,9 @@ func (db *Store) joinHub(ctx context.Context, v Request) (Obj, error) {
 	if db.sharing.Client.Token != "" {
 		return nil, errors.New("현재 서버 연결을 먼저 해제하세요")
 	}
-	q := HubRequest{Op: v.Op, Secret: id() + id(), Nick: v.Nick, Password: v.Password}
+	q := HubRequest{Op: v.Op, Secret: id() + id(), Nick: v.Nick}
 	var ep Endpoint
+	var key journalKey
 	var e error
 	if v.Op == "join" {
 		ep, e = decodeEndpoint(v.Token)
@@ -427,20 +454,48 @@ func (db *Store) joinHub(ctx context.Context, v Request) (Obj, error) {
 		if e == nil && ep.Public == "" {
 			e = errors.New("공개된 공동 공간 서버가 없습니다")
 		}
+		if e == nil && v.Op == "signup" {
+			key = newJournalKey()
+			e = q.lock(key, v.Password)
+		} else if e == nil {
+			q.Proof, e = loginProof(v.Password)
+		}
 	}
 	if e != nil {
 		return nil, e
 	}
 	ep.Token = ""
-	out, _, e := ep.remote(ctx, q, nil)
+	out, _, e := ep.remote(ctx, q, nil, 0)
 	if e != nil {
 		return nil, e
+	}
+	if v.Op == "login" {
+		var w WrappedKey
+		b, _ := json.Marshal(out["key"])
+		_ = json.Unmarshal(b, &w)
+		if key, e = w.unwrap(v.Password); e != nil {
+			return nil, e
+		}
+		delete(out, "key")
 	}
 	ep.Token = q.Secret
 	if e = db.configureHub(RoomBook{Client: ep}); e != nil {
 		return nil, e
 	}
-	return out, nil
+	db.Lock()
+	defer db.Unlock()
+	return out, db.saveSync(JournalSync{Key: key})
+}
+
+// lock prepares a new password: the value to sign in with, and the journal's key locked with it.
+func (q *HubRequest) lock(key journalKey, password string) (e error) {
+	if utf8.RuneCountInString(password) < 8 {
+		return errors.New("비밀번호는 8자 이상으로 정하세요")
+	}
+	if q.Proof, e = loginProof(password); e == nil {
+		q.Key, e = key.wrap(password)
+	}
+	return e
 }
 func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 	switch v.Op {
@@ -457,8 +512,22 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 	if v.Op == "signout" && len(cfg.Key) > 0 {
 		return nil, errAccess
 	}
-	q := HubRequest{Op: v.Op, Nick: v.Nick, Room: v.Room, Peer: v.Peer, Post: v.Post, Mode: v.Mode, Name: v.Title, Goal: v.Goal, Date: v.Date, Text: v.Text, Ask: v.Ask, Next: v.Next, Days: v.Days, Lectures: v.Lectures, Secret: v.Revision, Password: v.Password}
+	q := HubRequest{Op: v.Op, Nick: v.Nick, Room: v.Room, Peer: v.Peer, Post: v.Post, Mode: v.Mode, Name: v.Title, Goal: v.Goal, Date: v.Date, Text: v.Text, Ask: v.Ask, Next: v.Next, Days: v.Days, Lectures: v.Lectures, Secret: v.Revision}
+	var key journalKey
+	if v.Op == "password" {
+		db.Lock()
+		key = db.journal.Key
+		db.Unlock()
+		if key == nil {
+			key = newJournalKey()
+		}
+		if e := q.lock(key, v.Password); e != nil {
+			return nil, e
+		}
+	}
 	var files []*os.File
+	var parts []io.Reader
+	var total int64
 	defer func() {
 		for _, f := range files {
 			f.Close()
@@ -468,7 +537,6 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 		if len(v.Files) > 20 {
 			return nil, errors.New("게시물에 파일을 최대 20개까지 선택하세요")
 		}
-		var total int64
 		for _, key := range v.Files {
 			db.Lock()
 			f, ok := db.find(v.Date, key)
@@ -482,6 +550,7 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 				return nil, e
 			}
 			files = append(files, src)
+			parts = append(parts, io.LimitReader(src, f.Size))
 			f.ID = ""
 			q.Files = append(q.Files, f)
 		}
@@ -489,7 +558,7 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 	if v.Op == "download" {
 		return db.retrieveShared(ctx, ep, q, v)
 	}
-	out, _, e := ep.remote(ctx, q, files)
+	out, _, e := ep.remote(ctx, q, io.MultiReader(parts...), total)
 	if e != nil {
 		return nil, e
 	}
@@ -508,7 +577,14 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 		db.shareMu.Lock()
 		defer db.shareMu.Unlock()
 		if db.sharing.Client.Token == ep.Token {
-			e = db.configureHub(RoomBook{})
+			e = errors.Join(db.configureHub(RoomBook{}), db.stopSync("", true))
+		}
+	}
+	if v.Op == "password" {
+		db.Lock()
+		defer db.Unlock()
+		if db.journal.Key == nil {
+			e = db.saveSync(JournalSync{Key: key})
 		}
 	}
 	return out, e
@@ -520,7 +596,7 @@ func (db *Store) retrieveShared(ctx context.Context, ep Endpoint, q HubRequest, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, transferTime(f.Size))
 	defer cancel()
-	_, r, e := ep.remote(ctx, q, nil)
+	_, r, e := ep.remote(ctx, q, nil, 0)
 	if e != nil {
 		return nil, e
 	}
@@ -533,9 +609,6 @@ func (db *Store) retrieveShared(ctx context.Context, ep Endpoint, q HubRequest, 
 	}
 	db.Lock()
 	defer db.Unlock()
-	if db.s.Rev != v.Rev {
-		return nil, errors.New("다른 창에서 저장했습니다. 다시 열어 주세요")
-	}
 	fresh, e := db.place(temp, f)
 	if e != nil {
 		return nil, e

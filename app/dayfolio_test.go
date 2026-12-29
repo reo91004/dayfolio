@@ -35,7 +35,7 @@ func TestBackupAndRestore(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	snap, e := db.backup(t.TempDir(), "test")
+	snap, _, e := db.backup(t.TempDir(), "test")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -205,7 +205,7 @@ func TestRestoreWithLostOriginal(t *testing.T) {
 	if e = db.attach("2026-01-03", "note", "b.txt", strings.NewReader("second"), maxFile); e != nil {
 		t.Fatal(e)
 	}
-	good, e := db.backup(t.TempDir(), "good")
+	good, _, e := db.backup(t.TempDir(), "good")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -217,8 +217,8 @@ func TestRestoreWithLostOriginal(t *testing.T) {
 	if e = os.WriteFile(db.file("", altered), []byte("broken"), 0600); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = db.backup(t.TempDir(), "bad"); e == nil {
-		t.Fatal("an ordinary backup hid the lost file")
+	if _, damaged, e := db.backup(t.TempDir(), "bad"); e != nil || len(damaged) != 2 {
+		t.Fatal(damaged, e)
 	}
 	src, e := os.Open(good)
 	if e != nil {

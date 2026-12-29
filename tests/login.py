@@ -1,7 +1,8 @@
-"""Sign up, sign in on a second computer and recover a password through the published server. Needs Go."""
+"""Sign up, sign in on a second computer, share a journal between computers and recover a password through
+the published server. Needs Go."""
 import functools, http.server, json, os, subprocess, tempfile, threading, urllib.request
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 root = Path(__file__).resolve().parent.parent
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
@@ -82,6 +83,75 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         b.press("#loginPass", "Enter")
         b.locator(".spaceTitle", has_text="랩 프로젝트").wait_for()
 
+        # The journal stays on this computer until the user turns syncing on.
+        def write(page, text, box="#work"):
+            click(page, "view", "home")
+            page.fill(box, text)
+            page.get_by_text("저장됨", exact=True).wait_for()
+
+        def sync_now(name):
+            """What the app does by itself some seconds after a change or when its window comes to the front."""
+            url = (tmp / name / ".active").read_text() + "api/sync"
+            request = urllib.request.Request(url, json.dumps({"op": "now"}).encode(), {"X-Dayfolio": "1"})
+            return json.load(urllib.request.urlopen(request, timeout=20))["sync"]
+
+        write(a, "연구실에서 쓴 글")
+        a.set_input_files("#files", [{"name": "result.csv", "mimeType": "text/csv", "buffer": b"x,y\n1,2\n"}])
+        a.locator(".fileline").wait_for()
+        assert not (tmp / "server/hub/journals").exists()
+        write(b, "집에서 쓴 글", "#learn")
+        for page, name in ((a, "a"), (b, "b")):
+            click(page, "view", "backup")
+            shot(page, "sync-off-" + name)
+            click(page, "syncOn")
+            click(page, "syncJoin")
+            page.get_by_text("켜져 있습니다").wait_for()
+            shot(page, "sync-on-" + name)
+        sync_now("a")
+        for page in (a, b):
+            click(page, "view", "home")
+            expect(page.locator("#work")).to_have_value("연구실에서 쓴 글")
+            expect(page.locator("#learn")).to_have_value("집에서 쓴 글")
+        b.locator(".fileline").wait_for()
+        for _ in range(50):
+            if not sync_now("b")["missing"]:
+                break
+            b.wait_for_timeout(100)
+        assert any(p.read_bytes() == b"x,y\n1,2\n" for p in (tmp / "b/objects").iterdir())
+
+        # Text arrives while the user writes on the same day. Neither the text nor the typing is lost.
+        write(a, "연구실에서 쓴 글\n측정 끝")
+        b.locator("#work").click()
+        b.keyboard.press("Control+End")
+        b.keyboard.press("End")
+        b.keyboard.type("\n저녁에")
+        sync_now("a"), sync_now("b")
+        b.keyboard.type(" 정리")
+        b.wait_for_timeout(1200)
+        b.keyboard.type("함")
+        b.wait_for_timeout(1200)
+        b.locator("#work").blur()
+        both = "연구실에서 쓴 글\n측정 끝\n저녁에 정리함"
+        expect(b.locator("#work")).to_have_value(both, timeout=8000)
+        sync_now("b"), sync_now("a")
+        a.locator("#work").blur()
+        expect(a.locator("#work")).to_have_value(both, timeout=8000)
+
+        # A new computer needs only the nickname and password.
+        e = desktop("e")
+        click(e, "view", "backup")
+        click(e, "syncOn")
+        shot(e, "sync-login")
+        e.fill("#syncName", "지수")
+        e.fill("#syncPass", "correct horse")
+        e.press("#syncPass", "Enter")
+        e.get_by_text("켜져 있습니다").wait_for()
+        click(e, "view", "home")
+        assert e.input_value("#work") == both
+        shot(e, "sync-home")
+        for path in (tmp / "server/hub").rglob("*"):
+            assert not path.is_file() or "연구실에서".encode() not in path.read_bytes(), path
+
         # The administrator sets a password, closes sign-up and lets a member back in.
         c = desktop("c")
         click(c, "joinBox")
@@ -110,6 +180,40 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         d.fill("#inviteCode", code)
         click(d, "joinHub")
         assert "랩 프로젝트" in d.locator(".spaceTitle").inner_text()
+
+        # Nobody can open the journal on the server without the old password. The member can start it again.
+        def new_password(page, text):
+            click(page, "view", "spaces")
+            click(page, "serverSettings")
+            click(page, "passwordBox")
+            page.fill("#newPass", text)
+            click(page, "savePassword")
+
+        new_password(d, "new password")
+        d.get_by_text("서버에 있는 일지 사본을 먼저 지우세요").wait_for()
+        click(d, "close")
+        click(d, "view", "backup")
+        click(d, "syncOn")
+        shot(d, "sync-password")
+        click(d, "syncClear")
+        click(d, "syncErase")
+        d.get_by_text("비밀번호를 새로 정하세요").wait_for()
+        new_password(d, "new password")
+        click(d, "view", "backup")
+        click(d, "syncOn")
+        click(d, "syncJoin")
+        d.get_by_text("켜져 있습니다").wait_for()
+        click(a, "view", "backup")
+        click(a, "syncNow")
+        a.get_by_text("동기화가 꺼졌습니다").wait_for()
+        click(a, "syncOn")
+        a.fill("#syncPass", "new password")
+        a.press("#syncPass", "Enter")
+        a.get_by_text("켜져 있습니다").wait_for()
+        assert sync_now("d")["error"] == ""
+        click(d, "view", "home")
+        expect(d.locator("#work")).to_have_value(both)
+        click(d, "view", "spaces")
         click(d, "serverSettings")
         click(d, "signOut")
         click(d, "confirmOut")
@@ -117,7 +221,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         saved = (tmp / "server/hub/hub.json").read_text()
         assert "correct horse" not in saved and "admin password" not in saved
         assert not errors, errors
-        print("Sign-up, sign-in, password recovery, closed sign-up OK")
+        print("Sign-up, sign-in, journal sync, password recovery, closed sign-up OK")
     except BaseException:
         for page in browser.contexts and [p for x in browser.contexts for p in x.pages]:
             print(page.locator("body").inner_text()[-300:], "\n--")

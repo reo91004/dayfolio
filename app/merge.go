@@ -1,0 +1,261 @@
+package main
+
+import (
+	"cmp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// A day can change on two devices, or in the window and on another device, before they meet.
+// The merges here know the version both started from, so nothing that somebody wrote is dropped.
+
+const mergeLine = "── 다른 곳에서 따로 고친 내용 ──"
+const mergeEnd = "── 여기까지 ──"
+
+// mergeText joins two versions line by line. Lines that both changed differently are both kept.
+func mergeText(base, local, remote string) string {
+	if local == remote || remote == base {
+		return local
+	}
+	if local == base {
+		return remote
+	}
+	was := lines(base)
+	mine, theirs := changes(was, lines(local)), changes(was, lines(remote))
+	out := []string{}
+	at := 0
+	for len(mine)+len(theirs) > 0 {
+		// The next place that changed: new lines between two old ones, or old lines that changed,
+		// with every edit on both sides that overlaps them.
+		first := slices.MinFunc(append(slices.Clip(mine[:min(1, len(mine))]), theirs[:min(1, len(theirs))]...), func(a, b edit) int {
+			return cmp.Or(cmp.Compare(a.from, b.from), cmp.Compare(a.to, b.to))
+		})
+		from, to := first.from, first.to
+		here := func(e []edit) bool {
+			return len(e) > 0 && (e[0].from < to || e[0].from == from && e[0].to == to)
+		}
+		m, t := 0, 0
+		for here(mine[m:]) || here(theirs[t:]) {
+			if here(mine[m:]) {
+				to, m = max(to, mine[m].to), m+1
+			} else {
+				to, t = max(to, theirs[t].to), t+1
+			}
+		}
+		out = append(out, was[at:from]...)
+		l, r := apply(was, from, to, mine[:m]), apply(was, from, to, theirs[:t])
+		switch {
+		case m == 0:
+			out = append(out, r...)
+		case t == 0 || len(r) == 0 || hasLines(l, r):
+			out = append(out, l...)
+		case len(l) == 0 || hasLines(r, l):
+			out = append(out, r...)
+		case strings.TrimSpace(strings.Join(was[from:to], "")) == "":
+			out = append(append(out, r...), l...) // both only wrote something new here
+		default:
+			out = append(append(append(out, r...), mergeLine), l...)
+			if to < len(was) {
+				out = append(out, mergeEnd)
+			}
+		}
+		at, mine, theirs = to, mine[m:], theirs[t:]
+	}
+	return strings.Join(append(out, was[at:]...), "\n")
+}
+
+func lines(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
+}
+
+// hasLines compares whole lines: "5 mg" is not part of "15 mg".
+func hasLines(all, part []string) bool {
+	return strings.Contains("\n"+strings.Join(all, "\n")+"\n", "\n"+strings.Join(part, "\n")+"\n")
+}
+
+// edit says that the lines [from, to) of the old text became text.
+type edit struct {
+	from, to int
+	text     []string
+}
+
+// apply returns the old lines [from, to) after the edits, which all lie inside.
+func apply(was []string, from, to int, edits []edit) []string {
+	out := []string{}
+	for _, e := range edits {
+		out = append(append(out, was[from:e.from]...), e.text...)
+		from = e.to
+	}
+	return append(out, was[from:to]...)
+}
+
+// changes finds the edits between two texts from their longest common subsequence of lines.
+func changes(was, now []string) []edit {
+	head := 0
+	for head < len(was) && head < len(now) && was[head] == now[head] {
+		head++
+	}
+	tail := 0
+	for tail < len(was)-head && tail < len(now)-head && was[len(was)-1-tail] == now[len(now)-1-tail] {
+		tail++
+	}
+	a, b := was[head:len(was)-tail], now[head:len(now)-tail]
+	if len(a)+len(b) == 0 {
+		return nil
+	}
+	if len(a)*len(b) > 4<<20 { // too long to compare: one edit
+		return []edit{{head, head + len(a), b}}
+	}
+	common := make([][]int32, len(a)+1)
+	for i := range common {
+		common[i] = make([]int32, len(b)+1)
+	}
+	for i := len(a) - 1; i >= 0; i-- {
+		for j := len(b) - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				common[i][j] = common[i+1][j+1] + 1
+			} else {
+				common[i][j] = max(common[i+1][j], common[i][j+1])
+			}
+		}
+	}
+	out := []edit{}
+	for i, j := 0, 0; i < len(a) || j < len(b); {
+		if i < len(a) && j < len(b) && a[i] == b[j] {
+			i++
+			j++
+			continue
+		}
+		x, y := i, j
+		for (i < len(a) || j < len(b)) && !(i < len(a) && j < len(b) && a[i] == b[j]) {
+			if j == len(b) || i < len(a) && common[i+1][j] >= common[i][j+1] {
+				i++
+			} else {
+				j++
+			}
+		}
+		out = append(out, edit{head + x, head + i, b[y:j]})
+	}
+	return out
+}
+
+// indexed numbers repeated keys, so two tasks with the same text stay two.
+func indexed[T any](list []T, key func(T) string) ([]string, map[string]T) {
+	order, at, seen := []string{}, map[string]T{}, map[string]int{}
+	for _, v := range list {
+		k := key(v)
+		seen[k]++
+		if seen[k] > 1 {
+			k += "\x00" + strconv.Itoa(seen[k])
+		}
+		order = append(order, k)
+		at[k] = v
+	}
+	return order, at
+}
+
+// mergeList keeps what either side added or changed. An item is gone when one side removed it and
+// the other left it alone.
+func mergeList[T comparable](base, local, remote []T, key func(T) string) []T {
+	if slices.Equal(local, remote) || slices.Equal(remote, base) {
+		return append([]T{}, local...)
+	}
+	if slices.Equal(local, base) {
+		return append([]T{}, remote...)
+	}
+	_, was := indexed(base, key)
+	mineOrder, mine := indexed(local, key)
+	theirOrder, theirs := indexed(remote, key)
+	out := []T{}
+	for _, k := range theirOrder {
+		old, known := was[k]
+		m, here := mine[k]
+		switch {
+		case here && known && theirs[k] == old:
+			out = append(out, m)
+		case here || !known || theirs[k] != old:
+			out = append(out, theirs[k])
+		}
+	}
+	for _, k := range mineOrder {
+		old, known := was[k]
+		if _, there := theirs[k]; !there && (!known || mine[k] != old) {
+			out = append(out, mine[k])
+		}
+	}
+	return out
+}
+
+func mergeProjects(base, local, remote []Project) []Project {
+	return mergeList(base, local, remote, func(p Project) string { return p.ID })
+}
+
+// mergeFiles lets a removal win, because the other side may only know the name of a file it never
+// received. The same contents attached again are a new file with another ID.
+func mergeFiles(base, local, remote []File) []File {
+	in := func(list []File, f File) bool {
+		return slices.ContainsFunc(list, func(x File) bool { return x.ID == f.ID })
+	}
+	left := func(side, other []File) []File {
+		return slices.DeleteFunc(slices.Clone(side), func(f File) bool { return in(base, f) && !in(other, f) })
+	}
+	return mergeList(base, left(local, remote), left(remote, local), func(f File) string { return f.SHA })
+}
+
+func mergeEntry(base, local, remote Entry) Entry {
+	return Entry{
+		Work:  mergeText(base.Work, local.Work, remote.Work),
+		Learn: mergeText(base.Learn, local.Learn, remote.Learn),
+		Tasks: mergeList(base.Tasks, local.Tasks, remote.Tasks, func(t Task) string { return t.Text }),
+		// Notes on a lecture changed on both sides stay as two lectures.
+		Lectures: mergeList(base.Lectures, local.Lectures, remote.Lectures, func(l Lecture) string { return l.URL + "\x00" + l.Title + "\x00" + l.Progress }),
+		Projects: mergeList(base.Projects, local.Projects, remote.Projects, func(p string) string { return p }),
+		Files:    mergeFiles(base.Files, local.Files, remote.Files),
+		Updated:  later(local.Updated, remote.Updated),
+	}
+}
+
+func later(a, b string) string {
+	x, _ := time.Parse(time.RFC3339, a)
+	y, _ := time.Parse(time.RFC3339, b)
+	if x.After(y) {
+		return a
+	}
+	return b
+}
+
+// sameEntry ignores when the entry was saved.
+func sameEntry(a, b Entry) bool {
+	return a.Work == b.Work && a.Learn == b.Learn && slices.Equal(a.Tasks, b.Tasks) && slices.Equal(a.Lectures, b.Lectures) &&
+		slices.Equal(a.Projects, b.Projects) && slices.Equal(a.Files, b.Files)
+}
+func (v Entry) blank() bool {
+	return strings.TrimSpace(v.Work+v.Learn) == "" && len(v.Tasks)+len(v.Files)+len(v.Projects)+len(v.Lectures) == 0
+}
+
+// put stores a day, or removes it when nothing is left in it.
+func (s *State) put(d string, v Entry) {
+	if v.blank() {
+		delete(s.Entries, d)
+	} else {
+		s.Entries[d] = v
+	}
+}
+
+// dropUnknownProjects takes tags of deleted projects off the entries.
+func (s *State) dropUnknownProjects() {
+	for d, v := range s.Entries {
+		gone := func(x string) bool {
+			return !slices.ContainsFunc(s.Projects, func(p Project) bool { return p.ID == x })
+		}
+		if slices.ContainsFunc(v.Projects, gone) {
+			v.Projects = slices.DeleteFunc(slices.Clone(v.Projects), gone)
+			s.put(d, v)
+		}
+	}
+}

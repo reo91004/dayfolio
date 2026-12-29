@@ -2,8 +2,6 @@ package main
 
 import (
 	"archive/zip"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,50 +14,47 @@ import (
 
 func zipPath(d string, f File) string { return "days/" + d + "/" + f.ID + "/" + f.Name }
 
-// writeArchive fails on a missing or altered original unless damaged collects their names.
-// Then the archive stays restorable: damaged files leave the journal and are kept beside it.
-func (db *Store) writeArchive(w io.Writer, damaged *[]string) error {
-	s := db.s
-	broken := map[string]File{}
-	if damaged != nil {
-		s.Entries = map[string]Entry{}
-		checked := map[string]bool{}
-		for d, n := range db.s.Entries {
-			files := []File{}
-			for _, f := range n.Files {
-				if !checked[f.SHA] {
-					checked[f.SHA] = true
-					if verifyObject(db.file(d, f), f) != nil {
-						broken[f.SHA] = f
-					}
-				}
-				if _, bad := broken[f.SHA]; bad {
-					*damaged = append(*damaged, d+"  "+f.Name)
-				} else {
-					files = append(files, f)
+// writeArchive leaves missing and altered originals out of the journal and returns their names. What is
+// left of them is kept beside it, so the archive can always be restored.
+func (db *Store) writeArchive(w io.Writer) ([]string, error) {
+	s, damaged := db.s, []string{}
+	broken, checked := map[string]File{}, map[string]bool{}
+	s.Entries = map[string]Entry{}
+	for d, n := range db.s.Entries {
+		files := []File{}
+		for _, f := range n.Files {
+			if !checked[f.SHA] {
+				checked[f.SHA] = true
+				if verifyObject(db.file(d, f), f) != nil {
+					broken[f.SHA] = f
 				}
 			}
-			n.Files = files
-			s.Entries[d] = n
+			if _, bad := broken[f.SHA]; bad {
+				damaged = append(damaged, d+"  "+f.Name)
+			} else {
+				files = append(files, f)
+			}
 		}
+		n.Files = files
+		s.Entries[d] = n
 	}
 	z := zip.NewWriter(w)
 	j, e := z.Create("journal.json")
 	if e != nil {
-		return e
+		return nil, e
 	}
 	if e = json.NewEncoder(j).Encode(s); e != nil {
-		return e
+		return nil, e
 	}
 	paths := zipNames(s)
 	written := map[string]bool{}
 	for d, n := range s.Entries {
 		md, e := z.Create("days/" + d + "/journal.md")
 		if e != nil {
-			return e
+			return nil, e
 		}
 		if _, e = io.WriteString(md, noteMD(d, n, s, paths)); e != nil {
-			return e
+			return nil, e
 		}
 		for _, a := range n.Files {
 			if written[a.SHA] {
@@ -68,20 +63,16 @@ func (db *Store) writeArchive(w io.Writer, damaged *[]string) error {
 			written[a.SHA] = true
 			dest, e := z.CreateHeader(&zip.FileHeader{Name: paths[a.SHA], Method: zip.Store, Modified: time.Now()})
 			if e != nil {
-				return e
+				return nil, e
 			}
 			f, e := os.Open(db.file(d, a))
 			if e != nil {
-				return e
+				return nil, e
 			}
-			h := sha256.New()
-			sz, e := io.Copy(io.MultiWriter(dest, h), f)
+			_, e = io.Copy(dest, f)
 			f.Close()
 			if e != nil {
-				return e
-			}
-			if sz != a.Size || hex.EncodeToString(h.Sum(nil)) != a.SHA {
-				return fmt.Errorf("첨부 원본이 변경되었습니다. %s", a.Name)
+				return nil, e
 			}
 		}
 	}
@@ -91,7 +82,7 @@ func (db *Store) writeArchive(w io.Writer, damaged *[]string) error {
 			continue
 		}
 		if e != nil {
-			return e
+			return nil, e
 		}
 		dest, e := z.Create("손상된 파일/" + sha[:8] + "-" + a.Name)
 		if e == nil {
@@ -99,50 +90,49 @@ func (db *Store) writeArchive(w io.Writer, damaged *[]string) error {
 		}
 		f.Close()
 		if e != nil {
-			return e
+			return nil, e
 		}
 	}
 	if len(broken) > 0 {
 		list, e := z.Create("누락된 파일.txt")
 		if e != nil {
-			return e
+			return nil, e
 		}
-		if _, e = io.WriteString(list, strings.Join(*damaged, "\n")+"\n"); e != nil {
-			return e
+		if _, e = io.WriteString(list, strings.Join(damaged, "\n")+"\n"); e != nil {
+			return nil, e
 		}
 	}
-	return z.Close()
+	return damaged, z.Close()
 }
-func (db *Store) backup(dir, prefix string) (string, error) { return db.archive(dir, prefix, nil) }
-func (db *Store) archive(dir, prefix string, damaged *[]string) (string, error) {
+func (db *Store) backup(dir, prefix string) (string, []string, error) {
 	dir = expandHome(dir)
 	if !filepath.IsAbs(dir) {
-		return "", errors.New("백업 폴더는 전체 경로를 지정하세요")
+		return "", nil, errors.New("백업 폴더는 전체 경로를 지정하세요")
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	f, e := os.CreateTemp(dir, ".creating-")
 	if e != nil {
-		return "", e
+		return "", nil, e
 	}
 	defer os.Remove(f.Name())
 	name := filepath.Join(dir, prefix+"-"+time.Now().Format("20060102-150405")+"-"+id()[:6]+".zip")
-	e = db.writeArchive(f, damaged)
+	damaged, e := db.writeArchive(f)
 	if e == nil {
 		e = f.Sync()
 	}
 	ec := f.Close()
 	if e != nil {
-		return "", e
+		return "", nil, e
 	}
 	if ec != nil {
-		return "", ec
+		return "", nil, ec
 	}
 	if e = os.Rename(f.Name(), name); e != nil {
-		return "", e
+		return "", nil, e
 	}
-	return name, nil
+	return name, damaged, nil
 }
 
 // restore returns the safety backup it made and the files that backup could not keep intact.
@@ -225,8 +215,7 @@ func (db *Store) restore(r io.Reader) (string, []string, error) {
 		}
 	}
 	// A lost original must not block restoring the good backup that brings it back.
-	var damaged []string
-	old, e := db.archive(db.path("rollback"), "before-restore", &damaged)
+	old, damaged, e := db.backup(db.path("rollback"), "before-restore")
 	if e != nil {
 		return "", nil, e
 	}
@@ -248,6 +237,14 @@ func (db *Store) restore(r io.Reader) (string, []string, error) {
 		if fresh {
 			added = append(added, db.file("", f))
 		}
+	}
+	// Days that the backup does not have must not disappear from the other devices.
+	stopped := db.journal.On
+	if e := db.saveSync(db.journal.fresh()); e != nil {
+		return "", nil, e
+	}
+	if db.sync.missing = nil; stopped {
+		db.sync.err = "백업을 복원해 동기화를 껐습니다. 다시 켜면 서버의 일지와 합칩니다"
 	}
 	if e := db.commit(s); e != nil {
 		return "", nil, e

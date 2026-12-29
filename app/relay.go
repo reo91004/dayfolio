@@ -246,8 +246,9 @@ func publicEndpoint(address string, b []byte) (Endpoint, error) {
 }
 
 // serverURL lists the shared-space server that the app offers for signing in. It holds only the
-// public address and certificate, so it can change without a new release of the app.
-var serverURL = "https://raw.githubusercontent.com/reo91004/dayfolio/main/server.json"
+// public address and certificate, so it can change without a new release of the app. Apps before 1.6
+// read server.json and would send the password itself, so this file has another name.
+var serverURL = "https://raw.githubusercontent.com/reo91004/dayfolio/main/server-v2.json"
 
 type ServerFile struct {
 	Address string `json:"address"`
@@ -453,7 +454,7 @@ func (db *Store) setupRelay(ctx context.Context, addr string) error {
 	for _, address := range []string{"https://" + direct, direct} {
 		b.Relay.Address = address
 		c, cancel := context.WithTimeout(ctx, 10*time.Second)
-		v, _, e := b.Relay.endpoint().remote(c, HubRequest{Op: "probe"}, nil)
+		v, _, e := b.Relay.endpoint().remote(c, HubRequest{Op: "probe"}, nil, 0)
 		cancel()
 		if verified = e == nil && v["verified"] == true; verified {
 			break

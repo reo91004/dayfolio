@@ -16,7 +16,7 @@
 
 <img src="docs/images/journal.webp" alt="달력에서 고른 날짜의 한 일, 질문, 할 일, 강의와 첨부를 오른쪽에 보여 주는 연구 일지 화면">
 
-Dayfolio는 하루 단위로 쓰는 연구 일지입니다. 한 일과 질문, 할 일, 강의 진도, 논문과 결과 파일을 날짜에 붙여 두면 검색, 통계, 주간 보고서가 그 기록에서 만들어집니다. 일지는 내 컴퓨터에만 저장되며 계정이나 인터넷 없이 쓸 수 있습니다. (화면은 모두 예시 데이터입니다.)
+Dayfolio는 하루 단위로 쓰는 연구 일지입니다. 한 일과 질문, 할 일, 강의 진도, 논문과 결과 파일을 날짜에 붙여 두면 검색, 통계, 주간 보고서가 그 기록에서 만들어집니다. 일지는 내 컴퓨터에 저장되며 계정이나 인터넷 없이 쓸 수 있습니다. (화면은 모두 예시 데이터입니다.)
 
 ## 기능
 
@@ -27,6 +27,7 @@ Dayfolio는 하루 단위로 쓰는 연구 일지입니다. 한 일과 질문, �
 | **강의 진도** | 링크와 멈춘 위치를 적어 두고 다음 날 이어서 기록 |
 | **보고서와 통계** | 기간과 프로젝트로 주간 미팅 초안을 만들고 Markdown, PDF, Notion으로 내보내기 |
 | **공동 공간** | 스터디와 프로젝트마다 같은 달력을 두고, 직접 고른 글과 파일만 공유 |
+| **내 기기끼리 동기화** | 켜면 같은 계정으로 로그인한 컴퓨터에서 같은 일지를 이어 씀. 암호화한 뒤 보내므로 서버 운영자는 내용을 볼 수 없음 |
 | **외부 연동** | Notion, Slack, Claude Code, Codex를 버튼으로 연결. Git과 SSH 서버의 기록 가져오기 |
 | **백업** | 날짜별 Markdown과 원본 파일이 든 ZIP. 복원 전에 파일을 검증하고 기존 일지를 따로 보관 |
 
@@ -58,9 +59,9 @@ curl -fsSL https://raw.githubusercontent.com/reo91004/dayfolio/main/install.sh |
 
 연구실이나 스터디에서 컴퓨터 한 대를 서버로 켜 두면 됩니다. 멤버는 앱에서 닉네임과 비밀번호로 가입하거나 초대 코드를 붙여 넣습니다. VPN 설치나 별도 계정은 필요 없습니다.
 
-- 올린 글과 파일, 골라서 공개한 날짜만 서버로 갑니다. 개인 일지는 자동으로 올라가지 않습니다.
+- 올린 글과 파일, 골라서 공개한 날짜만 서버로 갑니다. 개인 일지는 [동기화](docs/guide.md#내-기기끼리-동기화)를 켠 경우에만, 암호화해서 서버에 보관합니다.
 - 앱과 서버는 TLS 1.3으로 직접 암호화해 통신합니다. 중간의 프록시는 내용을 볼 수 없습니다.
-- 서버 운영자는 공유된 글과 파일을 볼 수 있습니다. 서버 디스크의 파일은 따로 암호화하지 않습니다.
+- 서버 운영자는 공유된 글과 파일을 볼 수 있습니다. 이 파일들은 서버 디스크에서 따로 암호화하지 않습니다.
 
 서버를 켜고 공개하는 방법, 모니터 없는 컴퓨터에서 돌리는 방법은 [공동 공간 서버](docs/server.md)에 정리했습니다.
 
@@ -119,4 +120,4 @@ go build -o Dayfolio ./app
 
 ## 오픈소스
 
-[Pretendard](https://github.com/orioncactus/pretendard), [Lucide](https://lucide.dev), [go-webview2](https://github.com/wailsapp/go-webview2), [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)를 사용합니다. 각 라이선스는 [`app/licenses/`](app/licenses)에 있으며 앱의 ‘백업 및 복원’에서도 볼 수 있습니다.
+[Pretendard](https://github.com/orioncactus/pretendard), [Lucide](https://lucide.dev), [go-webview2](https://github.com/wailsapp/go-webview2), [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)를 사용합니다. 각 라이선스는 [`app/licenses/`](app/licenses)에 있으며 앱의 ‘백업 및 동기화’에서도 볼 수 있습니다.
