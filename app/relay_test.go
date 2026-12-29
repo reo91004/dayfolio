@@ -337,3 +337,22 @@ func TestPersonalLock(t *testing.T) {
 		t.Fatal("missing host accepted")
 	}
 }
+
+// The page is asked for at the given address, under the public name that the relay routes by.
+func TestTouchRelay(t *testing.T) {
+	got := make(chan string, 1)
+	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Method + " " + r.TLS.ServerName + " " + r.Host
+		http.NotFound(w, r)
+	}))
+	defer s.Close()
+	touchRelay("spaces.example.com:443", s.Listener.Addr().String())
+	select {
+	case v := <-got:
+		if v != "GET spaces.example.com spaces.example.com" {
+			t.Fatal(v)
+		}
+	default:
+		t.Fatal("nothing arrived")
+	}
+}

@@ -205,6 +205,10 @@ func (db *Store) maintain() bool {
 	defer db.shareMu.Unlock()
 	if db.sharing.Enabled {
 		_ = db.startHub()
+		if db.relayServer != nil && db.sharing.Relay.Verified && time.Since(db.relayTouched) > relayPause {
+			db.relayTouched = time.Now()
+			go db.sharing.Relay.keepOpen()
+		}
 		return true
 	}
 	return false

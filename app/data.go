@@ -78,27 +78,28 @@ type Prefs struct {
 }
 type Store struct {
 	sync.Mutex
-	root        string
-	stale       []string // unlinked originals Windows could not delete while they were being read
-	s           State
-	p           Prefs
-	token       string
-	changed     func() // tells open windows that the journal or the received drafts changed
-	slackMu     sync.Mutex
-	slackToken  string
-	slack       SlackConfig
-	sharing     RoomBook
-	member      atomic.Value // sharing.Client.Token, readable under the journal lock
-	hubServer   *http.Server
-	relayServer *http.Server
-	extMu       sync.RWMutex
-	hubData     *Hub
-	shareMu     sync.Mutex
-	held        *os.File // the lock of the folder the journal just moved to
-	journal     JournalSync
-	sync        syncing
-	mirror      NotionSync
-	noting      noting
+	root         string
+	stale        []string // unlinked originals Windows could not delete while they were being read
+	s            State
+	p            Prefs
+	token        string
+	changed      func() // tells open windows that the journal or the received drafts changed
+	slackMu      sync.Mutex
+	slackToken   string
+	slack        SlackConfig
+	sharing      RoomBook
+	member       atomic.Value // sharing.Client.Token, readable under the journal lock
+	hubServer    *http.Server
+	relayServer  *http.Server
+	relayTouched time.Time
+	extMu        sync.RWMutex
+	hubData      *Hub
+	shareMu      sync.Mutex
+	held         *os.File // the lock of the folder the journal just moved to
+	journal      JournalSync
+	sync         syncing
+	mirror       NotionSync
+	noting       noting
 	accounts
 }
 type Obj = map[string]any
