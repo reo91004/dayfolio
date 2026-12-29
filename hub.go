@@ -138,17 +138,24 @@ func (d HubData) friends(a, b string) bool { return d.follows(a, b) && d.follows
 func (d HubData) weight(me string) int {
 	n := 11 * len(d.People[me].Days)
 	for _, r := range d.Rooms {
-		if r.Owner == me {
-			n += 300 + len(r.Name) + len(r.Goal)
-		}
 		for _, p := range r.Posts {
 			if p.Author == me {
 				b, _ := json.Marshal(p)
 				n += len(b)
 			}
 		}
+		if r.Owner == me {
+			r.Posts = nil
+			b, _ := json.Marshal(r)
+			n += len(b)
+		}
 	}
 	return n
+}
+
+// growing lists the operations that add members' content, as opposed to signing in and administration.
+func growing(op string) bool {
+	return slices.Contains([]string{"publish", "create", "add", "days", "friend"}, op)
 }
 func (d HubData) visible(me string) Obj {
 	people := map[string]Member{}
@@ -185,6 +192,10 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 	_, hasPeer := d.People[q.Peer]
 	peer := hasPeer && q.Peer != me
 	now := time.Now().Unix()
+	before := 0
+	if growing(q.Op) && !p.Admin {
+		before = d.weight(me)
+	}
 	if d.Passwords == nil {
 		d.Passwords = map[string]Password{}
 	}
@@ -439,7 +450,8 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 	default:
 		return nil, errors.New("지원하지 않는 서버 작업입니다")
 	}
-	if (q.Op == "publish" || q.Op == "create" || q.Op == "days") && !p.Admin && d.weight(me) > memberLimit {
+	// Someone over the limit can still take things back.
+	if growing(q.Op) && !p.Admin && d.weight(me) > max(memberLimit, before) {
 		return nil, errors.New("한 사람이 올릴 수 있는 글의 한도를 넘었습니다. 오래된 글을 지우거나 서버 관리자에게 문의하세요")
 	}
 	out := d.visible(me)
@@ -590,8 +602,11 @@ func (h *Hub) apply(q HubRequest, token string, r io.Reader) (Obj, *os.File, err
 	}
 	old := h.db
 	limit := maxHubJSON
-	if q.Op == "publish" || q.Op == "create" || q.Op == "days" || q.Op == "friend" {
+	if growing(q.Op) {
 		limit = contentLimit
+		if i, e := os.Stat(filepath.Join(h.root, "hub.json")); e == nil {
+			limit = max(limit, int(i.Size()))
+		}
 	}
 	if e = h.persist(next, limit); e != nil {
 		return nil, nil, e

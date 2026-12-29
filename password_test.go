@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -70,6 +71,23 @@ func TestPasswordAccounts(t *testing.T) {
 			t.Fatal("posts are not limited")
 		}
 	}
+	// Over the limit, dates can still be taken back but not added.
+	h.Lock()
+	me = h.db.Tokens[digest(token)]
+	p := h.db.People[me]
+	for i := range 6000 {
+		p.Days = append(p.Days, time.Unix(int64(i)*86400, 0).UTC().Format("2006-01-02"))
+	}
+	h.db.People[me] = p
+	h.Unlock()
+	if h.db.weight(me) <= memberLimit {
+		t.Fatal("the account is not over the limit")
+	}
+	if _, e = do(token, HubRequest{Op: "days", Days: append(slices.Clone(p.Days), sample)}); e == nil {
+		t.Fatal("content grew past the limit")
+	}
+	_, e = do(token, HubRequest{Op: "days", Days: p.Days[:5999]})
+	check(t, e)
 	if _, e := do(token, HubRequest{Op: "signups", Mode: "off"}); e == nil {
 		t.Fatal("a member closed sign-up")
 	}
