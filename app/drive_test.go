@@ -363,10 +363,10 @@ func TestDriveSharesTextAndFiles(t *testing.T) {
 	exchangeAll(t, a, b)
 	same(t, a, b)
 
-	// Disconnecting turns syncing off first.
+	// Disconnecting turns syncing off first and leaves the other computers signed in.
 	out, e := api(t, a, "disconnect", Request{Where: "google"})
 	check(t, e)
-	if a.journal.On || out["revoked"] != true || !slices.Equal(g.revoked, []string{"secret-refresh"}) || linkOf(a, "google")["method"] != "" || len(a.s.Entries) != 1 {
+	if a.journal.On || out["revoked"] != true || len(g.revoked) != 0 || linkOf(a, "google")["method"] != "" || len(a.s.Entries) != 1 {
 		t.Fatal(out, g.revoked)
 	}
 	if _, e = a.syncAPI(context.Background(), Request{Op: "on", Where: "google"}); e == nil {

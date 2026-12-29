@@ -34,7 +34,7 @@ var (
 	// Slack compares the redirect address exactly, so its port is fixed and listed in slack-app.json.
 	slackPort   = "47833"
 	googleAuth  = "https://accounts.google.com/o/oauth2/v2/auth"
-	googleOAuth = "https://oauth2.googleapis.com" // tokens and revocation
+	googleOAuth = "https://oauth2.googleapis.com"
 	signInLimit = 5 * time.Minute
 	openURL     = opener
 	authClient  = &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -467,10 +467,11 @@ func (db *Store) unlink(ctx context.Context, service string) (bool, error) {
 		return true, nil
 	}
 	revoked := true
-	// A token the user pasted may be in use elsewhere, so only sign-ins are revoked.
-	if l.Method == "oauth" && !l.Expired {
+	// A token the user pasted may be in use elsewhere, so only sign-ins are revoked. Google would take
+	// the permission away from the user's other computers as well.
+	if l.Method == "oauth" && !l.Expired && service != "google" {
 		g, e := db.stored(service)
-		revoked = e == nil && (service == "google" || !personalLocked(db.root)) && revoke(ctx, service, l.Client, g) == nil
+		revoked = e == nil && !personalLocked(db.root) && revoke(ctx, service, l.Client, g) == nil
 	}
 	if e := secretDelete(db.root, service); e != nil {
 		return false, fmt.Errorf("저장된 로그인 정보를 지우지 못했습니다. %w", e)
@@ -483,11 +484,7 @@ func revoke(ctx context.Context, service, client string, g grant) error {
 		_, e := slackCall(ctx, "auth.revoke", g.Access, url.Values{})
 		return e
 	}
-	endpoint := notionAuth + "/token"
-	if service == "google" {
-		endpoint = googleOAuth + "/revoke"
-	}
-	res, e := authClient.PostForm(endpoint, url.Values{"token": {g.Refresh}, "token_type_hint": {"refresh_token"}, "client_id": {client}})
+	res, e := authClient.PostForm(notionAuth+"/token", url.Values{"token": {g.Refresh}, "token_type_hint": {"refresh_token"}, "client_id": {client}})
 	if e != nil {
 		return e
 	}

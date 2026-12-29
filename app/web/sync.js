@@ -23,7 +23,7 @@ function syncPanel() {
               signedIn(g)
                 ? btn('연결 해제', 'unlink', '', 'tiny', 'google') + btn('켜기', 'syncGoogle', '', 'primary tiny')
                 : btn(g.pending ? '브라우저 다시 열기' : 'Google로 로그인', 'link', '', 'primary tiny', 'google'),
-              signedIn(g) ? esc(g.name) : '브라우저에서 허용하면 끝입니다.',
+              signedIn(g) ? esc(g.name) : '브라우저에서 허용하면 바로 켜집니다. 올려 둔 일지가 있으면 합칩니다.',
             ) + linkNote(g)
           : '') +
         line('공동 공간 서버', btn('켜기', 'syncOn', '', 'tiny'), '공동 공간과 같은 계정을 씁니다.'),
