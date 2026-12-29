@@ -42,9 +42,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: go vet ./...
-      - run: go test ./...
-      - run: go build -trimpath -o "$DAYFOLIO_BIN" .
+      - run: go vet ./app
+      - run: go test ./app
+      - run: go build -trimpath -o "$DAYFOLIO_BIN" ./app
       - run: python tests/update.py
       - run: python tests/headless.py
       - name: Install script keeps the working copy when the download is broken
@@ -62,3 +62,89 @@ jobs:
           CHECK_GIT: 1
       - run: python tests/teams.py
       - run: python tests/login.py
+      - name: macOS window
+        if: runner.os == 'macOS'
+        run: |
+          mkdir bundle
+          PYTHONPATH=packaging python -c "import release, pathlib; release.bundle(pathlib.Path('bundle').resolve())"
+          python tests/mac.py bundle/Dayfolio.app
+
+  windows-window:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install playwright pillow
+      - run: python tests/windows.py
+      - name: Installer
+        run: |
+          choco install innosetup --no-progress -y
+          go build -ldflags=-H=windowsgui -o dist/Dayfolio-windows.exe ./app
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DVersion=0 packaging\windows-setup.iss
+          if ($LASTEXITCODE) { throw "iscc" }
+          Start-Process dist\Dayfolio-windows-setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
+          & "$env:LOCALAPPDATA\Programs\Dayfolio\Dayfolio.exe" version | Out-String
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-window
+          path: shots
+
+  # The oldest Ubuntu the window must run on.
+  linux-window:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      DAYFOLIO_BIN: ${{ github.workspace }}/Dayfolio
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - name: Window libraries
+        run: |
+          # A package mirror sometimes hangs.
+          for try in 1 2; do
+            sudo timeout 180 apt-get update && sudo timeout 180 apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev xvfb xauth openbox xdotool wmctrl imagemagick fonts-noto-cjk librsvg2-common && break
+            [ $try = 1 ] && sudo dpkg --configure -a || exit 1
+          done
+      - run: sh linux/build.sh
+      - run: go build -trimpath -tags window -o "$DAYFOLIO_BIN" ./app
+        env:
+          CGO_ENABLED: 0
+      - name: Window opens, shows the app and leaves nothing behind
+        run: xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session sh -c 'openbox & sleep 2; timeout 240 python3 tests/linux.py'
+      - name: Without GTK it is still a server, and the app opens in the browser
+        run: |
+          if ldd Dayfolio; then exit 1; fi
+          timeout 120 docker run --rm -e DISPLAY=:0 -v "$PWD:/w:ro" ubuntu:22.04 sh -euc '
+            app=/w/Dayfolio
+            $app version
+            printf "#!/bin/sh\necho \$1 > /tmp/opened\n" > /usr/local/bin/xdg-open
+            chmod +x /usr/local/bin/xdg-open
+            DAYFOLIO_HOME=/tmp/app $app > /tmp/window 2>&1 & sleep 5
+            cat /tmp/window
+            grep -q "sudo apt install libwebkit2gtk-4.1-0" /tmp/window
+            grep -q "^http://127.0.0.1:" /tmp/opened
+            DAYFOLIO_HOME=/tmp/hub $app hub 127.0.0.1 owner > /tmp/log 2>&1 & sleep 3
+            cat /tmp/log
+            grep -q 47831 /tmp/log'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: linux-window
+          path: linux-window.png

@@ -1,0 +1,20 @@
+{
+  "display_information": {
+    "name": "Dayfolio",
+    "description": "선택한 발표 자료를 지정한 채널에 공유합니다."
+  },
+  "features": {
+    "bot_user": {
+      "display_name": "Dayfolio",
+      "always_online": false
+    }
+  },
+  "oauth_config": {
+    "redirect_urls": ["http://localhost:47833/callback"],
+    "scopes": {
+      "bot": ["files:write", "channels:read", "groups:read"],
+      "user": ["files:write", "channels:read", "groups:read"]
+    },
+    "pkce_enabled": true
+  }
+}

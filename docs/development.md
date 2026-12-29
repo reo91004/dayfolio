@@ -1,0 +1,229 @@
+# 개발 안내
+
+Dayfolio 1.5의 구조, 빌드, 테스트, 배포 방법입니다. 앱을 쓰는 방법은 [사용 안내](guide.md)에, 서버 운영은 [서버 안내](server.md)에 있습니다.
+
+## 구조
+
+운영체제마다 작은 창 프로그램이 있고, 실제 작업은 Go로 만든 엔진이 합니다. 한글 글꼴, 아이콘, 화면 코드는 엔진 실행 파일에 들어 있습니다.
+
+```mermaid
+flowchart LR
+  subgraph pc["사용자 컴퓨터"]
+    win["창 프로그램"]
+    engine["엔진"]
+    files[("데이터 폴더")]
+    win -->|"루프백 HTTP"| engine
+    engine --> files
+  end
+  subgraph srv["서버 컴퓨터"]
+    relay["relay, TCP 47832"]
+    inner["내부망 연결, TCP 47831"]
+    hub["공동 공간 API"]
+    store[("hub 폴더")]
+    relay --> hub
+    inner --> hub
+    hub --> store
+  end
+  engine -->|"공개 프록시, TLS 1.3"| relay
+  engine -->|"NetBird, TLS 1.3"| inner
+```
+
+| 부분 | 하는 일 |
+| --- | --- |
+| 창 프로그램 | 엔진을 `--shell`로 실행하고, 엔진이 첫 줄에 출력한 주소를 엽니다. macOS는 WKWebView, Windows는 WebView2, Ubuntu는 WebKitGTK 4.1을 씁니다. |
+| 엔진 | `127.0.0.1`의 임의 포트에서 화면과 API를 제공하고 일지를 저장합니다. 창이 닫혀 표준 입력이 끝나면 종료합니다. 서버를 켜 둔 컴퓨터에서는 계속 실행됩니다. |
+| hub | 공동 공간의 글, 파일, 계정을 관리합니다. 개인 일지에는 접근하지 않습니다. |
+| relay | 외부 연결을 별도 포트에서 받아 공동 공간 API로만 넘깁니다. 앱은 코드에 든 서버 인증서를 확인합니다. |
+
+업데이트로 앱이 교체되면 엔진이 종료 코드 75로 끝나고, 창 프로그램이 새 버전을 다시 실행합니다.
+
+| TCP 포트 | 쓰임 |
+| --- | --- |
+| 임의 포트 (루프백) | 개인 일지 화면 |
+| 47831 | 내부망의 공동 공간 연결 |
+| 47832 | 외부의 공동 공간 연결 |
+| 47833 (루프백) | Slack 로그인 후 브라우저가 돌아오는 주소 |
+
+## 폴더
+
+| 위치 | 내용 |
+| --- | --- |
+| [app/](../app) | Go 엔진. 화면은 [app/web/](../app/web), 라이선스는 [app/licenses/](../app/licenses)에 있습니다. |
+| [mac/](../mac), [linux/](../linux) | macOS와 Linux의 창 프로그램. Windows 창은 엔진 실행 파일에 들어 있습니다. |
+| [packaging/](../packaging) | 배포 파일 제작, Windows 설치 프로그램, 앱 아이콘, 원격 서버용 스크립트, 체험판 |
+| [tests/](../tests) | 앱을 실제로 실행하는 통합 테스트 |
+| `docs/` | 문서 |
+| [install.sh](../install.sh) | macOS와 Linux 설치 스크립트 |
+
+## 빌드
+
+Go 1.24 이상이 필요합니다. Node.js는 필요 없습니다.
+
+```sh
+go test ./app
+go vet ./app
+go build -trimpath -o Dayfolio ./app
+./Dayfolio
+```
+
+Windows의 PowerShell에서는 다음 두 줄로 빌드하고 실행합니다.
+
+```powershell
+go build -trimpath -ldflags='-H=windowsgui' -o Dayfolio.exe ./app
+.\Dayfolio.exe
+```
+
+macOS와 Linux에서는 이렇게 만든 실행 파일이나 `go run ./app`에 창 프로그램이 없어 기본 브라우저로 엽니다. 창까지 확인하려면 [배포 파일](#배포-파일-만들기)을 만드세요.
+
+### 명령
+
+| 명령 | 하는 일 |
+| --- | --- |
+| `Dayfolio` | 앱을 엽니다. |
+| `Dayfolio --no-open` | 창을 열지 않고 이번 세션의 로컬 주소를 터미널에 표시합니다. 개발할 때 브라우저로 여는 용도이며, 주소를 공유하지 마세요. |
+| `Dayfolio version` | 버전을 표시합니다. |
+| `Dayfolio update` | 새 버전을 설치합니다. |
+| `Dayfolio desktop` | Linux의 앱 목록에 추가합니다. |
+| `Dayfolio mcp` | 표준 입출력으로 초안 제안 도구를 제공합니다. 일지 읽기는 연동 잠금을 풀고 `--read`를 추가할 때만 제공합니다. |
+| `Dayfolio hub`, `pair`, `relay` | [모니터 없는 서버](server.md#모니터-없는-서버)를 실행하고 관리합니다. |
+
+### 환경 변수
+
+| 이름 | 쓰임 |
+| --- | --- |
+| `DAYFOLIO_HOME` | 별도 데이터 폴더의 절대 경로. 테스트에는 새 폴더를 사용하세요. |
+| `NOTION_TOKEN` | Notion 토큰. 기본값은 없습니다. |
+| `DAYFOLIO_SLACK_TOKEN` | Slack 토큰. 저장된 연결이 없을 때 사용합니다. |
+
+토큰으로 연결할 때 쓰는 Notion API 버전은 2026-12-01입니다.
+
+## 테스트
+
+단위 테스트는 `go test ./app`으로 실행합니다. Notion과 Slack 요청은 모의 응답으로 검증합니다. [relay_test.go](../app/relay_test.go)는 로컬 TCP 중계기로 외부 초대 경로를 검증합니다. 실제 NetBird 도메인은 필요하지 않습니다.
+
+통합 테스트에는 Python 3.10 이상과 Playwright가 필요합니다. 먼저 `Dayfolio`를 빌드하세요.
+
+```sh
+python3 -m pip install playwright
+python3 -m playwright install chromium
+DAYFOLIO_BIN="$PWD/Dayfolio" CHECK_GIT=1 python3 tests/workflow.py
+DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/teams.py
+DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/headless.py
+python3 tests/update.py
+python3 tests/login.py
+
+# 별도로 만든 앱으로 macOS 창을 확인합니다.
+mkdir -p dist/test
+PYTHONPATH=packaging python3 -c "import release, pathlib; release.bundle(pathlib.Path('dist/test').resolve())"
+python3 tests/mac.py dist/test/Dayfolio.app
+```
+
+| 파일 | 확인하는 것 |
+| --- | --- |
+| [workflow.py](../tests/workflow.py) | 일지, 첨부, 보고서, 백업 등 개인 일지의 흐름 |
+| [teams.py](../tests/teams.py) | 두 사용자와 서버 하나로 공동 공간 사용 |
+| [headless.py](../tests/headless.py) | 화면 없는 서버의 실행, 관리자 기기 연결, 재시작. `HUB_IP`에 이 컴퓨터의 NetBird 주소를 넣으면 실제 망을 시험합니다. |
+| [update.py](../tests/update.py) | 로컬 릴리스 서버로 실행 중인 앱과 서버를 실제로 교체 |
+| [login.py](../tests/login.py) | 공개 서버에서 가입, 로그인, 비밀번호 복구 |
+| [mac.py](../tests/mac.py) | 빌드한 macOS 앱의 창 |
+| [windows.py](../tests/windows.py) | Windows 창. Pillow도 필요합니다. |
+| [linux.py](../tests/linux.py) | Linux 창. 실행 방법과 필요한 도구는 파일 첫머리에 있습니다. |
+
+- 통합 테스트는 별도 임시 폴더에 기록을 만든 뒤 삭제합니다.
+- Chromium 실행 파일 경로는 `CHROMIUM`으로 지정할 수 있습니다. `SHOTS`에 폴더를 지정하면 화면을 저장합니다.
+- `CHECK_SSH`는 로컬 테스트용 별칭 `testlab`이 임시 폴더를 공유하는 경우에만 사용하세요. 실제 서버에는 사용하지 마세요.
+- 협업 테스트는 `127.0.0.1`의 TCP 47831과 47832를 사용합니다. 여러 개를 동시에 실행하면 포트가 충돌할 수 있습니다.
+
+[ci.yml](../.github/workflows/ci.yml)은 `main`에 올리거나 풀 리퀘스트를 열 때 Ubuntu, Windows, macOS에서 테스트를 실행합니다.
+
+## 새 버전 배포
+
+1. [update.go](../app/update.go)의 `version`을 올리고 `main`에 병합합니다.
+2. 같은 번호의 태그를 올립니다.
+
+   ```sh
+   git tag v1.5.0 && git push origin v1.5.0
+   ```
+
+[release.yml](../.github/workflows/release.yml)이 태그와 `version`이 같은지 확인하고, 테스트한 뒤 모든 설치 파일을 만들어 릴리스로 게시합니다. 설치된 앱은 최신 릴리스를 확인하고, GitHub가 기록한 SHA-256과 맞는 파일만 설치합니다.
+
+### 릴리스 파일
+
+| 파일 | 쓰는 곳 |
+| --- | --- |
+| `Dayfolio-mac.dmg` | Mac에 직접 설치 |
+| `Dayfolio-mac.zip` | Mac의 앱 안 업데이트와 `install.sh` |
+| `Dayfolio-windows-setup.exe` | Windows에 직접 설치 |
+| `Dayfolio-windows.exe` | Windows의 앱 안 업데이트, 설치하지 않고 실행 |
+| `Dayfolio-linux-amd64`, `Dayfolio-linux-arm64` | Linux의 앱 안 업데이트와 `install.sh` |
+| `dayfolio_remote.py` | 원격 Linux 서버에서 초안 보내기 |
+
+`update.go`와 `install.sh`가 이 이름으로 내려받으므로 파일 이름을 바꾸지 마세요.
+
+### 배포 파일 만들기
+
+로컬에서 만들 때는 Xcode 명령어 도구가 있는 macOS에서 실행합니다.
+
+```sh
+python3 packaging/release.py dist
+python3 packaging/preview.py dist/Dayfolio-Preview.html
+```
+
+- Mac 앱은 임시 서명합니다.
+- Linux 창 프로그램은 Linux에서 [build.sh](../linux/build.sh)로 컴파일해 `app/`에 둡니다. 릴리스에서는 GitHub Actions가 만듭니다. 창 없이 만들려면 `--no-linux-window`를 붙이세요.
+- Windows 설치 프로그램은 Inno Setup이 있는 Windows에서 [windows-setup.iss](../packaging/windows-setup.iss)로 만듭니다. WebView2 런타임이 없는 컴퓨터에는 설치 중에 추가합니다.
+- `preview.py`는 데이터를 저장하지 않는 HTML 체험판을 만듭니다. 체험판에서는 실제 초대 코드 발급과 가입을 지원하지 않습니다.
+
+앱 아이콘은 [logo.svg](../app/web/logo.svg)에서 렌더링했습니다. `rsrc_windows_amd64.syso`는 go-winres 0.3.3으로 만든 아이콘과 매니페스트입니다.
+
+## 주요 파일
+
+### 엔진
+
+| 파일 | 맡은 일 |
+| --- | --- |
+| [main.go](../app/main.go) | 실행, 단일 인스턴스, 루프백 HTTP 화면, 저장 요청의 버전 확인 |
+| [window.go](../app/window.go) | 창과 엔진의 약속(`--shell`), 변경 알림, 파일 열기와 저장 |
+| [data.go](../app/data.go) | 일지와 파일 관리 |
+| [materials.go](../app/materials.go) | 내용별 원본과 구버전 변환 |
+| [backup.go](../app/backup.go) | ZIP 생성, 검증, 복원 |
+| [connections.go](../app/connections.go) | Git과 OpenSSH 연동, Notion 토큰 연결, Claude Code와 Codex 등록 |
+| [notion.go](../app/notion.go), [oauth.go](../app/oauth.go) | Notion 계정 연결, 브라우저 로그인 |
+| [slack.go](../app/slack.go), [slack-app.json](../app/slack-app.json) | 발표 파일 전송, Slack 앱 설정 |
+| [privacy.go](../app/privacy.go) | 개인 일지 연동 잠금 |
+| [mcp.go](../app/mcp.go) | 로컬 MCP 서버 |
+| [update.go](../app/update.go) | 새 버전 확인과 교체 |
+| [desktop_linux.go](../app/desktop_linux.go) | Linux 앱 목록 등록 |
+
+### 공동 공간
+
+| 파일 | 맡은 일 |
+| --- | --- |
+| [host.go](../app/host.go) | 초대 코드, 인증서, 데스크톱 연결 |
+| [hub.go](../app/hub.go) | 개인 일지에 접근하지 않는 별도 공유 API |
+| [relay.go](../app/relay.go), [relay_cli.go](../app/relay_cli.go) | 외부 초대와 서버 관리 |
+| [password.go](../app/password.go) | 비밀번호 저장과 시도 횟수 제한 |
+| [uitest.go](../app/uitest.go) | `tests/login.py`만 사용합니다. 배포본에는 들어가지 않습니다. |
+
+### 화면
+
+| 파일 | 맡은 일 |
+| --- | --- |
+| [app.js](../app/web/app.js) | 달력과 편집기 |
+| [views.js](../app/web/views.js) | 자료 보관함, 통계, 보고서 |
+| [connect.js](../app/web/connect.js) | 연동과 백업 화면 |
+| [extra.js](../app/web/extra.js) | 보관함 연결, 강의, Slack 전송 설정 |
+| [spaces.js](../app/web/spaces.js) | 공동 공간 화면 |
+
+### 창과 배포
+
+| 파일 | 맡은 일 |
+| --- | --- |
+| [Dayfolio.swift](../mac/Dayfolio.swift), [window_darwin.go](../app/window_darwin.go) | macOS 창 |
+| [window_windows.go](../app/window_windows.go) | Windows 창 |
+| [window.c](../linux/window.c), [window_linux.go](../app/window_linux.go) | Linux 창과 그 실행 |
+| [release.py](../packaging/release.py) | 배포 파일 제작 |
+| [dayfolio_remote.py](../packaging/dayfolio_remote.py) | 원격 Linux 서버용 초안 전용 MCP 서버 |
+| [preview.py](../packaging/preview.py), [preview.js](../packaging/preview.js) | 체험판 |
+
+글꼴 Pretendard Variable과 아이콘 Lucide의 라이선스는 [app/licenses/](../app/licenses)에 있습니다.

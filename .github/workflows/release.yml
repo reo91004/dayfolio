@@ -1,4 +1,4 @@
-# Publishes a release when a tag such as v1.3.0 is pushed. The tag must match version in update.go.
+# Publishes a release when a tag such as v1.3.0 is pushed. The tag must match version in app/update.go.
 name: release
 on:
   push:
@@ -6,7 +6,30 @@ on:
 permissions:
   contents: read
 jobs:
+  # The Linux window programs, built on the oldest Ubuntu they must run on.
+  linux-window:
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          # A package mirror sometimes hangs.
+          for try in 1 2; do
+            sudo timeout 180 apt-get update && sudo timeout 180 apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev && break
+            [ $try = 1 ] && sudo dpkg --configure -a || exit 1
+          done
+      - run: sh linux/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.os }}
+          path: app/dayfolio-window-*
   build:
+    needs: linux-window
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -17,9 +40,14 @@ jobs:
         with:
           go-version: stable
           cache: false
-      - run: grep -qx "var version = \"${GITHUB_REF_NAME#v}\"" update.go
-      - run: go vet ./... && go test ./...
-      - run: python3 release.py dist
+      - run: grep -qx "var version = \"${GITHUB_REF_NAME#v}\"" app/update.go
+      - run: go vet ./app && go test ./app
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ubuntu-*
+          path: app
+          merge-multiple: true
+      - run: python3 packaging/release.py dist
       - uses: actions/upload-artifact@v7
         with:
           name: build
@@ -37,7 +65,7 @@ jobs:
           name: build
           path: dist
       - run: choco install innosetup --no-progress -y
-      - run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$($env:GITHUB_REF_NAME.TrimStart(''v''))" windows-setup.iss'
+      - run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$($env:GITHUB_REF_NAME.TrimStart(''v''))" packaging\windows-setup.iss'
       - name: Install, start and remove it once
         run: |
           Start-Process dist\Dayfolio-windows-setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
@@ -57,6 +85,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
+          # Not the window programs: they are inside the Linux downloads.
+          pattern: "{build,setup}"
           path: dist
           merge-multiple: true
       - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

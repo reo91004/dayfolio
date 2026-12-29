@@ -72,6 +72,8 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.evaluate('window.print=()=>window.didPrint=true')
   click('print')
   assert p.evaluate('window.didPrint')
+  p.evaluate('window.didPrint=false');p.keyboard.press('Control+p')
+  assert p.evaluate('window.didPrint')
   pdf=p.pdf(prefer_css_page_size=True,print_background=True)
   assert pdf.startswith(b'%PDF')
   if os.getenv('SHOTS'):Path(os.environ['SHOTS']+'/ui.pdf').write_bytes(pdf)
@@ -79,7 +81,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert p.is_disabled('#allowRead')
   click('lockBox');click('toggleLocal')
   assert not p.is_disabled('#allowRead')
-  p.check('#allowRead');assert '--read' in p.locator('#commands').inner_text()
+  p.check('#allowRead');assert '--read' in p.locator('#commands').text_content()
   shot('connect')
   # MCP makes suggestions even if the journal UI and server are busy.
   messages=[
@@ -119,7 +121,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
     msg=messages[-1]
     msg['params']['arguments']['text']='서버 작업 요약'
     msg['params']['arguments']['source']='Claude Code'
-    out=subprocess.check_output([sys.executable,Path(__file__).parent.parent/'dayfolio_remote.py'], input=(json.dumps(msg)+'\n').encode(),env=remoteenv)
+    out=subprocess.check_output([sys.executable,Path(__file__).parent.parent/'packaging/dayfolio_remote.py'], input=(json.dumps(msg)+'\n').encode(),env=remoteenv)
     assert not json.loads(out)['result']['isError']
     click('import');click('pullbox');p.fill('#pullhost','testlab');click('pull')
     exists('서버 작업 요약');click('review');click('accept')

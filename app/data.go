@@ -1,0 +1,404 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+const maxFile = 2 << 30
+const maxState = 128 << 20
+const maxBackup int64 = 1 << 40
+
+type Project struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+type Task struct {
+	Text string `json:"text"`
+	Done bool   `json:"done"`
+}
+type File struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Size int64  `json:"size"`
+	SHA  string `json:"sha256"`
+}
+type Lecture struct {
+	Title    string `json:"title"`
+	URL      string `json:"url"`
+	Progress string `json:"progress"`
+}
+type Entry struct {
+	Lectures []Lecture `json:"lectures,omitempty"`
+	Work     string    `json:"work"`
+	Learn    string    `json:"learn"`
+	Tasks    []Task    `json:"tasks"`
+	Projects []string  `json:"projects"`
+	Files    []File    `json:"files"`
+	Updated  string    `json:"updated"`
+}
+type State struct {
+	Version  int              `json:"version"`
+	Rev      string           `json:"rev"`
+	Projects []Project        `json:"projects"`
+	Entries  map[string]Entry `json:"entries"`
+	Accepted []string         `json:"accepted"`
+}
+type Prefs struct {
+	Backup string `json:"backup"`
+	Last   string `json:"last"`
+	Server string `json:"server"`
+	Remote string `json:"remote"`
+	Repo   string `json:"repo"`
+	Local  string `json:"local"`
+	Notion string `json:"notion"`
+	// Off means the app never asks GitHub for a newer release by itself.
+	NoUpdateCheck bool `json:"noUpdateCheck"`
+}
+type Store struct {
+	sync.Mutex
+	root        string
+	stale       []string // unlinked originals Windows could not delete while they were being read
+	s           State
+	p           Prefs
+	token       string
+	changed     func() // tells open windows that the journal or the received drafts changed
+	slackMu     sync.Mutex
+	slackToken  string
+	slack       SlackConfig
+	sharing     RoomBook
+	hubServer   *http.Server
+	relayServer *http.Server
+	extMu       sync.RWMutex
+	hubData     *Hub
+	shareMu     sync.Mutex
+	accounts
+}
+type Obj = map[string]any
+
+func id() string {
+	var b [16]byte
+	if _, e := rand.Read(b[:]); e != nil {
+		panic(e)
+	}
+	return hex.EncodeToString(b[:])
+}
+func validDate(s string) bool {
+	d, e := time.Parse("2006-01-02", s)
+	return e == nil && d.Year() >= 1000 && d.Year() <= 9999
+}
+
+var ident = regexp.MustCompile(`^[0-9a-zA-Z_-]{1,64}$`)
+var hashRE = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var rgb = regexp.MustCompile(`^#[a-fA-F0-9]{6}$`)
+var badname = regexp.MustCompile(`[\x00-\x1f<>:"/\\|?*]`)
+var reserved = regexp.MustCompile(`(?i)^(PRN|AUX|CON|NUL|COM[0-9]|LPT[0-9])($|\.)`)
+
+func safeName(n string) string {
+	n = strings.Trim(badname.ReplaceAllString(n, "_"), ". ")
+	if n == "" {
+		n = "attachment"
+	}
+	if reserved.MatchString(n) {
+		n = "_" + n
+	}
+	if len(n) > 180 {
+		ext := filepath.Ext(n)
+		if len(ext) > 20 {
+			ext = ""
+		}
+		for len(n) > 158 {
+			_, a := utf8.DecodeLastRuneInString(n)
+			n = n[:len(n)-a]
+		}
+		n += ext
+	}
+	return n
+}
+func validKind(k string) bool { return k == "paper" || k == "note" || k == "result" || k == "other" }
+func (s State) validate() error {
+	if (s.Version != 1 && s.Version != 2) || s.Entries == nil || s.Projects == nil || !ident.MatchString(s.Rev) {
+		return errors.New("지원하지 않는 일지 형식입니다")
+	}
+	ids := map[string]bool{}
+	files := map[string]bool{}
+	sizes := map[string]int64{}
+	for _, p := range s.Projects {
+		if !ident.MatchString(p.ID) || ids[p.ID] || strings.TrimSpace(p.Name) == "" || len(p.Name) > 160 || !rgb.MatchString(p.Color) {
+			return errors.New("프로젝트 이름이나 색상을 확인하세요")
+		}
+		ids[p.ID] = true
+	}
+	for d, v := range s.Entries {
+		if !validDate(d) {
+			return errors.New("잘못된 날짜입니다")
+		}
+		for _, p := range v.Projects {
+			if !ids[p] {
+				return errors.New("등록되지 않은 프로젝트입니다")
+			}
+		}
+		for _, l := range v.Lectures {
+			if !validLecture(l) {
+				return errors.New("강의 제목과 웹 주소를 확인하세요")
+			}
+		}
+		for _, f := range v.Files {
+			if size, ok := sizes[f.SHA]; ok && size != f.Size {
+				return errors.New("파일 크기 정보가 일치하지 않습니다")
+			}
+			sizes[f.SHA] = f.Size
+			if !ident.MatchString(f.ID) || files[f.ID] || f.Name != safeName(f.Name) || !validKind(f.Kind) || f.Size < 0 || f.Size > maxFile || !hashRE.MatchString(f.SHA) {
+				return errors.New("첨부파일 정보가 손상되었습니다")
+			}
+			files[f.ID] = true
+		}
+	}
+	for _, a := range s.Accepted {
+		if !ident.MatchString(a) {
+			return errors.New("잘못된 제안 ID")
+		}
+	}
+	return nil
+}
+func dataDir() (string, error) {
+	if s := os.Getenv("DAYFOLIO_HOME"); s != "" {
+		return filepath.Abs(s)
+	}
+	b, e := os.UserConfigDir()
+	return filepath.Join(b, "Dayfolio"), e
+}
+func atom(path string, b []byte) error {
+	dir := filepath.Dir(path)
+	if e := os.MkdirAll(dir, 0700); e != nil {
+		return e
+	}
+	f, e := os.CreateTemp(dir, ".tmp-")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(f.Name())
+	_, e = f.Write(b)
+	if e == nil {
+		e = f.Sync()
+	}
+	ec := f.Close()
+	if e != nil {
+		return e
+	}
+	if ec != nil {
+		return ec
+	}
+	return os.Rename(f.Name(), path)
+}
+func (db *Store) path(s ...string) string { return filepath.Join(db.root, filepath.Join(s...)) }
+func openStore(root string) (*Store, error) {
+	db := &Store{root: root, token: os.Getenv("NOTION_TOKEN"), changed: func() {}}
+	b, e := os.ReadFile(db.path("journal.json"))
+	if errors.Is(e, os.ErrNotExist) {
+		// Fresh installs start with personal outbound integrations disabled.
+		if _, e = db.setPersonalLock(true); e != nil {
+			return nil, e
+		}
+		s := State{2, id(), []Project{{"study", "기초 공부", "#4782ea"}, {"reading", "논문 읽기", "#9166d8"}, {"experiment", "실험", "#e89a43"}, {"meeting", "랩 미팅", "#17a48a"}}, map[string]Entry{}, []string{}}
+		e = db.commit(s)
+	} else if e == nil {
+		e = json.Unmarshal(b, &db.s)
+		if e == nil {
+			e = db.s.validate()
+		}
+	}
+	if e != nil {
+		return nil, e
+	}
+	b, e = os.ReadFile(db.path("settings.json"))
+	if e == nil {
+		if e = json.Unmarshal(b, &db.p); e != nil {
+			return nil, e
+		}
+	} else if !errors.Is(e, os.ErrNotExist) {
+		return nil, e
+	}
+	if db.p.Backup == "" {
+		home, _ := os.UserHomeDir()
+		db.p.Backup = filepath.Join(home, "Dayfolio Backups")
+	}
+	if e = db.loadIntegrations(); e != nil {
+		return nil, e
+	}
+	if db.s.Version == 1 {
+		if e = db.upgrade(); e != nil {
+			return nil, e
+		}
+	}
+	return db, nil
+}
+func (db *Store) preferences(p Prefs) error {
+	b, e := json.MarshalIndent(p, "", "  ")
+	if e != nil {
+		return e
+	}
+	if e = atom(db.path("settings.json"), b); e == nil {
+		db.p = p
+	}
+	return e
+}
+func (db *Store) commit(s State) error {
+	s.Rev = id()
+	if err := s.validate(); err != nil {
+		return err
+	}
+	b, e := json.MarshalIndent(s, "", "  ")
+	if e != nil {
+		return e
+	}
+	if len(b) > maxState {
+		return errors.New("일지 텍스트 용량 한도를 초과했습니다")
+	}
+	if db.s.Rev != "" {
+		snap := db.path("history", time.Now().Format("2006-01-02")+".json")
+		if _, e := os.Stat(snap); os.IsNotExist(e) {
+			old, _ := json.Marshal(db.s)
+			if e := atom(snap, old); e != nil {
+				return e
+			}
+		}
+	}
+	if e := atom(db.path("journal.json"), b); e != nil {
+		return e
+	}
+	old := db.s
+	db.s = s
+	if old.Version == 2 {
+		db.sweep(old)
+	}
+	db.changed()
+	return nil
+}
+func (db *Store) clone() State {
+	n := db.s
+	n.Entries = make(map[string]Entry, len(db.s.Entries))
+	for k, v := range db.s.Entries {
+		n.Entries[k] = v
+	}
+	n.Accepted = slices.Clone(n.Accepted)
+	return n
+}
+func (db *Store) file(d string, f File) string { return db.path("objects", f.SHA) }
+func (db *Store) find(d, x string) (File, bool) {
+	for _, f := range db.s.Entries[d].Files {
+		if f.ID == x {
+			return f, true
+		}
+	}
+	return File{}, false
+}
+func (db *Store) entry(d string, v Entry, accepted string) error {
+	if !validDate(d) {
+		return errors.New("일지 날짜를 확인하세요")
+	}
+	n := db.clone()
+	for _, f := range v.Files {
+		prior, ok := db.find(d, f.ID)
+		prior.Kind = f.Kind
+		if !ok || prior != f {
+			return errors.New("파일 정보가 변경되었습니다. 다시 열어주세요")
+		}
+	}
+	if accepted != "" && !slices.Contains(n.Accepted, accepted) {
+		n.Accepted = append(n.Accepted, accepted)
+	}
+	v.Updated = time.Now().Format(time.RFC3339)
+	if strings.TrimSpace(v.Work+v.Learn) == "" && len(v.Tasks)+len(v.Files)+len(v.Projects)+len(v.Lectures) == 0 {
+		delete(n.Entries, d)
+	} else {
+		n.Entries[d] = v
+	}
+	if e := db.commit(n); e != nil {
+		return e
+	}
+	if accepted != "" {
+		_ = os.Remove(db.path("inbox", accepted+".json"))
+	}
+	return nil
+}
+func (db *Store) projects(ps []Project) error {
+	n := db.clone()
+	n.Projects = ps
+	for k, v := range n.Entries {
+		v.Projects = slices.DeleteFunc(slices.Clone(v.Projects), func(x string) bool { return !slices.ContainsFunc(ps, func(p Project) bool { return p.ID == x }) })
+		n.Entries[k] = v
+	}
+	return db.commit(n)
+}
+func writeBlob(path string, src io.Reader, limit int64) (int64, string, error) {
+	if e := os.MkdirAll(filepath.Dir(path), 0700); e != nil {
+		return 0, "", e
+	}
+	out, e := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if e != nil {
+		return 0, "", e
+	}
+	h := sha256.New()
+	sz, e := io.Copy(io.MultiWriter(out, h), io.LimitReader(src, limit+1))
+	if e == nil && sz > limit {
+		e = errors.New("파일 용량 제한을 초과했습니다")
+	}
+	if e == nil {
+		e = out.Sync()
+	}
+	ec := out.Close()
+	if e == nil {
+		e = ec
+	}
+	if e != nil {
+		os.Remove(path)
+	}
+	return sz, hex.EncodeToString(h.Sum(nil)), e
+}
+func noteMD(d string, v Entry, s State, paths map[string]string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s 연구일지\n\n", d)
+	for _, p := range s.Projects {
+		if slices.Contains(v.Projects, p.ID) {
+			b.WriteString(p.Name + "  ")
+		}
+	}
+	fmt.Fprintf(&b, "\n\n## 오늘 한 일\n\n%s\n\n## 배운 점과 질문\n\n%s\n\n## 다음 할 일\n\n", v.Work, v.Learn)
+	for _, t := range v.Tasks {
+		x := " "
+		if t.Done {
+			x = "x"
+		}
+		fmt.Fprintf(&b, "- [%s] %s\n", x, t.Text)
+	}
+	if len(v.Lectures) > 0 {
+		b.WriteString("\n## 강의\n\n")
+		for _, l := range v.Lectures {
+			fmt.Fprintf(&b, "- [%s](<%s>) %s\n", l.Title, l.URL, l.Progress)
+		}
+	}
+	if len(v.Files) > 0 {
+		b.WriteString("\n## 첨부 자료\n\n")
+		for _, f := range v.Files {
+			fmt.Fprintf(&b, "- [%s](<../../%s>)\n", f.Name, mdPath(paths[f.SHA]))
+		}
+	}
+	return b.String()
+}

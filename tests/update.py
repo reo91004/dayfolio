@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-update-", ignore_cleanup_error
         exe = folder / ("Dayfolio.app/Contents/MacOS/Dayfolio" if mac else "Dayfolio.exe" if win else "dayfolio")
         exe.parent.mkdir(parents=True)
         flags = f"-X main.version={version} -X main.updateAPI={base}latest"
-        subprocess.run(["go", "build", "-buildvcs=false", "-ldflags=" + flags, "-o", exe, "."], cwd=root, check=True)
+        subprocess.run(["go", "build", "-buildvcs=false", "-ldflags=" + flags, "-o", exe, "./app"], cwd=root, check=True)
         return folder / "Dayfolio.app" if mac else exe, exe
 
     fresh, _ = build("1.0.1", tmp / "new")
