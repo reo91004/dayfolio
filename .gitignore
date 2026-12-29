@@ -1,0 +1,34 @@
+# Local build outputs
+/Dayfolio
+/Dayfolio.app/
+/Dayfolio.exe
+/dist/
+*.zip
+*.log
+.DS_Store
+__pycache__/
+*.pyc
+.env
+.env.*
+# Private profile and running state
+.active
+.lock
+.personal-local
+settings.json
+journal.json
+slack.json
+rooms.json
+hub.json
+*.pem
+*.key
+*.p12
+*.jsonl
+/hub/
+/objects/
+/history/
+/inbox/
+/rollback/
+/slack-receipts/
+/files/
+/dismissed/
+*.tmp
