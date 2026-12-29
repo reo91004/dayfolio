@@ -151,6 +151,8 @@ type Request struct {
 	Remote, Write, Forget                                              bool
 	Entry                                                              Entry
 	Projects                                                           []Project
+	Base                                                               *Entry    // the day an edit started from
+	Known                                                              []Project // the projects an edit started from
 	Prefs                                                              json.RawMessage
 }
 
@@ -160,7 +162,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	if key == "upload" || key == "restore" {
 		v.Rev = q.Get("rev")
 		v.Date = q.Get("date")
-	} else if e := json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(&v); e != nil {
+	} else if e := json.NewDecoder(io.LimitReader(r.Body, 40<<20)).Decode(&v); e != nil {
 		return nil, errors.New("요청 내용을 확인해 주세요")
 	}
 	if key == "privacy" {
@@ -184,6 +186,8 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return a.hostConfig(v)
 	case "space":
 		return a.roomAPI(r.Context(), v)
+	case "sync":
+		return a.syncAPI(r.Context(), v)
 	case "slack-save":
 		return a.configureSlack(v)
 	case "slack-send":
@@ -221,10 +225,10 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	defer a.Unlock()
 	switch key {
 	case "inbox":
-		return Obj{"items": inbox(a.root, a.s.Accepted), "rev": a.s.Rev, "links": a.linkInfo(), "slack": a.slackInfo()}, nil
+		return Obj{"items": inbox(a.root, a.s.Accepted), "rev": a.s.Rev, "sync": a.syncInfo(), "links": a.linkInfo(), "slack": a.slackInfo()}, nil
 	case "status":
 		exe, _ := os.Executable()
-		return Obj{"version": version, "state": a.s, "localOnly": personalLocked(a.root), "slack": a.slackInfo(), "links": a.linkInfo(), "settings": a.p, "root": a.root, "exe": exe, "home": otherHome(a.root), "os": runtime.GOOS, "hasToken": a.hasNotion(), "items": inbox(a.root, a.s.Accepted)}, nil
+		return Obj{"version": version, "state": a.s, "sync": a.syncInfo(), "localOnly": personalLocked(a.root), "slack": a.slackInfo(), "links": a.linkInfo(), "settings": a.p, "root": a.root, "exe": exe, "home": otherHome(a.root), "os": runtime.GOOS, "hasToken": a.hasNotion(), "items": inbox(a.root, a.s.Accepted)}, nil
 	case "prefs":
 		// The secret store is asked without the journal lock.
 		if v.Forget || v.Token != "" {
@@ -292,17 +296,27 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		a.changed()
 		return Obj{}, err
 	}
-	if a.s.Rev != v.Rev {
+	// A day and the project list join what changed elsewhere since the window read them. Attaching
+	// only adds. Everything else needs the journal that the window shows.
+	merges := key == "save" && v.Base != nil || key == "projects" && v.Known != nil || key == "upload" || key == "reuse" || key == "remote-file"
+	if a.s.Rev != v.Rev && !merges {
 		return nil, errors.New("다른 창에서 일지를 바꿨습니다. 현재 내용을 복사한 뒤 앱을 다시 실행하세요")
 	}
 	result := Obj{}
 	var e error
+	before := a.s.Entries[v.Date].Files
 	switch key {
 	case "save":
+		if v.Base != nil {
+			v.Entry = a.rebase(v.Date, *v.Base, v.Entry)
+		}
 		e = a.entry(v.Date, v.Entry, v.Accept)
 	case "reuse":
 		e = a.reuse(v)
 	case "projects":
+		if v.Known != nil {
+			v.Projects = mergeProjects(v.Known, v.Projects, a.s.Projects)
+		}
 		e = a.projects(v.Projects)
 	case "upload":
 		e = a.attach(v.Date, q.Get("kind"), q.Get("name"), r.Body, maxFile)
@@ -315,6 +329,12 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	}
 	if e != nil {
 		return nil, e
+	}
+	// The window may not know every file of the day yet, so it learns which one this request added.
+	for _, f := range a.s.Entries[v.Date].Files {
+		if !slices.ContainsFunc(before, func(x File) bool { return x.ID == f.ID }) {
+			result["added"] = f
+		}
 	}
 	result["state"] = a.s
 	return result, nil
@@ -414,6 +434,7 @@ func run(root string, noOpen bool) error {
 		}
 	}
 	db.maintain()
+	go db.syncNow(context.Background())
 	address, prefix := "127.0.0.1:0", "/"+id()+"/"
 	if resume != "" {
 		address, prefix, _ = strings.Cut(strings.TrimPrefix(resume, "http://"), "/")
@@ -501,6 +522,8 @@ func run(root string, noOpen bool) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		srv.Shutdown(ctx)
+		// Shorter than a new start waits for this program to end.
+		db.finishSync(6 * time.Second)
 		// A sign-in that is being renewed has already used up its old token, so its new one is saved first.
 		db.refreshMu.Lock()
 	}()

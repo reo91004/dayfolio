@@ -17,6 +17,14 @@ import (
 	"time"
 )
 
+// signing fills in what the app sends instead of the password.
+func signing(password string, q HubRequest) HubRequest {
+	q.Proof, _ = loginProof(password)
+	if q.Op != "login" {
+		_ = q.lock(newJournalKey(), password)
+	}
+	return q
+}
 func TestPasswordAccounts(t *testing.T) {
 	adminToken := id() + id()
 	h, e := openHub(t.TempDir(), "Admin", adminToken)
@@ -26,20 +34,20 @@ func TestPasswordAccounts(t *testing.T) {
 		return out, e
 	}
 	token := id() + id()
-	if _, e := do("", HubRequest{Op: "signup", Nick: "Early", Password: "long enough", Secret: token}); e != errClosed {
+	if _, e := do("", signing("long enough", HubRequest{Op: "signup", Nick: "Early", Secret: token})); e != errClosed {
 		t.Fatal("an invitation-only server accepted a new account", e)
 	}
 	_, e = do(adminToken, HubRequest{Op: "signups", Mode: "on"})
 	check(t, e)
-	out, e := do("", HubRequest{Op: "signup", Nick: "Jisu", Password: "correct horse", Secret: token})
+	out, e := do("", signing("correct horse", HubRequest{Op: "signup", Nick: "Jisu", Secret: token}))
 	check(t, e)
 	me := out["me"].(string)
 	for _, q := range []HubRequest{
-		{Op: "signup", Nick: "JISU", Password: "another one", Secret: id() + id()},
-		{Op: "signup", Nick: "Short", Password: "1234567", Secret: id() + id()},
-		{Op: "login", Nick: "Admin", Password: "", Secret: id() + id()},
-		{Op: "login", Nick: "Nobody", Password: "correct horse", Secret: id() + id()},
-		{Op: "password", Password: "without a token"},
+		signing("another one", HubRequest{Op: "signup", Nick: "JISU", Secret: id() + id()}),
+		signing("1234567", HubRequest{Op: "signup", Nick: "Short", Secret: id() + id()}),
+		signing("", HubRequest{Op: "login", Nick: "Admin", Secret: id() + id()}),
+		signing("correct horse", HubRequest{Op: "login", Nick: "Nobody", Secret: id() + id()}),
+		signing("without a token", HubRequest{Op: "password"}),
 	} {
 		if _, e := do("", q); e == nil {
 			t.Fatal("accepted", q.Op, q.Nick)
@@ -58,7 +66,7 @@ func TestPasswordAccounts(t *testing.T) {
 			}
 		}
 	}
-	if _, e := do(token, HubRequest{Op: "password", Password: "for another account", Peer: "someone-else"}); e == nil {
+	if _, e := do(token, signing("for another account", HubRequest{Op: "password", Peer: "someone-else"})); e == nil {
 		t.Fatal("changed the password of an account the window did not show")
 	}
 	// One member cannot fill the index that everyone needs for signing in.
@@ -95,16 +103,16 @@ func TestPasswordAccounts(t *testing.T) {
 	}
 	_, e = do(adminToken, HubRequest{Op: "signups", Mode: "off"})
 	check(t, e)
-	if _, e := do("", HubRequest{Op: "signup", Nick: "Late", Password: "long enough", Secret: id() + id()}); e != errClosed {
+	if _, e := do("", signing("long enough", HubRequest{Op: "signup", Nick: "Late", Secret: id() + id()})); e != errClosed {
 		t.Fatal(e)
 	}
 	// Ten wrong guesses block the account even for the right password. Signed-in devices keep working.
 	for range 10 {
-		if _, e := do("", HubRequest{Op: "login", Nick: "Jisu", Password: "wrong guess", Secret: id() + id()}); e == nil {
+		if _, e := do("", signing("wrong guess", HubRequest{Op: "login", Nick: "Jisu", Secret: id() + id()})); e == nil {
 			t.Fatal("wrong password accepted")
 		}
 	}
-	if _, e := do("", HubRequest{Op: "login", Nick: "Jisu", Password: "correct horse", Secret: id() + id()}); e == nil {
+	if _, e := do("", signing("correct horse", HubRequest{Op: "login", Nick: "Jisu", Secret: id() + id()})); e == nil {
 		t.Fatal("guessing is not limited")
 	}
 	_, e = do(token, HubRequest{Op: "get"})

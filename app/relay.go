@@ -453,7 +453,7 @@ func (db *Store) setupRelay(ctx context.Context, addr string) error {
 	for _, address := range []string{"https://" + direct, direct} {
 		b.Relay.Address = address
 		c, cancel := context.WithTimeout(ctx, 10*time.Second)
-		v, _, e := b.Relay.endpoint().remote(c, HubRequest{Op: "probe"}, nil)
+		v, _, e := b.Relay.endpoint().remote(c, HubRequest{Op: "probe"}, nil, 0)
 		cancel()
 		if verified = e == nil && v["verified"] == true; verified {
 			break

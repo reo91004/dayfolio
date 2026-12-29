@@ -74,10 +74,16 @@ type Hub struct {
 	slots chan struct{}
 	relay RelayConfig
 	tries map[string]attempts
+	// Members' journals. A lock and slots of their own keep long transfers away from everything else.
+	vaults              sync.Mutex
+	journals, transfers chan struct{}
 }
 type HubRequest struct {
 	Op, Nick, Room, Peer, Post, Mode, Name, Goal, Invite, Secret string
-	Password                                                     string
+	Proof, Vault, Push                                           string
+	Key                                                          WrappedKey
+	Since                                                        int64
+	Items                                                        []VaultRef
 	hashed                                                       Password
 	Date, Text, Ask, Next                                        string
 	Days                                                         []string
@@ -113,7 +119,7 @@ func (h *Hub) persist(d HubData, limit int) error {
 	return nil
 }
 func openHub(root, nick, token string) (*Hub, error) {
-	h := &Hub{root: root, slots: make(chan struct{}, 4), tries: map[string]attempts{}}
+	h := &Hub{root: root, slots: make(chan struct{}, 4), journals: make(chan struct{}, 8), transfers: make(chan struct{}, 4), tries: map[string]attempts{}}
 	if e := readConfig(filepath.Join(root, "hub.json"), &h.db); e != nil {
 		return nil, e
 	}
@@ -516,7 +522,11 @@ func (h *Hub) apply(q HubRequest, token string, r io.Reader) (Obj, *os.File, err
 		h.Unlock()
 		return nil, nil, errAccess
 	}
+	key := h.db.Passwords[me].Journal
 	h.Unlock()
+	if strings.HasPrefix(q.Op, "journal") {
+		return h.journal(me, key, q, r)
+	}
 	if q.Op == "signup" || q.Op == "login" || q.Op == "password" {
 		var e error
 		if me, e = h.checkPassword(me, &q); e != nil {
@@ -561,6 +571,11 @@ func (h *Hub) apply(q HubRequest, token string, r io.Reader) (Obj, *os.File, err
 			}
 		}
 		return nil, nil, errAccess
+	}
+	if q.Op == "password" {
+		if e := h.newVaultKey(me, q.Key); e != nil {
+			return nil, nil, e
+		}
 	}
 	var next HubData
 	b, _ := json.Marshal(h.db)
@@ -617,6 +632,14 @@ func (h *Hub) apply(q HubRequest, token string, r io.Reader) (Obj, *os.File, err
 	if h.relay.Verified && (q.Op == "invite" || q.Op == "pair" || q.Op == "recover") {
 		out["relay"] = h.relay.Address
 		out["certificate"] = h.relay.Cert
+	}
+	if q.Op == "login" {
+		out["key"] = next.Passwords[me].Journal
+	}
+	if q.Op == "revoke" {
+		h.vaults.Lock()
+		os.RemoveAll(h.vaultDir(q.Peer))
+		h.vaults.Unlock()
 	}
 	if q.Op == "remove" || q.Op == "revoke" {
 		keep := usedFiles(next)
@@ -679,6 +702,11 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request, slots chan struct{})
 	if _, e = io.ReadFull(r.Body, b); e != nil || json.Unmarshal(b, &q) != nil {
 		http.Error(w, "invalid request", 400)
 		return
+	}
+	if q.Op == "journal-file" || q.Op == "journal-file-put" {
+		slots = h.transfers
+	} else if strings.HasPrefix(q.Op, "journal") {
+		slots = h.journals
 	}
 	select {
 	case slots <- struct{}{}:

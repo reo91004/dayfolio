@@ -333,7 +333,7 @@ func TestPersonalLock(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, e = db.sharing.Client.remote(ctx, HubRequest{}, nil); e == nil {
+	if _, _, e = db.sharing.Client.remote(ctx, HubRequest{}, nil, 0); e == nil {
 		t.Fatal("missing host accepted")
 	}
 }

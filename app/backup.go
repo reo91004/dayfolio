@@ -249,6 +249,14 @@ func (db *Store) restore(r io.Reader) (string, []string, error) {
 			added = append(added, db.file("", f))
 		}
 	}
+	// Days that the backup does not have must not disappear from the other devices.
+	stopped := db.journal.On
+	if e := db.saveSync(db.journal.fresh()); e != nil {
+		return "", nil, e
+	}
+	if db.sync.missing = nil; stopped {
+		db.sync.err = "백업을 복원해 동기화를 껐습니다. 다시 켜면 서버의 일지와 합칩니다"
+	}
 	if e := db.commit(s); e != nil {
 		return "", nil, e
 	}

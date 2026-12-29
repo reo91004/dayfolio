@@ -65,6 +65,9 @@ func (db *Store) loadIntegrations() error {
 	if e := db.loadLinks(); e != nil {
 		return e
 	}
+	if e := readConfig(db.path("sync.json"), &db.journal); e != nil {
+		return e
+	}
 	return readConfig(db.path("rooms.json"), &db.sharing)
 }
 
