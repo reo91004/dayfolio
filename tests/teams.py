@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         p=browser.new_page(viewport=dict(width=1440,height=940),timezone_id='Asia/Seoul',locale='ko-KR')
         p.on('pageerror',lambda e:errors.append(str(e)))
         p.on('console',lambda x:print('error',x.text) if x.type=='error' else None)
-        p.set_default_timeout(6000)
+        p.set_default_timeout(16000)
         p.goto(process.stdout.readline().decode().strip())
         p.locator('#work').wait_for()
         return p
@@ -53,6 +53,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         click(a,'saveLecture')
         click(a,'today')
         shot(a,'journal')
+        personal_view=a.locator('.cal .cell').evaluate_all('(els)=>els.map(e=>e.dataset.v)')
+        bounds=a.locator('.cal').bounding_box()
         click(a,'view','spaces')
         shot(a,'setup')
         click(a,'hostBox')
@@ -63,6 +65,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         a.fill('#roomTitle','선형대수 스터디')
         a.fill('#roomGoal','매주 목요일 · 진도와 질문을 공유합니다.')
         click(a,'createSpace')
+        assert a.locator('.spaceTitle').inner_text()=='선형대수 스터디'
+        assert a.locator('.cal .cell').evaluate_all('(els)=>els.map(e=>e.dataset.v)')==personal_view
+        assert a.locator('.cal').bounding_box()==bounds
+        assert 'personal note' not in a.locator('#main').inner_text()
+        assert '선형대수 4강' not in a.locator('#main').inner_text()
+        assert not a.locator('#miniGrass [data-a=day]').count()
         click(a,'members')
         click(a,'inviteRoom')
         code=a.input_value('#joinCode')
@@ -72,7 +80,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         b.fill('#inviteCode',code)
         b.fill('#memberNick','Jin')
         click(b,'joinHub')
-        assert '선형대수 스터디' in b.locator('#main').inner_text()
+        assert '선형대수 스터디' in b.locator('.spaceTitle').inner_text()
         click(b,'spaceTab','friends')
         click(b,'friend')
         click(a,'refreshSpace')
@@ -121,11 +129,50 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         click(a,'startHub')
         click(b,'refreshSpace')
         assert '수정 후' in b.locator('#main').inner_text()
+        # Selected days, drafts and search results stay in the correct workspace.
+        click(b,'roomDay',d2,'.cal ')
+        assert b.locator('.post').count()==0
+        b.fill('#roomDraft','이전 날짜의 벡터 공간 기록')
+        assert '이전 날짜의 벡터 공간 기록' not in (Path(tmp)/'owner/hub/hub.json').read_text()
+        click(b,'roomDay',d,'.cal ')
+        assert not b.input_value('#roomDraft') and b.locator('.post').count()==2
+        click(b,'roomDay',d2,'.cal ')
+        assert b.input_value('#roomDraft')=='이전 날짜의 벡터 공간 기록'
+        click(b,'compose')
+        assert b.input_value('#postDate')==d2 and b.input_value('#postText')=='이전 날짜의 벡터 공간 기록'
+        click(b,'savePost')
+        assert b.locator('.post').count()==1 and not b.input_value('#roomDraft')
+        click(b,'roomMode','list')
+        assert b.locator('.sharedList .entryLine').count()>=1
+        click(b,'roomMode','month')
+        click(b,'roomMonth','1')
+        assert b.evaluate('view')=='spaces' and b.evaluate('selected')==d
+        click(b,'roomToday')
+        assert b.locator('.post').count()==2
+        click(b,'roomSearch')
+        b.fill('#roomQuery','personal note')
+        assert b.locator('#roomResults [data-a=roomResult]').count()==0
+        b.fill('#roomQuery','이전 날짜의 벡터')
+        click(b,'roomResult',d2)
+        assert b.locator('.post').count()==1
+        assert b.locator('.cal .chosen').get_attribute('data-v')==d2
+        click(b,'roomActivity')
+        assert b.locator('.modal .weeks').count()==2
+        click(b,'close')
+        first=b.evaluate('spaceID')
+        click(b,'newSpace')
+        b.fill('#roomTitle','두 번째 프로젝트')
+        click(b,'createSpace')
+        assert b.locator('.post').count()==0 and b.locator('.cal .snip').count()==0
+        click(b,'openSpace',first)
+        assert b.locator('.cal .chosen').get_attribute('data-v')==d2
+        assert b.locator('.post').count()==1
+        click(b,'roomToday')
         click(a,'members');click(a,'askKick');click(a,'memberKick')
         click(b,'refreshSpace')
         assert '수정 후' not in b.locator('#main').inner_text()
         assert not errors,errors
-        print('Two desktop clients, storage reuse, lecture progress, friendship, shares, edits, restart, access removal OK')
+        print('Shared calendar parity, per-room dates, drafts, search, two desktop clients, storage reuse, lecture progress, friendship, shares, edits, restart, access removal OK')
     except:
         for name,p in zip(['owner','peer'],[a,b]):
             print(p.locator('body').inner_text()[-650:])

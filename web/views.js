@@ -1,5 +1,5 @@
 'use strict';
-function grass(a, b, ds) {
+function grass(a, b, ds, shared = null) {
   const start = offset(a, -dt(a).getDay()),
     weeks = 1 + Math.floor(Math.round((dt(b) - dt(start)) / 86400000) / 7);
   let set = new Set(ds),
@@ -21,18 +21,20 @@ function grass(a, b, ds) {
     for (let i = 0; i < 7; i++) {
       let k = offset(d, i);
       if (k < a || k > b) continue;
-      let v = set.has(k) ? normalize(entry(k)) : null,
-        lv = v
-          ? Math.min(
-              4,
-              1 +
-                Math.floor((v.work.length + v.learn.length) / 150) +
-                Math.min(2, v.files.length) +
-                Number(v.tasks.some((t) => t.done)),
-            )
-          : 0;
+      let v = shared ? shared.get(k) : set.has(k) ? normalize(entry(k)) : null,
+        lv = shared
+          ? Math.min(4, v?.posts.length || 0)
+          : v
+            ? Math.min(
+                4,
+                1 +
+                  Math.floor((v.work.length + v.learn.length) / 150) +
+                  Math.min(2, v.files.length) +
+                  Number(v.tasks.some((t) => t.done)),
+              )
+            : 0;
       let t = k + (v ? ' · ' + summary(v).slice(0, 40) : ' · 기록 없음');
-      s += `<button class="square lv${lv} ${k === dayNow() ? 'isnow' : ''}" style="grid-column:${w + 2};grid-row:${i + 2}" title="${esc(t)}" aria-label="${esc(t)}" ${attrs('day', k)}></button>`;
+      s += `<button class="square lv${lv} ${k === dayNow() ? 'isnow' : ''}" style="grid-column:${w + 2};grid-row:${i + 2}" title="${esc(t)}" aria-label="${esc(t)}" ${attrs(shared ? 'roomDay' : 'day', k)}></button>`;
     }
   }
   for (let i = 1; i < 7; i += 2)
@@ -62,15 +64,15 @@ function fitBoard() {
   cal.style.height = Math.max(rows * (innerHeight <= 830 ? 65 : 77) + 40, Math.min(775, area)) + 'px';
   cal.classList.toggle('tight', (cal.offsetHeight - 40) / rows < 94);
 }
-function miniGrass() {
+function miniGrass(shared = null, shown = month) {
   const el = $('#miniGrass');
   if (!el) return;
-  let end = month === dayNow().slice(0, 7) ? dayNow() : offset(plusMonth(month, 1) + '-01', -1);
+  let end = shown === dayNow().slice(0, 7) ? dayNow() : offset(plusMonth(shown, 1) + '-01', -1);
   let weeks = Math.max(15, Math.min(53, Math.round((el.clientWidth - 26) / 14)));
   let start = offset(end, -dt(end).getDay() - (weeks - 1) * 7),
-    ds = days().filter((d) => d >= start && d <= end);
+    ds = (shared ? [...shared.keys()] : days()).filter((d) => d >= start && d <= end);
   el.innerHTML =
-    grass(start, end, ds) +
+    grass(start, end, ds, shared) +
     `<div class="row"><span class="hint">최근 ${weeks}주 동안 <b>${ds.length}일</b> 기록</span>${scale()}</div>`;
   fitBoard();
 }

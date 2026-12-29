@@ -2083,36 +2083,14 @@ details[open] > * {
 .firstRoom p {
   color: var(--muted);
 }
-.teamLayout,
 .friendGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(266px, 28%);
+  grid-template-columns: minmax(0, 1.25fr) minmax(323px, 1fr);
   align-items: start;
   gap: 24px;
 }
-.friendGrid {
-  grid-template-columns: minmax(0, 1.25fr) minmax(323px, 1fr);
-}
-.teamFeed,
-.teamRail,
-.teamRail section,
 .friendGrid > * {
   min-width: 0;
-}
-.teamRail {
-  display: grid;
-  gap: 18px;
-}
-.teamRail h3 {
-  font-size: 16px;
-}
-.teamRail .pad {
-  padding: 19px 20px;
-}
-.teamRail section > .btn.soft {
-  justify-content: center;
-  margin-top: 10px;
-  width: 100%;
 }
 .roomLine {
   display: flex;
@@ -2130,61 +2108,6 @@ details[open] > * {
 .roomLine:hover {
   background: var(--pale);
   color: var(--accent);
-}
-.roomHero {
-  border: 1px solid #dbece7;
-  padding: 23px 25px;
-  background:
-    radial-gradient(ellipse at 100% 0%, #e1f3f0, transparent 70%),
-    linear-gradient(110deg, #edf8f5, #f8fcf5);
-}
-.roomHero h2 {
-  font-size: 25px;
-  color: #1b3937;
-  margin-top: 7px;
-  line-height: 1.32;
-  letter-spacing: -0.7px;
-}
-.roomHero p {
-  margin-top: 12px;
-  color: #4a6261;
-  font-size: 14px;
-}
-.logFilters {
-  margin: 20px 0;
-  gap: 10px;
-}
-.logFilters input.txt,
-.logFilters select.txt {
-  font-size: 13px;
-  padding: 6px 9px;
-  height: 35px;
-  max-width: 170px;
-  width: auto;
-}
-.logFilters label {
-  cursor: pointer;
-  color: #566868;
-  margin-left: 4px;
-}
-.logDate {
-  font-size: 15px;
-  font-weight: 650;
-  gap: 7px;
-  margin: 24px 0 10px;
-  color: #475558;
-}
-.logDate:after {
-  content: '';
-  height: 1px;
-  background: var(--line);
-  flex: 1;
-  margin-left: 8px;
-}
-.logDate span {
-  font-size: 13px;
-  font-weight: 450;
-  color: var(--muted);
 }
 .post {
   margin-bottom: 12px;
@@ -2232,16 +2155,10 @@ details[open] > * {
   font-weight: 670;
   font-size: 14px;
 }
-.memberRow:nth-child(even) .face,
 .post:nth-child(odd) .face,
 .personCard:nth-child(odd) .face {
   background: #ece9f8;
   color: #71549b;
-}
-.memberRow {
-  margin-top: 15px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--line);
 }
 .weeks {
   display: grid;
@@ -2259,11 +2176,6 @@ details[open] > * {
 }
 .weeks .filled {
   background: #2ca88b;
-}
-.memberRow .weeks {
-  width: 137px;
-  margin-left: 38px;
-  gap: 2px;
 }
 .heatRow {
   gap: 22px;
@@ -2297,25 +2209,8 @@ details[open] > * {
   word-break: break-all;
 }
 @media (max-width: 1050px) {
-  .teamLayout,
   .friendGrid {
     grid-template-columns: 1fr;
-  }
-  .teamRail {
-    grid-row: 1;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-  .teamRail .pad {
-    max-height: 230px;
-    overflow: auto;
-  }
-  .teamRail .weeks {
-    display: none;
-  }
-  .memberRow {
-    margin-top: 8px;
-    padding-bottom: 6px;
   }
   .joinArt .hillSky {
     width: 80%;
@@ -2336,22 +2231,8 @@ details[open] > * {
   .joinArt p {
     font-size: 13px;
   }
-  .teamRail {
-    grid-template-columns: 1fr;
-    gap: 10px;
-  }
-  .teamRail .pad {
-    max-height: 172px;
-    padding: 12px 15px;
-  }
   .roomLine {
     padding: 6px 10px;
-  }
-  .roomHero {
-    padding: 16px;
-  }
-  .roomHero h2 {
-    font-size: 21px;
   }
   .btn {
     white-space: normal;
@@ -2423,5 +2304,236 @@ details[open] > * {
   .accessPanel .grow,
   .relayPanel .grow {
     flex-basis: 100%;
+  }
+}
+
+/* Shared and personal journals use the same responsive board and date banner. */
+.spaceTitle,
+.spaceTitle button,
+.spaceNav,
+.roomNav,
+.roomGoal,
+.sharedBody,
+.sharedBody .post .flex.grow {
+  min-width: 0;
+}
+.spaceTitle button {
+  font-size: 18px;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+  gap: 9px;
+}
+.spaceTitle button:hover,
+.spaceTitle .ic,
+.roomGoal:hover,
+.roomGoal .ic {
+  color: var(--accent);
+}
+.spaceTitle button .ic:last-child {
+  color: #889997;
+}
+.spaceNav {
+  gap: 5px;
+}
+.spaceNav .segment {
+  margin-right: 10px;
+}
+.spaceNav > .btn {
+  margin-left: 8px;
+}
+.roomNav {
+  font-size: 14px;
+}
+.roomNav.sel .ic {
+  color: var(--accent);
+}
+.roomCount {
+  font-size: 10px;
+  white-space: nowrap;
+  color: var(--accent);
+}
+.sharedHome .marks {
+  overflow: hidden;
+}
+.sharedHome .marks .dot {
+  flex: none;
+}
+.sharedBody {
+  flex: 1;
+  padding: 0 23px 5px;
+}
+.roomGoal {
+  padding: 15px 0 14px;
+  max-width: 100%;
+  width: 100%;
+  font-size: 13px;
+  text-align: left;
+  color: #476560;
+  line-height: 1.5;
+  border-bottom: 1px solid var(--line);
+}
+.roomFilters {
+  margin: 14px 0 4px;
+  gap: 6px;
+}
+.roomFilters label {
+  cursor: pointer;
+  font-size: 13px;
+  color: #677b7a;
+  gap: 5px;
+}
+.roomFilters select {
+  background: var(--grey);
+  font-size: 13px;
+  font-weight: 550;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 5px 8px;
+  color: #395854;
+  max-width: 148px;
+  height: 32px;
+}
+.sharedCompose {
+  padding: 15px 0 17px;
+}
+.sharedCompose textarea {
+  min-height: 55px;
+  margin-bottom: 8px;
+  line-height: 1.62;
+}
+.sharedCompose .link {
+  font-size: 13px;
+}
+.sharedCompose .btn {
+  font-size: 13px;
+  height: 32px;
+}
+.sharedBody .post {
+  min-width: 0;
+  margin: 0;
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+.sharedBody .post .face {
+  color: var(--person);
+  background: color-mix(in srgb, var(--person) 12%, white);
+  height: 28px;
+  width: 28px;
+  font-size: 12px;
+}
+.sharedBody .post strong {
+  font-size: 14px;
+}
+.sharedBody .post .hint {
+  white-space: nowrap;
+  font-size: 12px;
+}
+.sharedBody .postText {
+  font-size: 14px;
+  line-height: 1.65;
+  margin: 10px 0 0;
+}
+.sharedBody .accentLine {
+  font-size: 13px;
+  gap: 9px;
+}
+.accentLine span {
+  min-width: 0;
+}
+.sharedBody .lectureLine {
+  padding: 8px 9px;
+  margin-top: 10px;
+}
+.sharedBody .lectureLine .btn {
+  padding: 0 7px;
+  font-size: 12px;
+}
+.sharedList .entryLine .grow {
+  min-width: 0;
+  overflow: hidden;
+}
+.sharedList .entryLine .xs {
+  white-space: nowrap;
+}
+#roomResults .sharedList {
+  max-height: 52vh;
+  overflow-y: auto;
+}
+#sharedBook .editorFooter {
+  font-size: 12px;
+}
+@media (max-width: 1130px) {
+  .sharedBody {
+    padding-left: 17px;
+    padding-right: 17px;
+  }
+  .spaceNav .segment {
+    margin-right: 2px;
+  }
+}
+@media (max-width: 960px) {
+  .spaceNav .icon {
+    width: 30px;
+  }
+  .spaceTitle button {
+    font-size: 16px;
+  }
+}
+@media (max-width: 680px) {
+  .spaceTitle button {
+    gap: 4px;
+    font-size: 15px;
+  }
+  .spaceTitle .demoTag,
+  .spaceTitle button > .ic:first-child,
+  .spaceNav > [data-a='refreshSpace'],
+  .roomCount {
+    display: none;
+  }
+  .spaceNav {
+    gap: 1px;
+    flex-shrink: 0;
+  }
+  .spaceNav > .btn {
+    margin: 0;
+    width: 31px;
+    overflow: hidden;
+    font-size: 0;
+    gap: 0;
+    padding: 0;
+    background: none;
+    color: var(--accent);
+  }
+  .spaceNav .segment {
+    margin-right: 0;
+  }
+  .spaceNav .icon {
+    width: 28px;
+  }
+  .spaceNav .segment button {
+    padding: 0 7px;
+  }
+  .sharedHome .marks .dot:nth-child(n + 3) {
+    display: none;
+  }
+  .sharedHome .marks {
+    max-width: 100%;
+    gap: 2px;
+    padding-inline: 0;
+  }
+  .sharedHome .cell .paperCount {
+    margin-left: 0;
+  }
+  .sharedBody .post > .row {
+    gap: 3px;
+  }
+  .sharedBody .post .flex {
+    gap: 5px;
+  }
+  .sharedBody .post .hint {
+    font-size: 11px;
+  }
+  .sharedBody .post .tag {
+    display: none;
   }
 }

@@ -6,7 +6,6 @@ let hostInfo = {},
   syncError = '',
   postDate = '',
   actor = '',
-  feedDay = '',
   filesOnly = false,
   lastFetched = 0;
 const space = (op, params = {}) => api('space', { op, ...params });
@@ -23,6 +22,11 @@ const setTeam = (t) => {
   syncError = '';
   lastFetched = Date.now();
   if (t.opened) spaceID = t.opened;
+  if (actor && !roomNow()?.people.includes(actor)) actor = '';
+  for (const k of roomDrafts.keys()) {
+    const [user, room] = k.split('/');
+    if (user !== t.me || !t.rooms[room]) roomDrafts.delete(k);
+  }
   if (!roomNow()) {
     spaceID = Object.keys(team.rooms)[0] || '';
     clearFeed();
@@ -30,7 +34,6 @@ const setTeam = (t) => {
 };
 function clearFeed() {
   actor = '';
-  feedDay = '';
   filesOnly = false;
 }
 async function fetchTeam() {
@@ -49,6 +52,7 @@ async function openSpaces() {
   if (view !== 'spaces') {
     spaceTab = 'log';
     clearFeed();
+    roomDisplay = 'month';
   }
   await fetchTeam();
   goView('spaces');
@@ -142,33 +146,180 @@ async function invite(kind, room = '') {
       btn('코드 복사', 'copyInvite', 'copy', 'primary'),
   );
 }
+// Independent selection and unsent text per account, room and day. All of
+// this UI state stays in memory. Only an explicit publish reaches the hub.
+const roomDays = new Map(),
+  roomDrafts = new Map();
+let roomDisplay = 'month',
+  roomData = new Map();
+const roomKey = () => team.me + '/' + spaceID;
+function roomDate() {
+  const key = roomKey();
+  if (!roomDays.has(key)) roomDays.set(key, dayNow());
+  return roomDays.get(key);
+}
+const draftKey = () => roomKey() + '/' + roomDate();
+const roomPalette = ['#118677', '#7272ce', '#d99142', '#3f89ca', '#b85f8c', '#748d38'];
+function authorDot(id) {
+  const position = roomNow().people.indexOf(id);
+  return `<i class="dot" style="background:${position < 0 ? '#91a3a0' : roomPalette[position % roomPalette.length]}" title="${esc(person(id))}"></i>`;
+}
+function roomMarks(v) {
+  return (
+    v.authors.slice(0, 4).map(authorDot).join('') +
+    (v.posts.length > 1 ? `<small class="roomCount">${v.posts.length}건</small>` : '')
+  );
+}
+function roomNavigation() {
+  return `<div class="prjs"><div class="row">내 공간${icon('plus', 'newSpace', '공간 만들기', '', 'small', 16)}</div></div>
+ <div>${Object.values(team.rooms)
+   .map(
+     (r) =>
+       `<button class="nav roomNav ${spaceID === r.id && spaceTab === 'log' ? 'sel' : ''}" ${attrs('openSpace', r.id)} title="${esc(r.name)}">${ic(r.mode === 'study' ? 'graduation-cap' : 'folder', 17)}<span class="truncate">${esc(r.name)}</span></button>`,
+   )
+   .join('')}</div>`;
+}
+function roomHeading() {
+  const r = roomNow(),
+    requests = incoming();
+  const title = spaceTab === 'friends' ? '친구' : r?.name || '공동 공간';
+  const symbol = spaceTab === 'friends' ? 'users' : r?.mode === 'study' ? 'graduation-cap' : 'folder';
+  $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 열기 및 닫기', '', 'mobile')}
+ <div class="barTitle spaceTitle"><button class="flex" data-a="chooseRoom" title="공간 전환">${ic(symbol, 19)}<span class="truncate">${esc(title)}</span>${ic('chevron-down', 15)}</button>${app.demo ? '<span class="tag demoTag">체험판 · 예시 데이터</span>' : ''}</div>
+ <div class="push flex spaceNav">${segment(
+   'spaceTab',
+   [
+     ['log', 'notebook-pen', '진행 일지'],
+     ['friends', 'users', '친구' + (requests ? ' · ' + requests : '')],
+   ],
+   spaceTab,
+ )}
+ ${r ? icon('search', 'roomSearch', '이 공간에서 검색') : ''}${icon('refresh-cw', 'refreshSpace', '새로고침') + icon('settings', 'serverSettings', '연결 관리')}
+ ${r && spaceTab === 'log' ? btn('멤버 · ' + r.people.length + '명', 'members', 'users', 'soft') : btn('공간 만들기', 'newSpace', 'plus', 'primary')}</div><div id="inboxBtn" hidden></div>`;
+}
+function roomPicker() {
+  modal(
+    '내 공간',
+    `<div class="roomPicker">${
+      Object.values(team.rooms)
+        .map(
+          (x) =>
+            `<button class="roomLine ${spaceID === x.id ? 'active' : ''}" ${attrs('openSpace', x.id)}>${ic(x.mode === 'study' ? 'graduation-cap' : 'folder', 17)}<span class="truncate grow">${esc(x.name)}</span><span class="xs muted">${x.people.length}명</span></button>`,
+        )
+        .join('') || '<p class="hint">첫 공간을 만들어 보세요.</p>'
+    }</div>`,
+    btn('연결 관리', 'serverSettings', 'settings') + btn('공간 만들기', 'newSpace', 'plus', 'primary'),
+  );
+}
 function spacesView() {
+  drawSide();
   if (!team) {
+    header();
     $('#main').innerHTML = onboarding();
     return;
   }
-  const requests = incoming();
-  $('#main').innerHTML =
-    heading(
-      '공동 공간',
-      esc(myAccount().nick) +
-        ' · ' +
-        (app.demo
-          ? '체험용 공간'
-          : esc(hostInfo.ip) +
-            (hostInfo.guest ? ' · 외부 연결' : team.external ? ' · 외부 초대 가능' : ' · 내부망')),
-      `<div class="flex wrap">${icon('refresh-cw', 'refreshSpace', '새로고침')}${btn('연결 관리', 'serverSettings', 'settings')}${btn('공간 만들기', 'newSpace', 'plus', 'primary')}</div>`,
-    ) +
-    `<div class="flex wrap tools">${segment(
-      'spaceTab',
-      [
-        ['log', 'notebook-pen', '진행 일지'],
-        ['friends', 'users', '친구' + (requests ? ' · ' + requests : '')],
-      ],
-      spaceTab,
-    )}<span class="push hint" id="syncTime">${app.demo ? '예시 데이터' : '방금 불러옴'}</span></div>` +
-    (hostInfo.host && !hostInfo.relayReady ? guestPanel() : '') +
-    (spaceTab === 'friends' ? friendView() : teamJournal());
+  roomHeading();
+  if (spaceTab === 'friends') {
+    $('#main').innerHTML = friendView();
+    return;
+  }
+  if (!roomNow()) {
+    $('#main').innerHTML =
+      (hostInfo.host && !hostInfo.relayReady ? guestPanel() : '') +
+      `<section class="card pad firstRoom"><div>${ic('notebook-pen', 34)}<h2>첫 공동 일지를 만들어 보세요</h2><p>공간마다 별도의 달력이 생깁니다. 날짜를 고르고 함께 기록하세요.</p></div><div class="flex wrap center">${btn('프로젝트 만들기', 'newSpace', 'folder-plus', 'primary') + btn('스터디 만들기', 'studySpace', 'graduation-cap')}</div></section>`;
+    return;
+  }
+  $('#main').innerHTML = teamJournal();
+  roomGrass();
+  if ($('#roomDraft')?.value) reflow($('#roomDraft'));
+}
+function roomGrass() {
+  if ($('#miniGrass')) miniGrass(roomData, roomDate().slice(0, 7));
+}
+function selectRoomDay(d, focus = true) {
+  if (!/^[1-9]\d{3}-\d\d-\d\d$/.test(d) || isNaN(+dt(d)) || iso(dt(d)) !== d) return;
+  roomDays.set(roomKey(), d);
+  closeModal();
+  spaceTab = 'log';
+  spacesView();
+  if (focus && innerWidth <= 960)
+    $('#sharedBook').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  else window.scrollTo(0, 0);
+}
+function roomJump() {
+  modal(
+    '공동 일지 날짜로 이동',
+    `<input type="date" id="jump" class="txt" value="${roomDate()}" min="1000-01-01" max="9999-12-31" required>`,
+    btn('취소', 'close') + btn('이동', 'goRoomDate', '', 'primary'),
+    'compact',
+  );
+}
+function indexRoom(posts) {
+  const map = new Map();
+  for (const p of [...posts].sort(
+    (a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created),
+  )) {
+    if (!map.has(p.date)) map.set(p.date, { posts: [], files: [], authors: [], work: '' });
+    const v = map.get(p.date);
+    v.posts.push(p);
+    if (!v.authors.includes(p.author)) v.authors.push(p.author);
+    v.files.push(...(p.files || []));
+    if (!v.work)
+      v.work = p.text || p.ask || p.next || p.lectures?.[0]?.title || p.files?.[0]?.name || '공유 기록';
+  }
+  return map;
+}
+function roomList(map, monthOnly = true) {
+  const rows = [...map].filter(([d]) => !monthOnly || d.startsWith(roomDate().slice(0, 7)));
+  return `<div class="card timeline sharedList">${rows.map(([d, v]) => `<button class="menuitem entryLine ${d === roomDate() ? 'on' : ''}" ${attrs(monthOnly ? 'roomDay' : 'roomResult', d)}><span class="miniDate">${short(d)}<small>${d.slice(0, 4)} · ${weekday(d)}</small></span><span class="grow"><span class="truncate strong">${esc(summary(v) || '공유 기록')}</span><span class="flex xs muted"><span class="truncate">${esc(v.authors.map(person).join(', '))}</span> · ${v.posts.length}건 ${v.files.length ? ic('paperclip', 13) + v.files.length : ''}</span></span>${ic('chevron-right', 15)}</button>`).join('') || empty('notebook-pen', monthOnly ? '이달에 해당하는 기록이 없습니다' : '검색 결과가 없습니다', monthOnly ? '월간 달력에서 날짜를 선택해 보세요.' : '다른 검색어를 입력해 보세요.')}</div>`;
+}
+function roomSearch() {
+  modal(
+    '공동 일지 검색',
+    `<p class="hint">${esc(roomNow().name)}의 공유 기록만 검색합니다.</p><div class="searchBox flex subt">${ic('search')}<input id="roomQuery" type="search" autocomplete="off" placeholder="이름, 날짜, 내용, 강의 또는 파일명" autofocus></div><div class="subt" id="roomResults"></div>`,
+  );
+  matchRoom('');
+}
+function matchRoom(q) {
+  const key = q.trim().toLowerCase();
+  $('#roomResults').innerHTML = roomList(
+    indexRoom(
+      roomNow().posts.filter((p) =>
+        [
+          p.date,
+          person(p.author),
+          p.text,
+          p.ask,
+          p.next,
+          ...(p.files || []).map((f) => f.name),
+          ...(p.lectures || []).map((l) => l.title + ' ' + l.url),
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(key),
+      ),
+    ),
+    false,
+  );
+}
+function roomActivity() {
+  const r = roomNow();
+  modal(
+    '멤버 활동',
+    `<div class="col"><div><h3>${esc(r.name)}</h3><p class="hint">${esc(r.goal || '최근 12주 동안의 활동입니다.')}</p></div>${r.people
+      .map((id) => {
+        const active = [
+          ...new Set(
+            r.posts
+              .filter((p) => p.author === id && p.date <= dayNow() && p.date >= offset(dayNow(), -83))
+              .map((p) => p.date),
+          ),
+        ];
+        return `<div class="row wrap">${authorDot(id)}<b class="grow truncate">${esc(person(id))}</b>${miniWeeks(active)}<span class="hint">${active.length}일</span></div>`;
+      })
+      .join('')}<small class="hint">최근 12주 동안 이 공간에 공유한 기록만 집계합니다.</small></div>`,
+    btn('멤버 관리', 'members', 'users', 'soft') + btn('닫기', 'close'),
+  );
 }
 function personBubble(id) {
   const ch = Array.from(person(id))[0] || '?';
@@ -233,61 +384,52 @@ function chooseDays() {
   );
 }
 
-function teamJournal() {
-  const rooms = Object.values(team.rooms),
-    r = roomNow();
-  if (!r)
-    return `<section class="card pad firstRoom"><div>${ic('notebook-pen', 34)}<h2>첫 공동 일지를 만들어 보세요</h2><p>프로젝트의 진행 상황이나 스터디에서 배운 내용을 날짜별로 모읍니다.</p></div><div class="flex wrap center">${btn('프로젝트 만들기', 'newSpace', 'folder-plus', 'primary') + btn('스터디 만들기', 'studySpace', 'graduation-cap')}</div></section>`;
-  let last = '',
-    n = 0;
-  const rows = [...r.posts]
-    .filter(
-      (x) =>
-        (!actor || actor === x.author) &&
-        (!feedDay || feedDay === x.date) &&
-        (!filesOnly || x.files?.length || x.lectures?.length),
-    )
-    .sort((x, y) => y.date.localeCompare(x.date) || y.created.localeCompare(x.created));
-  const timeline = rows
-    .map((p) => {
-      const d =
-        last !== p.date
-          ? `<div class="flex logDate">${esc(long(p.date))}<span>${esc(weekday(p.date))}</span></div>`
-          : '';
-      if (d) n++;
-      last = p.date;
-      const own = team.me === p.author;
-      return (
-        d +
-        `<article class="card pad post">
-   <div class="row"><div class="flex">${personBubble(p.author)}<strong>${esc(person(p.author))}</strong><span class="hint">${esc(new Date(p.created).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))}</span></div>
+function sharedPost(p, r) {
+  const own = team.me === p.author;
+  return `<article class="post">
+   <div class="row gap4"><div class="flex grow"><span class="face" style="--person:${roomPalette[Math.max(0, r.people.indexOf(p.author)) % roomPalette.length]}">${esc(Array.from(person(p.author))[0])}</span><strong class="truncate">${esc(person(p.author))}</strong>${own ? '<span class="tag">나</span>' : ''}<span class="hint">${esc(new Date(p.created).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))}</span></div>
    <div class="flex gap4">${own ? icon('pencil', 'editPost', '기록 편집', p.id, 'small', 15) : ''}${own || r.owner === team.me ? icon('trash-2', 'askRemovePost', '공유 기록 삭제', p.id, 'small', 15) : ''}</div></div>
    ${p.text ? `<p class="postText">${esc(p.text)}</p>` : ''}
-   ${p.ask ? `<p class="postText accentLine"><b>${r.mode === 'study' ? '질문' : '논의할 점'}</b>${esc(p.ask)}</p>` : ''}
-   ${p.next ? `<p class="postText accentLine"><b>다음 할 일</b>${esc(p.next)}</p>` : ''}
+   ${p.ask ? `<p class="postText accentLine"><b>${r.mode === 'study' ? '질문' : '논의할 점'}</b><span>${esc(p.ask)}</span></p>` : ''}
+   ${p.next ? `<p class="postText accentLine"><b>다음 할 일</b><span>${esc(p.next)}</span></p>` : ''}
    ${(p.lectures || []).map((l, i) => `<div class="lectureLine flex">${ic('circle-play', 17)}${lectureLink(l)}${icon('bookmark-plus', 'saveSharedLecture', '개인 일지에 담기', p.id + ':' + i)}</div>`).join('')}
    ${(p.files || []).map((f) => `<div class="lectureLine flex">${ic('file', 17)}<div class="grow"><span class="truncate strong">${esc(f.name)}</span><small class="muted">${bytes(+f.size)}</small></div>${btn('내 일지에 담기', 'takeFile', 'download', 'tiny', p.id + ':' + f.id)}</div>`).join('')}
-   </article>`
-      );
-    })
-    .join('');
-  const choices = Object.values(team.rooms)
-    .map(
-      (x) =>
-        `<button class="roomLine ${spaceID === x.id ? 'active' : ''}" ${attrs('openSpace', x.id)}>${ic(x.mode === 'study' ? 'graduation-cap' : 'folder', 17)}<span class="truncate grow">${esc(x.name)}</span><span class="xs muted">${x.posts.length}</span></button>`,
-    )
-    .join('');
-  const fil = `<div class="row wrap logFilters"><div class="flex wrap"><select class="txt" aria-label="작성자" id="whoPosts"><option value="">모든 멤버</option>${r.people.map((id) => `<option value="${esc(id)}" ${id === actor ? 'selected' : ''}>${esc(person(id))}</option>`).join('')}</select><input type="date" class="txt" id="whichDay" value="${esc(feedDay)}" aria-label="날짜 필터">${feedDay ? icon('x', 'clearFeed', '필터 해제', '', 'small') : ''}<label class="flex sm"><input type="checkbox" id="onlyFiles" ${filesOnly ? 'checked' : ''}>자료만</label></div><span class="muted sm">${n}일 · ${rows.length}건</span></div>`;
-  const members = r.people
-    .map((id) => {
-      const ds = [...new Set(r.posts.filter((p) => p.author === id).map((p) => p.date))];
-      return `<div class="memberRow"><div class="flex">${personBubble(id)}<span class="grow truncate strong">${esc(person(id))}</span><span class="xs muted">${ds.length}일</span></div>${miniWeeks(ds)}</div>`;
-    })
-    .join('');
-  return `<div class="teamLayout"><div class="teamFeed"><section class="card roomHero"><div class="row wrap gap12"><div class="grow"><div class="flex eyebrow">${ic(r.mode === 'study' ? 'graduation-cap' : 'folder', 16)}${modeTitle(r)} · ${r.people.length}명</div><h2>${esc(r.name)}</h2></div>${btn('기록 작성', 'compose', 'square-pen', 'primary')}</div>${r.goal ? `<p>${esc(r.goal)}</p>` : ''}</section>
- ${fil}${timeline || empty('notebook-pen', r.posts.length ? '조건에 맞는 기록이 없습니다' : '첫 기록을 남겨보세요', r.posts.length ? '필터를 바꿔 보세요.' : '같은 날 멤버별로 여러 번 기록할 수 있습니다.')}</div>
- <aside class="teamRail"><section class="card pad"><div class="row"><h3>내 공간</h3>${icon('plus', 'newSpace', '새 공간 만들기')}</div>${choices}</section><section class="card pad">
- <div class="row"><h3>멤버 활동</h3>${btn('관리', 'members', 'users', 'tiny')}</div><p class="hint">이 공간에서 기록한 최근 12주</p>${members}${r.owner === team.me ? btn('멤버 초대', 'members', 'user-plus', 'soft') : ''}</section></aside></div>`;
+ </article>`;
+}
+function teamJournal() {
+  const r = roomNow(),
+    d = roomDate(),
+    shown = d.slice(0, 7);
+  const study = r.mode === 'study';
+  const posts = r.posts.filter(
+    (p) => (!actor || actor === p.author) && (!filesOnly || p.files?.length || p.lectures?.length),
+  );
+  roomData = indexRoom(posts);
+  const rows = roomData.get(d)?.posts || [];
+  const filters = `<div class="row wrap roomFilters"><div class="flex"><select aria-label="작성자" id="whoPosts"><option value="">모든 멤버</option>${r.people.map((id) => `<option value="${esc(id)}" ${id === actor ? 'selected' : ''}>${esc(person(id))}</option>`).join('')}</select>
+ <label class="flex sm"><input type="checkbox" id="onlyFiles" ${filesOnly ? 'checked' : ''}>자료만</label></div>
+ ${actor || filesOnly ? btn('필터 해제', 'clearFeed', 'x', 'tiny') : `<span class="muted sm">${rows.length}건</span>`}</div>`;
+  const controls = `<div class="sharedCompose"><div class="row">${field('square-pen', study ? '공부한 내용' : '진행 내용')}<span class="hint" id="roomDraftState">${roomDrafts.has(draftKey()) ? '창을 닫으면 초안이 사라집니다' : '나의 기록'}</span></div>
+ <textarea id="roomDraft" class="write" rows="2" aria-label="공동 일지 초안" placeholder="${study ? '오늘 공부한 내용을 적어 보세요.' : '오늘 진행한 작업을 적어 보세요.'}">${esc(roomDrafts.get(draftKey()))}</textarea>
+ <div class="row wrap"><button class="link" data-a="addRoomMedia">${ic('paperclip', 15)}강의 · 자료 추가</button>
+ ${btn(roomDrafts.has(draftKey()) ? '공유 전 확인' : '기록 작성', 'compose', 'square-pen', 'soft')}</div></div>`;
+  const feed = rows.length
+    ? rows.map((p) => sharedPost(p, r)).join('')
+    : actor || filesOnly
+      ? empty('list-filter', '조건에 맞는 기록이 없습니다', '필터를 해제하거나 다른 날짜를 선택하세요.')
+      : '';
+  const activity = `<section class="card activity"><div class="row"><div class="flex activityTitle">${ic('activity', 18)}${study ? '스터디 활동' : '프로젝트 활동'}</div><button data-a="roomActivity" class="link">멤버별 보기 ${ic('arrow-up-right', 14)}</button></div><div id="miniGrass"></div></section>`;
+  const label = r.goal || '이 공간의 멤버와 서버 운영자가 볼 수 있습니다.';
+  return `<div class="home sharedHome">
+  <section class="board">${calendarTools(shown, roomDisplay, true)}${roomDisplay === 'month' ? calendarGrid(shown, d, roomData) : roomList(roomData)}${activity}</section>
+  <section id="sharedBook" class="book card" aria-label="${esc(r.name)} · ${d}">
+   ${dateBanner(d, icon('calendar-days', 'roomJump', '날짜로 이동', '', '', 18))}
+   <div class="sharedBody">
+    <button class="roomGoal flex" data-a="roomActivity" title="${esc(label)}">${ic(study ? 'graduation-cap' : 'folder', 18)}<span class="truncate grow">${esc(label)}</span>${ic('chevron-right', 14)}</button>
+    ${filters}${controls}${feed}
+   </div>
+   <div class="row editorFooter"><span class="flex hint">${ic('users', 15)}${r.people.length}명 참여</span><span class="hint" id="syncTime">${app.demo ? '체험용 공간' : '방금 불러옴'}</span></div>
+  </section></div>`;
 }
 function roomBox(peer = '', mode = 'project') {
   modal(
@@ -338,7 +480,7 @@ function shareChoices(d) {
   );
 }
 const postByID = (id) => roomNow()?.posts.find((p) => p.id === id);
-function postBox(id = '', d = selected) {
+function postBox(id = '', d = roomDate()) {
   const r = roomNow(),
     p = postByID(id),
     s = r.mode === 'study';
@@ -348,7 +490,7 @@ function postBox(id = '', d = selected) {
     `<div class="col">
  <div class="shareWarn">${ic('users', 17)}<span><b>${esc(r.name)} · ${r.people.length}명</b><br>멤버와 서버 운영자가 볼 수 있습니다. 개인 일지는 직접 고른 항목만 보냅니다.</span></div>
  ${input('postDate', '기록 날짜', postDate, '', 'date')}
- <label class="control">${s ? '공부한 내용' : '진행 내용'}<textarea id="postText" class="txt" rows="4" placeholder="${s ? '오늘 공부한 범위와 내용을 적어 보세요.' : '팀에 공유할 진행 상황만 적어 보세요.'}">${esc(p?.text)}</textarea></label>
+ <label class="control">${s ? '공부한 내용' : '진행 내용'}<textarea id="postText" class="txt" rows="4" placeholder="${s ? '오늘 공부한 범위와 내용을 적어 보세요.' : '팀에 공유할 진행 상황만 적어 보세요.'}">${esc(p ? p.text : roomDrafts.get(draftKey()))}</textarea></label>
  ${input('postAsk', s ? '질문' : '논의할 점', p?.ask, '선택 사항') + input('postNext', '다음 할 일', p?.next, '선택 사항')}
  ${p && (p.files?.length || p.lectures?.length) ? '<p class="hint">수정 전의 첨부 자료와 강의는 유지됩니다. 첨부를 제거하려면 글을 삭제한 뒤 다시 작성하세요.</p>' : ''}
  <details><summary>링크 직접 입력</summary><div class="col subt">${input('roomURL', '웹 주소', '', 'https://…', 'url') + input('roomLinkTitle', '링크 제목')}</div></details>
@@ -363,20 +505,30 @@ function takeItem(key, lecture = false) {
     obj = lecture ? p.lectures[+id] : p.files.find((f) => f.id === id);
   modal(
     '내 일지에 담기',
-    `<div class="col"><p class="detail">${esc(lecture ? obj.title : obj.name)}<br>내 컴퓨터의 개인 일지에 저장합니다.</p>${input('takeDate', '저장할 날짜', selected, '', 'date')}</div>`,
+    `<div class="col"><p class="detail">${esc(lecture ? obj.title : obj.name)}<br>내 컴퓨터의 개인 일지에 저장합니다.</p>${input('takeDate', '저장할 날짜', p.date, '', 'date')}</div>`,
     btn('취소', 'close') +
       btn('저장', lecture ? 'copyLecture' : 'roomDownload', 'download', 'primary', key),
   );
 }
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.id === 'roomQuery') matchRoom(t.value);
+  if (t.id === 'roomDraft') {
+    if (t.value) roomDrafts.set(draftKey(), t.value);
+    else roomDrafts.delete(draftKey());
+    $('#roomDraftState').textContent = t.value ? '창을 닫으면 초안이 사라집니다' : '나의 기록';
+    $('#sharedBook [data-a=compose]').lastChild.textContent = t.value ? '공유 전 확인' : '기록 작성';
+    reflow(t);
+  }
+});
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.id === 'postDate' && t.value) {
     postDate = t.value;
     $('#sourceChoices').innerHTML = shareChoices(postDate);
   }
-  if (['whoPosts', 'whichDay', 'onlyFiles'].includes(t.id)) {
+  if (['whoPosts', 'onlyFiles'].includes(t.id)) {
     actor = $('#whoPosts').value;
-    feedDay = $('#whichDay').value;
     filesOnly = $('#onlyFiles').checked;
     spacesView();
   }
@@ -512,6 +664,10 @@ async function spaceActions(a, v) {
       break;
     case 'confirmOut':
       await space('signout');
+      roomDays.clear();
+      roomDrafts.clear();
+      spaceID = '';
+      spaceTab = 'log';
       await openSpaces();
       break;
     case 'forgetHub':
@@ -524,6 +680,10 @@ async function spaceActions(a, v) {
       break;
     case 'confirmForget':
       await api('host', { op: 'forget' });
+      roomDays.clear();
+      roomDrafts.clear();
+      spaceID = '';
+      spaceTab = 'log';
       await openSpaces();
       break;
     case 'serverSettings':
@@ -633,8 +793,45 @@ async function spaceActions(a, v) {
       spacesView();
       break;
     }
+    case 'roomMode':
+      roomDisplay = v;
+      spacesView();
+      break;
+    case 'roomJump':
+      roomJump();
+      break;
+    case 'goRoomDate':
+      if ($('#jump').reportValidity()) selectRoomDay($('#jump').value);
+      break;
+    case 'roomToday':
+      selectRoomDay(dayNow());
+      break;
+    case 'roomMonth':
+      selectRoomDay(plusMonth(roomDate().slice(0, 7), +v) + '-01', false);
+      break;
+    case 'roomDay':
+      selectRoomDay(v);
+      break;
+    case 'roomActivity':
+      roomActivity();
+      break;
+    case 'roomSearch':
+      roomSearch();
+      break;
+    case 'roomResult':
+      clearFeed();
+      selectRoomDay(v);
+      break;
+    case 'chooseRoom':
+      roomPicker();
+      break;
     case 'openSpace':
+      if (!team.rooms[v]) break;
+      closeModal();
+      document.body.classList.remove('sideOpen');
       spaceID = v;
+      spaceTab = 'log';
+      roomDisplay = 'month';
       clearFeed();
       spacesView();
       break;
@@ -685,12 +882,19 @@ async function spaceActions(a, v) {
       break;
     case 'composeFor':
       spaceID = v;
+      spaceTab = 'log';
+      roomDays.set(roomKey(), selected);
       clearFeed();
       spacesView();
       postBox('', selected);
       break;
+    case 'addRoomMedia':
     case 'compose':
-      postBox('', feedDay || dayNow());
+      postBox('', roomDate());
+      if (a === 'addRoomMedia') {
+        $('#overlay details').open = true;
+        $('#sourceChoices').scrollIntoView({ block: 'nearest' });
+      } else $('#postText').focus();
       break;
     case 'editPost':
       postBox(v);
@@ -718,22 +922,23 @@ async function spaceActions(a, v) {
         lectures.push({ url, title: value('#roomLinkTitle') || new URL(url).hostname, progress: '' });
       }
       const files = $$('[data-sharefile]:checked').map((x) => x.dataset.sharefile);
+      const oldDraft = draftKey();
+      const updated = await space('publish', {
+        room: spaceID,
+        date,
+        text: value('#postText'),
+        ask: value('#postAsk'),
+        next: value('#postNext'),
+        post: v,
+        revision: prev?.created,
+        files,
+        lectures,
+      });
+      if (!v) roomDrafts.delete(oldDraft);
       clearFeed();
-      await teamChange(
-        'publish',
-        {
-          room: spaceID,
-          date,
-          text: value('#postText'),
-          ask: value('#postAsk'),
-          next: value('#postNext'),
-          post: v,
-          revision: prev?.created,
-          files,
-          lectures,
-        },
-        '공동 일지를 저장했습니다.',
-      );
+      setTeam(updated);
+      selectRoomDay(date);
+      toast('공동 일지를 저장했습니다.');
       break;
     }
     case 'askRemovePost':

@@ -302,8 +302,12 @@ function drawSide() {
   $('#side').innerHTML =
     `<button data-a="today" class="brand"><img src="logo.svg" alt="">Dayfolio</button>
  <nav>${['home', 'archive', 'stats', 'reports', 'spaces'].map(nav).join('')}</nav>
- <div class="prjs"><div class="row">프로젝트${icon('plus', 'projectadd', '프로젝트 추가', '', 'small', 16)}</div></div>
- <div>${state.projects.map((p) => `<div class="prjRow"><button class="nav projnav ${filter === p.id ? 'sel' : ''}" ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${Object.values(state.entries).filter((v) => v.projects?.includes(p.id)).length}</span></button>${icon('ellipsis', 'projectedit', '프로젝트 편집', p.id, 'small')}</div>`).join('')}</div>
+ ${
+   view === 'spaces' && team
+     ? roomNavigation()
+     : ` <div class="prjs"><div class="row">프로젝트${icon('plus', 'projectadd', '프로젝트 추가', '', 'small', 16)}</div></div>
+ <div>${state.projects.map((p) => `<div class="prjRow"><button class="nav projnav ${filter === p.id ? 'sel' : ''}" ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${Object.values(state.entries).filter((v) => v.projects?.includes(p.id)).length}</span></button>${icon('ellipsis', 'projectedit', '프로젝트 편집', p.id, 'small')}</div>`).join('')}</div>`
+ }
  <div class="sideBottom">${nav('connect')}${nav('backup')}
  <button class="profile flex" data-a="showroot"><span class="avatar">${ic('user-round', 17)}</span><span><b class="sm">개인 보관함</b><span class="xs muted">${app.localOnly ? '외부 연동 잠김' : '내 컴퓨터에 저장'}</span></span>${ic('folder-open', 16)}</button></div>`;
 }
@@ -342,44 +346,48 @@ function render() {
       backup: backupView,
     })[view]();
 }
-function refreshCalendar() {
-  if (view !== 'home' || !$('#board')) return;
-  $('#board').innerHTML =
-    `<div class="flex monthbar"><h1><button data-a="jump">${monthLabel(month)}</button></h1><div class="pager">${icon('chevron-left', 'month', '이전 달', '-1')}${icon('chevron-right', 'month', '다음 달', '1')}</div><button data-a="today" class="todayBtn">오늘</button>
+function calendarTools(shown, display, shared = false) {
+  return `<div class="flex monthbar"><h1><button data-a="${shared ? 'roomJump' : 'jump'}">${monthLabel(shown)}</button></h1><div class="pager">${icon('chevron-left', shared ? 'roomMonth' : 'month', '이전 달', '-1')}${icon('chevron-right', shared ? 'roomMonth' : 'month', '다음 달', '1')}</div><button data-a="${shared ? 'roomToday' : 'today'}" class="todayBtn">오늘</button>
  <div class="push">${segment(
-   'mode',
+   shared ? 'roomMode' : 'mode',
    [
      ['month', 'calendar-days', '월간'],
      ['list', 'list', '목록'],
    ],
-   mode,
- )}</div></div>
+   display,
+ )}</div></div>`;
+}
+function refreshCalendar() {
+  if (view !== 'home' || !$('#board')) return;
+  $('#board').innerHTML = `${calendarTools(month, mode)}
  ${mode === 'month' ? calendarGrid() : timeline(daysIn().reverse())}
  <section class="card activity"><div class="row"><div class="flex activityTitle">${ic('activity', 18)}연구 활동</div><button data-a="view" data-v="stats" class="link">통계 보기 ${ic('arrow-up-right', 14)}</button></div><div id="miniGrass"></div></section>`;
   miniGrass();
 }
-function calendarGrid() {
-  const first = month + '-01',
-    end = offset(plusMonth(month, 1) + '-01', -1),
+function calendarGrid(shown = month, chosen = selected, shared = null) {
+  const first = shown + '-01',
+    end = offset(plusMonth(shown, 1) + '-01', -1),
     start = offset(first, -dt(first).getDay()),
     n = Math.ceil((dt(first).getDay() + dt(end).getDate()) / 7),
-    active = new Set(days());
+    active = shared || new Set(days());
   let grid = `<div class="card cal" style="--rows:${n}">`;
   for (let j = 0; j < 7; j++)
     grid += `<div class="dow ${!j ? 'sun' : j === 6 ? 'sat' : ''}">${weekdays[j]}</div>`;
   for (let j = 0; j < n * 7; j++) {
     let d = offset(start, j),
-      v = active.has(d) ? entry(d) : null,
+      v = shared ? shared.get(d) : active.has(d) ? entry(d) : null,
       count = v?.files?.length || 0;
-    grid += `<button class="cell ${j % 7 === 0 ? 'sun' : j % 7 === 6 ? 'sat' : ''} ${d.startsWith(month) ? '' : 'other'} ${d === selected ? 'chosen' : ''} ${d === dayNow() ? 'now' : ''}" ${attrs('day', d)} aria-pressed="${d === selected}" aria-label="${d}" title="${esc(v ? summary(v).slice(0, 120) : d)}"><span class="num">${Number(d.slice(8))}</span>${
+    grid += `<button class="cell ${j % 7 === 0 ? 'sun' : j % 7 === 6 ? 'sat' : ''} ${d.startsWith(shown) ? '' : 'other'} ${d === chosen ? 'chosen' : ''} ${d === dayNow() ? 'now' : ''}" ${attrs(shared ? 'roomDay' : 'day', d)} aria-pressed="${d === chosen}" aria-label="${d}" title="${esc(v ? summary(v).slice(0, 120) : d)}"><span class="num">${Number(d.slice(8))}</span>${
       v
         ? `<span class="snip">${esc(summary(v).slice(0, 60))}</span><span class="flex marks">${
-            v.projects?.length
-              ? v.projects
-                  .slice(0, 4)
-                  .map((x) => dot(project(x)))
-                  .join('')
-              : '<i class="dot"></i>'
+            shared
+              ? roomMarks(v)
+              : v.projects?.length
+                ? v.projects
+                    .slice(0, 4)
+                    .map((x) => dot(project(x)))
+                    .join('')
+                : '<i class="dot"></i>'
           }${count ? `<span class="flex paperCount">${ic('paperclip', 11)}${count}</span>` : ''}</span>`
         : ''
     }</button>`;
@@ -446,9 +454,11 @@ function drawTasks(focus = false) {
 function field(n, t) {
   return `<div class="fieldTitle">${ic(n, 17)}${t}</div>`;
 }
+function dateBanner(d, tools) {
+  return `<div class="banner">${art}<div class="bannerInfo"><div class="flex year">${d.slice(0, 4)}년 ${d === dayNow() ? '<span class="tag">오늘</span>' : ''}</div><h2>${short(d)}<span>${weekday(d)}</span></h2></div>${tools}</div>`;
+}
 function drawBook() {
-  $('#book').innerHTML =
-    `<div class="banner">${art}<div class="bannerInfo"><div class="flex year">${selected.slice(0, 4)}년 ${selected === dayNow() ? '<span class="tag">오늘</span>' : ''}</div><h2>${short(selected)}<span>${weekday(selected)}</span></h2></div>${icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19)}</div>
+  $('#book').innerHTML = `${dateBanner(selected, icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19))}
  <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '추가' : '프로젝트 선택'}</button></div>
  <div class="field">${field('square-pen', '오늘 한 일')}<textarea class="write" id="work" aria-label="오늘 한 일" rows="1" placeholder="오늘 진행한 연구를 기록해 보세요.">${esc(draft.work)}</textarea></div>
  <div class="field">${field('lightbulb', '배운 점과 질문')}<textarea class="write" id="learn" aria-label="배운 점과 질문" rows="1" placeholder="새롭게 알게 된 내용이나 남은 질문을 적어 보세요.">${esc(draft.learn)}</textarea></div>
@@ -991,11 +1001,19 @@ document.addEventListener('keydown', (e) => {
   if (e.isComposing || locked) return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
+    if (view === 'spaces') {
+      toast('공동 기록은 공유 버튼으로 게시하세요.');
+      return;
+    }
     run(() => toast('저장했습니다.'));
     return;
   }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
+    if (view === 'spaces' && team && roomNow()) {
+      if (!$('#overlay .modal')) roomSearch();
+      return;
+    }
     run(() => openSearch());
     return;
   }
@@ -1085,6 +1103,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     render();
     setInterval(poll, 15000);
     window.addEventListener('resize', () => {
+      if (view === 'spaces' && team && spaceTab === 'log' && roomNow()) roomGrass();
       if (view === 'home') {
         miniGrass();
         $$('.write,.taskinput').forEach(reflow);

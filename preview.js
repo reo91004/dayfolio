@@ -232,6 +232,20 @@ function demoPosts(study) {
         '선형 독립 조건을 정리하고 3강의 예제를 다시 풀었습니다.',
         '기저의 정의와 차원에 관한 질문을 적어 두었습니다.',
         '이번 주 범위는 2장까지입니다.',
+        '영공간의 기저를 찾는 과정을 비교했습니다.',
+        '연립방정식의 해가 존재하는 조건을 정리했습니다.',
+        '정사영을 이용한 거리 계산 예제를 풀었습니다.',
+        '다음 모임에서 풀 연습문제를 골랐습니다.',
+        '선형변환을 행렬로 표현했습니다.',
+        '정규직교기저를 만드는 순서를 복습했습니다.',
+        '벡터의 내적과 각도의 관계를 그림으로 정리했습니다.',
+        '부분공간이 되는 조건을 확인했습니다.',
+        '전치행렬의 성질을 증명했습니다.',
+        '가우스 소거법의 각 단계를 노트에 적었습니다.',
+        '행렬의 곱을 열벡터의 결합으로 표현했습니다.',
+        '직선과 평면을 매개변수로 나타냈습니다.',
+        '선형결합을 이용한 예제를 풀었습니다.',
+        '벡터의 덧셈과 스칼라 곱을 복습했습니다.',
       ]
     : [
         '목요일 발표용으로 비교표와 그래프를 한 장에 정리했습니다.',
@@ -239,12 +253,12 @@ function demoPosts(study) {
         '평가 지표와 단위 표기를 맞췄습니다.',
         '다음 회의에서 논의할 질문을 모았습니다.',
       ];
-  return Array.from({ length: 31 }, (_, i) => ({
+  return Array.from({ length: study ? 18 : 10 }, (_, i) => ({
     id: uid(),
     author: ['jo', 'me', 'da'][i % 3],
-    date: offset(selected, -Math.floor(i * 0.85)),
+    date: offset(selected, -[0, 0, 1, 3, 5, 6, 6, 7, 9, 10, 12, 14, 15, 18, 19, 21, 21, 24][i]),
     created: new Date(Date.now() - (i + 1) * 2600000).toISOString(),
-    text: text[i % 4],
+    text: text[i % text.length],
     ask:
       i === 1
         ? study
@@ -358,3 +372,8 @@ function demoSpace(b) {
   }
   return { ...demoTeam, opened };
 }
+
+// Only the walkthrough starts on the example study. Desktop startup stays private.
+hostInfo = { ip: '예시', ips: [], port: '47831', host: false };
+setTeam(demoTeam);
+view = 'spaces';
