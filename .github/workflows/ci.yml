@@ -2,7 +2,9 @@ name: ci
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**", server.json]
   pull_request:
+    paths-ignore: ["**.md", "docs/**", server.json]
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
