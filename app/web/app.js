@@ -93,7 +93,7 @@ const tabs = {
   reports: ['notebook-text', '보고서'],
   spaces: ['users', '공동 공간'],
   connect: ['blocks', '외부 연동'],
-  backup: ['hard-drive', '백업 및 복원'],
+  backup: ['hard-drive', '백업 및 동기화'],
 };
 let app,
   state,
@@ -104,7 +104,11 @@ let app,
   month = selected.slice(0, 7),
   mode = 'month',
   filter = '',
-  draft;
+  draft,
+  // The day as this window last read or saved it. A save sends it along, so that the app can join
+  // what changed elsewhere in the meantime.
+  draftBase,
+  elsewhere = false;
 let version = 0,
   saved = 0,
   timer,
@@ -147,9 +151,25 @@ function clean(v) {
   x.tasks = x.tasks.filter((t) => t.text.trim());
   return x;
 }
+function sameDay(a, b) {
+  const plain = (v) => {
+    const x = normalize(v);
+    return JSON.stringify([
+      x.work,
+      x.learn,
+      x.projects,
+      x.tasks.map((t) => [t.text, !!t.done]),
+      x.lectures.map((l) => [l.url, l.title, l.progress]),
+      x.files.map((f) => [f.id, f.kind]),
+    ]);
+  };
+  return plain(a) === plain(b);
+}
 function resetDraft() {
   clearTimeout(timer);
   draft = normalize(entry(selected));
+  draftBase = normalize(entry(selected));
+  elsewhere = false;
   failed = '';
   version = saved = 0;
 }
@@ -231,8 +251,13 @@ async function saveNow() {
         );
     }
     try {
-      state = (await api('save', { rev: state.rev, date: d, entry: x })).state;
+      state = (await api('save', { date: d, entry: x, base: draftBase })).state;
       saved = n;
+      if (d === selected) draftBase = x;
+      if (!sameDay(entry(d), x)) {
+        elsewhere = true;
+        refresh();
+      }
       failed = '';
       refreshCalendar();
       drawSide();
@@ -301,6 +326,7 @@ function goView(v) {
   if (v === 'stats') statsYear = +month.slice(0, 4);
   render();
   window.scrollTo(0, 0);
+  if (staleTimer) refresh();
 }
 function drawSide() {
   const nav = (v) =>
@@ -315,7 +341,7 @@ function drawSide() {
  <div>${state.projects.map((p) => `<div class="prjRow"><button class="nav projnav ${filter === p.id ? 'sel' : ''}" ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${Object.values(state.entries).filter((v) => v.projects?.includes(p.id)).length}</span></button>${icon('ellipsis', 'projectedit', '프로젝트 편집', p.id, 'small')}</div>`).join('')}</div>`
  }
  <div class="sideBottom">${nav('connect')}${nav('backup')}
- <button class="profile flex" data-a="showroot">${ic('folder-open', 19)}<span><span class="sm">저장 폴더 열기</span><span class="xs muted">${app.localOnly ? '외부 연동 잠김' : '이 컴퓨터에 저장'}</span></span></button></div>`;
+ <button class="profile flex" data-a="showroot">${ic('folder-open', 19)}<span><span class="sm">저장 폴더 열기</span><span class="xs muted">${app.sync?.on ? (synced() ? '내 기기끼리 동기화 중' : '동기화 확인 필요') : app.localOnly ? '외부 연동 잠김' : '이 컴퓨터에 저장'}</span></span></button></div>`;
 }
 function header() {
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 열기 및 닫기', '', 'mobile')}
@@ -496,7 +522,7 @@ function fileLine(d, f, edit) {
   let type = f.name.includes('.') ? f.name.split('.').pop().toLowerCase() : 'file';
   let image = ['png', 'jpeg', 'jpg', 'webp', 'gif'].includes(type);
   let opened = image || ['md', 'log', 'txt', 'csv', 'pdf'].includes(type);
-  return `<div class="fileline"><span class="fileIcon ${type === 'pdf' ? 'pdf' : image ? 'img' : ''}">${image ? `<img alt="" loading="lazy" src="${fileURL(d, f, true)}">` : esc(type.slice(0, 4).toUpperCase())}</span><a class="grow" title="${esc(f.name)}" href="${fileURL(d, f, opened)}" target="_blank" rel="noopener"><span class="sm truncate strong">${esc(f.name)}</span><span class="xs muted">${bytes(f.size)}${esc(linkInfo(f))}${!edit ? ' · ' + esc(kinds[f.kind]) : ''}</span></a>
+  return `<div class="fileline"><span class="fileIcon ${type === 'pdf' ? 'pdf' : image ? 'img' : ''}">${image ? `<img alt="" loading="lazy" src="${fileURL(d, f, true)}">` : esc(type.slice(0, 4).toUpperCase())}</span><a class="grow" title="${esc(f.name)}" href="${fileURL(d, f, opened)}" target="_blank" rel="noopener"><span class="sm truncate strong">${esc(f.name)}</span><span class="xs muted">${bytes(f.size)}${app.sync?.missing.includes(f.sha256) ? (f.size > app.sync.limit ? ' · 다른 컴퓨터에만 있음' : ' · 아직 받지 못함') : ''}${esc(linkInfo(f))}${!edit ? ' · ' + esc(kinds[f.kind]) : ''}</span></a>
  ${edit ? `<select class="kindSelect" aria-label="자료 분류" data-kind="${f.id}">${kindOptions(f.kind)}</select>` : `<button class="link" ${attrs('day', d)}>${d}</button>`}
  ${edit && isDeck(f.name) ? icon('send', 'postDeck', 'Slack에 전송', f.id, 'small', 15) : ''}<a class="icon small" title="원본 다운로드" href="${fileURL(d, f)}" download>${ic('download', 15)}</a>${edit ? icon('x', 'rmfile', '첨부 해제', f.id, 'small', 15) : ''}</div>`;
 }
@@ -559,7 +585,7 @@ async function projectSave(v, del, pick) {
     if (v) ps = ps.map((x) => (x.id === v ? p : x));
     else ps.push(p);
   }
-  state = (await api('projects', { rev: state.rev, projects: ps })).state;
+  state = (await api('projects', { projects: ps, known: state.projects })).state;
   resetDraft();
   closeModal();
   if (pick) {
@@ -631,17 +657,14 @@ async function uploads(fs, deck = false) {
         for (let f of files) {
           if (f.size > 2147483648) throw Error('파일당 최대 크기는 2 GB입니다. ' + f.name);
           if (deck && !isDeck(f.name)) throw Error('발표용 파일은 PPT와 PPTX만 가능합니다.');
-          let before = normalize(entry(d)).files,
-            fresh = !entry(d);
-          state = (
-            await api('upload', {}, f, {
-              date: d,
-              rev: state.rev,
-              name: f.name,
-              kind: deck ? 'note' : uploadKind || guess(f.name),
-            })
-          ).state;
-          let latest = normalize(entry(d)).files.find((x) => !before.some((b) => b.id === x.id));
+          let fresh = !entry(d);
+          const r = await api('upload', {}, f, {
+            date: d,
+            name: f.name,
+            kind: deck ? 'note' : uploadKind || guess(f.name),
+          });
+          state = r.state;
+          let latest = r.added;
           if (latest) {
             i++;
             if (fileUses(latest) > 1) linked++;
@@ -651,7 +674,7 @@ async function uploads(fs, deck = false) {
           if (fresh && filter) {
             const v = normalize(entry(d));
             v.projects.push(filter);
-            state = (await api('save', { rev: state.rev, date: d, entry: v })).state;
+            state = (await api('save', { date: d, entry: v, base: entry(d) })).state;
           }
           if (isDeck(f.name) && eligibleSlack(d, deck)) {
             if (!latest) {
@@ -872,7 +895,8 @@ async function action(a, v, el) {
       if (
         !(await otherActions(a, v, el)) &&
         !(await extraActions(a, v, el)) &&
-        !(await spaceActions(a, v, el))
+        !(await spaceActions(a, v, el)) &&
+        !(await syncActions(a, v))
       )
         await connectActions(a, v, el);
   }
@@ -1148,9 +1172,11 @@ async function loadChanges() {
   try {
     const v = await api('inbox');
     if (v.links) applyLinks(v);
+    applySync(v.sync);
     items = v.items;
     $('#inboxBtn').innerHTML = inboxIcon();
-    if (v.rev !== state.rev && !locked && saved === version && !$('#overlay .modal')) {
+    const newer = () => v.rev !== state.rev || elsewhere;
+    if (newer() && !locked && saved === version && !$('#overlay .modal')) {
       const busy = () =>
         locked ||
         saved !== version ||
@@ -1158,26 +1184,26 @@ async function loadChanges() {
         document.activeElement?.matches('input,textarea,select') ||
         ['reports', 'connect', 'backup'].includes(view);
       if (!busy()) {
-        const newer = await api('status');
+        const now = await api('status');
         // The reply can arrive after the user moved on to a form.
         if (!busy()) {
-          state = newer.state;
-          items = newer.items;
-          prefs = newer.settings;
+          state = now.state;
+          items = now.items;
+          prefs = now.settings;
           if (!project(filter)) filter = '';
           resetDraft();
           render();
-          toast('다른 창에서 변경한 내용을 불러왔습니다.');
+          toast('다른 곳에서 바꾼 내용을 불러왔습니다.');
           staleWarned = false;
         }
       } else if (!staleWarned) {
         staleWarned = true;
-        toast('다른 창에서 일지를 바꿨습니다. 입력을 마치면 불러옵니다.', true);
+        toast('다른 곳에서 일지를 바꿨습니다. 입력을 마치면 불러옵니다.');
       }
     }
     // Something here kept the newer journal from being shown. Look again soon.
     clearTimeout(staleTimer);
-    if (v.rev !== state.rev) staleTimer = setTimeout(refresh, 5000);
+    staleTimer = newer() ? setTimeout(refresh, 5000) : 0;
   } catch {
     // The open connection reports a lost app.
   }

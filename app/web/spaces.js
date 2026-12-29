@@ -173,7 +173,7 @@ async function serverSettings() {
     `<div class="col"><div class="flex"><div><b>${esc(hostInfo.ip)} · TCP ${esc(hostInfo.port)}</b><p class="hint">${esc(myAccount().nick)} · ${admin ? '관리자' : '멤버'} · 연결됨</p></div></div>
  ${guestPanel()}<div>${info('user-round', '닉네임 변경', signIn ? '로그인할 때도 바꾼 닉네임을 씁니다' : '이 서버에서 사용할 이름', 'setNickBox')}${signIn ? info('lock', team.password ? '비밀번호 변경' : '비밀번호 설정', '다른 컴퓨터에서 닉네임과 비밀번호로 로그인', 'passwordBox') : ''}${info('laptop', '내 다른 기기 연결', '같은 계정으로 접속할 수 있는 10분짜리 코드', 'askPair')}
  ${admin ? info('users', team.open ? '코드 없는 가입 막기' : '코드 없는 가입 받기', team.open ? '지금은 이 서버에 접속할 수 있는 누구나 가입할 수 있습니다' : '지금은 초대 코드로만 가입할 수 있습니다', 'signups') + info('user-plus', '서버에 새 사용자 초대', '친구의 첫 기기에서 한 번 사용 · 24시간 유효', 'inviteUser') + info('ban', '사용 전인 코드 모두 만료', '공간 초대와 내 기기 연결 코드 포함', 'cancelCodes') : ''}
- ${hostInfo.host ? info('power', '서버 중지', '모든 사람의 연결이 끊깁니다. 저장한 내용은 유지됩니다.', 'stopHub') : info('log-out', '이 기기 로그아웃', '개인 일지와 공동 공간은 유지됩니다.', 'signOut')}</div>${netNote()}</div>`,
+ ${hostInfo.host ? info('power', '서버 중지', '모든 사람의 연결이 끊깁니다. 저장한 내용은 유지됩니다.', 'stopHub') : info('log-out', '이 기기 로그아웃', '개인 일지와 공동 공간은 유지됩니다. 동기화는 꺼집니다.', 'signOut')}</div>${netNote()}</div>`,
   );
 }
 async function invite(kind, room = '', peer = '') {
@@ -1047,18 +1047,18 @@ async function spaceActions(a, v) {
         date = value('#takeDate');
       if (!date) throw Error('저장할 날짜를 확인하세요.');
       if (a === 'copyLecture') {
-        const note = normalize(entry(date)),
+        const base = normalize(entry(date)),
+          note = normalize(entry(date)),
           l = p.lectures[+k];
         if (!validURL(l.url)) throw Error('강의 링크를 확인하세요.');
         if (
           !note.lectures.some((x) => x.url === l.url && x.title === l.title && x.progress === l.progress)
         )
           note.lectures.push(l);
-        state = (await api('save', { date, entry: note, rev: state.rev })).state;
+        state = (await api('save', { date, entry: note, base })).state;
       } else {
         state = (
           await space('download', {
-            rev: state.rev,
             date,
             room: spaceID,
             post,

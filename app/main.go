@@ -261,7 +261,12 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		}
 		return Obj{}, opener(folder)
 	case "backup":
-		name, e := a.backup(a.p.Backup, "Dayfolio")
+		// Attachments still on their way from another device must not keep the rest from being saved.
+		var damaged *[]string
+		if missing := []string{}; a.journal.On {
+			damaged = &missing
+		}
+		name, e := a.archive(a.p.Backup, "Dayfolio", damaged)
 		if e != nil {
 			return nil, e
 		}
@@ -279,7 +284,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 				return nil, fmt.Errorf("로컬 백업은 완료했습니다. 서버 전송 실패 · %v", e)
 			}
 		}
-		return Obj{"settings": a.p, "path": name}, nil
+		return Obj{"settings": a.p, "path": name, "damaged": damaged}, nil
 	case "dismiss":
 		if !ident.MatchString(v.ID) {
 			return nil, errors.New("잘못된 ID입니다")

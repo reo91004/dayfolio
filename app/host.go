@@ -604,9 +604,6 @@ func (db *Store) retrieveShared(ctx context.Context, ep Endpoint, q HubRequest, 
 	}
 	db.Lock()
 	defer db.Unlock()
-	if db.s.Rev != v.Rev {
-		return nil, errors.New("다른 창에서 저장했습니다. 다시 열어 주세요")
-	}
 	fresh, e := db.place(temp, f)
 	if e != nil {
 		return nil, e

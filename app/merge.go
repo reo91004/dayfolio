@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,29 +11,140 @@ import (
 // A day can change on two devices, or in the window and on another device, before they meet.
 // The merges here know the version both started from, so nothing that somebody wrote is dropped.
 
-const mergeLine = "\n\n── 다른 곳에서 따로 고친 내용 ──\n\n"
+const mergeLine = "── 다른 곳에서 따로 고친 내용 ──"
+const mergeEnd = "── 여기까지 ──"
 
+// mergeText joins two versions line by line. Lines that both changed differently are both kept.
 func mergeText(base, local, remote string) string {
 	switch {
 	case local == remote || remote == base:
 		return local
-	case local == base || strings.TrimSpace(local) == "" || hasLines(remote, local):
+	case local == base || strings.TrimSpace(local) == "":
 		return remote
-	case strings.TrimSpace(remote) == "" || hasLines(local, remote):
+	case strings.TrimSpace(remote) == "":
 		return local
 	}
-	// Both only wrote more below the same text.
-	mine, here := strings.CutPrefix(local, base)
-	theirs, there := strings.CutPrefix(remote, base)
-	newLine := strings.HasSuffix(base, "\n") || strings.HasPrefix(mine, "\n") && strings.HasPrefix(theirs, "\n")
-	if here && there && newLine {
-		return remote + "\n" + strings.TrimLeft(mine, "\n")
+	was := lines(base)
+	mine, theirs := changes(was, lines(local)), changes(was, lines(remote))
+	out := []string{}
+	at := 0
+	for len(mine)+len(theirs) > 0 {
+		// The next place that changed: new lines between two old ones, or old lines that changed,
+		// with every edit on both sides that overlaps them.
+		first := slices.MinFunc(append(slices.Clip(mine[:min(1, len(mine))]), theirs[:min(1, len(theirs))]...), func(a, b edit) int {
+			return cmp.Or(cmp.Compare(a.from, b.from), cmp.Compare(a.to, b.to))
+		})
+		from, to := first.from, first.to
+		here := func(e []edit) bool {
+			return len(e) > 0 && (e[0].from < to || e[0].from == from && e[0].to == to)
+		}
+		m, t := 0, 0
+		for here(mine[m:]) || here(theirs[t:]) {
+			if here(mine[m:]) {
+				to, m = max(to, mine[m].to), m+1
+			} else {
+				to, t = max(to, theirs[t].to), t+1
+			}
+		}
+		out = append(out, was[at:from]...)
+		l, r := apply(was, from, to, mine[:m]), apply(was, from, to, theirs[:t])
+		switch {
+		case m == 0:
+			out = append(out, r...)
+		case t == 0 || len(r) == 0 || hasLines(l, r):
+			out = append(out, l...)
+		case len(l) == 0 || hasLines(r, l):
+			out = append(out, r...)
+		case strings.TrimSpace(strings.Join(was[from:to], "")) == "":
+			out = append(append(out, r...), l...) // both only wrote something new here
+		default:
+			out = append(append(append(out, r...), mergeLine), l...)
+			if to < len(was) {
+				out = append(out, mergeEnd)
+			}
+		}
+		at, mine, theirs = to, mine[m:], theirs[t:]
 	}
-	return remote + mergeLine + local
+	return strings.Join(append(out, was[at:]...), "\n")
+}
+
+func lines(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
 }
 
 // hasLines compares whole lines: "5 mg" is not part of "15 mg".
-func hasLines(all, part string) bool { return strings.Contains("\n"+all+"\n", "\n"+part+"\n") }
+func hasLines(all, part []string) bool {
+	return strings.Contains("\n"+strings.Join(all, "\n")+"\n", "\n"+strings.Join(part, "\n")+"\n")
+}
+
+// edit says that the lines [from, to) of the old text became text.
+type edit struct {
+	from, to int
+	text     []string
+}
+
+// apply returns the old lines [from, to) after the edits, which all lie inside.
+func apply(was []string, from, to int, edits []edit) []string {
+	out := []string{}
+	for _, e := range edits {
+		out = append(append(out, was[from:e.from]...), e.text...)
+		from = e.to
+	}
+	return append(out, was[from:to]...)
+}
+
+// changes finds the edits between two texts from their longest common subsequence of lines.
+func changes(was, now []string) []edit {
+	head := 0
+	for head < len(was) && head < len(now) && was[head] == now[head] {
+		head++
+	}
+	tail := 0
+	for tail < len(was)-head && tail < len(now)-head && was[len(was)-1-tail] == now[len(now)-1-tail] {
+		tail++
+	}
+	a, b := was[head:len(was)-tail], now[head:len(now)-tail]
+	if len(a)+len(b) == 0 {
+		return nil
+	}
+	if len(a)*len(b) > 4<<20 { // too long to compare: one edit
+		return []edit{{head, head + len(a), b}}
+	}
+	common := make([][]int32, len(a)+1)
+	for i := range common {
+		common[i] = make([]int32, len(b)+1)
+	}
+	for i := len(a) - 1; i >= 0; i-- {
+		for j := len(b) - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				common[i][j] = common[i+1][j+1] + 1
+			} else {
+				common[i][j] = max(common[i+1][j], common[i][j+1])
+			}
+		}
+	}
+	out := []edit{}
+	for i, j := 0, 0; i < len(a) || j < len(b); {
+		if i < len(a) && j < len(b) && a[i] == b[j] {
+			i++
+			j++
+			continue
+		}
+		x, y := i, j
+		for (i < len(a) || j < len(b)) && !(i < len(a) && j < len(b) && a[i] == b[j]) {
+			if j == len(b) || i < len(a) && common[i+1][j] >= common[i][j+1] {
+				i++
+			} else {
+				j++
+			}
+		}
+		out = append(out, edit{head + x, head + i, b[y:j]})
+	}
+	return out
+}
 
 // indexed numbers repeated keys, so two tasks with the same text stay two.
 func indexed[T any](list []T, key func(T) string) ([]string, map[string]T) {

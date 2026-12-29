@@ -15,10 +15,16 @@ func TestMergeKeepsBothSides(t *testing.T) {
 		{"", "same", "same", "same"},
 		{"아침\n", "아침\n저녁", "아침\n점심", "아침\n점심\n저녁"},
 		{"아침", "아침\n저녁", "아침\n점심", "아침\n점심\n저녁"},
-		{"a", "a와 b", "a와 c", "a와 c" + mergeLine + "a와 b"},
-		{"투여량 미정", "5 mg", "15 mg", "15 mg" + mergeLine + "5 mg"},
+		{"a", "a와 b", "a와 c", "a와 c\n" + mergeLine + "\na와 b"},
+		{"투여량 미정\n끝", "5 mg\n끝", "15 mg\n끝", "15 mg\n" + mergeLine + "\n5 mg\n" + mergeEnd + "\n끝"},
 		{"", "아침", "아침\n점심", "아침\n점심"},
-		{"", "x", "y" + mergeLine + "x", "y" + mergeLine + "x"},
+		{"", "x", "y", "y\nx"},
+		{"", "x", "y\nx", "y\nx"},
+		{"1\n2\n3", "1\n2a\n3", "0\n1\n2\n3b", "0\n1\n2a\n3b"},
+		{"1\n2\n3", "1\n3", "1\n2\n3\n4", "1\n3\n4"},
+		{"1\n2\n3", "1\n3", "1\n2b\n3", "1\n2b\n3"},
+		{"글\n정리", "글\n정리함", "글\n측정\n정리", "글\n측정\n정리함"},
+		{"글", "글\n정리함", "글\n측정", "글\n측정\n정리함"},
 	} {
 		if got := mergeText(c[0], c[1], c[2]); got != c[3] {
 			t.Errorf("base %q, here %q, there %q: %q", c[0], c[1], c[2], got)
@@ -58,4 +64,26 @@ func TestMergeKeepsBothSides(t *testing.T) {
 	if m := mergeEntry(Entry{Files: []File{f}}, Entry{Files: []File{g}}, Entry{Files: []File{f}}); !slices.Equal(m.Files, []File{g}) {
 		t.Fatal(m.Files)
 	}
+}
+
+// Any two edits of the same text: nothing that either side added is missing, and an edit that only one
+// side made is applied as it is.
+func FuzzMergeText(f *testing.F) {
+	f.Add("a\nb\nc", "a\nc", "x\na\nb\nc\nd")
+	f.Fuzz(func(t *testing.T, base, local, remote string) {
+		if got := mergeText(base, base, remote); got != remote {
+			t.Fatalf("%q", got)
+		}
+		if got := mergeText(base, local, base); got != local {
+			t.Fatalf("%q", got)
+		}
+		got := lines(mergeText(base, local, remote))
+		for _, side := range [][]string{lines(local), lines(remote)} {
+			for _, x := range side {
+				if strings.TrimSpace(x) != "" && !slices.Contains(lines(base), x) && !slices.Contains(got, x) {
+					t.Fatalf("%q is missing in %q", x, got)
+				}
+			}
+		}
+	})
 }

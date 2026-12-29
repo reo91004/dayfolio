@@ -98,6 +98,9 @@ func (a *App) attachment(v Request) (string, *os.File, error) {
 		return "", nil, errors.New("파일을 찾을 수 없습니다")
 	}
 	src, e := os.Open(a.file(v.Date, f))
+	if os.IsNotExist(e) {
+		e = errors.New("이 컴퓨터에 없는 파일입니다. 동기화가 끝나면 다시 열어 보세요")
+	}
 	return f.Name, src, e
 }
 

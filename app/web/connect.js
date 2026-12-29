@@ -27,7 +27,7 @@ function connectView() {
     heading(
       '연동은 모두 선택 사항입니다. 연결하지 않아도 일지를 쓰는 데 지장이 없습니다.',
     ) +
-    `<section class="card accessPanel"><div class="row wrap gap12"><div class="grow"><div class="flex">${ic(app.localOnly ? 'shield-check' : 'shield', 19)}<b>개인 일지 외부 연동</b><span class="tag">${app.localOnly ? '잠김' : '개별 설정'}</span></div><p class="sm muted">${app.localOnly ? 'Notion, Slack, 원격 SSH·SFTP와 MCP 일지 읽기를 차단했습니다. 공동 공간에 직접 공유한 내용은 계속 전송됩니다.' : '일지는 이 기기에 저장됩니다. 선택한 연동과 직접 공유하는 내용만 외부로 보냅니다.'}</p></div>${btn(app.localOnly ? '잠금 해제' : '외부 연동 잠그기', 'lockBox', app.localOnly ? 'lock-open' : 'lock', 'soft')}</div></section>
+    `<section class="card accessPanel"><div class="row wrap gap12"><div class="grow"><div class="flex">${ic(app.localOnly ? 'shield-check' : 'shield', 19)}<b>개인 일지 외부 연동</b><span class="tag">${app.localOnly ? '잠김' : '개별 설정'}</span></div><p class="sm muted">${app.localOnly ? 'Notion, Slack, 원격 SSH·SFTP와 MCP 일지 읽기를 차단했습니다. 공동 공간에 직접 공유한 내용과 내 기기끼리의 동기화는 계속됩니다.' : '일지는 이 기기에 저장됩니다. 선택한 연동과 직접 공유하는 내용만 외부로 보냅니다.'}</p></div>${btn(app.localOnly ? '잠금 해제' : '외부 연동 잠그기', 'lockBox', app.localOnly ? 'lock-open' : 'lock', 'soft')}</div></section>
  <div class="settingsGrid"><section class="card pad"><div><h2>Codex · Claude Code</h2><p class="muted sm">하루 작업을 요약해 일지 초안으로 받기</p></div>
  <p>‘연결’을 누르면 이 컴퓨터의 도구에 Dayfolio를 등록합니다. 앱을 다른 폴더로 옮기면 다시 연결하세요.</p>
  <label class="choice"><input type="checkbox" id="allowRead" ${app.localOnly ? 'disabled' : ''}>저장된 일지 읽기도 허용 <span class="muted xs">선택 · 연결할 때 적용</span></label>
@@ -325,9 +325,9 @@ function inboxBox() {
 function backupView() {
   $('#main').innerHTML =
     heading(
-      '개인 일지와 첨부 파일을 ZIP 하나로 보관합니다. 공동 공간의 글과 자료는 들어 있지 않습니다.',
+      '개인 일지는 이 컴퓨터에 저장됩니다. 내 다른 컴퓨터와 맞추거나 ZIP으로 백업할 수 있습니다. 공동 공간의 글과 자료는 들어 있지 않습니다.',
     ) +
-    `<div class="settingsGrid"><section class="card pad">
+    `<div class="settingsGrid">${syncCard()}<section class="card pad">
  <h2>이 컴퓨터에 백업</h2>
  <p>컴퓨터가 고장 나도 복원할 수 있게 외장 드라이브 같은 다른 저장 장치를 고르세요.</p>
  ${input('localBackup', '백업 폴더 경로', prefs.backup)}
@@ -338,7 +338,7 @@ function backupView() {
  ${input('serverBackup', 'SSH 서버 이름', prefs.server, '예) lab-server')}${input('folderBackup', '서버 폴더', prefs.remote, '예) backups 또는 /home/user/backups')}
  <div>${btn('백업 후 서버에 전송', 'askserver', 'upload', 'soft')}</div></section>
  <section class="card pad"><h2>ZIP에서 복원</h2>
- <p>지금 있는 일지와 프로젝트를 백업의 내용으로 바꿉니다. 바꾸기 전에 현재 기록을 자동으로 백업합니다.</p>
+ <p>지금 있는 일지와 프로젝트를 백업의 내용으로 바꿉니다. 바꾸기 전에 현재 기록을 자동으로 백업합니다.${app.sync?.on ? ' 동기화는 꺼집니다.' : ''}</p>
  <div>${btn('백업 ZIP 선택', 'restore', 'archive-restore')}</div><p class="hint">연동 설정과 받은 초안은 바뀌지 않습니다.</p></section>
  ${app.demo ? '' : `<section class="card pad"><h2>업데이트</h2>
  <p>지금 버전은 ${esc(app.version)}입니다.</p>
@@ -463,8 +463,9 @@ async function connectActions(a, v, el) {
       if (t) x.work = [x.work, t].filter(Boolean).join('\n\n');
       if (l) x.learn = [x.learn, l].filter(Boolean).join('\n\n');
       x.tasks.push(...next.map((text) => ({ text, done: false })));
-      state = (await api('save', { rev: state.rev, date: d, entry: x, accept: proposal.id || '' }))
-        .state;
+      state = (
+        await api('save', { date: d, entry: x, base: normalize(entry(d)), accept: proposal.id || '' })
+      ).state;
       items = items.filter((i) => i.id !== proposal.id);
       proposal = null;
       goDate(d);
@@ -623,7 +624,6 @@ async function connectActions(a, v, el) {
           path,
           where: value('#rk') || guess(path),
           date: selected,
-          rev: state.rev,
         })
       ).state;
       goDate(selected);
@@ -657,6 +657,8 @@ async function connectActions(a, v, el) {
         let r = await api('backup', { remote });
         prefs = r.settings;
         toast(remote ? '서버에 백업했습니다.' : '백업했습니다.');
+        if (r.damaged?.length)
+          toast(`이 컴퓨터에 없는 첨부 파일 ${r.damaged.length}개는 백업에서 빠졌습니다. ZIP의 ‘누락된 파일.txt’에서 이름을 확인하세요.`, true);
       } finally {
         prefs = (await api('status')).settings;
         backupView();
@@ -665,7 +667,7 @@ async function connectActions(a, v, el) {
     }
 
     case 'restoreok': {
-      let r = await api('restore', {}, restoreFile, { rev: state.rev });
+      let r = await api('restore', {}, restoreFile, { rev: (await api('inbox')).rev });
       restoreFile = null;
       await reloadData();
       filter = '';

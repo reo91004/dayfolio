@@ -263,7 +263,6 @@ async function extraActions(a, v) {
           id: v,
           date: selected,
           where: row.date,
-          rev: state.rev,
           project: !entry(selected) ? filter : '',
         })
       ).state;

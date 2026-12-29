@@ -157,7 +157,11 @@ func (db *Store) syncAPI(ctx context.Context, v Request) (Obj, error) {
 	}
 	db.Lock()
 	defer db.Unlock()
-	return Obj{"sync": db.syncInfo(), "state": db.s}, nil
+	out := Obj{"sync": db.syncInfo()}
+	if v.Op == "on" {
+		out["state"] = db.s
+	}
+	return out, nil
 }
 
 func (db *Store) hub() Endpoint {
