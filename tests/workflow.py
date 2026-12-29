@@ -176,6 +176,10 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   focus=lambda:p.evaluate("[!!document.activeElement.closest('#side'),!!document.activeElement.closest('#bar')]")
   p.locator('#bar [data-a=sidebar]').focus();p.keyboard.press('Enter');assert focus()==[True,False]
   p.keyboard.press('Escape');assert focus()==[False,True]
+  # Text selected in a dialog may end beside it. A click beside it closes it.
+  p.evaluate("editProject()");p.fill('#pname','새 과제');box=p.locator('#pname').bounding_box()
+  p.mouse.move(box['x']+20,box['y']+9);p.mouse.down();p.mouse.move(5,300);p.mouse.up();assert p.input_value('#pname')=='새 과제'
+  p.mouse.click(5,300);p.locator('#pname').wait_for(state='detached')
   click('import');p.locator('#overlay .menu').wait_for();p.set_viewport_size({'width':900,'height':860});p.locator('#overlay .menu').wait_for(state='detached')
   assert not errors,errors
   print('Window sizes OK')

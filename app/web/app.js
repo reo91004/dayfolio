@@ -1003,13 +1003,18 @@ window.menuAction = (a) => {
   else if (a === 'search') search();
   else run(() => action(a, ''));
 };
+// A dialog closes when a click begins beside it, and not when text selected in it ends there. On macOS
+// the top of the window is its title bar, also over a dialog.
+let beside = false;
+document.addEventListener('mousedown', (e) => {
+  const onBar = native && app?.os === 'darwin' && e.clientY < $('#bar').offsetHeight && !$('#overlay .menu');
+  beside = e.target.classList.contains('veil') && !onBar;
+});
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-a]');
   if (locked) return;
   if (!e.target.closest('#side, [data-a=sidebar]')) document.body.classList.remove('sideOpen');
-  // On macOS the top of the window is still its title bar, also under a dialog.
-  const onBar = native && app?.os === 'darwin' && e.clientY < $('#bar').offsetHeight && !$('#overlay .menu');
-  if ((e.target.classList.contains('veil') && !$('#postText') && !onBar) || b?.dataset.a === 'close') {
+  if ((beside && e.target.classList.contains('veil') && !$('#postText')) || b?.dataset.a === 'close') {
     closeModal();
     return;
   }
