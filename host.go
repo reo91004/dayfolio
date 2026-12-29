@@ -330,7 +330,7 @@ func (ep Endpoint) remote(ctx context.Context, q HubRequest, files []*os.File) (
 	req.ContentLength = size
 	if q.Op == "probe" {
 		req.Header.Set("Dayfolio-Check", "2")
-	} else if q.Op != "join" {
+	} else if ep.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+ep.Token)
 	}
 	res, e := c.Do(req)
@@ -362,11 +362,22 @@ func (db *Store) joinHub(ctx context.Context, v Request) (Obj, error) {
 	if db.sharing.Client.Token != "" {
 		return nil, errors.New("현재 서버 연결을 먼저 해제하세요")
 	}
-	ep, e := decodeEndpoint(v.Token)
+	q := HubRequest{Op: v.Op, Secret: id() + id(), Nick: v.Nick, Password: v.Password}
+	var ep Endpoint
+	var e error
+	if v.Op == "join" {
+		ep, e = decodeEndpoint(v.Token)
+		q.Invite = ep.Token
+	} else {
+		ep, e = defaultServer(ctx)
+		if e == nil && ep.Public == "" {
+			e = errors.New("공개된 공동 공간 서버가 없습니다")
+		}
+	}
 	if e != nil {
 		return nil, e
 	}
-	q := HubRequest{Op: "join", Invite: ep.Token, Secret: id() + id(), Nick: v.Nick}
+	ep.Token = ""
 	out, _, e := ep.remote(ctx, q, nil)
 	if e != nil {
 		return nil, e
@@ -378,8 +389,12 @@ func (db *Store) joinHub(ctx context.Context, v Request) (Obj, error) {
 	return out, nil
 }
 func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
-	if v.Op == "join" {
+	switch v.Op {
+	case "join", "signup", "login":
 		return db.joinHub(ctx, v)
+	case "server":
+		ep, e := defaultServer(ctx)
+		return Obj{"address": ep.Public}, e
 	}
 	db.shareMu.Lock()
 	cfg := db.sharing
@@ -388,7 +403,7 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 	if v.Op == "signout" && len(cfg.Key) > 0 {
 		return nil, errAccess
 	}
-	q := HubRequest{Op: v.Op, Nick: v.Nick, Room: v.Room, Peer: v.Peer, Post: v.Post, Mode: v.Mode, Name: v.Title, Goal: v.Goal, Date: v.Date, Text: v.Text, Ask: v.Ask, Next: v.Next, Days: v.Days, Lectures: v.Lectures, Secret: v.Revision}
+	q := HubRequest{Op: v.Op, Nick: v.Nick, Room: v.Room, Peer: v.Peer, Post: v.Post, Mode: v.Mode, Name: v.Title, Goal: v.Goal, Date: v.Date, Text: v.Text, Ask: v.Ask, Next: v.Next, Days: v.Days, Lectures: v.Lectures, Secret: v.Revision, Password: v.Password}
 	var files []*os.File
 	defer func() {
 		for _, f := range files {

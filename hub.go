@@ -55,11 +55,13 @@ type Invitation struct {
 	Room, User string
 }
 type HubData struct {
-	People map[string]Member
-	Tokens map[string]string
-	Codes  map[string]Invitation
-	Edges  []Relationship
-	Rooms  map[string]Room
+	People    map[string]Member
+	Tokens    map[string]string
+	Passwords map[string]Password
+	Codes     map[string]Invitation
+	Edges     []Relationship
+	Rooms     map[string]Room
+	Closed    bool // No new accounts without an invitation.
 }
 type Hub struct {
 	sync.Mutex
@@ -67,9 +69,12 @@ type Hub struct {
 	db    HubData
 	slots chan struct{}
 	relay RelayConfig
+	tries map[string]attempts
 }
 type HubRequest struct {
 	Op, Nick, Room, Peer, Post, Mode, Name, Goal, Invite, Secret string
+	Password                                                     string
+	hashed                                                       Password
 	Date, Text, Ask, Next                                        string
 	Days                                                         []string
 	Lectures                                                     []Lecture
@@ -80,12 +85,13 @@ func digest(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeT
 func okWord(s string, n int) bool {
 	return strings.TrimSpace(s) != "" && len(s) <= n && !ctrl.MatchString(s)
 }
+func sameName(a, b string) bool { return strings.EqualFold(a, strings.TrimSpace(b)) }
 func uniqueName(d HubData, n string) bool {
 	if !okWord(n, 72) {
 		return false
 	}
 	for _, p := range d.People {
-		if strings.EqualFold(n, p.Nick) {
+		if sameName(p.Nick, n) {
 			return false
 		}
 	}
@@ -103,7 +109,7 @@ func (h *Hub) persist(d HubData) error {
 	return nil
 }
 func openHub(root, nick, token string) (*Hub, error) {
-	h := &Hub{root: root, slots: make(chan struct{}, 4)}
+	h := &Hub{root: root, slots: make(chan struct{}, 4), tries: map[string]attempts{}}
 	if e := readConfig(filepath.Join(root, "hub.json"), &h.db); e != nil {
 		return nil, e
 	}
@@ -143,9 +149,10 @@ func (d HubData) visible(me string) Obj {
 			rooms[k] = r
 		}
 	}
-	return Obj{"me": me, "people": people, "edges": edges, "rooms": rooms}
+	return Obj{"me": me, "people": people, "edges": edges, "rooms": rooms, "password": len(d.Passwords[me].Key) > 0, "closed": d.Closed}
 }
 
+var errClosed = errors.New("지금은 새로 가입할 수 없습니다. 서버 관리자에게 초대 코드를 요청하세요")
 var errAccess = errors.New("접근할 수 없습니다. 초대와 멤버 권한을 확인하세요")
 
 func (d *HubData) change(me string, q HubRequest) (Obj, error) {
@@ -156,6 +163,9 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 	_, hasPeer := d.People[q.Peer]
 	peer := hasPeer && q.Peer != me
 	now := time.Now().Unix()
+	if d.Passwords == nil {
+		d.Passwords = map[string]Password{}
+	}
 	for x, c := range d.Codes {
 		if c.Until < now {
 			delete(d.Codes, x)
@@ -193,6 +203,32 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 		}
 		d.Tokens[digest(q.Secret)] = me
 		delete(d.Codes, digest(q.Invite))
+	case "signup", "login":
+		if !hashRE.MatchString(q.Secret) || d.Tokens[digest(q.Secret)] != "" {
+			return nil, errAccess
+		}
+		if q.Op == "signup" {
+			n := strings.TrimSpace(q.Nick)
+			if d.Closed {
+				return nil, errClosed
+			}
+			if !uniqueName(*d, n) {
+				return nil, errors.New("이미 쓰고 있거나 쓸 수 없는 닉네임입니다. 한글 기준 24자까지 가능합니다")
+			}
+			me = id()
+			d.People[me] = Member{ID: me, Nick: n}
+			d.Passwords[me] = q.hashed
+		} else if d.People[me].ID == "" {
+			return nil, errAccess
+		}
+		d.Tokens[digest(q.Secret)] = me
+	case "password":
+		d.Passwords[me] = q.hashed
+	case "signups":
+		if !p.Admin {
+			return nil, errAccess
+		}
+		d.Closed = q.Mode == "off"
 	case "nickname":
 		n := strings.TrimSpace(q.Nick)
 		if n != p.Nick && !uniqueName(*d, n) {
@@ -208,6 +244,13 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 		c := Invitation{Until: now + 86400, Room: q.Room}
 		if q.Op == "pair" {
 			c = Invitation{Until: now + 600, User: me}
+			// An administrator lets a member who forgot the password back in.
+			if q.Peer != "" {
+				if !p.Admin || !peer {
+					return nil, errAccess
+				}
+				c.User = q.Peer
+			}
 		} else if (q.Room != "" && !owner) || (q.Room == "" && !p.Admin) {
 			return nil, errAccess
 		}
@@ -358,6 +401,7 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 		clear(d.Codes)
 		d.Edges = slices.DeleteFunc(d.Edges, func(e Relationship) bool { return e.From == q.Peer || e.To == q.Peer })
 		delete(d.People, q.Peer)
+		delete(d.Passwords, q.Peer)
 	default:
 		return nil, errors.New("지원하지 않는 서버 작업입니다")
 	}
@@ -380,6 +424,9 @@ func usedFiles(d HubData) map[string]bool {
 }
 func (h *Hub) receive(q HubRequest, r io.Reader) (string, error) {
 	var sum int64
+	if free, e := diskFree(h.root); e == nil && free < 5<<30 {
+		return "", errors.New("서버 저장 공간이 부족합니다. 서버 관리자에게 알려 주세요")
+	}
 	if len(q.Files) > 20 {
 		return "", errors.New("자료는 20개까지 올릴 수 있습니다")
 	}
@@ -402,9 +449,10 @@ func (h *Hub) receive(q HubRequest, r io.Reader) (string, error) {
 	return tmp, nil
 }
 func (h *Hub) apply(q HubRequest, token string, r io.Reader) (Obj, *os.File, error) {
+	entering := q.Op == "join" || q.Op == "signup" || q.Op == "login"
 	h.Lock()
 	me := h.db.Tokens[digest(token)]
-	if q.Op != "join" && me == "" {
+	if !entering && me == "" {
 		h.Unlock()
 		return nil, nil, errAccess
 	}
@@ -420,6 +468,12 @@ func (h *Hub) apply(q HubRequest, token string, r io.Reader) (Obj, *os.File, err
 		return nil, nil, errAccess
 	}
 	h.Unlock()
+	if q.Op == "signup" || q.Op == "login" || q.Op == "password" {
+		var e error
+		if me, e = h.checkPassword(me, &q); e != nil {
+			return nil, nil, e
+		}
+	}
 	tmp := ""
 	if q.Op == "publish" && len(q.Files) > 0 {
 		var e error
@@ -431,7 +485,7 @@ func (h *Hub) apply(q HubRequest, token string, r io.Reader) (Obj, *os.File, err
 	}
 	h.Lock()
 	defer h.Unlock()
-	if q.Op != "join" && h.db.Tokens[digest(token)] != me {
+	if !entering && h.db.Tokens[digest(token)] != me {
 		return nil, nil, errAccess
 	}
 	if q.Op == "get" {

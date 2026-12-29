@@ -46,6 +46,12 @@ async function fetchTeam() {
     } catch (e) {
       syncError = e.message;
     }
+  } else if (!hostInfo.ip) {
+    try {
+      hostInfo.server = (await space('server')).address;
+    } catch (e) {
+      syncError = e.message;
+    }
   }
 }
 async function openSpaces() {
@@ -90,12 +96,51 @@ function onboarding() {
       `<section class="card pad col"><h2>${h.host ? (h.enabled ? 'NetBird 연결 대기 중' : '서버가 꺼져 있습니다') : '서버에 연결하지 못했습니다'}</h2><p>${esc(syncError || (h.enabled ? 'NetBird에서 선택한 주소가 활성화되면 다시 연결을 시도합니다.' : '서버를 켜면 공동 공간을 사용할 수 있습니다.'))}</p><div class="flex wrap">${h.host ? (h.enabled ? btn('서버 중지', 'stopHub', 'power') : btn('서버 켜기', 'startHub', 'power', 'primary')) : btn('이 기기에서 연결 지우기', 'forgetHub')}</div>${!h.enabled && !h.guest ? btn('서버 주소 변경', 'addressBox', 'settings', 'tiny') : ''}${netNote()}</section>`
     );
   }
+  if (h.server)
+    return (
+      heading('함께 연구하고 공부한 기록을 공유합니다. 개인 일지와는 따로 저장됩니다.') +
+      `<section class="card pad col loginCard"><h2>로그인</h2>
+ ${input('loginName', '닉네임')}${input('loginPass', '비밀번호', '', '', 'password')}
+ <div class="flex wrap">${btn('로그인', 'login', '', 'primary')}${btn('새로 가입', 'signupBox')}</div>
+ <p class="hint">${esc(h.server)} 서버에 연결합니다. 비밀번호를 잊었다면 서버 관리자에게 코드를 요청하세요.</p></section>
+ <div class="flex wrap otherWays">${btn('초대 코드로 참여', 'joinBox', '', 'tiny')}${btn('이 컴퓨터를 서버로 쓰기', 'hostBox', '', 'tiny')}</div>${netNote()}`
+    );
   return (
     heading('초대받은 사람끼리 연구와 공부 기록을 공유합니다. 개인 일지와는 따로 저장됩니다.') +
+    (syncError
+      ? `<div class="noteBox row wrap"><p>${esc(syncError)}</p>${btn('다시 확인', 'refreshSpace', '', 'tiny')}</div>`
+      : '') +
     `<div class="two joinWays">
  <section class="card pad col"><div><h2>초대 코드로 참여</h2><p>받은 코드를 붙여 넣으면 바로 참여합니다. 회원 가입은 없습니다.</p></div>${btn('초대 코드 입력', 'joinBox', '', 'primary')}</section>
  <section class="card pad col"><div><h2>이 컴퓨터를 서버로 쓰기</h2><p>항상 켜 두는 컴퓨터가 있을 때 한 대에서만 설정합니다.</p></div>${btn('서버 설정', 'hostBox')}</section></div>${netNote()}`
   );
+}
+function signupBox() {
+  modal(
+    '새로 가입',
+    `<div class="col">${input('signName', '닉네임', value('#loginName'), '서버 사용자에게 보이는 이름')}${input('signPass', '비밀번호', '', '8자 이상', 'password')}<p class="hint">다른 컴퓨터에서도 이 닉네임과 비밀번호로 로그인합니다. 다른 곳에서 쓰는 비밀번호는 쓰지 마세요.</p></div>`,
+    btn('취소', 'close') + btn('가입', 'signup', '', 'primary'),
+  );
+  $('#signName').focus();
+}
+function passwordBox() {
+  modal(
+    team.password ? '비밀번호 변경' : '비밀번호 설정',
+    `<div class="col">${input('newPass', '새 비밀번호', '', '8자 이상', 'password')}<p class="hint">다른 컴퓨터에서 닉네임 <b>${esc(myAccount().nick)}</b>과(와) 이 비밀번호로 로그인합니다. 이미 로그인한 기기는 계속 연결됩니다.</p></div>`,
+    btn('취소', 'close') + btn('저장', 'savePassword', '', 'primary'),
+  );
+  $('#newPass').focus();
+}
+async function enter(op, nick, password) {
+  setTeam(
+    await space(op, {
+      nick: $(nick).value.normalize('NFC'),
+      password: $(password).value.normalize('NFC'),
+    }),
+  );
+  hostInfo = await api('host');
+  closeModal();
+  spacesView();
 }
 function hostBox() {
   const ips = hostInfo.ips || [];
@@ -120,16 +165,19 @@ function serverSettings() {
   modal(
     '서버 연결',
     `<div class="col"><div class="flex"><div><b>${esc(hostInfo.ip)} · TCP ${esc(hostInfo.port)}</b><p class="hint">${esc(myAccount().nick)} · ${admin ? '관리자' : '멤버'} · 연결됨</p></div></div>
- ${guestPanel()}<div>${info('user-round', '닉네임 변경', '이 서버에서 사용할 이름', 'setNickBox')}${info('laptop', '내 다른 기기 연결', '같은 계정으로 접속할 수 있는 10분짜리 코드', 'askPair')}
- ${admin ? info('user-plus', '서버에 새 사용자 초대', '친구의 첫 기기에서 한 번 사용 · 24시간 유효', 'inviteUser') + info('ban', '사용 전인 코드 모두 만료', '공간 초대와 내 기기 연결 코드 포함', 'cancelCodes') : ''}
+ ${guestPanel()}<div>${info('user-round', '닉네임 변경', '로그인할 때도 바꾼 닉네임을 씁니다', 'setNickBox')}${info('lock', team.password ? '비밀번호 변경' : '비밀번호 설정', '다른 컴퓨터에서 닉네임과 비밀번호로 로그인', 'passwordBox')}${info('laptop', '내 다른 기기 연결', '같은 계정으로 접속할 수 있는 10분짜리 코드', 'askPair')}
+ ${admin ? info('users', team.closed ? '새 가입 다시 받기' : '새 가입 막기', team.closed ? '지금은 초대 코드로만 가입할 수 있습니다' : '지금은 앱을 설치한 누구나 가입할 수 있습니다', 'signups') + info('user-plus', '서버에 새 사용자 초대', '친구의 첫 기기에서 한 번 사용 · 24시간 유효', 'inviteUser') + info('ban', '사용 전인 코드 모두 만료', '공간 초대와 내 기기 연결 코드 포함', 'cancelCodes') : ''}
  ${hostInfo.host ? info('power', '서버 중지', '모든 사람의 연결이 끊깁니다. 저장한 내용은 유지됩니다.', 'stopHub') : info('log-out', '이 기기 로그아웃', '개인 일지와 공동 공간은 유지됩니다.', 'signOut')}</div>${netNote()}</div>`,
   );
 }
-async function invite(kind, room = '') {
-  const r = await space(kind, { room });
-  const label = kind === 'pair' ? '내 기기 연결 코드' : room ? '공간 초대 코드' : '서버 초대 코드';
-  const detail =
-    kind === 'pair'
+async function invite(kind, room = '', peer = '') {
+  const r = await space(kind, { room, peer });
+  const label = peer ? person(peer) + ' 님의 로그인 코드' : kind === 'pair' ? '내 기기 연결 코드' : room ? '공간 초대 코드' : '서버 초대 코드';
+  const detail = peer
+    ? '이 코드를 쓰면 ' +
+      person(peer) +
+      ' 님으로 로그인됩니다. 본인에게만 보내세요. 10분 안에 한 번 쓸 수 있고, 로그인한 뒤 서버 연결에서 비밀번호를 새로 정합니다.'
+    : kind === 'pair'
       ? '내 권한을 그대로 사용합니다. 타인에게 보내지 마세요. 10분 안에 내 기기에서 한 번만 입력하세요.'
       : (room ? '새 계정이 이 공간의 기존 자료와 기록도 볼 수 있습니다. ' : '') +
         '새 사용자를 위한 일회용 코드입니다. 24시간 이내에 신뢰하는 상대에게만 전달하세요.';
@@ -359,7 +407,7 @@ function friendDetails(k) {
             .join('')}</div>${btn('친구 삭제', 'askUnfriend', 'user-minus', '', k)}`
         : '<p class="hint">같은 서버의 사용자입니다.</p>'
     }
- ${myAccount().admin ? btn('서버 접근 취소', 'askRevoke', 'ban', 'danger', k) : ''}</div>`,
+ ${myAccount().admin ? btn('비밀번호를 잊은 경우 로그인 코드 발급', 'resetLogin', 'lock', '', k) + btn('서버 접근 취소', 'askRevoke', 'ban', 'danger', k) : ''}</div>`,
   );
 }
 function chooseDays() {
@@ -648,10 +696,42 @@ async function spaceActions(a, v) {
       closeModal();
       spacesView();
       break;
+    case 'login':
+      await enter('login', '#loginName', '#loginPass');
+      break;
+    case 'signupBox':
+      signupBox();
+      break;
+    case 'signup':
+      await enter('signup', '#signName', '#signPass');
+      toast('가입했습니다.');
+      break;
+    case 'passwordBox':
+      passwordBox();
+      break;
+    case 'savePassword':
+      await teamChange(
+        'password',
+        { password: $('#newPass').value.normalize('NFC') },
+        '비밀번호를 저장했습니다.',
+      );
+      break;
+    case 'signups':
+      await teamChange(
+        'signups',
+        { mode: team.closed ? 'on' : 'off' },
+        team.closed ? '새 가입을 받습니다.' : '새 가입을 막았습니다. 초대 코드는 계속 쓸 수 있습니다.',
+      );
+      break;
+    case 'resetLogin':
+      await invite('pair', '', v);
+      break;
     case 'signOut':
       confirmBox(
         '이 기기에서 로그아웃할까요?',
-        '이 기기의 접속 권한이 만료됩니다. 다시 로그인하려면 같은 계정으로 연결된 다른 기기에서 내 기기 연결 코드를 발급해야 합니다.',
+        team.password
+          ? '닉네임과 비밀번호로 다시 로그인할 수 있습니다.'
+          : '비밀번호를 정하지 않았습니다. 지금 로그아웃하면 다른 기기에서 발급한 내 기기 연결 코드가 있어야 다시 들어올 수 있습니다.',
         'confirmOut',
         '로그아웃',
       );

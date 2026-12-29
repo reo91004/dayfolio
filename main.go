@@ -150,7 +150,7 @@ func (a *App) serveFile(w http.ResponseWriter, r *http.Request) {
 }
 
 type Request struct {
-	Op, Ask, Revision                                                  string
+	Op, Ask, Revision, Password                                        string
 	Days                                                               []string
 	Shared                                                             File
 	Project, Channel, Room, Nick, Mode, Peer, Goal, Next, Link, Post   string

@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -166,19 +167,58 @@ func decodeGuest(code string) (Endpoint, error) {
 	if len(parts) != 3 || len(code) > 2400 || !hashRE.MatchString(parts[2]) {
 		return Endpoint{}, invalidRelay
 	}
-	name, addr, e := relayAddress(parts[0])
-	if e != nil {
-		return Endpoint{}, e
-	}
 	b, e := base64.RawURLEncoding.DecodeString(parts[1])
 	if e != nil {
 		return Endpoint{}, invalidRelay
 	}
+	ep, e := publicEndpoint(parts[0], b)
+	ep.Token = parts[2]
+	return ep, e
+}
+func publicEndpoint(address string, b []byte) (Endpoint, error) {
+	name, addr, e := relayAddress(address)
+	if e != nil {
+		return Endpoint{}, e
+	}
 	cert, e := x509.ParseCertificate(b)
 	if e != nil || cert.IsCA || cert.PublicKeyAlgorithm != x509.Ed25519 || len(cert.DNSNames) != 1 || cert.DNSNames[0] != name {
-		return Endpoint{}, errors.New("초대 코드의 인증서가 올바르지 않습니다")
+		return Endpoint{}, errors.New("공동 공간 서버의 인증서가 올바르지 않습니다")
 	}
-	return Endpoint{Public: addr, Cert: b, Token: parts[2]}, nil
+	return Endpoint{Public: addr, Cert: b}, nil
+}
+
+// serverURL lists the shared-space server that the app offers for signing in. It holds only the
+// public address and certificate, so it can change without a new release of the app.
+var serverURL = "https://raw.githubusercontent.com/reo91004/dayfolio/main/server.json"
+
+type ServerFile struct {
+	Address string `json:"address"`
+	Cert    []byte `json:"cert"`
+}
+
+// defaultServer returns an empty address when no server is published.
+func defaultServer(ctx context.Context) (Endpoint, error) {
+	offline := errors.New("공동 공간 서버 정보를 받지 못했습니다. 인터넷 연결을 확인하세요")
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	req, e := http.NewRequestWithContext(ctx, "GET", serverURL, nil)
+	if e != nil {
+		return Endpoint{}, e
+	}
+	req.Header.Set("User-Agent", "Dayfolio")
+	res, e := http.DefaultClient.Do(req)
+	if e != nil {
+		return Endpoint{}, offline
+	}
+	defer res.Body.Close()
+	if res.StatusCode == 404 {
+		return Endpoint{}, nil
+	}
+	var f ServerFile
+	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&f) != nil {
+		return Endpoint{}, offline
+	}
+	return publicEndpoint(f.Address, f.Cert)
 }
 
 type relayGate struct {
