@@ -63,6 +63,8 @@ async function syncStart(password = '') {
 async function syncActions(a, v) {
   switch (a) {
     case 'syncOn': {
+      // This window may not have heard yet that the password was just set.
+      app.sync = (await api('sync', { op: 'look' })).sync;
       const host = await api('host');
       if (!host.ip) {
         const { address } = await space('server');
