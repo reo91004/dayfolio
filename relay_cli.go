@@ -16,7 +16,19 @@ import (
 // copying its private URL into a terminal command, shell history or a log.
 func relayCLI(root string, args []string) error {
 	if len(args) != 1 {
-		return errors.New("Dayfolio relay HOST:PORT | status | off")
+		return errors.New("Dayfolio relay HOST:PORT | status | off | json")
+	}
+	if args[0] == "json" {
+		var b RoomBook
+		if e := readConfig(filepath.Join(root, "rooms.json"), &b); e != nil {
+			return e
+		}
+		if !b.Relay.Verified {
+			return errors.New("외부 연결을 먼저 켜세요")
+		}
+		out, e := json.MarshalIndent(ServerFile{b.Relay.Address, b.Relay.Cert}, "", "  ")
+		fmt.Println(string(out))
+		return e
 	}
 	url, e := os.ReadFile(filepath.Join(root, ".active"))
 	if e != nil || !localURL.Match(url) {

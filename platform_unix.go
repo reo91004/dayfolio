@@ -24,5 +24,10 @@ func acquire(p string) (*os.File, error) {
 func relaunch(exe string, args []string) error {
 	return syscall.Exec(exe, append([]string{exe}, args...), os.Environ())
 }
+func diskFree(p string) (uint64, error) {
+	var s syscall.Statfs_t
+	e := syscall.Statfs(p, &s)
+	return uint64(s.Bavail) * uint64(s.Bsize), e
+}
 func hideWindow(c *exec.Cmd) {}
 func detach(c *exec.Cmd)     { c.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }

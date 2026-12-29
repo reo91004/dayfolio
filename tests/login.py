@@ -1,0 +1,129 @@
+"""Sign up, sign in on a second computer and recover a password through the published server. Needs Go."""
+import functools, http.server, json, os, subprocess, tempfile, threading, urllib.request
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+root = Path(__file__).resolve().parent.parent
+with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+    tmp = Path(tmp)
+    exe = tmp / ("Dayfolio.exe" if os.name == "nt" else "Dayfolio")
+    subprocess.run(["go", "build", "-buildvcs=false", "-tags", "uitest", "-o", exe, "."], cwd=root, check=True)
+    (tmp / "web").mkdir()
+    quiet = type("Quiet", (http.server.SimpleHTTPRequestHandler,), {"log_message": lambda *a: None})
+    web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(quiet, directory=tmp / "web"))
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    env = {**os.environ, "DAYFOLIO_TEST_SERVER": f"http://127.0.0.1:{web.server_port}/server.json"}
+    running, errors = [], []
+    browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+
+    def start(name, *args):
+        p = subprocess.Popen([exe, *args], env={**env, "DAYFOLIO_HOME": str(tmp / name)}, stdout=subprocess.PIPE)
+        running.append(p)
+        return p.stdout.readline().decode().strip()
+
+    def admin(*args):
+        return subprocess.check_output([exe, *args], env={**env, "DAYFOLIO_HOME": str(tmp / "server")}).decode()
+
+    def desktop(name):
+        page = browser.new_page(viewport={"width": 1280, "height": 800}, locale="ko-KR")
+        page.set_default_timeout(8000)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(start(name, "--no-open"))
+        page.locator("#work").wait_for()
+        click(page, "view", "spaces")
+        return page
+
+    def click(page, a, v=None):
+        page.locator(f'[data-a="{a}"]' + (f'[data-v="{v}"]' if v else "")).first.click()
+        page.locator(".lock").wait_for(state="detached")
+
+    def shot(page, name):
+        if os.getenv("SHOTS"):
+            page.wait_for_timeout(200)
+            page.screenshot(path=os.environ["SHOTS"] + "/" + name + ".png")
+
+    try:
+        start("server", "hub", "127.0.0.1", "admin")
+        a = desktop("a")
+        assert a.locator("#loginName").count() == 0, "no server is published yet"
+        admin("relay", "study.example.org:443")
+        (tmp / "web/server.json").write_text(admin("relay", "json"))
+
+        # The server stays invitation-only until its administrator opens it.
+        local = (tmp / "server/.active").read_text() + "api/space"
+        body = json.dumps({"op": "signups", "mode": "on"}).encode()
+        urllib.request.urlopen(urllib.request.Request(local, body, {"X-Dayfolio": "1"}), timeout=10).close()
+
+        # A new member signs up and makes a space on the published server without any code.
+        click(a, "view", "home")
+        click(a, "view", "spaces")
+        shot(a, "login")
+        a.fill("#loginName", "지수")
+        click(a, "signupBox")
+        shot(a, "signup")
+        a.fill("#signPass", "short")
+        click(a, "signup")
+        a.get_by_text("8자 이상으로").wait_for()
+        a.fill("#signPass", "correct horse")
+        a.press("#signPass", "Enter")
+        a.locator('[data-a="newSpace"]').first.wait_for()
+        click(a, "newSpace")
+        a.fill("#roomTitle", "랩 프로젝트")
+        click(a, "createSpace")
+        assert "랩 프로젝트" in a.locator(".spaceTitle").inner_text()
+
+        # The same account opens on another computer with the nickname and password.
+        b = desktop("b")
+        b.fill("#loginName", "지수")
+        b.fill("#loginPass", "wrong password")
+        click(b, "login")
+        b.get_by_text("맞지 않습니다").wait_for()
+        b.fill("#loginPass", "correct horse")
+        b.press("#loginPass", "Enter")
+        b.locator(".spaceTitle", has_text="랩 프로젝트").wait_for()
+
+        # The administrator sets a password, closes sign-up and lets a member back in.
+        c = desktop("c")
+        click(c, "joinBox")
+        c.fill("#inviteCode", admin("pair").splitlines()[-1])
+        click(c, "joinHub")
+        click(c, "serverSettings")
+        shot(c, "settings")
+        click(c, "passwordBox")
+        c.fill("#newPass", "admin password")
+        click(c, "savePassword")
+        click(c, "serverSettings")
+        click(c, "signups")
+        click(c, "spaceTab", "friends")
+        click(c, "friendDetails")
+        click(c, "resetLogin")
+        code = c.input_value("#joinCode")
+        click(c, "close")
+        d = desktop("d")
+        click(d, "signupBox")
+        d.fill("#signName", "외부인")
+        d.fill("#signPass", "long enough")
+        click(d, "signup")
+        d.get_by_text("지금은 새로 가입할 수 없습니다").wait_for()
+        click(d, "close")
+        click(d, "joinBox")
+        d.fill("#inviteCode", code)
+        click(d, "joinHub")
+        assert "랩 프로젝트" in d.locator(".spaceTitle").inner_text()
+        click(d, "serverSettings")
+        click(d, "signOut")
+        click(d, "confirmOut")
+        d.locator("#loginName").wait_for()
+        saved = (tmp / "server/hub/hub.json").read_text()
+        assert "correct horse" not in saved and "admin password" not in saved
+        assert not errors, errors
+        print("Sign-up, sign-in, password recovery, closed sign-up OK")
+    except BaseException:
+        for page in browser.contexts and [p for x in browser.contexts for p in x.pages]:
+            print(page.locator("body").inner_text()[-300:], "\n--")
+        raise
+    finally:
+        browser.close()
+        for p in running:
+            p.terminate()
+            p.wait()

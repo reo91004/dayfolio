@@ -61,3 +61,4 @@ jobs:
         env:
           CHECK_GIT: 1
       - run: python tests/teams.py
+      - run: python tests/login.py

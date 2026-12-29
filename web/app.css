@@ -2491,3 +2491,9 @@ details[open] > * {
     animation-duration: 3s;
   }
 }
+.loginCard {
+  max-width: 460px;
+}
+.otherWays {
+  margin: 14px 0 20px;
+}

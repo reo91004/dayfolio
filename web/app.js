@@ -1038,9 +1038,10 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     addTask();
   }
-  if (e.key === 'Enter' && e.target.matches('#pname,#jump')) {
+  if (e.key === 'Enter' && e.target.matches('#pname,#jump,#signPass,#newPass')) {
     $('.modalFoot .primary')?.click();
   }
+  if (e.key === 'Enter' && e.target.matches('#loginName,#loginPass')) $('[data-a="login"]').click();
 });
 document.addEventListener('dragover', (e) => {
   if (e.dataTransfer.types.includes('Files')) {

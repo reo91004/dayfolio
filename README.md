@@ -30,6 +30,10 @@ Dayfolio는 Mac, Windows, Ubuntu에서 쓰는 개인 연구 일지입니다. 달
 | 친구, 프로젝트와 스터디 | 직접 게시한 글·파일·강의, 선택한 활동 날짜, 닉네임과 참여 정보를 운영자 서버에서 관리합니다. |
 | 백업 | 개인 ZIP과 공동 공간 백업의 범위가 다릅니다. 서버 키가 들어 있는 `rooms.json`은 공유하지 마세요. |
 
+## 공동 공간 서버와 로그인
+
+저장소의 `server.json`에 공개 서버가 있으면 앱의 ‘공동 공간’에 로그인 화면이 나옵니다. 닉네임과 비밀번호로 가입하면 만드는 공간이 모두 그 서버에 저장됩니다. `server.json`이 없으면 초대 코드로 참여하거나 직접 서버를 켭니다. 서버를 공개하는 방법은 [NETBIRD.txt](NETBIRD.txt) 3절에 있습니다.
+
 ## 친구가 코드만으로 참여하려면
 
 1. 운영자가 NetBird로 연결된 Mac mini에서 Dayfolio의 공동 공간 서버를 시작합니다. 서버 운영은 선택 사항입니다.
@@ -89,6 +93,7 @@ DAYFOLIO_BIN="$PWD/Dayfolio" CHECK_GIT=1 python3 tests/workflow.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/teams.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/headless.py
 python3 tests/update.py
+python3 tests/login.py
 ```
 
 `update.py`는 로컬 릴리스 서버로 실행 중인 앱과 서버를 실제로 교체해 봅니다. Python 3.10 이상이 필요합니다. 통합 테스트는 별도 임시 폴더에 기록을 만든 후 삭제합니다. Chromium 실행 파일 경로는 CHROMIUM으로 지정할 수 있습니다. CHECK_SSH는 로컬 테스트용 별칭 testlab이 임시 폴더를 공유하는 경우에만 사용하세요. 실제 서버에 사용할 옵션이 아닙니다. Go 단위 테스트에서 Notion과 Slack 요청은 모의 응답으로 검증합니다. 협업 테스트는 127.0.0.1의 TCP 47831, 47832를 사용합니다. relay_test.go는 로컬 TCP 중계기로 외부 초대 경로를 검증합니다. 실제 NetBird 도메인은 필요하지 않습니다. 여러 협업 테스트를 동시에 실행하면 포트가 충돌할 수 있습니다.
@@ -99,6 +104,7 @@ python3 tests/update.py
 - data.go는 일지와 파일을 관리하고 backup.go는 ZIP 생성, 검증, 복원을 처리합니다.
 - materials.go는 내용별 원본과 구버전 변환, slack.go는 발표 파일 전송을 처리합니다.
 - host.go는 초대 코드, 인증서와 데스크톱 연결을 관리합니다. hub.go는 개인 일지에 접근하지 않는 별도 공유 API입니다.
+- password.go는 비밀번호 저장과 시도 횟수 제한을 맡습니다. uitest.go는 tests/login.py만 쓰며 배포본에 들어가지 않습니다.
 - relay.go와 relay_cli.go는 외부 초대와 서버 관리를 처리합니다. privacy.go는 개인 일지 연동 잠금을 관리합니다.
 - web/extra.js는 보관함 연결, 기초 공부와 전송 설정을 담당합니다. web/spaces.js는 공동 공간 화면을 제공합니다.
 - update.go는 새 버전 확인과 교체, desktop_linux.go는 Linux 앱 목록 등록을 맡습니다.
