@@ -77,10 +77,16 @@ def close():
     subprocess.run(["wmctrl", "-F", "-c", "Dayfolio"], check=True)
 
 
+def send(title, key):
+    subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^" + title + "$", "windowactivate", "--sync"], check=True)
+    # On its own: chained after the search, xdotool sends a synthetic event, which GTK ignores.
+    subprocess.run(["xdotool", "key", key], check=True)
+
+
 def press(title, key):
     wait("no dialog " + title, lambda: windows(title))
     time.sleep(0.5)
-    subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^" + title + "$", "windowactivate", "--sync", "key", key], check=True)
+    send(title, key)
     wait("dialog stayed " + title, lambda: not windows(title))
 
 
@@ -105,11 +111,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert len(windows()) == 1, windows()
     assert len(out("pgrep", "-f", app + " --shell").split()) == 1, running()
     subprocess.run(["import", "-window", "root", shot], check=True)
+    send("Dayfolio", "ctrl+p")
+    press("Print", "Escape")
     close()
     assert first.wait(20) == 0
     wait("processes left:\n" + running(), lambda: not running(), 20)
     assert "width=" in (tmp / "data" / "window.ini").read_text()
-    print("window, second start, close OK")
+    print("window, second start, print dialog, close OK")
 
     program = tmp / "cache" / "dayfolio" / "window"
     fake = tmp / "fake-engine"
