@@ -31,6 +31,8 @@ setTimeout(() => fetch('stayed'), 2000)
 if case == "print":
     # Like the app, the page keeps a request open and then asks to print.
     PAGE = "<script>new EventSource('events'); setTimeout(() => print(), 500)</script>%.0s%.0s"
+if case == "stops":
+    PAGE = "<script>window.readyToClose = () => Promise.resolve(true)</script>%.0s%.0s"
 class Page(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
@@ -157,7 +159,7 @@ with tempfile.TemporaryDirectory() as tmp:
     press("Dayfolio 오류", "Escape")
     time.sleep(1)
     assert windows() and p.poll() is None, "the window must stay so that typed text can be copied"
-    close()  # the page cannot be asked for anything but still answers
+    close()  # the page still answers without its engine
     assert p.wait(20) == 0
     wait("processes left:\n" + running(), lambda: not running(), 20)
     print("engine stopped while open OK")

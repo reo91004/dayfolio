@@ -20,7 +20,7 @@ Dayfolio는 하루 단위로 쓰는 연구 일지입니다. 한 일과 질문, �
 
 ## 기능
 
-| | |
+| 기능 | 내용 |
 | --- | --- |
 | **연구 일지** | 0.5초 뒤 자동 저장, 프로젝트 태그, 내용과 파일명 검색(⌘K · Ctrl+K) |
 | **자료 보관함** | 끌어다 놓아 첨부. 같은 파일은 여러 날에 붙여도 원본 하나만 보관 |
@@ -83,13 +83,13 @@ curl -fsSL https://raw.githubusercontent.com/reo91004/dayfolio/main/install.sh |
 
 ```mermaid
 flowchart LR
-  subgraph pc [내 컴퓨터]
-    W["창<br/>Swift · Win32 · GTK"] <-->|루프백 HTTP| E["엔진<br/>Go"]
+  subgraph pc["내 컴퓨터"]
+    W["창 (Swift, Win32, GTK)"] <-->|"루프백 HTTP"| E["엔진 (Go)"]
     E --> D[("일지 폴더")]
   end
-  E <-->|"TLS 1.3"| H["공동 공간 서버<br/>같은 프로그램"]
-  E -.->|잠금을 풀었을 때| X["Notion · Slack · SSH"]
-  C["Claude Code · Codex"] -.->|MCP| E
+  E <-->|"TLS 1.3"| H["공동 공간 서버"]
+  E -.->|"잠금을 풀었을 때"| X["Notion · Slack · SSH"]
+  C["Claude Code · Codex"] -.->|"MCP"| E
 ```
 
 변경이 있을 때만 엔진이 창에 알리므로 주기적으로 도는 작업이 거의 없습니다. Intel Mac mini에서 쟀을 때, 열어 둔 채 쓰지 않는 앱은 CPU를 1초에 약 0.3ms 썼습니다. 브라우저 창을 쓰던 이전 버전은 약 12ms였습니다.
