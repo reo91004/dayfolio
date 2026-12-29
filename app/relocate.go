@@ -37,6 +37,9 @@ type pointer struct {
 // ownedHere are files that belong to a place, not to the journal.
 var ownedHere = []string{pointerName, movingMark, ".lock", ".active", ".window.lock", "webview", "window.log"}
 
+// leftHere may lie in the default place while the journal is elsewhere.
+var leftHere = []string{"startup-error.txt", "window.json", "window.ini"}
+
 func defaultDir() (string, error) {
 	b, e := os.UserConfigDir()
 	return filepath.Join(b, "Dayfolio"), e
@@ -96,6 +99,8 @@ func within(path, dir string) bool {
 		}
 	}
 }
+
+func sameDir(a, b string) bool { return within(a, b) && within(b, a) }
 
 // resolve follows the links in the part of a path that exists.
 func resolve(path string) string {
@@ -174,8 +179,8 @@ func (db *Store) destination(chosen string) (string, error) {
 		return "", e
 	}
 	skip := func(dir string) []string {
-		if within(dir, home) && within(home, dir) {
-			return append([]string{"startup-error.txt", "window.json", "window.ini"}, ownedHere...)
+		if sameDir(dir, home) {
+			return slices.Concat(leftHere, ownedHere)
 		}
 		return nil
 	}
@@ -224,8 +229,8 @@ func hashFile(path string) ([]byte, error) {
 }
 
 // copyChecked copies a file and reads the copy back, so an attachment arrives with the contents that
-// its name stands for.
-func copyChecked(src, dst string) error {
+// its name stands for. It never replaces a file, such as one whose name differs only in case.
+func copyChecked(src, dst string) (e error) {
 	in, e := os.Open(src)
 	if e != nil {
 		return e
@@ -235,10 +240,15 @@ func copyChecked(src, dst string) error {
 	if e != nil {
 		return e
 	}
-	out, e := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, info.Mode().Perm())
+	out, e := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
 	if e != nil {
 		return e
 	}
+	defer func() {
+		if e != nil {
+			_ = os.Remove(dst) // half a file must not pass for a copy
+		}
+	}()
 	h := sha256.New()
 	_, e = io.Copy(io.MultiWriter(out, h), in)
 	if e = errors.Join(e, out.Sync(), out.Close()); e != nil {
@@ -252,6 +262,10 @@ func copyChecked(src, dst string) error {
 }
 
 func copyTree(from, to string) error {
+	from, e := filepath.EvalSymlinks(from) // WalkDir does not look into a link
+	if e != nil {
+		return e
+	}
 	return filepath.WalkDir(from, func(path string, d fs.DirEntry, e error) error {
 		if e != nil {
 			return e
@@ -286,11 +300,43 @@ func copyTree(from, to string) error {
 	})
 }
 
-// removeContents empties a folder but keeps the pointer.
-func removeContents(dir string) error {
-	list, e := entries(dir, []string{pointerName})
-	for _, name := range list {
-		e = errors.Join(e, os.RemoveAll(filepath.Join(dir, name)))
+// removeCopied deletes the files in dir that the journal at root also has, and those that only belong to
+// a place. Anything else stays: somebody else put it there, or it is the only copy.
+func removeCopied(dir, root string) error {
+	dir, e := filepath.EvalSymlinks(dir)
+	if errors.Is(e, fs.ErrNotExist) {
+		return nil
+	}
+	if e != nil {
+		return e
+	}
+	folders := []string{}
+	e = filepath.WalkDir(dir, func(path string, d fs.DirEntry, e error) error {
+		if e != nil {
+			return e
+		}
+		rel, e := filepath.Rel(dir, path)
+		if e != nil || rel == "." || rel == pointerName {
+			return e
+		}
+		own := rel == retiredName || slices.Contains(ownedHere, rel) || d.Name() == ".DS_Store" || d.Name() == "desktop.ini"
+		if d.IsDir() {
+			if own {
+				if e = os.RemoveAll(path); e == nil {
+					e = fs.SkipDir
+				}
+				return e
+			}
+			folders = append(folders, path)
+			return nil
+		}
+		if _, e = os.Lstat(filepath.Join(root, rel)); own || e == nil {
+			return os.Remove(path)
+		}
+		return nil
+	})
+	for _, f := range slices.Backward(folders) {
+		_ = os.Remove(f) // only an empty one goes
 	}
 	return e
 }
@@ -324,9 +370,17 @@ func (db *Store) relocate(dest string) (err error) {
 	}
 	// What an earlier try left behind.
 	if _, e = os.Stat(filepath.Join(dest, movingMark)); e == nil {
-		if e = removeContents(dest); e != nil {
+		if e = removeCopied(dest, db.root); e != nil {
 			return e
 		}
+	}
+	if sameDir(dest, home) {
+		for _, name := range leftHere {
+			_ = os.Remove(filepath.Join(dest, name))
+		}
+	}
+	if list, e := entries(dest, ownedHere); e != nil || len(list) > 0 {
+		return errors.New("비어 있지 않은 폴더입니다. 다른 폴더를 고르세요. " + dest)
 	}
 	if e = atom(filepath.Join(dest, movingMark), nil); e != nil {
 		return fmt.Errorf("폴더에 쓸 수 없습니다. %w", e)
@@ -345,7 +399,7 @@ func (db *Store) relocate(dest string) (err error) {
 		for _, service := range signedIn {
 			_ = secretDelete(dest, service)
 		}
-		_ = removeContents(dest)
+		_ = removeCopied(dest, old)
 		if missing != nil {
 			_ = os.Remove(dest)
 		}
@@ -408,7 +462,7 @@ func (db *Store) removeMoved() error {
 		return e
 	}
 	_ = os.Remove(db.path(movingMark))
-	if p.Old != "" && !(within(p.Old, db.root) && within(db.root, p.Old)) {
+	if p.Old != "" && !sameDir(p.Old, db.root) {
 		retire(p.Old) // the program may have ended right after the change
 		// A tool that was still running may have left a draft there.
 		drafts, _ := entries(filepath.Join(p.Old, "inbox"), nil)
@@ -427,13 +481,11 @@ func (db *Store) removeMoved() error {
 				_ = secretDelete(p.Old, service)
 			}
 		}
-		if within(home, p.Old) && within(p.Old, home) {
-			e = removeContents(p.Old)
-		} else {
-			e = os.RemoveAll(p.Old)
-		}
-		if e != nil {
+		if e = removeCopied(p.Old, db.root); e != nil {
 			return e // tried again at the next start
+		}
+		if !sameDir(p.Old, home) {
+			_ = os.Remove(p.Old)
 		}
 	}
 	if p.Folder == home {

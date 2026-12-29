@@ -232,6 +232,62 @@ func TestMoveInterrupted(t *testing.T) {
 	}
 }
 
+// A move deletes nothing that the journal does not also have in its new place.
+func TestMoveKeepsOtherFiles(t *testing.T) {
+	home, first := fakeHome(t)
+	secrets(t)
+	// The default folder is a link to another drive, as people did before there was a move.
+	drive := filepath.Join(home, "drive")
+	check(t, os.MkdirAll(drive, 0700))
+	check(t, os.MkdirAll(filepath.Dir(first), 0700))
+	if e := os.Symlink(drive, first); e != nil {
+		t.Skip(e)
+	}
+	db := startStore(t)
+	doc := filled(t, db)
+	check(t, atom(db.path("webview", "cache"), []byte("x")))
+	move := func(to string) {
+		t.Helper()
+		check(t, os.MkdirAll(to, 0700))
+		dest, e := db.destination(to)
+		check(t, e)
+		check(t, db.relocate(dest))
+	}
+	restart := func() {
+		t.Helper()
+		db.stop()
+		db = startStore(t)
+		whole(t, db, doc)
+	}
+	outer := filepath.Join(home, "outer")
+	inner := filepath.Join(outer, "inner")
+	move(inner)
+	// Before the old folder is removed, something else is put there.
+	check(t, atom(filepath.Join(drive, "photo.jpg"), []byte("only copy")))
+	restart()
+	if list, _ := entries(drive, []string{pointerName}); len(list) != 1 || list[0] != "photo.jpg" {
+		t.Fatal(list)
+	}
+	// The folder around the journal still has the mark of an earlier try that ended halfway.
+	check(t, atom(filepath.Join(outer, movingMark), nil))
+	check(t, atom(filepath.Join(outer, "journal.json"), []byte("half")))
+	check(t, atom(filepath.Join(outer, "thesis.txt"), []byte("only copy")))
+	dest, e := db.destination(outer)
+	check(t, e)
+	if e = db.relocate(dest); e == nil {
+		t.Fatal("moved into a folder with other files")
+	}
+	whole(t, db, doc)
+	if b, _ := os.ReadFile(filepath.Join(outer, "thesis.txt")); string(b) != "only copy" {
+		t.Fatal("another file is gone")
+	}
+	restart()
+	if copyChecked(db.path("my-own-note.txt"), filepath.Join(outer, "thesis.txt")) == nil {
+		t.Fatal("a copy replaced a file")
+	}
+	db.stop()
+}
+
 func TestMoveRefused(t *testing.T) {
 	home, first := fakeHome(t)
 	db := startStore(t)

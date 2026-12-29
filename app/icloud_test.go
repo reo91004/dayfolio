@@ -365,6 +365,93 @@ func TestCloudTwoCopies(t *testing.T) {
 	check(t, verifyObject(a.file("", doc), doc))
 }
 
+// One computer removes a line and the other adds one. Nothing comes twice.
+func TestCloudRemoveAndAdd(t *testing.T) {
+	fakeCloud(t)
+	a, b := newMac(t), newMac(t)
+	work(t, a.Store, sample, "x")
+	a.on(t)
+	deliver(t, rand.New(rand.NewSource(1)), a, b, 1, 0)
+	b.on(t)
+	settle(t, a, b)
+	work(t, a.Store, sample, "")
+	work(t, b.Store, sample, "x\nb")
+	b.sync(t) // its file and its journal now have the same version
+	settle(t, a, b)
+	if got := a.s.Entries[sample].Work; got != "b" {
+		t.Fatalf("%q", got)
+	}
+}
+
+// Each computer goes on with the same day for long while the other hears nothing of it.
+func TestCloudLongApart(t *testing.T) {
+	fakeCloud(t)
+	a, b := newMac(t), newMac(t)
+	work(t, a.Store, sample, "아침에 쓴 글\n지울 줄")
+	a.on(t)
+	deliver(t, rand.New(rand.NewSource(1)), a, b, 1, 0)
+	b.on(t)
+	settle(t, a, b)
+	for i := range 9 {
+		write(t, a.Store, sample, func(v *Entry) { v.Work = strings.TrimSuffix(v.Work, "\n지울 줄") + fmt.Sprintf("\n연구실 %d", i) })
+		a.sync(t)
+	}
+	for i := range 9 {
+		write(t, b.Store, sample, func(v *Entry) { v.Work = fmt.Sprintf("이동 중 %d\n", i) + v.Work })
+		b.sync(t)
+	}
+	settle(t, a, b)
+	got := a.s.Entries[sample].Work
+	if strings.Contains(got, "지울 줄") || strings.Count(got, "아침에 쓴 글") != 1 || strings.Count(got, "연구실") != 9 || strings.Count(got, "이동 중") != 9 {
+		t.Fatal(got)
+	}
+	for _, m := range []mac{a, b} {
+		if n := len(m.journal.Days[sample].Base); n > keptBases+2 {
+			t.Fatal("old versions pile up", n)
+		}
+	}
+}
+
+// After a restore of the whole disk, the newer file of this computer may still be on its way.
+func TestCloudOwnFileOnItsWay(t *testing.T) {
+	fakeCloud(t)
+	a, b := newMac(t), newMac(t)
+	work(t, a.Store, sample, "처음")
+	a.on(t)
+	b.on(t)
+	settle(t, a, b)
+	old, state := a.journal.copy(), a.clone()
+	work(t, a.Store, sample, "처음\n나중에 쓴 글")
+	a.sync(t)
+	a.Lock()
+	check(t, a.commit(state))
+	check(t, a.saveSync(old))
+	a.Unlock()
+	own := filepath.Join(a.dir, a.journal.Vault, a.journal.Device, sample)
+	held := filepath.Join(filepath.Dir(own), "."+sample+".icloud")
+	check(t, os.Rename(own, held))
+	work(t, a.Store, sample, "처음\n되돌린 뒤 고침")
+	a.use()
+	if e := a.syncNow(context.Background()); e == nil {
+		t.Fatal("wrote without knowing its own newer file")
+	}
+	check(t, os.Rename(held, own))
+	settle(t, a, b)
+	for _, part := range []string{"나중에 쓴 글", "되돌린 뒤 고침"} {
+		if !strings.Contains(b.s.Entries[sample].Work, part) {
+			t.Fatal(b.s.Entries)
+		}
+	}
+	// A broken file of its own does not stay so.
+	own = filepath.Join(a.dir, a.journal.Vault, a.journal.Device, sample)
+	check(t, os.WriteFile(own, []byte("half"), 0600))
+	a.sync(t)
+	a.sync(t)
+	if n := a.syncInfo()["waiting"]; n != 0 {
+		t.Fatal(n)
+	}
+}
+
 // Turning to another place and back keeps what is known about each, also with three of them.
 func TestCloudAndOtherPlaces(t *testing.T) {
 	var s JournalSync

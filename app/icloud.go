@@ -174,11 +174,23 @@ func merge(a, b cloudRecord, untouched []Project) journalItem {
 
 const keptBases = 4
 
+// bases joins lists of versions, newest first.
 func bases(lists ...[]cloudVersion) []cloudVersion {
 	all := slices.Concat(lists...)
 	slices.SortStableFunc(all, func(a, b cloudVersion) int { return b.VV.sum() - a.VV.sum() })
-	all = slices.CompactFunc(all, func(a, b cloudVersion) bool { return maps.Equal(a.VV, b.VV) })
-	return all[:min(len(all), keptBases)]
+	return slices.CompactFunc(all, func(a, b cloudVersion) bool { return maps.Equal(a.VV, b.VV) })
+}
+
+// latestBases keeps the newest versions, and for every computer the newest one that it has too. That
+// one is needed when it comes back with changes made meanwhile.
+func latestBases(all []cloudVersion, theirs map[string]cloudRecord) []cloudVersion {
+	out := slices.Clone(all[:min(len(all), keptBases)])
+	for _, r := range theirs {
+		if i := slices.IndexFunc(all, func(v cloudVersion) bool { return v.VV.within(r.VV) }); i >= 0 {
+			out = append(out, all[i])
+		}
+	}
+	return bases(out)
 }
 
 // fold makes one version of all those of a day.
@@ -187,6 +199,10 @@ func fold(list []cloudRecord, device string, untouched []Project) cloudRecord {
 		return slices.ContainsFunc(list, func(b cloudRecord) bool { return a.VV.within(b.VV) && !b.VV.within(a.VV) })
 	})
 	slices.SortStableFunc(latest, func(a, b cloudRecord) int { return bytes.Compare(content(a.Item), content(b.Item)) })
+	// This computer's version comes from its journal and from its file. Merged twice, it would add its lines twice.
+	latest = slices.CompactFunc(latest, func(a, b cloudRecord) bool {
+		return maps.Equal(a.VV, b.VV) && bytes.Equal(content(a.Item), content(b.Item))
+	})
 	out := latest[0]
 	for _, next := range latest[1:] {
 		vv, after, base := out.VV.join(next.VV), out.After.join(next.After), bases(out.Base, next.Base)
@@ -381,6 +397,19 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
+	// A file of this computer that is not here may be newer than what it remembers, as after a restore
+	// of the whole disk. Writing now could replace it.
+	if from.Device != "" {
+		own, e := cloudList(filepath.Join(cloudFolder, copyID, from.Device))
+		if e != nil {
+			return e
+		}
+		for _, remote := range own {
+			if remote {
+				return errors.New("이 Mac의 기록을 iCloud에서 내려받는 중입니다. 잠시 뒤 ‘지금 맞추기’를 누르세요")
+			}
+		}
+	}
 
 	db.Lock()
 	defer db.Unlock()
@@ -411,7 +440,6 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 	}
 	delete(dates, "")
 	untouched := db.untouchedProjects()
-	changed := map[string]bool{}
 	// The project list comes first: a day waits until the list that its tags belong to has arrived.
 	for _, date := range append([]string{""}, slices.Sorted(maps.Keys(dates))...) {
 		day, known := s.Days[date]
@@ -421,7 +449,6 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 		} else {
 			mine.Entry, agreed.Entry = n.Entries[date], s.Entries[date]
 		}
-		was := day.VV
 		if known && !bytes.Equal(content(mine), content(agreed)) || !known && (date == "" || !mine.Entry.blank()) {
 			if day.VV != nil {
 				day.Base = bases(day.Base, []cloudVersion{{day.VV, agreed}})
@@ -430,7 +457,6 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 			if date != "" {
 				day.After = s.Days[""].VV
 			}
-			changed[date] = true
 		}
 		list := []cloudRecord{}
 		if day.VV != nil {
@@ -448,9 +474,7 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 		if !maps.Equal(got.VV, day.VV) || !bytes.Equal(content(got.Item), content(mine)) {
 			got.Base = bases(got.Base, []cloudVersion{{got.VV, got.Item}})
 		}
-		if !maps.Equal(got.VV, was) {
-			changed[date] = true
-		}
+		got.Base = latestBases(got.Base, found[date])
 		s.Days[date] = got.cloudDay
 		if date == "" {
 			n.Projects, s.Projects = got.Item.Projects, got.Item.Projects
@@ -480,19 +504,14 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 	}
 
 	dir := filepath.Join(cloudFolder, copyID, s.Device)
-	own, e := cloudList(dir)
-	if e != nil {
-		return e
-	}
 	for date, day := range s.Days {
 		name := dayName(date)
 		item := journalItem{Date: date, Entry: s.Entries[date]}
 		if date == "" {
 			item = journalItem{Projects: s.Projects}
 		}
-		r, there := found[date][s.Device+"/"+name]
-		_, listed := own[name]
-		if listed && !changed[date] && (!there || maps.Equal(r.VV, day.VV) && bytes.Equal(content(r.Item), content(item))) {
+		// A file of its own that cannot be read is written again.
+		if r, there := found[date][s.Device+"/"+name]; there && maps.Equal(r.VV, day.VV) && bytes.Equal(content(r.Item), content(item)) {
 			continue
 		}
 		b, _ := json.Marshal(cloudRecord{day, item})
