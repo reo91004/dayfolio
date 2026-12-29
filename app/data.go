@@ -92,6 +92,7 @@ type Store struct {
 	extMu       sync.RWMutex
 	hubData     *Hub
 	shareMu     sync.Mutex
+	held        *os.File // the lock of the folder the journal just moved to
 	journal     JournalSync
 	sync        syncing
 	accounts
@@ -182,13 +183,6 @@ func (s State) validate() error {
 		}
 	}
 	return nil
-}
-func dataDir() (string, error) {
-	if s := os.Getenv("DAYFOLIO_HOME"); s != "" {
-		return filepath.Abs(s)
-	}
-	b, e := os.UserConfigDir()
-	return filepath.Join(b, "Dayfolio"), e
 }
 func atom(path string, b []byte) error {
 	dir := filepath.Dir(path)

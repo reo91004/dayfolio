@@ -117,7 +117,7 @@ func callTool(root string, read bool, name string, args json.RawMessage) (string
 	}
 	return "", errors.New("tool unavailable")
 }
-func mcp(root string, read bool, r io.Reader, w io.Writer) {
+func mcp(folder func() (string, error), read bool, r io.Reader, w io.Writer) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 4096), 4<<20)
 	enc := json.NewEncoder(w)
@@ -150,9 +150,14 @@ func mcp(root string, read bool, r io.Reader, w io.Writer) {
 		case "ping":
 			resp["result"] = Obj{}
 		case "tools/list":
-			resp["result"] = Obj{"tools": toolsList(read && !personalLocked(root))}
+			root, e := folder()
+			resp["result"] = Obj{"tools": toolsList(read && e == nil && !personalLocked(root))}
 		case "tools/call":
-			out, e := callTool(root, read, req.Params.Name, req.Params.Arguments)
+			var out string
+			root, e := folder()
+			if e == nil {
+				out, e = callTool(root, read, req.Params.Name, req.Params.Arguments)
+			}
 			if e != nil {
 				out = fmt.Sprint(e)
 			}
