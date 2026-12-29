@@ -34,9 +34,16 @@ function importMenu(button) {
     'broad',
   );
 }
+const settingsTabs = () =>
+  segment(
+    'view',
+    ['connect', 'backup'].map((v) => [v, '', tabs[v][1]]),
+    view,
+  );
 function connectView() {
   const fieldLine = (...a) => `<div class="line">${input(...a)}</div>`;
   $('#main').innerHTML = `<div class="settings">
+ ${settingsTabs()}
  ${group(
    '개인 일지',
    app.localOnly ? '잠김' : '항목별 설정',
@@ -365,6 +372,7 @@ function backupView() {
   const fieldLine = (...a) => `<div class="line">${input(...a)}</div>`,
     open = showFolder[app.os] || '폴더 열기';
   $('#main').innerHTML = `<div class="settings">
+ ${settingsTabs()}
  ${group(
    '일지가 있는 곳',
    '이 컴퓨터',

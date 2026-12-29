@@ -1428,6 +1428,9 @@ select.txt {
   max-width: 720px;
   margin: 0 auto;
 }
+.settings > .segment {
+  justify-self: center;
+}
 .groupHead {
   padding: 0 4px 7px;
 }

@@ -312,6 +312,7 @@ func menuBar(_ app: App) -> NSMenu {
   }
   _ = menu("Dayfolio", [
     item("Dayfolio에 관하여", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), .separator(),
+    page("설정…", "settings", ","), .separator(),
     item("Dayfolio 가리기", #selector(NSApplication.hide(_:)), "h"),
     item("기타 가리기", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]), .separator(),
     item("Dayfolio 종료", #selector(NSApplication.terminate(_:)), "q"),

@@ -91,6 +91,7 @@ WebKitGTK가 없으면 Dayfolio가 안내를 표시하고 웹 브라우저로 �
 | --- | --- | --- |
 | 바로 저장 | ⌘S | Ctrl+S |
 | 검색 | ⌘K | Ctrl+K |
+| 설정(외부 연동, 백업 및 동기화) | ⌘, | Ctrl+, |
 | 다음 할 일로 넘기기 | Enter | Enter |
 | 할 일 안에서 줄 바꾸기 | Shift+Enter | Shift+Enter |
 

@@ -176,6 +176,11 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   focus=lambda:p.evaluate("[!!document.activeElement.closest('#side'),!!document.activeElement.closest('#bar')]")
   p.locator('#bar [data-a=sidebar]').focus();p.keyboard.press('Enter');assert focus()==[True,False]
   p.keyboard.press('Escape');assert focus()==[False,True]
+  # The usual shortcut opens the settings, also from the text, and leaves an open page of them alone.
+  p.locator('#work').focus();p.keyboard.press('Control+,');assert p.locator('.barTitle').inner_text()=='설정'
+  click('view','backup','.settings ');p.fill('#localBackup','x');p.keyboard.press('Control+,');assert p.input_value('#localBackup')=='x'
+  p.evaluate("editProject()");p.keyboard.press('Control+,');assert p.locator('#pname').count()==1
+  p.keyboard.press('Escape');p.evaluate("goView('home')")
   # Text selected in a dialog may end beside it. A click beside it closes it.
   p.evaluate("editProject()");p.fill('#pname','새 과제');box=p.locator('#pname').bounding_box()
   p.mouse.move(box['x']+20,box['y']+9);p.mouse.down();p.mouse.move(5,300);p.mouse.up();assert p.input_value('#pname')=='새 과제'

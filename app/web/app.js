@@ -146,6 +146,7 @@ const tabs = {
   connect: ['blocks', '외부 연동'],
   backup: ['hard-drive', '백업 및 동기화'],
 };
+const settingsOpen = () => view === 'connect' || view === 'backup';
 let app,
   state,
   prefs,
@@ -398,7 +399,9 @@ function goView(v) {
   if (v === 'stats') statsYear = +month.slice(0, 4);
   render();
   window.scrollTo(0, 0);
-  if (other) appear($('#main'), { opacity: 0, transform: 'translateY(6px)' }, 320);
+  // Only what was just drawn moves. Chromium keeps an old style of an element that moves again, and
+  // #main then stayed inert after a dialog.
+  if (other) for (const el of $('#main').children) appear(el, { opacity: 0, transform: 'translateY(6px)' }, 320);
   if (staleTimer) refresh();
 }
 function drawSide() {
@@ -418,7 +421,7 @@ function drawSide() {
 }
 function header() {
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}
- <h1 class="barTitle">${tabs[view][1]}${filter && view !== 'spaces' ? `<button class="filterPill" data-a="filter" data-v="">${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span>${ic('x', 13)}</button>` : ''}</h1>
+ <h1 class="barTitle">${settingsOpen() ? '설정' : tabs[view][1]}${filter && view !== 'spaces' ? `<button class="filterPill" data-a="filter" data-v="">${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span>${ic('x', 13)}</button>` : ''}</h1>
  <button class="searchbar push" data-a="search">${ic('search', 16)}<span>검색</span><kbd class="push">${app.os === 'darwin' ? '⌘' : 'Ctrl'} K</kbd></button>
  <div id="inboxBtn">${inboxIcon()}</div>
  ${btn('가져오기', 'import', 'arrow-down-to-line')}`;
@@ -847,10 +850,13 @@ async function action(a, v, el) {
       }
       goView(v);
       break;
+    case 'settings':
+      if (!settingsOpen()) goView('connect');
+      break;
     case 'filter': {
       filter = v === filter ? '' : v;
       reportCustom = '';
-      if (view === 'connect' || view === 'backup' || view === 'spaces') view = 'home';
+      if (settingsOpen() || view === 'spaces') view = 'home';
       if (view === 'home' && filter && !draft.projects.includes(filter)) {
         const match = daysIn().at(-1) || days().at(-1);
         if (match) {
@@ -1170,6 +1176,11 @@ document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     search();
+    return;
+  }
+  if ((e.metaKey || e.ctrlKey) && e.key === ',') {
+    e.preventDefault();
+    menuAction('settings');
     return;
   }
   if (e.key === 'Escape') {
