@@ -155,7 +155,12 @@ func (f *fakeService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out, failed := string(inner), false
 		if f.tool != nil {
 			var e error
-			if out, e = f.tool(msg.Params.Name, msg.Params.Arguments); e != nil {
+			out, e = f.tool(msg.Params.Name, msg.Params.Arguments)
+			if e == errLost {
+				w.WriteHeader(502)
+				return
+			}
+			if e != nil {
 				out, failed = e.Error(), true
 			}
 		}

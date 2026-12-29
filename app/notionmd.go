@@ -26,7 +26,8 @@ type dayText [len(noteHeads)][]string
 // Markdown that stays Markdown. Everything else that Notion could read as formatting is escaped, so
 // the page shows the characters that were typed.
 var (
-	mdVerbatim = regexp.MustCompile("^(\\$`[^`]+`\\$|`[^`]+`|</?(span|br|mention-[a-z-]+)(\\s[^<>\\\\`]*)?/?>)")
+	mdVerbatim = regexp.MustCompile("^(\\$`[^`]+`\\$|`[^`]+`|</?(span|br|b|i|s|u|quote|date|h[3-6]|mention(-[a-z-]+)?)(\\s+[a-zA-Z-]+=\"[^\"<>\\\\`]*\")*\\s*/?>)")
+	mdEntity   = regexp.MustCompile(`^&(lt|gt|amp);`)
 	mdPair     = regexp.MustCompile(`^(\*\*|~~)([^*~]+)(\*\*|~~)`)
 	mdLink     = regexp.MustCompile("^\\[([^][]*)\\](\\(https?://[^\\s()<>\\\\`]*\\))")
 	mdNumber   = regexp.MustCompile(`^[0-9]+[.)]( |$)`)
@@ -49,7 +50,8 @@ func encodeInline(s string) string {
 			b.WriteString("[" + encodeInline(m[1]) + "]" + m[2])
 			i += len(m[0])
 		} else {
-			if strings.IndexByte(mdSpecial, s[i]) >= 0 {
+			// "&lt;" that was typed must not turn into "<".
+			if strings.IndexByte(mdSpecial, s[i]) >= 0 || mdEntity.MatchString(rest) {
 				b.WriteByte('\\')
 			}
 			b.WriteByte(s[i])
@@ -73,6 +75,11 @@ func decodeInline(s string) string {
 		if s[i] == '\\' && i+1 < len(s) && asciiPunct(s[i+1]) {
 			b.WriteByte(s[i+1])
 			i += 2
+			continue
+		}
+		if m := mdEntity.FindStringSubmatch(s[i:]); m != nil {
+			b.WriteString(map[string]string{"lt": "<", "gt": ">", "amp": "&"}[m[1]])
+			i += len(m[0])
 			continue
 		}
 		if s[i] == '`' {
@@ -199,7 +206,25 @@ type section struct {
 	plain []string
 }
 
-var noteHeading = regexp.MustCompile(`^##? (.*?)(\s*\{[^{}]*\})?\s*$`)
+// A heading as Markdown or as a tag, possibly coloured or styled.
+var (
+	noteHeading = regexp.MustCompile(`^(?:(##?) (.*?)(?:\s*\{[^{}]*\})?|<h([12])(?:\s[^<>]*)?>(.*)</h[12]>)\s*$`)
+	headStyle   = regexp.MustCompile(`</?(span|b|i|s|u)(\s[^<>]*)?>|\*\*`)
+	todoTag     = regexp.MustCompile(`^\s*<todo(\s[^<>]*)?>(.*)</todo>\s*$`)
+)
+
+// heading returns the level and the words of a top heading.
+func heading(line string) (int, string) {
+	m := noteHeading.FindStringSubmatch(line)
+	if m == nil {
+		return 0, ""
+	}
+	level, name := len(m[1]), m[2]
+	if level == 0 {
+		level, name = int(m[3][0]-'0'), m[4]
+	}
+	return level, strings.TrimSpace(headStyle.ReplaceAllString(name, ""))
+}
 
 func parsePage(page []string) (out [len(noteHeads)]section) {
 	for i := range out {
@@ -208,9 +233,9 @@ func parsePage(page []string) (out [len(noteHeads)]section) {
 	code := fenced(page)
 	in := -1
 	for n, line := range page {
-		if m := noteHeading.FindStringSubmatch(line); m != nil && !code[n] {
+		if level, name := heading(line); level > 0 && !code[n] {
 			in = -1
-			if i := slices.Index(noteHeads[:], m[1]); i >= 0 && strings.HasPrefix(line, "## ") && out[i].head < 0 {
+			if i := slices.Index(noteHeads[:], name); i >= 0 && level == 2 && out[i].head < 0 {
 				in, out[i].head = i, n
 			}
 			continue
@@ -225,6 +250,13 @@ func parsePage(page []string) (out [len(noteHeads)]section) {
 		case trimmed == "" || foreignLine.MatchString(line):
 			continue
 		case in == noteTasks:
+			if t := todoTag.FindStringSubmatch(line); t != nil {
+				x := " "
+				if strings.Contains(t[1], `checked="true"`) {
+					x = "x"
+				}
+				line = "- [" + x + "] " + t[2]
+			}
 			m := taskLine.FindStringSubmatch(line)
 			if m == nil || strings.TrimSpace(m[2]) == "" {
 				continue
@@ -241,45 +273,75 @@ func parsePage(page []string) (out [len(noteHeads)]section) {
 	return out
 }
 
+// spread puts an empty line between blocks, without which Markdown reads two lines as one paragraph.
+// Code stays as it is.
+func spread(page []string) []string {
+	code, out := fenced(page), []string{}
+	for i, l := range page {
+		if i > 0 && l != "" && page[i-1] != "" && !(code[i-1] && code[i]) {
+			out = append(out, "")
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
 // patchPage changes the lines of one section so that they read as want. s holds the lines that may
 // change. Every other line of the page stays byte for byte.
 func patchPage(page []string, i int, s section, want []string) []string {
 	enc := encodeSection(i, want)
+	out, ours := slices.Clone(page), make([]bool, len(page))
+	splice := func(lo, hi int, add []string, written int) {
+		mark := make([]bool, len(add))
+		for n := range written {
+			mark[n] = true
+		}
+		out, ours = slices.Replace(out, lo, hi, add...), slices.Replace(ours, lo, hi, mark...)
+	}
 	if s.head < 0 {
 		if len(want) == 0 {
 			return page
 		}
-		return append(append(slices.Clone(page), "## "+noteHeads[i]), enc...)
-	}
-	edits := changes(s.plain, want)
-	to := make([]int, len(edits)) // where the new lines of an edit are in want
-	for j, grew := 0, 0; j < len(edits); j++ {
-		to[j] = edits[j].from + grew
-		grew += len(edits[j].text) - (edits[j].to - edits[j].from)
-	}
-	out := slices.Clone(page)
-	for j := len(edits) - 1; j >= 0; j-- {
-		e := edits[j]
-		add := slices.Clone(enc[to[j] : to[j]+len(e.text)])
-		var lo, hi int
-		switch {
-		case e.to > e.from:
-			lo, hi = s.at[e.from], s.at[e.to-1]+1
-			for n := lo; n < hi; n++ {
-				if !slices.Contains(s.at, n) {
-					add = append(add, page[n])
-				}
-			}
-		case e.from < len(s.at):
-			lo, hi = s.at[e.from], s.at[e.from]
-		case len(s.at) > 0:
-			lo, hi = s.at[len(s.at)-1]+1, s.at[len(s.at)-1]+1
-		default:
-			lo, hi = s.head+1, s.head+1
+		add := append([]string{"## " + noteHeads[i]}, enc...)
+		splice(len(out), len(out), add, len(add))
+	} else {
+		edits := changes(s.plain, want)
+		to := make([]int, len(edits)) // where the new lines of an edit are in want
+		for j, grew := 0, 0; j < len(edits); j++ {
+			to[j] = edits[j].from + grew
+			grew += len(edits[j].text) - (edits[j].to - edits[j].from)
 		}
-		out = slices.Replace(out, lo, hi, add...)
+		for j := len(edits) - 1; j >= 0; j-- {
+			e := edits[j]
+			add := slices.Clone(enc[to[j] : to[j]+len(e.text)])
+			var lo, hi int
+			switch {
+			case e.to > e.from:
+				lo, hi = s.at[e.from], s.at[e.to-1]+1
+				for n := lo; n < hi; n++ {
+					if !slices.Contains(s.at, n) {
+						add = append(add, page[n])
+					}
+				}
+			case e.from < len(s.at):
+				lo, hi = s.at[e.from], s.at[e.from]
+			case len(s.at) > 0:
+				lo, hi = s.at[len(s.at)-1]+1, s.at[len(s.at)-1]+1
+			default:
+				lo, hi = s.head+1, s.head+1
+			}
+			splice(lo, hi, add, len(e.text))
+		}
 	}
-	return out
+	// New lines need an empty line towards their neighbours, as in spread.
+	code, apart := fenced(out), []string{}
+	for n, l := range out {
+		if n > 0 && (ours[n] || ours[n-1]) && l != "" && out[n-1] != "" && !(code[n-1] && code[n]) {
+			apart = append(apart, "")
+		}
+		apart = append(apart, l)
+	}
+	return apart
 }
 
 // pageUpdates turns a change of a page into exact replacements, each of text that is there once.

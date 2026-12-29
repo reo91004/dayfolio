@@ -23,6 +23,9 @@ import (
 const notionDB = "Dayfolio 연구 일지"
 const notionSchema = `CREATE TABLE ("제목" TITLE, "날짜" DATE, "프로젝트" MULTI_SELECT(), "수정 시각" LAST_EDITED_TIME)`
 
+// For when Notion refuses the multi-select column: the text still syncs.
+const notionSchemaPlain = `CREATE TABLE ("제목" TITLE, "날짜" DATE, "수정 시각" LAST_EDITED_TIME)`
+
 // NotionSync is this computer's setting and memory, in notion-sync.json.
 type NotionSync struct {
 	On       bool
@@ -46,6 +49,7 @@ type noteDay struct {
 	Text     dayText   // what the page holds, in Dayfolio's words
 	Projects []Project // the row's names, with the ID of the project each one stands for
 	Emptied  bool      // the day was emptied here; the page keeps what it had
+	Refused  []string  // project names that Notion would not take
 	// Other rows of the same date. They are only read.
 	Extra map[string]noteRow
 }
@@ -129,9 +133,10 @@ func (db *Store) notionRead(ctx context.Context, id string) (notePage, error) {
 }
 
 var (
-	childDB    = regexp.MustCompile(`<database [^>]*\burl="\{*([^"{}]+)\}*"[^>]*>` + notionDB + `</database>`)
+	childDB    = regexp.MustCompile(`<database\b([^>]*)>` + notionDB + `</database>`)
+	childAttr  = regexp.MustCompile(`\s(url|data-source-url)="\{*([^"{}]+)\}*"`)
 	dataSource = regexp.MustCompile(`collection://[0-9a-zA-Z-]+`)
-	dbAddress  = regexp.MustCompile(`<database url=\\?"\{*(https://[^"{}\\]+)`)
+	dbAddress  = regexp.MustCompile(`(?:database-url|<database url)=\\?"\{*(https://[^"{}\\]+)`)
 )
 
 // notionOn finds the database in the picked page, or creates it, and starts syncing.
@@ -163,21 +168,40 @@ func (db *Store) notionOn(ctx context.Context) error {
 		n = NotionSync{Page: page}
 		if m := childDB.FindStringSubmatch(parent.content); m != nil {
 			// Another computer, or a try whose answer got lost, made it already.
-			out, e := db.notionCall(ctx, "notion-fetch", Obj{"id": m[1]})
-			if e != nil {
-				return e
+			attr := map[string]string{}
+			for _, a := range childAttr.FindAllStringSubmatch(m[1], -1) {
+				attr[a[1]] = a[2]
 			}
-			n.Database, n.Source = m[1], dataSource.FindString(out)
+			n.Database, n.Source = attr["url"], dataSource.FindString(attr["data-source-url"])
+			if n.Source == "" {
+				out, e := db.notionCall(ctx, "notion-fetch", Obj{"id": n.Database})
+				if e != nil {
+					return e
+				}
+				n.Source = dataSource.FindString(out)
+			}
 		} else if parent.truncated {
 			return errors.New("페이지가 너무 커서 이미 만든 데이터베이스가 있는지 확인할 수 없습니다. 빈 페이지를 새로 골라 주세요")
 		} else {
-			out, e := db.notionCall(ctx, "notion-create-database", Obj{"parent": Obj{"page_id": page}, "title": notionDB, "is_inline": false, "schema": notionSchema})
+			args := Obj{"parent": Obj{"page_id": page}, "title": notionDB, "is_inline": false, "schema": notionSchema}
+			out, e := db.notionCall(ctx, "notion-create-database", args)
+			if no := toolRefused(""); errors.As(e, &no) {
+				args["schema"] = notionSchemaPlain
+				out, e = db.notionCall(ctx, "notion-create-database", args)
+			}
 			if e != nil {
-				return e
+				return fmt.Errorf("Notion에 데이터베이스를 만들지 못했습니다. %w", e)
 			}
 			n.Source = dataSource.FindString(out)
-			if m := dbAddress.FindStringSubmatch(out); m != nil {
-				n.Database = m[1]
+			address := dbAddress.FindStringSubmatch(out)
+			if address == nil && n.Source != "" {
+				// Only the link in the settings needs it, so a failure here changes nothing else.
+				if out, e = db.notionCall(ctx, "notion-fetch", Obj{"id": n.Source}); e == nil {
+					address = dbAddress.FindStringSubmatch(out)
+				}
+			}
+			if address != nil {
+				n.Database = address[1]
 			}
 		}
 		if n.Source == "" {
@@ -195,6 +219,11 @@ func (db *Store) notionOn(ctx context.Context) error {
 		return e
 	}
 	n.On = true
+	n.Days = maps.Clone(n.Days)
+	for d, m := range n.Days {
+		m.Refused = nil // try the projects again
+		n.Days[d] = m
+	}
 	db.mirror, db.noting.err, db.noting.note, db.noting.last = n, "", "", time.Time{}
 	return db.saveNotionSync()
 }
@@ -212,49 +241,45 @@ type remoteRow struct {
 	projects          []string
 }
 
+// notionRows reads every row that has a date. Notion says that there is more without saying where to
+// go on, so the next request starts at the last date read.
 func (db *Store) notionRows(ctx context.Context, source string) ([]remoteRow, error) {
-	out, cursor, dated, total := []remoteRow{}, "", false, 0
+	out, seen, after := []remoteRow{}, map[string]bool{}, ""
 	for {
-		data := Obj{"mode": "rows", "data_source_url": source, "limit": 100}
-		if cursor != "" {
-			data["start_cursor"] = cursor
+		filter := Obj{"type": "property", "property": "날짜", "propertyType": "date", "operator": "is_not_empty"}
+		if after != "" {
+			filter["operator"], filter["value"] = "date_is_on_or_after", Obj{"type": "exact", "value": after}
 		}
-		text, e := db.notionCall(ctx, "notion-query-data-sources", Obj{"data": data})
+		text, e := db.notionCall(ctx, "notion-query-data-sources", Obj{"data": Obj{"mode": "rows", "data_source_url": source, "limit": 100,
+			"sort":   []Obj{{"property": "날짜", "direction": "ascending"}},
+			"filter": Obj{"type": "group", "operator": "and", "filters": []Obj{filter}}}})
 		if e != nil {
 			return nil, e
 		}
 		var r struct {
-			Results, Rows []map[string]any
-			More          bool   `json:"has_more"`
-			Next          string `json:"next_cursor"`
+			Results []map[string]any
+			More    bool `json:"has_more"`
 		}
-		if json.Unmarshal([]byte(text), &r) != nil || r.Results == nil && r.Rows == nil {
+		if json.Unmarshal([]byte(text), &r) != nil || r.Results == nil {
 			return nil, errors.New("Notion 데이터베이스의 답을 읽을 수 없습니다")
 		}
-		for _, m := range append(r.Results, r.Rows...) {
-			total++
-			if p, ok := m["properties"].(map[string]any); ok {
-				maps.Copy(m, p)
-			}
+		fresh := false
+		for _, m := range r.Results {
 			row := remoteRow{}
 			row.url, _ = m["url"].(string)
-			if pageID(row.url) == "" {
+			id := pageID(row.url)
+			if id == "" {
 				return nil, errors.New("Notion 데이터베이스의 답에 페이지 주소가 없습니다")
 			}
-			for _, k := range []string{"date:날짜:start", "날짜"} {
-				v, ok := m[k]
-				if !ok {
-					continue
-				}
-				dated = true
-				if o, ok := v.(map[string]any); ok {
-					v = o["start"]
-				}
-				if s, _ := v.(string); len(s) >= 10 && validDate(s[:10]) {
-					row.date = s[:10]
-					break
-				}
+			date, _ := m["date:날짜:start"].(string)
+			if len(date) < 10 {
+				return nil, errors.New("Notion 데이터베이스의 답에 날짜가 없습니다")
 			}
+			after = date[:10]
+			if seen[id] {
+				continue
+			}
+			seen[id], fresh = true, true
 			row.edited, _ = m["수정 시각"].(string)
 			switch v := m["프로젝트"].(type) {
 			case []any:
@@ -268,20 +293,17 @@ func (db *Store) notionRows(ctx context.Context, source string) ([]remoteRow, er
 					row.projects = strings.Split(v, ",")
 				}
 			}
-			if row.date != "" { // a row without a date is not a day
+			if validDate(after) {
+				row.date = after
 				out = append(out, row)
 			}
 		}
 		if !r.More {
 			break
 		}
-		if r.Next == "" || r.Next == cursor {
+		if !fresh {
 			return nil, errors.New("Notion 데이터베이스의 다음 부분을 읽을 수 없습니다")
 		}
-		cursor = r.Next
-	}
-	if total > 0 && !dated {
-		return nil, errors.New("Notion 데이터베이스의 답에 날짜가 없습니다")
 	}
 	slices.SortFunc(out, func(a, b remoteRow) int { return strings.Compare(a.url, b.url) })
 	return out, nil
@@ -350,7 +372,8 @@ func (m noteDay) changedHere(v Entry, projects []Project) bool {
 			was = append(was, x.Name)
 		}
 	}
-	return !sameNames(projectNames(v.Projects, projects), was)
+	now := projectNames(v.Projects, projects)
+	return !sameNames(now, was) && (m.Refused == nil || !sameNames(now, m.Refused))
 }
 
 // unread reports that the row may have changed since it was read. "수정 시각" counts whole minutes, so
@@ -523,7 +546,8 @@ func (x *exchange) day(d string, row remoteRow) error {
 	if e != nil {
 		return e
 	}
-	known = known && m.URL == row.url
+	// Notion writes the address of a page in more than one way.
+	known = known && pageID(m.URL) == pageID(row.url)
 	blank := v.blank()
 	if known {
 		changed := m.changedHere(v, projects)
@@ -627,6 +651,9 @@ func (x *exchange) day(d string, row remoteRow) error {
 		now = patchPage(now, i, s, merged[i])
 	}
 	text, rename := !slices.Equal(now, raw), !sameNames(names, row.projects)
+	if rename && m.Refused != nil && sameNames(names, m.Refused) {
+		next.Refused, rename = m.Refused, false
+	}
 	if page.unknown && (text || rename) {
 		x.skipped = append(x.skipped, d)
 		return nil
@@ -644,9 +671,14 @@ func (x *exchange) day(d string, row remoteRow) error {
 	}
 	if rename {
 		if _, e = x.db.notionCall(x.ctx, "notion-update-page", Obj{"page_id": pageID(row.url), "command": "update_properties", "properties": Obj{"프로젝트": names}, "allow_async": false}); e != nil {
-			return e
+			// The text is written already. The projects are tried again when they change.
+			if no := toolRefused(""); !errors.As(e, &no) {
+				return e
+			}
+			next.Refused = names
+		} else {
+			next.Projects = rowProjects(names, projects)
 		}
-		next.Projects = rowProjects(names, projects)
 	}
 	next.Text = merged
 	if text {
@@ -705,13 +737,29 @@ func (x *exchange) create(dates []string) error {
 				}
 			}
 			names := projectNames(v.Projects, projects)
-			pages = append(pages, Obj{"properties": Obj{"제목": dayTitle(d, v), "date:날짜:start": d, "date:날짜:is_datetime": 0, "프로젝트": names}, "content": strings.Join(body, "\n")})
+			props := Obj{"제목": dayTitle(d, v), "date:날짜:start": d, "date:날짜:is_datetime": 0}
+			if len(names) > 0 {
+				props["프로젝트"] = names
+			}
+			pages = append(pages, Obj{"properties": props, "content": strings.Join(spread(body), "\n")})
 			made, sent = append(made, d), append(sent, noteDay{Text: text, Projects: rowProjects(names, projects)})
 		}
 		if len(pages) == 0 {
 			continue
 		}
-		out, e := x.db.notionCall(x.ctx, "notion-create-pages", Obj{"parent": Obj{"data_source_id": strings.TrimPrefix(x.source, "collection://")}, "pages": pages, "allow_async": false})
+		args := Obj{"parent": Obj{"data_source_id": strings.TrimPrefix(x.source, "collection://")}, "pages": pages, "allow_async": false}
+		out, e := x.db.notionCall(x.ctx, "notion-create-pages", args)
+		tagged := slices.ContainsFunc(sent, func(m noteDay) bool { return len(m.Projects) > 0 })
+		if no := toolRefused(""); tagged && errors.As(e, &no) {
+			for i, p := range pages {
+				delete(p["properties"].(Obj), "프로젝트")
+				for _, project := range sent[i].Projects {
+					sent[i].Refused = append(sent[i].Refused, project.Name)
+				}
+				sent[i].Projects = nil
+			}
+			out, e = x.db.notionCall(x.ctx, "notion-create-pages", args)
+		}
 		if e != nil {
 			return e
 		}
@@ -766,7 +814,7 @@ func (x *exchange) run() error {
 			}
 			continue
 		}
-		at := max(0, slices.IndexFunc(list, func(r remoteRow) bool { return r.url == m.URL }))
+		at := max(0, slices.IndexFunc(list, func(r remoteRow) bool { return pageID(r.url) == pageID(m.URL) }))
 		for i, r := range list {
 			if i != at && e == nil {
 				e = x.extra(d, r)
@@ -812,9 +860,19 @@ func (db *Store) notionNow(ctx context.Context) error {
 		db.noting.err = e.Error()
 	default:
 		db.noting.err, db.noting.note, db.noting.last = "", "", time.Now()
-		if len(x.skipped) > 0 {
-			db.noting.note = fmt.Sprintf("Notion 페이지가 너무 길거나 읽지 못하는 블록이 있어 %d일은 Notion에 쓰지 않았습니다 · %s", len(x.skipped), strings.Join(x.skipped[:min(len(x.skipped), 3)], ", "))
+		notes, refused := []string{}, 0
+		for _, m := range db.mirror.Days {
+			if m.Refused != nil {
+				refused++
+			}
 		}
+		if refused > 0 {
+			notes = append(notes, fmt.Sprintf("Notion이 프로젝트를 받지 않아 %d일은 글만 맞췄습니다. 껐다 켜면 다시 시도합니다.", refused))
+		}
+		if len(x.skipped) > 0 {
+			notes = append(notes, fmt.Sprintf("Notion 페이지가 너무 길거나 읽지 못하는 블록이 있어 %d일은 Notion에 쓰지 않았습니다 · %s", len(x.skipped), strings.Join(x.skipped[:min(len(x.skipped), 3)], ", ")))
+		}
+		db.noting.note = strings.Join(notes, " ")
 	}
 	db.Unlock()
 	db.changed()
