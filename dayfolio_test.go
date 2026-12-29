@@ -193,3 +193,62 @@ func TestMCPAccess(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestRestoreWithLostOriginal(t *testing.T) {
+	db, e := openStore(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = db.attach("2026-01-02", "note", "a.txt", strings.NewReader("body"), maxFile); e != nil {
+		t.Fatal(e)
+	}
+	good, e := db.backup(t.TempDir(), "good")
+	if e != nil {
+		t.Fatal(e)
+	}
+	f := db.s.Entries["2026-01-02"].Files[0]
+	if e = os.Remove(db.file("", f)); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = db.backup(t.TempDir(), "bad"); e == nil {
+		t.Fatal("an ordinary backup hid the lost file")
+	}
+	src, e := os.Open(good)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer src.Close()
+	if _, e = db.restore(src); e != nil {
+		t.Fatal(e)
+	}
+	if e = verifyObject(db.file("", f), db.s.Entries["2026-01-02"].Files[0]); e != nil {
+		t.Fatal(e)
+	}
+}
+func TestSettingsMergeAcrossWindows(t *testing.T) {
+	db, e := openStore(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	a := &App{Store: db}
+	for _, body := range []string{`{"prefs":{"backup":"/new"}}`, `{"prefs":{"server":"lab"}}`} {
+		if _, e = a.execute("prefs", httptest.NewRequest("POST", "/", strings.NewReader(body))); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if db.p.Backup != "/new" || db.p.Server != "lab" {
+		t.Fatal(db.p)
+	}
+}
+func TestEditFileOnlyPost(t *testing.T) {
+	d := HubData{People: map[string]Member{"me": {ID: "me"}}, Rooms: map[string]Room{"r": {ID: "r", Owner: "me", People: []string{"me"}, Posts: []SharedPost{{ID: "p", Author: "me", Created: "c", Date: "2026-01-02", Files: []File{{ID: "f"}}}}}}}
+	if _, e := d.change("me", HubRequest{Op: "publish", Room: "r", Post: "p", Secret: "c", Date: "2026-01-03"}); e != nil {
+		t.Fatal(e)
+	}
+	if p := d.Rooms["r"].Posts[0]; p.Date != "2026-01-03" || len(p.Files) != 1 {
+		t.Fatal(p)
+	}
+	if _, e := d.change("me", HubRequest{Op: "publish", Room: "r", Date: "2026-01-03"}); e == nil {
+		t.Fatal("empty post accepted")
+	}
+}

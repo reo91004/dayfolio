@@ -142,7 +142,7 @@ func mcp(root string, read bool, r io.Reader, w io.Writer) {
 			if !slices.Contains([]string{"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}, ver) {
 				ver = "2025-11-25"
 			}
-			resp["result"] = Obj{"protocolVersion": ver, "capabilities": Obj{"tools": Obj{}}, "serverInfo": Obj{"name": "dayfolio", "version": "1.2.0"}}
+			resp["result"] = Obj{"protocolVersion": ver, "capabilities": Obj{"tools": Obj{}}, "serverInfo": Obj{"name": "dayfolio", "version": version}}
 		case "ping":
 			resp["result"] = Obj{}
 		case "tools/list":

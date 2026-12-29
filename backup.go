@@ -10,11 +10,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
 func zipPath(d string, f File) string { return "days/" + d + "/" + f.ID + "/" + f.Name }
-func (db *Store) writeArchive(w io.Writer) error {
+
+// writeArchive fails on a missing or altered original unless damaged collects their names.
+func (db *Store) writeArchive(w io.Writer, damaged *[]string) error {
 	z := zip.NewWriter(w)
 	j, e := z.Create("journal.json")
 	if e != nil {
@@ -38,6 +41,10 @@ func (db *Store) writeArchive(w io.Writer) error {
 				continue
 			}
 			written[a.SHA] = true
+			if damaged != nil && verifyObject(db.file(d, a), a) != nil {
+				*damaged = append(*damaged, d+"  "+a.Name)
+				continue
+			}
 			dest, e := z.CreateHeader(&zip.FileHeader{Name: paths[a.SHA], Method: zip.Store, Modified: time.Now()})
 			if e != nil {
 				return e
@@ -57,9 +64,19 @@ func (db *Store) writeArchive(w io.Writer) error {
 			}
 		}
 	}
+	if damaged != nil && len(*damaged) > 0 {
+		list, e := z.Create("누락된 파일.txt")
+		if e != nil {
+			return e
+		}
+		if _, e = io.WriteString(list, strings.Join(*damaged, "\n")+"\n"); e != nil {
+			return e
+		}
+	}
 	return z.Close()
 }
-func (db *Store) backup(dir, prefix string) (string, error) {
+func (db *Store) backup(dir, prefix string) (string, error) { return db.archive(dir, prefix, nil) }
+func (db *Store) archive(dir, prefix string, damaged *[]string) (string, error) {
 	dir = expandHome(dir)
 	if !filepath.IsAbs(dir) {
 		return "", errors.New("백업 폴더는 전체 경로를 지정하세요")
@@ -73,7 +90,7 @@ func (db *Store) backup(dir, prefix string) (string, error) {
 	}
 	defer os.Remove(f.Name())
 	name := filepath.Join(dir, prefix+"-"+time.Now().Format("20060102-150405")+"-"+id()[:6]+".zip")
-	e = db.writeArchive(f)
+	e = db.writeArchive(f, damaged)
 	if e == nil {
 		e = f.Sync()
 	}
@@ -167,7 +184,9 @@ func (db *Store) restore(r io.Reader) (string, error) {
 			}
 		}
 	}
-	old, e := db.backup(db.path("rollback"), "before-restore")
+	// A lost original must not block restoring the good backup that brings it back.
+	var damaged []string
+	old, e := db.archive(db.path("rollback"), "before-restore", &damaged)
 	if e != nil {
 		return "", e
 	}

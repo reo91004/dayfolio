@@ -136,7 +136,7 @@ func (db *Store) sendSlack(ctx context.Context, v Request) (Obj, error) {
 		return nil, errors.New("전송 설정 또는 PPT 파일을 확인해 주세요")
 	}
 	if tok == "" {
-		return nil, errors.New("연동 관리에서 Slack 봇 토큰을 다시 입력하세요")
+		return nil, errors.New("외부 연동에서 Slack 봇 토큰을 다시 입력하세요")
 	}
 	key := db.path("slack-receipts", v.Channel+"-"+f.SHA)
 	if _, e := os.Stat(key); e == nil {

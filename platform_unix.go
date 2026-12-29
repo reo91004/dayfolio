@@ -19,5 +19,10 @@ func acquire(p string) (*os.File, error) {
 	}
 	return f, nil
 }
+
+// relaunch keeps the process ID, so launchd, systemd and a terminal all keep tracking the program.
+func relaunch(exe string, args []string) error {
+	return syscall.Exec(exe, append([]string{exe}, args...), os.Environ())
+}
 func hideWindow(c *exec.Cmd) {}
 func detach(c *exec.Cmd)     { c.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }

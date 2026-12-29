@@ -283,9 +283,6 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 		if !validDate(q.Date) || len(q.Text)+len(q.Ask)+len(q.Next) > 65536 || len(q.Lectures) > 50 || len(q.Files) > 20 {
 			return nil, errors.New("날짜와 본문 길이, 첨부 수를 확인하세요")
 		}
-		if strings.TrimSpace(q.Text+q.Next+q.Ask) == "" && len(q.Lectures)+len(q.Files) == 0 {
-			return nil, errors.New("공유할 기록이나 자료를 선택하세요")
-		}
 		for _, l := range q.Lectures {
 			if !validLecture(l) {
 				return nil, errors.New("강의 링크를 확인하세요")
@@ -295,6 +292,7 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 			q.Files[i].ID = id()
 		}
 		row := SharedPost{ID: id(), Author: me, Date: q.Date, Text: q.Text, Ask: q.Ask, Next: q.Next, Created: time.Now().UTC().Format(time.RFC3339Nano), Files: q.Files, Lectures: q.Lectures}
+		empty := strings.TrimSpace(q.Text+q.Next+q.Ask) == "" && len(q.Lectures)+len(q.Files) == 0
 		if q.Post != "" {
 			i := slices.IndexFunc(r.Posts, func(v SharedPost) bool { return v.ID == q.Post && v.Author == me })
 			if i < 0 {
@@ -305,10 +303,15 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 			}
 			row.ID = q.Post
 			row.Files = append(r.Posts[i].Files, row.Files...)
+			if empty && len(row.Files) == 0 {
+				return nil, errors.New("공유할 기록이나 자료를 선택하세요")
+			}
 			if len(row.Files) > 20 {
 				return nil, errors.New("게시물당 자료는 20개까지 지원합니다")
 			}
 			r.Posts[i] = row
+		} else if empty {
+			return nil, errors.New("공유할 기록이나 자료를 선택하세요")
 		} else {
 			r.Posts = append(r.Posts, row)
 		}

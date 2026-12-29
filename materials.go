@@ -53,11 +53,19 @@ func (db *Store) sweep(old State) {
 			keep[f.SHA] = true
 		}
 	}
-	for d, v := range old.Entries {
+	gone := db.stale
+	for _, v := range old.Entries {
 		for _, f := range v.Files {
-			if !keep[f.SHA] {
-				_ = os.Remove(db.file(d, f))
-			}
+			gone = append(gone, f.SHA)
+		}
+	}
+	db.stale = nil
+	for _, sha := range gone {
+		if keep[sha] {
+			continue
+		}
+		if e := os.Remove(db.path("objects", sha)); e != nil && !os.IsNotExist(e) {
+			db.stale = append(db.stale, sha)
 		}
 	}
 }
