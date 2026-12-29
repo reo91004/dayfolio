@@ -82,7 +82,9 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-update-", ignore_cleanup_error
             raise
         finally:
             if win:
-                subprocess.run(["taskkill", "/F", "/IM", "Dayfolio.exe"], capture_output=True)
+                # The restarted program is a new process. Stop only the copy inside this test folder.
+                stop = f"Get-Process Dayfolio | Where-Object Path -eq '{exe}' | Stop-Process -Force -PassThru | Wait-Process"
+                subprocess.run(["powershell", "-NoProfile", "-Command", stop], capture_output=True)
             p.kill()
             p.wait()
             log.close()

@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-//go:embed web
+//go:embed web licenses
 var assets embed.FS
 
 type App struct {
@@ -102,7 +102,11 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data, e := assets.ReadFile("web/" + key)
+	dir := "web/"
+	if key == "Pretendard.txt" || key == "Lucide.txt" {
+		dir = "licenses/"
+	}
+	data, e := assets.ReadFile(dir + key)
 	if e != nil {
 		http.NotFound(w, r)
 		return
@@ -181,7 +185,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	}
 	switch key {
 	case "update":
-		return a.update(r.Context(), v.Write)
+		return a.update(r.Context(), v)
 	case "host":
 		return a.hostConfig(v)
 	case "space":
@@ -312,7 +316,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	case "remote-file":
 		e = a.attach(v.Date, v.Where, filepath.Base(v.Path), bytes.NewReader(remote), 128<<20)
 	case "restore":
-		result["rollback"], e = a.restore(r.Body)
+		result["rollback"], result["damaged"], e = a.restore(r.Body)
 	default:
 		return nil, errors.New("잘못된 요청입니다")
 	}
@@ -496,7 +500,6 @@ func run(root string, noOpen bool) error {
 			select {
 			case <-app.restart:
 				result = errRestart
-				os.Setenv(resumeEnv, u)
 			case <-tick.C:
 				hosting := db.maintain()
 				if autoUpdate && time.Now().After(nextUpdate) {
@@ -526,6 +529,9 @@ func run(root string, noOpen bool) error {
 		return e
 	}
 	<-drained
+	if result == errRestart {
+		os.Setenv(resumeEnv, u)
+	}
 	return result
 }
 func main() {

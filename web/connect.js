@@ -249,16 +249,15 @@ function backupView() {
  <section class="card pad"><h2>ZIP에서 복원</h2>
  <p>지금 있는 일지와 프로젝트를 백업의 내용으로 바꿉니다. 바꾸기 전에 현재 기록을 자동으로 백업합니다.</p>
  <div>${btn('백업 ZIP 선택', 'restore', 'archive-restore')}</div><p class="hint">연동 설정과 받은 초안은 바뀌지 않습니다.</p></section>
- <section class="card pad"><h2>업데이트</h2>
+ ${app.demo ? '' : `<section class="card pad"><h2>업데이트</h2>
  <p>지금 버전은 ${esc(app.version)}입니다.</p>
  <label class="choice"><input type="checkbox" id="updateCheck" ${prefs.noUpdateCheck ? '' : 'checked'}>새 버전이 나오면 알리기</label>
- <div>${btn('지금 확인', 'checkUpdate')}</div><p class="hint">하루에 한 번 GitHub에서 새 버전이 있는지만 확인합니다. 일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다.</p></section>
+ <div>${btn('지금 확인', 'checkUpdate')}</div><p class="hint">앱을 열 때와 하루에 한 번 GitHub에서 새 버전이 있는지 확인합니다. 일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다.</p><p class="hint">글꼴과 아이콘 라이선스: <a href="Pretendard.txt" target="_blank">Pretendard</a>, <a href="Lucide.txt" target="_blank">Lucide</a></p></section>`}
  <section class="card pad"><h2>저장 폴더</h2>
  <code class="command">${esc(app.root)}</code><div>${btn('저장 폴더 열기', 'showroot', 'folder-open')}</div><p class="hint">어느 날짜에도 첨부되지 않은 파일은 이 폴더에서 삭제됩니다. 백업 ZIP은 암호화되지 않습니다.</p></section></div>`;
 }
-async function checkUpdate() {
-  if (app.demo) return null;
-  const r = await api('update');
+async function checkUpdate(auto = false) {
+  const r = await api('update', { auto });
   $('#updateBar').hidden = !r.available;
   if (r.available)
     $('#updateBar').innerHTML =
@@ -267,6 +266,9 @@ async function checkUpdate() {
 }
 // The new program listens on the same address, so this window only has to reload.
 async function applyUpdate() {
+  const report = $('#reportText');
+  if (roomDrafts.size || (report && report.value !== report.defaultValue))
+    throw Error('공유하지 않은 초안이나 고친 보고서가 있습니다. 공유하거나 복사한 뒤 업데이트하세요.');
   const r = await api('update', { write: true });
   if (!r.restarting) {
     toast('이미 최신 버전입니다.');
@@ -525,7 +527,7 @@ async function connectActions(a, v, el) {
       goDate(dayNow());
       modal(
         '복원을 완료했습니다.',
-        `<p>복원 직전 백업 위치</p><code class="command">${esc(r.rollback)}</code>`,
+        `<p>복원 직전 백업 위치</p><code class="command">${esc(r.rollback)}</code>${r.damaged?.length ? `<p>이전 일지의 파일 ${r.damaged.length}개는 없거나 손상되어 이 백업에서 첨부로 되살릴 수 없습니다. ZIP의 ‘누락된 파일.txt’에서 이름을 확인하세요.</p>` : ''}`,
         btn('확인', 'close', '', 'primary'),
       );
       break;

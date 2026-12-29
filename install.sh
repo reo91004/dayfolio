@@ -12,6 +12,8 @@ Darwin)
   [ -w "$apps" ] || { apps=$HOME/Applications; mkdir -p "$apps"; }
   curl -fL --progress-bar -o "$tmp/app.zip" "$base/Dayfolio-mac.zip"
   ditto -x -k "$tmp/app.zip" "$tmp"
+  # Run the download once before touching the installed copy.
+  "$tmp/Dayfolio.app/Contents/MacOS/Dayfolio" version
   # Move the old copy aside first so a failed copy never leaves a half-replaced app.
   if [ -e "$apps/Dayfolio.app" ]; then mv "$apps/Dayfolio.app" "$tmp/old.app"; fi
   if ! ditto "$tmp/Dayfolio.app" "$apps/Dayfolio.app"; then
@@ -29,10 +31,11 @@ Linux)
   esac
   bin=$HOME/.local/bin
   mkdir -p "$bin"
-  curl -fL --progress-bar -o "$tmp/dayfolio" "$base/Dayfolio-linux-$arch"
-  chmod 755 "$tmp/dayfolio"
-  # Rename over the old file: a running copy keeps its own inode.
-  cp "$tmp/dayfolio" "$bin/.dayfolio.new"
+  trap 'rm -rf "$tmp" "$bin/.dayfolio.new"' EXIT
+  curl -fL --progress-bar -o "$bin/.dayfolio.new" "$base/Dayfolio-linux-$arch"
+  chmod 755 "$bin/.dayfolio.new"
+  # Run the download once, then rename it over the old file. A running copy keeps its own inode.
+  "$bin/.dayfolio.new" version
   mv -f "$bin/.dayfolio.new" "$bin/dayfolio"
   "$bin/dayfolio" desktop
   echo "설치 완료: $bin/dayfolio"

@@ -204,8 +204,17 @@ func updateNow(ctx context.Context) (string, bool, error) {
 	}
 	return r.number(), true, install(ctx, r)
 }
-func (a *App) update(ctx context.Context, apply bool) (Obj, error) {
-	if !apply {
+func (a *App) update(ctx context.Context, v Request) (Obj, error) {
+	if !v.Write {
+		if v.Auto {
+			// Another window may have turned the notice off.
+			a.Lock()
+			off := a.p.NoUpdateCheck
+			a.Unlock()
+			if off {
+				return Obj{"version": version, "available": false}, nil
+			}
+		}
 		r, e := latestRelease(ctx)
 		return Obj{"version": version, "latest": r.number(), "page": r.Page, "available": newer(r.number(), version)}, e
 	}
@@ -213,7 +222,7 @@ func (a *App) update(ctx context.Context, apply bool) (Obj, error) {
 		return nil, errors.New("업데이트를 설치하고 있습니다")
 	}
 	defer a.updating.Unlock()
-	v, done, e := updateNow(ctx)
+	number, done, e := updateNow(ctx)
 	if e != nil {
 		return nil, e
 	}
@@ -224,7 +233,7 @@ func (a *App) update(ctx context.Context, apply bool) (Obj, error) {
 		default:
 		}
 	}
-	return Obj{"version": v, "restarting": done}, nil
+	return Obj{"version": number, "restarting": done}, nil
 }
 func updateCLI() error {
 	v, done, e := updateNow(context.Background())

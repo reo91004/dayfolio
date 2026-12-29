@@ -1121,7 +1121,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     await reloadData();
     render();
     setInterval(poll, 15000);
-    const lookForUpdate = () => prefs.noUpdateCheck || checkUpdate().catch(() => {});
+    const lookForUpdate = () => app.demo || prefs.noUpdateCheck || checkUpdate(true).catch(() => {});
     lookForUpdate();
     setInterval(lookForUpdate, 86400000);
     window.addEventListener('resize', () => {

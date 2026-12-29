@@ -35,6 +35,15 @@ jobs:
       - run: go build -trimpath -o "$DAYFOLIO_BIN" .
       - run: python tests/update.py
       - run: python tests/headless.py
+      - name: Install script keeps the working copy when the download is broken
+        if: runner.os == 'Linux'
+        run: |
+          mkdir release && cp Dayfolio release/Dayfolio-linux-amd64
+          DAYFOLIO_RELEASE="file://$PWD/release" sh install.sh
+          echo '<html>proxy error</html>' > release/Dayfolio-linux-amd64
+          ! DAYFOLIO_RELEASE="file://$PWD/release" sh install.sh
+          ~/.local/bin/dayfolio version
+          test ! -e ~/.local/bin/.dayfolio.new
       - run: pip install playwright && python -m playwright install --with-deps chromium
       - run: python tests/workflow.py
         env:

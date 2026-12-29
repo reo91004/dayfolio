@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,7 +48,7 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer f.Close()
-	rollback, e := db.restore(f)
+	rollback, _, e := db.restore(f)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -70,7 +71,7 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer f2.Close()
-	if _, e = db.restore(f2); e != nil || db.s.Entries[sample].Learn != "복원 전" {
+	if _, _, e = db.restore(f2); e != nil || db.s.Entries[sample].Learn != "복원 전" {
 		t.Fatal("rollback failed")
 	}
 }
@@ -90,7 +91,7 @@ func TestInvalidInputs(t *testing.T) {
 	w, _ = z.Create(zipPath(sample, db.s.Entries[sample].Files[0]))
 	io.WriteString(w, "xxxx")
 	z.Close()
-	if _, e := db.restore(&buf); e == nil || db.s.Rev != rev {
+	if _, _, e := db.restore(&buf); e == nil || db.s.Rev != rev {
 		t.Fatal("corrupt file accepted")
 	}
 	if e := db.entry("2026-02-30", Entry{Work: "a"}, ""); e == nil {
@@ -202,12 +203,19 @@ func TestRestoreWithLostOriginal(t *testing.T) {
 	if e = db.attach("2026-01-02", "note", "a.txt", strings.NewReader("body"), maxFile); e != nil {
 		t.Fatal(e)
 	}
+	if e = db.attach("2026-01-03", "note", "b.txt", strings.NewReader("second"), maxFile); e != nil {
+		t.Fatal(e)
+	}
 	good, e := db.backup(t.TempDir(), "good")
 	if e != nil {
 		t.Fatal(e)
 	}
 	f := db.s.Entries["2026-01-02"].Files[0]
 	if e = os.Remove(db.file("", f)); e != nil {
+		t.Fatal(e)
+	}
+	altered := db.s.Entries["2026-01-03"].Files[0]
+	if e = os.WriteFile(db.file("", altered), []byte("broken"), 0600); e != nil {
 		t.Fatal(e)
 	}
 	if _, e = db.backup(t.TempDir(), "bad"); e == nil {
@@ -218,10 +226,28 @@ func TestRestoreWithLostOriginal(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer src.Close()
-	if _, e = db.restore(src); e != nil {
-		t.Fatal(e)
+	safety, damaged, e := db.restore(src)
+	if e != nil || len(damaged) != 2 {
+		t.Fatal(damaged, e)
 	}
 	if e = verifyObject(db.file("", f), db.s.Entries["2026-01-02"].Files[0]); e != nil {
+		t.Fatal(e)
+	}
+	// The safety backup made from the damaged journal can itself be restored.
+	z, e := zip.OpenReader(safety)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer z.Close()
+	if !slices.ContainsFunc(z.File, func(f *zip.File) bool { return strings.HasSuffix(f.Name, "-b.txt") }) {
+		t.Fatal("the altered file was not kept")
+	}
+	undo, e := os.Open(safety)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer undo.Close()
+	if _, _, e = db.restore(undo); e != nil || len(db.s.Entries) != 2 || len(db.s.Entries["2026-01-02"].Files) != 0 {
 		t.Fatal(e)
 	}
 }

@@ -69,6 +69,7 @@ if __name__=="__main__":
     build("windows","amd64",out/"Dayfolio-windows.exe")
     for arch in ["amd64","arm64"]:
         build("linux",arch,out/("Dayfolio-linux-"+arch))
-    shutil.copy("dayfolio_remote.py",out)
+    for f in ["dayfolio_remote.py","slack-app.json","START.txt","NETBIRD.txt"]:
+        shutil.copy(f,out)
     for f in sorted(out.iterdir()):
         print(f.name,f.stat().st_size)
