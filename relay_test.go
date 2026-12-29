@@ -10,7 +10,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"net/netip"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -160,6 +162,130 @@ func TestInviteOnlyRelay(t *testing.T) {
 	call(t, member, Request{Op: "get"})
 	call(t, h2, Request{Op: "revoke", Peer: me})
 	denied(t, member, Request{Op: "get"})
+}
+
+// tapConn records what an HTTPS proxy reads and writes after ending its own TLS.
+type tapConn struct {
+	net.Conn
+	record func([]byte)
+}
+
+func (c tapConn) Read(p []byte) (int, error) {
+	n, e := c.Conn.Read(p)
+	c.record(p[:n])
+	return n, e
+}
+func (c tapConn) Write(p []byte) (int, error) { c.record(p); return c.Conn.Write(p) }
+
+func TestRelayThroughHTTPSProxy(t *testing.T) {
+	// httptest's certificate is valid for this name.
+	const name = "example.com:443"
+	const public = "https://" + name
+	h := fixture(t)
+	_, e := h.hostConfig(Request{Op: "start", Host: "127.0.0.1", Nick: "Host"})
+	check(t, e)
+	defer h.hostConfig(Request{Op: "stop"})
+	var seen bytes.Buffer
+	var mu sync.Mutex
+	record := func(p []byte) { mu.Lock(); defer mu.Unlock(); seen.Write(p) }
+	target, e := url.Parse("http://127.0.0.1:" + relayPort)
+	check(t, e)
+	rp := httputil.NewSingleHostReverseProxy(target)
+	rp.Transport = &http.Transport{DialContext: func(c context.Context, n, address string) (net.Conn, error) {
+		back, e := (&net.Dialer{}).DialContext(c, n, address)
+		if e != nil {
+			return nil, e
+		}
+		return tapConn{back, record}, nil
+	}}
+	proxy := httptest.NewTLSServer(rp)
+	defer proxy.Close()
+	oldDial, oldRoots := dialRelay, relayRoots
+	defer func() { dialRelay, relayRoots = oldDial, oldRoots }()
+	relayRoots = x509.NewCertPool()
+	relayRoots.AddCert(proxy.Certificate())
+	dialRelay = func(c context.Context, n, address string) (net.Conn, error) {
+		if address != name {
+			t.Errorf("unintended network call %q", address)
+			return nil, errAccess
+		}
+		return (&net.Dialer{}).DialContext(c, n, proxy.Listener.Addr().String())
+	}
+	// The second time, the prefix that the app now shows means the same.
+	for _, typed := range []string{name, public} {
+		out, e := h.hostConfig(Request{Op: "relay", Host: typed})
+		check(t, e)
+		if out["relayReady"] != true || out["relay"] != public {
+			t.Fatal("not set up through HTTPS", out)
+		}
+	}
+	room := call(t, h, Request{Op: "create", Mode: "study", Title: "Lab"})["opened"].(string)
+	code := call(t, h, Request{Op: "invite", Room: room})["code"].(string)
+	ep, e := decodeEndpoint(code)
+	check(t, e)
+	if ep.Public != public {
+		t.Fatal("invitation lost the kind of proxy", ep.Public)
+	}
+	member := fixture(t)
+	call(t, member, Request{Op: "join", Token: code})
+	info, e := member.hostConfig(Request{})
+	check(t, e)
+	if info["ip"] != "example.com" || info["port"] != "443" || member.sharing.Client.Public != public {
+		t.Fatal("unexpected guest address", info)
+	}
+	check(t, h.attach(sample, "note", "test.md", strings.NewReader("explicit-shared-content"), 100))
+	shared := h.s.Entries[sample].Files[0]
+	call(t, h, Request{Op: "publish", Room: room, Date: sample, Files: []string{shared.ID}, Text: "explicit-shared-text"})
+	raw, _ := json.Marshal(call(t, member, Request{Op: "get"}))
+	var data struct{ Rooms map[string]Room }
+	check(t, json.Unmarshal(raw, &data))
+	post := data.Rooms[room].Posts[0]
+	f := post.Files[0]
+	call(t, member, Request{Op: "download", Room: room, Post: post.ID, Peer: f.ID, Shared: f, Date: sample, Rev: member.s.Rev})
+	b, e := os.ReadFile(member.file(sample, f))
+	check(t, e)
+	if string(b) != "explicit-shared-content" {
+		t.Fatal("incorrect download")
+	}
+	mu.Lock()
+	blob := bytes.Clone(seen.Bytes())
+	mu.Unlock()
+	if !bytes.Contains(blob, []byte("Upgrade: dayfolio")) {
+		t.Fatal("the proxy was not recorded")
+	}
+	for _, secret := range []string{ep.Token, member.sharing.Client.Token, "explicit-shared-text", "explicit-shared-content"} {
+		if bytes.Contains(blob, []byte(secret)) {
+			t.Fatal("the proxy saw plaintext")
+		}
+	}
+	res, e := proxy.Client().Get(proxy.URL + "/dayfolio/v1")
+	check(t, e)
+	res.Body.Close()
+	if res.StatusCode != 404 {
+		t.Fatal("plain request accepted", res.Status)
+	}
+}
+func TestRelayAddressForms(t *testing.T) {
+	for in, want := range map[string]string{
+		"Study.example.org":             "study.example.org:443",
+		"study.example.org:5000":        "study.example.org:5000",
+		" HTTPS://Study.example.org/ ":  "https://study.example.org:443",
+		"https://study.example.org:443": "https://study.example.org:443",
+	} {
+		if name, addr, e := relayAddress(in); e != nil || name != "study.example.org" || addr != want {
+			t.Error(in, name, addr, e)
+		}
+	}
+	b, e := newHost("127.0.0.1", "Host")
+	check(t, e)
+	b.Relay, e = b.makeRelay("https://study.example.org")
+	check(t, e)
+	b.Relay.Address = "https://" + b.Relay.Address
+	again, e := b.makeRelay("study.example.org:443")
+	check(t, e)
+	if !bytes.Equal(again.Cert, b.Relay.Cert) {
+		t.Fatal("the kind of proxy changed the certificate")
+	}
 }
 func TestRejectInternalTargets(t *testing.T) {
 	for _, bad := range []string{"https://local:443", "file:///tmp", "10.0.0.1:443", "localhost:8080", "example.com:8000/abc", "user@study.example.org:90", "a.b.local:12345", "192.168.1.1", "[::1]:443", "my.server:22", "t.example.org:65536", "sample.example.org?key=test", "https://test.org#foo"} {

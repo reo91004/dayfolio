@@ -37,7 +37,7 @@ Dayfolio는 Mac, Windows, Ubuntu에서 쓰는 개인 연구 일지입니다. 달
 ## 친구가 코드만으로 참여하려면
 
 1. 운영자가 NetBird로 연결된 Mac mini에서 Dayfolio의 공동 공간 서버를 시작합니다. 서버 운영은 선택 사항입니다.
-2. [NetBird Reverse Proxy](https://docs.netbird.io/manage/reverse-proxy)의 TLS 통과 또는 TCP 모드로 Mac mini의 TCP 47832만 연결합니다. PROXY Protocol은 끕니다. 인터넷에서 연결할 수 있는 주소이므로 기관의 서비스 공개 규정을 먼저 확인하세요.
+2. [NetBird Reverse Proxy](https://docs.netbird.io/manage/reverse-proxy)의 HTTPS 서비스로 Mac mini의 47832만 연결합니다. 대상 프로토콜은 HTTP이고 서비스에 로그인·인증은 걸지 않습니다. TLS를 그대로 통과시키는 프록시도 쓸 수 있습니다. 인터넷에서 연결할 수 있는 주소이므로 기관의 서비스 공개 규정을 먼저 확인하세요.
 3. Mac mini의 ‘공동 공간 → 서버 연결 → 외부 초대 설정’에서 공개 도메인과 수신 포트를 검증합니다. 공간 멤버 관리에서 한 명씩 초대합니다.
 4. 친구는 Dayfolio 1.2 이상에서 ‘공동 공간 → 초대 코드 입력’에 `DF2-` 코드를 붙여 넣습니다. NetBird 설치와 가입이 필요 없습니다. 24시간 유효한 일회용 코드입니다. 본인 계정 연결용 코드는 친구에게 보내지 마세요.
 

@@ -282,7 +282,7 @@ func (db *Store) hostConfig(v Request) (Obj, error) {
 	}
 	shown, port := b.Client.IP, hubPort
 	if b.Client.Public != "" {
-		shown, port, _ = net.SplitHostPort(b.Client.Public)
+		shown, port, _ = net.SplitHostPort(strings.TrimPrefix(b.Client.Public, "https://"))
 	}
 	return Obj{"ip": shown, "port": port, "guest": b.Client.Public != "", "relay": b.Relay.Address, "relayReady": db.relayServer != nil && b.Relay.Verified, "host": len(b.Key) > 0, "running": db.hubServer != nil, "enabled": b.Enabled, "ips": candidateIPs()}, nil
 }
@@ -296,6 +296,9 @@ func (ep Endpoint) remote(ctx context.Context, q HubRequest, files []*os.File) (
 			return nil, nil, e
 		}
 		dial = dialRelay
+		if a, ok := strings.CutPrefix(addr, "https://"); ok {
+			addr, dial = a, dialHTTPS(name)
+		}
 	} else if !hubAddr(ep.IP) {
 		return nil, nil, errors.New("서버를 시작하거나 초대 코드를 입력하세요")
 	} else if slices.Contains(candidateIPs(), ep.IP) {

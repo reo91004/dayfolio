@@ -76,7 +76,7 @@ function relayBox() {
   modal(
     '외부 초대 설정',
     `<div class="col"><div class="shareWarn">${ic('users', 17)}<span><b>친구는 앱에 코드만 붙여 넣으면 됩니다.</b><br>서버에서 공동 공간 전용 연결을 엽니다. 개인 일지 화면은 이 주소로 제공되지 않습니다.</span></div>
- <ol class="relaySteps"><li>NetBird 관리 화면의 <b>Networking → Reverse Proxy → Services</b>에서 서비스를 추가합니다.</li><li><b>TLS 통과 방식 · 수신 포트 443</b> 또는 TCP 자동 포트를 고릅니다. 대상은 <b>이 컴퓨터(${esc(h.ip)})의 47832</b>입니다. PROXY Protocol은 꺼 두세요.</li><li>발급된 공개 도메인과 수신 포트를 아래에 입력합니다. 설정 후 초대한 사람만 계정과 자료에 접근합니다.</li></ol>
+ <ol class="relaySteps"><li>NetBird 관리 화면의 <b>Networking → Reverse Proxy → Services</b>에서 서비스를 추가합니다.</li><li><b>HTTPS 서비스</b>를 고릅니다. 대상은 <b>이 컴퓨터(${esc(h.ip)})의 47832</b>, 프로토콜은 HTTP입니다. 서비스의 로그인·인증은 꺼 두세요.</li><li>발급된 공개 도메인과 수신 포트를 아래에 입력합니다. 설정 후 초대한 사람만 계정과 자료에 접근합니다.</li></ol>
  ${input('relayAddr', '공개 도메인과 포트', h.relay || '', '예) study.example.org:443')}
  <p class="hint">외부 초대용 주소는 인터넷에서 접근 가능합니다. 네트워크 운영자의 승인을 받은 경우에만 켜세요. 껐다가 다른 주소를 사용하면 친구에게 새 연결 정보가 필요합니다.</p>
  ${h.ip === '127.0.0.1' ? '<p class="hint danger">이 기기 전용 테스트 주소입니다. 실제 운영은 NetBird 주소를 선택하세요.</p>' : ''}</div>`,
