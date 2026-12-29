@@ -1346,7 +1346,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     render();
     if (!app.demo) listen();
     // A member's first answer can take seconds, so it is asked for before the page is opened.
-    if (!app.demo && (await api('host')).ip) loadTeam();
+    if (!app.demo) api('host').then((h) => h.ip && loadTeam(), () => {});
     const lookForUpdate = () => app.demo || prefs.noUpdateCheck || checkUpdate(true).catch(() => {});
     lookForUpdate();
     setInterval(lookForUpdate, 86400000);
