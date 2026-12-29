@@ -154,15 +154,22 @@ function linkNote(l) {
 const signedIn = (l) => l?.method === 'oauth' && !l.expired;
 // The journal kept in a database of the picked page, both ways.
 function mirrorRows(l) {
-  const m = app.mirror || {};
-  if (!m.on)
-    return signedIn(l)
-      ? line(
-          '일지 맞추기',
-          btn('이 페이지에 연구 일지 맞추기', 'mirrorAsk', '', 'primary tiny'),
-          '고른 페이지에 데이터베이스를 만들고 하루를 한 줄씩 둡니다.',
-        )
+  const m = app.mirror || {},
+    // Two computers that both write to Notion would make two rows of a day.
+    one = app.sync?.on
+      ? line('한 컴퓨터에서만 켜세요', '', '‘내 기기끼리 동기화’를 쓰면 다른 컴퓨터의 글은 동기화를 거쳐 Notion에 갑니다.')
       : '';
+  if (!m.on)
+    return (
+      (m.note ? line('일지 맞추기 꺼짐', '', esc(m.note)) : '') +
+      (signedIn(l)
+        ? line(
+            '일지 맞추기',
+            btn('이 페이지에 연구 일지 맞추기', 'mirrorAsk', '', 'primary tiny'),
+            '고른 페이지에 데이터베이스를 만들고 하루를 한 줄씩 둡니다.',
+          ) + one
+        : '')
+    );
   const last = m.last
       ? new Date(m.last).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) + '에 맞췄습니다.'
       : '아직 맞추지 못했습니다.',
@@ -176,7 +183,8 @@ function mirrorRows(l) {
       (m.busy ? '맞추는 중입니다.' : last) + open,
     ) +
     (m.error ? line('맞추지 못했습니다', '', esc(m.error)) : '') +
-    (m.note ? line('일부를 쓰지 않았습니다', '', esc(m.note)) : '')
+    (m.note ? line('일부를 쓰지 않았습니다', '', esc(m.note)) : '') +
+    one
   );
 }
 function applyMirror(m) {
@@ -639,6 +647,7 @@ async function connectActions(a, v, el) {
         r = await api('notion-pick', { page: v, title });
       prefs = r.settings;
       app.links = r.links;
+      applyMirror(r.mirror);
       redraw('notion');
       if ($('#overlay #npDialog')) {
         $('#npDialog').value = v;

@@ -191,7 +191,9 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.evaluate("""app.localOnly=false;app.links.notion={method:'oauth',name:'내 워크스페이스',page:'x',pageTitle:'연구 노트'};prefs.notion='x';goView('connect')""")
   click('mirrorAsk');assert '일지 '+str(len(state()['entries']))+'일' in p.locator('#overlay .detail').inner_text();click('close')
   p.evaluate("""applyMirror({on:true,busy:false,url:'https://www.notion.so/x',last:new Date().toISOString(),error:'Notion에 연결할 수 없습니다',note:''})""")
-  exists('지금 맞추기');exists('맞추지 못했습니다');assert p.locator('#side [aria-label="Notion 맞추기를 확인하세요"]').count()<=1
+  exists('지금 맞추기');exists('맞추지 못했습니다');assert p.get_by_text('한 컴퓨터에서만 켜세요').count()==0
+  p.evaluate("app.sync.on=true;redraw('notion')");exists('한 컴퓨터에서만 켜세요')
+  assert p.locator('#side [aria-label="Notion 맞추기를 확인하세요"]').count()<=1
   for width in (480,756,960,1440):
    p.set_viewport_size({'width':width,'height':860})
    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),width

@@ -140,6 +140,12 @@ type fakeNotion struct {
 	// them are one paragraph, and what comes back has empty lines between the blocks.
 	paragraphs bool
 	noTags     bool // refuses the multi-select column and its values
+	// lose makes a change happen without its answer. typed is added to a page right after a write.
+	lose, typed string
+	cut         bool          // the reading right after a write comes cut off
+	partial     bool          // a refused batch had made its first page already
+	queryFails  error         // answers every query
+	hang, held  chan struct{} // a fetch reports on held and waits for hang
 }
 
 var ownBlock = regexp.MustCompile("^\\s*(#|- |<|\\$\\$|```)")
@@ -209,6 +215,9 @@ func (n *fakeNotion) call(name string, args Obj) (string, error) {
 			return answer(Obj{"text": "<database><data-sources><data-source url=\"" + fakeSource + "\"></data-source></data-sources></database>"})
 		case n.noRead:
 			return "", errors.New("rate limited")
+		case n.hang != nil:
+			n.held <- struct{}{}
+			<-n.hang
 		case n.rows[id] != nil:
 			return page(n.rows[id].content, n.rows[id])
 		}
@@ -228,6 +237,10 @@ func (n *fakeNotion) call(name string, args Obj) (string, error) {
 			names := []string{}
 			tags, _ := props["프로젝트"].([]any)
 			if n.noTags && tags != nil {
+				if n.partial {
+					first := args["pages"].([]any)[0].(map[string]any)
+					n.add(first["properties"].(map[string]any)["date:날짜:start"].(string), n.rewrite(first["content"].(string)))
+				}
 				return "", errors.New("unknown option")
 			}
 			for _, s := range tags {
@@ -237,11 +250,14 @@ func (n *fakeNotion) call(name string, args Obj) (string, error) {
 			id := n.add(props["date:날짜:start"].(string), n.rewrite(v["content"].(string)), names...)
 			out = append(out, Obj{"url": "https://www.notion.so/" + id})
 		}
-		if n.loseCreate {
+		if n.loseCreate || n.lose == "create" {
 			return "", errLost
 		}
 		return answer(Obj{"pages": out})
 	case "notion-query-data-sources":
+		if n.queryFails != nil {
+			return "", n.queryFails
+		}
 		data := args["data"].(map[string]any)
 		if data["data_source_url"] != fakeSource || n.databases == 0 {
 			return "", errors.New("no such data source")
@@ -301,7 +317,16 @@ func (n *fakeNotion) call(name string, args Obj) (string, error) {
 			}
 		}
 		p.content = n.rewrite(p.content)
+		if n.typed != "" {
+			p.content, n.typed = strings.Replace(p.content, "## 배운", n.typed+"\n\n## 배운", 1), ""
+		}
+		if n.cut {
+			p.truncated = true
+		}
 		n.touch(p)
+		if n.lose == "update" {
+			return "", errLost
+		}
 		return answer(Obj{"page_id": text("page_id")})
 	}
 	return "", errors.New("unexpected " + name + " " + text("id"))
@@ -838,5 +863,143 @@ func TestNotionRefusedProjects(t *testing.T) {
 	n.settle(db)
 	if !slices.Equal(row.projects, []string{"논문 읽기"}) || db.noting.note != "" {
 		t.Fatal(row.projects, db.noting.note)
+	}
+}
+
+func synced(t *testing.T, v Entry) (*fakeNotion, *Store, string, *fakePage) {
+	n, db := notionFixture(t)
+	jot(t, db, sample, func(x *Entry) { *x = v })
+	check(t, db.notionOn(context.Background()))
+	n.settle(db)
+	id, row := n.only(sample)
+	return n, db, id, row
+}
+
+func TestNotionFurtherRowOnlyAdds(t *testing.T) {
+	work := "첫 줄\n둘째 줄"
+	n, db, _, row := synced(t, Entry{Work: work, Tasks: []Task{{"할 일", false}}})
+	// The user copies the row and, before giving it another date, clears it.
+	n.f.Lock()
+	copied := n.add(sample, row.content)
+	n.f.Unlock()
+	n.settle(db)
+	n.edit(copied, "첫 줄", "새 날의 글")
+	n.edit(copied, "둘째 줄", "")
+	n.edit(copied, "- [ ] 할 일", "")
+	n.settle(db)
+	v := db.s.Entries[sample]
+	if v.Work != work+"\n새 날의 글" || len(v.Tasks) != 1 || !strings.Contains(row.content, "둘째 줄") {
+		t.Fatalf("%+v %q", v, row.content)
+	}
+}
+
+func TestNotionEmptiedTextKeepsDayText(t *testing.T) {
+	n, db, id, _ := synced(t, Entry{Work: "남을 글", Learn: "배움", Projects: []string{"study"}})
+	n.edit(id, "남을 글", "")
+	n.edit(id, "배움", "")
+	n.settle(db)
+	if v := db.s.Entries[sample]; v.Work != "남을 글" || v.Learn != "배움" {
+		t.Fatalf("%+v", v)
+	}
+}
+
+func TestNotionWriteWithoutAnswer(t *testing.T) {
+	// Notion rewrites the indentation of what was sent.
+	work := "  들여 쓴 줄\n끝"
+	for _, how := range []string{"create", "update"} {
+		n, db := notionFixture(t)
+		jot(t, db, sample, func(v *Entry) { v.Work = work })
+		check(t, db.notionOn(context.Background()))
+		if how == "update" {
+			n.round(db)
+			jot(t, db, sample, func(v *Entry) { v.Work += "\n  더한 줄" })
+		}
+		n.lose = how
+		if e := db.notionNow(context.Background()); e == nil {
+			t.Fatal(how, "no error")
+		}
+		n.lose = ""
+		jot(t, db, sample, func(v *Entry) { v.Work = strings.Replace(v.Work, "끝", "그 뒤에 고친 끝", 1) })
+		n.settle(db)
+		_, row := n.only(sample)
+		want := strings.Replace(work, "끝", "그 뒤에 고친 끝", 1)
+		if how == "update" {
+			want += "\n  더한 줄"
+		}
+		if got := db.s.Entries[sample].Work; got != want || strings.Count(row.content, "들여 쓴 줄") != 1 || !strings.Contains(row.content, "그 뒤에") {
+			t.Fatalf("%s %q %q", how, got, row.content)
+		}
+	}
+}
+
+func TestNotionTypedBetweenWriteAndRead(t *testing.T) {
+	for _, cut := range []bool{false, true} {
+		n, db, _, row := synced(t, Entry{Work: "첫 줄"})
+		jot(t, db, sample, func(v *Entry) { v.Work += "\n둘째" })
+		n.typed, n.cut = "그 사이 친 줄", cut
+		n.round(db)
+		n.cut, row.truncated = false, false
+		n.settle(db)
+		if got := db.s.Entries[sample].Work; got != "첫 줄\n둘째\n그 사이 친 줄" || !strings.Contains(row.content, "그 사이 친 줄") {
+			t.Fatalf("%v %q %q", cut, got, row.content)
+		}
+	}
+}
+
+func TestNotionRefusedBatchMakesNoDuplicate(t *testing.T) {
+	n, db := notionFixture(t)
+	n.noTags, n.partial = true, true
+	for _, d := range []string{sample, "2026-12-01"} {
+		jot(t, db, d, func(v *Entry) { *v = Entry{Work: d, Projects: []string{"study"}} })
+	}
+	check(t, db.notionOn(context.Background()))
+	n.round(db)
+	n.round(db)
+	n.only(sample)
+	n.only("2026-12-01")
+}
+
+func TestNotionOnAgainAfterPassingError(t *testing.T) {
+	n, db, _, _ := synced(t, Entry{Work: "글"})
+	notionStop(db)
+	n.parent = "이름을 바꾼 데이터베이스"
+	n.queryFails = errors.New("rate limited")
+	if e := db.notionOn(context.Background()); e == nil || n.databases != 1 || db.mirror.On {
+		t.Fatal(e, n.databases)
+	}
+	n.queryFails = errors.New("object_not_found")
+	check(t, db.notionOn(context.Background()))
+	if n.databases != 2 {
+		t.Fatal("a database that is gone is made again", n.databases)
+	}
+}
+
+func TestNotionAnotherPageTurnsOff(t *testing.T) {
+	_, db, _, _ := synced(t, Entry{Work: "글"})
+	_, e := api(t, db, "notion-pick", Request{Page: "https://www.notion.so/" + fakeParent, Title: "같은 페이지"})
+	check(t, e)
+	if !db.mirror.On {
+		t.Fatal("the same page turned it off")
+	}
+	_, e = api(t, db, "notion-pick", Request{Page: "https://www.notion.so/" + strings.Repeat("b", 32), Title: "다른 페이지"})
+	check(t, e)
+	if db.mirror.On || !strings.Contains(db.noting.note, "껐습니다") {
+		t.Fatal(db.mirror.On, db.noting.note)
+	}
+}
+
+func TestNotionLockDoesNotWait(t *testing.T) {
+	n, db, _, _ := synced(t, Entry{Work: "글"})
+	jot(t, db, sample, func(v *Entry) { v.Work = "고친 글" })
+	n.hang, n.held = make(chan struct{}), make(chan struct{}, 1)
+	defer close(n.hang)
+	done := make(chan error, 1)
+	go func() { done <- db.notionNow(context.Background()) }()
+	<-n.held
+	start := time.Now()
+	_, e := db.setPersonalLock(true)
+	check(t, e)
+	if e = <-done; e == nil || !strings.Contains(e.Error(), lockMessage.Error()) || time.Since(start) > 5*time.Second {
+		t.Fatal(e, time.Since(start))
 	}
 }

@@ -50,6 +50,8 @@ type noteDay struct {
 	Projects []Project // the row's names, with the ID of the project each one stands for
 	Emptied  bool      // the day was emptied here; the page keeps what it had
 	Refused  []string  // project names that Notion would not take
+	// What was being written when no reading of the page followed, kept from before the request.
+	Sent *dayText
 	// Other rows of the same date. They are only read.
 	Extra map[string]noteRow
 }
@@ -61,6 +63,25 @@ type noting struct {
 	busy        bool
 	tried, last time.Time
 	err, note   string
+	// The call in progress, so that locking need not wait for a slow answer.
+	stop    sync.Mutex
+	cancel  context.CancelFunc
+	locking bool
+}
+
+// interrupt ends the call in progress and refuses new ones until the returned function runs.
+func (n *noting) interrupt() (done func()) {
+	n.stop.Lock()
+	defer n.stop.Unlock()
+	n.locking = true
+	if n.cancel != nil {
+		n.cancel()
+	}
+	return func() {
+		n.stop.Lock()
+		defer n.stop.Unlock()
+		n.locking = false
+	}
 }
 
 const notionDelay = 10 * time.Second
@@ -99,7 +120,23 @@ func (db *Store) notionCall(ctx context.Context, name string, args Obj) (string,
 	if personalLocked(db.root) {
 		return "", lockMessage
 	}
-	return db.notionTool(ctx, name, args)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	db.noting.stop.Lock()
+	db.noting.cancel = cancel
+	locking := db.noting.locking
+	db.noting.stop.Unlock()
+	if locking {
+		return "", lockMessage
+	}
+	out, e := db.notionTool(ctx, name, args)
+	db.noting.stop.Lock()
+	defer db.noting.stop.Unlock()
+	db.noting.cancel = nil
+	if e != nil && db.noting.locking {
+		e = lockMessage
+	}
+	return out, e
 }
 
 type notePage struct {
@@ -139,6 +176,9 @@ var (
 	dbAddress  = regexp.MustCompile(`(?:database-url|<database url)=\\?"\{*(https://[^"{}\\]+)`)
 )
 
+// How Notion words that a database cannot be had any more, unlike a failure that passes.
+var goneText = regexp.MustCompile(`(?i)not[ _-]?found|could not find|does not exist|no such|deleted|archived|in (the )?trash|no access|permission|restricted`)
+
 // notionOn finds the database in the picked page, or creates it, and starts syncing.
 func (db *Store) notionOn(ctx context.Context) error {
 	db.noting.round.Lock()
@@ -158,6 +198,10 @@ func (db *Store) notionOn(ctx context.Context) error {
 	if was.Page == page && was.Source != "" {
 		// Turning it on again continues with the same database.
 		_, e := db.notionRows(ctx, was.Source)
+		if no := toolRefused(""); e != nil && !(errors.As(e, &no) && goneText.MatchString(string(no))) {
+			// Looking further could end in a second database with the whole journal.
+			return e
+		}
 		found = e == nil
 	}
 	if !found {
@@ -400,6 +444,64 @@ func joinSection(i int, local, remote []string) []string {
 	return mergeSection(i, nil, local, remote)
 }
 
+// addLines adds to mine what a further row of the date newly says. Nothing is ever removed for it,
+// so a copied row that is being cleared for another day cannot empty this one.
+func addLines(i int, before, mine, after []string) []string {
+	key := func(list []string) []string {
+		out := make([]string, len(list))
+		for j, l := range list {
+			if i == noteTasks {
+				l = l[min(len(l), 6):]
+			}
+			out[j] = strings.TrimSpace(l)
+		}
+		return out
+	}
+	out, code, was, have := slices.Clone(mine), fenced(after), key(before), key(mine)
+	for a, b := 0, 0; a < len(after); a = b {
+		for b = a + 1; b < len(after) && code[a] && code[b]; b++ {
+		}
+		// A code block comes whole.
+		if part := key(after[a:b]); strings.Join(part, "") != "" && !hasLines(was, part) && !hasLines(have, part) {
+			out = append(out, after[a:b]...)
+		}
+	}
+	return out
+}
+
+// shows reports that the page reads as what was being written, however Notion rewrote it.
+func shows(is [len(noteHeads)]section, before, sent dayText) bool {
+	for i := range noteHeads {
+		got, want := is[i].plain, sent[i]
+		if i >= noteTwoWay {
+			got = is[i].only(slices.Concat(before[i], sent[i])).plain
+			got, want = slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))
+		}
+		if !sameLines(got, want) {
+			return false
+		}
+	}
+	return true
+}
+
+// readBack is what to remember after writing sent over before. When the reading is cut off or holds
+// lines from neither, somebody typed in between: what was sent stays the base, so that the next
+// round brings those lines here.
+func readBack(sent, before []string, page notePage) noteRow {
+	ours, got := parsePage(sent), parsePage(lines(page.content))
+	old := parsePage(before)
+	for i := range noteTwoWay {
+		known := map[string]bool{"": true}
+		for _, l := range slices.Concat(ours[i].plain, old[i].plain) {
+			known[strings.TrimSpace(l)] = true
+		}
+		if page.truncated || slices.ContainsFunc(got[i].plain, func(l string) bool { return !known[strings.TrimSpace(l)] }) {
+			return noteRow{Page: strings.Join(sent, "\n")}
+		}
+	}
+	return noteRow{Page: page.content, Read: time.Now()}
+}
+
 // exchange is one round with Notion.
 type exchange struct {
 	db      *Store
@@ -516,13 +618,7 @@ func (x *exchange) extra(d string, row remoteRow) error {
 	mine := dayLines(v)
 	merged := mine
 	for i := range noteTwoWay {
-		switch before, after := was[i].plain, is[i].plain; {
-		case is[i].head < 0 || sameLines(before, after):
-		case len(before) > 0:
-			merged[i] = mergeSection(i, before, mine[i], after)
-		case !hasLines(mine[i], after):
-			merged[i] = joinSection(i, mine[i], after)
-		}
+		merged[i] = addLines(i, was[i].plain, mine[i], is[i].plain)
 	}
 	names := projectNames(v.Projects, projects)
 	if !seen {
@@ -551,7 +647,7 @@ func (x *exchange) day(d string, row remoteRow) error {
 	blank := v.blank()
 	if known {
 		changed := m.changedHere(v, projects)
-		pending := changed && !(blank && m.Emptied) || !blank && m.Emptied
+		pending := changed && !(blank && m.Emptied) || !blank && m.Emptied || m.Sent != nil
 		if !pending && !m.unread(row.edited) {
 			return nil
 		}
@@ -567,6 +663,10 @@ func (x *exchange) day(d string, row remoteRow) error {
 	raw := lines(page.content)
 	is, was := parsePage(raw), parsePage(lines(m.Page))
 	mine := dayLines(v)
+	// A write or a create may have happened although nothing after it did.
+	if m.Sent != nil && (m.URL == "" || pageID(m.URL) == pageID(row.url)) && shows(is, m.Text, *m.Sent) {
+		m.URL, m.Text, m.Emptied, was, known = row.url, *m.Sent, false, is, true
+	}
 	// holds is what the page says in Dayfolio's words, merged is what both sides should say.
 	var holds, merged dayText
 	baseNames, renamed := []string{}, map[string]string{}
@@ -618,20 +718,21 @@ func (x *exchange) day(d string, row remoteRow) error {
 	}
 	names := mergeList(baseNames, projectNames(v.Projects, projects), remote, func(s string) string { return s })
 
+	// All text removed in Notion stays removed there only, whatever else the day holds.
+	noText := func(t dayText) bool {
+		return strings.TrimSpace(strings.Join(slices.Concat(t[noteWork], t[noteLearn], t[noteTasks]), "")) == ""
+	}
+	if noText(merged) && !noText(mine) {
+		merged, holds = mine, mine
+	}
 	got := applyDay(v, merged, names, projects)
 	if got.blank() && !blank {
-		// Everything was removed in Notion. That stays there.
-		got, merged, holds = v, mine, mine
-		names = row.projects
+		got, names = v, row.projects
 	}
 	if e = x.take(d, v, got); e != nil {
 		return e
 	}
 	next := noteDay{URL: row.url, noteRow: noteRow{page.content, row.edited, time.Now()}, Text: holds, Projects: rowProjects(row.projects, projects), Extra: m.Extra}
-	if e = x.remember(d, next); e != nil {
-		return e
-	}
-
 	now := raw
 	for i := range noteHeads {
 		s := parsePage(now)[i]
@@ -656,7 +757,14 @@ func (x *exchange) day(d string, row remoteRow) error {
 	}
 	if page.unknown && (text || rename) {
 		x.skipped = append(x.skipped, d)
-		return nil
+		return x.remember(d, next)
+	}
+	if text {
+		sent := merged
+		next.Sent = &sent
+	}
+	if e = x.remember(d, next); e != nil {
+		return e
 	}
 	if text {
 		args := Obj{"page_id": pageID(row.url), "allow_async": false}
@@ -680,13 +788,13 @@ func (x *exchange) day(d string, row remoteRow) error {
 			next.Projects = rowProjects(names, projects)
 		}
 	}
-	next.Text = merged
 	if text {
 		if page, e = x.db.notionRead(x.ctx, pageID(row.url)); e != nil {
 			return e
 		}
-		next.noteRow = noteRow{Page: page.content, Read: time.Now()}
+		next.noteRow, next.Sent = readBack(now, raw, page), nil
 	}
+	next.Text = merged
 	return x.remember(d, next)
 }
 
@@ -720,7 +828,7 @@ func dayTitle(d string, v Entry) string {
 func (x *exchange) create(dates []string) error {
 	for batch := range slices.Chunk(dates, 100) {
 		pages, sent := []Obj{}, []noteDay{}
-		made := []string{}
+		made, bodies := []string{}, [][]string{}
 		for _, d := range batch {
 			v, projects, _, _, e := x.state(d)
 			if e != nil {
@@ -741,7 +849,12 @@ func (x *exchange) create(dates []string) error {
 			if len(names) > 0 {
 				props["프로젝트"] = names
 			}
-			pages = append(pages, Obj{"properties": props, "content": strings.Join(spread(body), "\n")})
+			body = spread(body)
+			pages, bodies = append(pages, Obj{"properties": props, "content": strings.Join(body, "\n")}), append(bodies, body)
+			// Remembered before it is sent, in case no answer comes back.
+			if e = x.remember(d, noteDay{Sent: &text}); e != nil {
+				return e
+			}
 			made, sent = append(made, d), append(sent, noteDay{Text: text, Projects: rowProjects(names, projects)})
 		}
 		if len(pages) == 0 {
@@ -758,6 +871,20 @@ func (x *exchange) create(dates []string) error {
 				}
 				sent[i].Projects = nil
 			}
+			// Some of the batch may exist by now.
+			rows, e2 := x.db.notionRows(x.ctx, x.source)
+			if e2 != nil {
+				return e2
+			}
+			for i := len(made) - 1; i >= 0; i-- {
+				if slices.ContainsFunc(rows, func(r remoteRow) bool { return r.date == made[i] }) {
+					made, pages, sent, bodies = slices.Delete(made, i, i+1), slices.Delete(pages, i, i+1), slices.Delete(sent, i, i+1), slices.Delete(bodies, i, i+1)
+				}
+			}
+			if len(pages) == 0 {
+				continue
+			}
+			args["pages"] = pages
 			out, e = x.db.notionCall(x.ctx, "notion-create-pages", args)
 		}
 		if e != nil {
@@ -775,7 +902,7 @@ func (x *exchange) create(dates []string) error {
 				return e
 			}
 			m := sent[i]
-			m.URL, m.noteRow = r.Pages[i].URL, noteRow{Page: page.content, Read: time.Now()}
+			m.URL, m.noteRow = r.Pages[i].URL, readBack(bodies[i], nil, page)
 			if e = x.remember(d, m); e != nil {
 				return e
 			}
@@ -809,7 +936,7 @@ func (x *exchange) run() error {
 		list := byDate[d]
 		if len(list) == 0 {
 			// A page removed in Notion stays removed until the day is edited here.
-			if !v.blank() && (!known || m.changedHere(v, projects)) {
+			if !v.blank() && (!known || m.URL == "" || m.changedHere(v, projects)) {
 				missing = append(missing, d)
 			}
 			continue

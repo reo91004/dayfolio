@@ -402,7 +402,7 @@ func (db *Store) connectAPI(ctx context.Context, key string, v Request) (Obj, er
 		if e := db.preferences(p); e != nil {
 			return nil, e
 		}
-		return Obj{"settings": db.p, "links": db.linkInfo()}, nil
+		return Obj{"settings": db.p, "links": db.linkInfo(), "mirror": db.notionInfo()}, nil
 	}
 	return Obj{"links": db.linkInfo()}, nil
 }
