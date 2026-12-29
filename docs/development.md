@@ -192,6 +192,7 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 | [notion.go](../app/notion.go), [oauth.go](../app/oauth.go) | Notion 계정 연결, 브라우저 로그인 |
 | [slack.go](../app/slack.go), [slack-app.json](../app/slack-app.json) | 발표 파일 전송, Slack 앱 설정 |
 | [privacy.go](../app/privacy.go) | 개인 일지 연동 잠금 |
+| [relocate.go](../app/relocate.go) | 일지 폴더 옮기기와 지금 폴더 찾기 |
 | [mcp.go](../app/mcp.go) | 로컬 MCP 서버 |
 | [update.go](../app/update.go) | 새 버전 확인과 교체 |
 | [desktop_linux.go](../app/desktop_linux.go) | Linux 앱 목록 등록 |
@@ -212,6 +213,7 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 | --- | --- |
 | [sync.go](../app/sync.go) | 기기 쪽. 바뀐 날짜를 올리고 받아 합치며, 첨부를 뒤이어 옮깁니다. |
 | [drive.go](../app/drive.go) | 서버 대신 Google Drive에 보관하기 |
+| [icloud.go](../app/icloud.go) | 서버 대신 iCloud Drive의 폴더에 보관하기 |
 | [merge.go](../app/merge.go) | 두 곳에서 고친 날짜를 마지막으로 맞춘 내용과 비교해 합치기 |
 | [seal.go](../app/seal.go) | 일지와 첨부의 암호화, 비밀번호로 잠근 열쇠 |
 | [vault.go](../app/vault.go) | 서버 쪽. 암호문을 순서대로 보관하고, 뒤늦은 변경을 거절합니다. |
@@ -219,6 +221,10 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 기기는 하루를 하나의 항목으로 올리면서 자기가 마지막으로 본 변경 번호를 함께 보냅니다. 그 사이 다른 기기가 바꿨으면 서버가 거절하고, 기기는 새 내용을 받아 합친 뒤 다시 보냅니다. 바뀐 것이 없으면 아무 요청도 보내지 않습니다.
 
 Google Drive에서는 앱 전용 숨김 폴더(`appDataFolder`)에 변경 파일을 사슬처럼 이어 둡니다. `root` 파일에는 일지 열쇠와 첫 변경 파일의 ID가 있습니다. 각 변경 파일은 앞 파일이 알려 준 ID로 만들고, Drive는 이미 있는 ID를 거절하므로 두 기기가 서로 덮어쓸 수 없습니다. 변경이 200개쯤 쌓이면 일지 전체를 담은 변경 하나를 쓰고, 그 앞의 전체 변경보다 오래된 파일을 지웁니다. 지워진 변경이 필요한 기기는 가장 새로운 전체 변경부터 이어 읽습니다.
+
+iCloud Drive에는 늦게 온 쓰기를 거절하는 기능이 없고, 두 Mac이 한 파일을 쓰면 사본이 생깁니다. 그래서 컴퓨터마다 자기 폴더에만 날짜별 파일을 쓰고 모두의 파일을 읽어 합칩니다. 각 버전에는 컴퓨터별 번호(버전 벡터)가 있어 어느 버전이 다른 버전을 포함하는지 알 수 있고, 합칠 때 쓸 이전 버전을 몇 개 함께 담습니다. 파일이 없거나 읽을 수 없는 것은 삭제로 보지 않습니다. 지운 날은 빈 버전으로, 지운 사본은 `.cleared` 파일로 표시합니다. 테스트는 `cloudFolder`를 임시 폴더로 바꿉니다.
+
+일지 폴더를 옮기면 기본 위치의 `location.json`이 새 폴더를 가리킵니다. 복사본에는 `journal.json`을 마지막에 넣고, 전환하는 순간 이전 폴더의 `journal.json`은 `journal.moved.json`이 됩니다. 이전 폴더는 새 폴더를 연 다음 실행에서 지웁니다.
 
 Google Drive 동기화를 빌드하려면 Google Cloud에서 Drive API를 켜고 ‘데스크톱 앱’ OAuth 클라이언트를 만들어 ID와 보안 비밀번호를 넣습니다. 요청하는 범위는 `openid`, `email`, `drive.appdata`입니다. 값이 없으면 앱은 정상으로 빌드되고 Google Drive 연결만 꺼집니다.
 

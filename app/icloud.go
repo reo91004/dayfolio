@@ -369,9 +369,8 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 	copyID, old := from.Chain.Root, ""
 	if gone[copyID] {
 		// Only this computer's files. A newer copy is not touched.
-		_ = os.RemoveAll(filepath.Join(cloudFolder, copyID, from.Device))
-		if from.Device == "" {
-			_ = os.Remove(filepath.Join(cloudFolder, copyID))
+		if from.Device != "" {
+			_ = os.RemoveAll(filepath.Join(cloudFolder, copyID, from.Device))
 		}
 		return errors.Join(errCloudGone, db.stopSync(from.Key, errCloudGone.Error(), false))
 	}

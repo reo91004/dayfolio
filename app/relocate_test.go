@@ -179,6 +179,9 @@ func TestMoveInterrupted(t *testing.T) {
 		if e = db.relocate(dest); e == nil || db.root != first {
 			t.Fatal("moved without a file", e)
 		}
+		if _, e = os.Stat(filepath.Join(first, "journal.json")); e != nil {
+			t.Fatal("the old journal was retired", e)
+		}
 		if _, e = os.Stat(to); e != nil {
 			t.Fatal("a folder that was there is gone", e)
 		}
@@ -192,6 +195,12 @@ func TestMoveInterrupted(t *testing.T) {
 	check(t, db.relocate(dest))
 	check(t, atom(filepath.Join(to, movingMark), nil))
 	db.stop()
+	// Closed before the next start: only the new folder looks like the journal.
+	if _, e = os.Stat(filepath.Join(first, "journal.json")); e == nil {
+		t.Fatal("two folders look current")
+	}
+	// Closed even before the old file was renamed.
+	check(t, os.Rename(filepath.Join(first, retiredName), filepath.Join(first, "journal.json")))
 	db = startStore(t)
 	whole(t, db, doc)
 	if _, e = os.Stat(filepath.Join(to, movingMark)); e == nil || db.root != to {

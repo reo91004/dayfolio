@@ -18,9 +18,13 @@ import (
 // The journal folder can be moved. The default place then keeps one small file that says where the
 // journal is, so every way in finds it. A move copies everything, checks the copy, changes that file
 // and restarts. The new program removes the old folder once it has opened the new one. Until that
-// file changes, the old folder is the journal; from then on, the new one.
+// file changes, the old folder is the journal; from then on, the new one. Only one of the two has a
+// journal.json that looks current: the copy gets it last, and the old one is renamed at the change.
 
 const pointerName = "location.json"
+
+// retiredName is the old folder's journal.json until the folder is removed.
+const retiredName = "journal.moved.json"
 
 // movingMark is in a folder while a copy into it is unfinished.
 const movingMark = ".moving"
@@ -256,6 +260,9 @@ func copyTree(from, to string) error {
 		if e != nil || rel == "." {
 			return e
 		}
+		if rel == "journal.json" {
+			return nil // relocate copies it last
+		}
 		if slices.Contains(ownedHere, rel) {
 			if d.IsDir() {
 				return fs.SkipDir
@@ -358,11 +365,15 @@ func (db *Store) relocate(dest string) (err error) {
 		}
 		signedIn = append(signedIn, service)
 	}
+	if e = copyChecked(filepath.Join(old, "journal.json"), filepath.Join(dest, "journal.json")); e != nil {
+		return fmt.Errorf("옮기지 못했습니다. 일지는 지금 폴더에 그대로 있습니다. %w", e)
+	}
 	if e = saveConfig(filepath.Join(home, pointerName), pointer{Folder: dest, Old: old}); e != nil {
 		return e
 	}
 	// From here on the new folder is the journal. What is still written goes there.
 	db.root, db.held = dest, lock
+	retire(old)
 	_ = os.Remove(filepath.Join(dest, movingMark))
 	for service, p := range plain {
 		if l, ok := db.linked(service); ok {
@@ -371,6 +382,12 @@ func (db *Store) relocate(dest string) (err error) {
 		}
 	}
 	return nil
+}
+
+// retire keeps the folder that the journal left from passing for it. Should this fail, the next
+// start tries again.
+func retire(old string) {
+	_ = os.Rename(filepath.Join(old, "journal.json"), filepath.Join(old, retiredName))
 }
 
 // removeMoved deletes the folder that the journal was moved from. It runs after the new one opened.
@@ -389,6 +406,7 @@ func (db *Store) removeMoved() error {
 	}
 	_ = os.Remove(db.path(movingMark))
 	if p.Old != "" && !(within(p.Old, db.root) && within(db.root, p.Old)) {
+		retire(p.Old) // the program may have ended right after the change
 		// A tool that was still running may have left a draft there.
 		drafts, _ := entries(filepath.Join(p.Old, "inbox"), nil)
 		for _, name := range drafts {
