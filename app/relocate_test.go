@@ -226,7 +226,7 @@ func TestMoveInterrupted(t *testing.T) {
 	}
 	check(t, os.Rename(to+".away", to))
 	out.Reset()
-	mcp(dataDir, false, strings.NewReader(call), &out)
+	mcp(dataDir, false, nil, strings.NewReader(call), &out)
 	if list, _ := entries(filepath.Join(to, "inbox"), nil); len(list) != 2 {
 		t.Fatal(out.String(), list)
 	}
