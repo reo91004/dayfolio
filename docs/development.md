@@ -122,6 +122,8 @@ python3 tests/mac.py /Applications/Dayfolio.app
 | [update.py](../tests/update.py) | 로컬 릴리스 서버로 실행 중인 앱과 서버를 실제로 교체 |
 | [login.py](../tests/login.py) | 공개 서버에서 가입, 로그인, 비밀번호 복구 |
 | [mac.py](../tests/mac.py) | 빌드한 macOS 앱의 창 |
+| [windows.py](../tests/windows.py) | Windows 창. Pillow도 필요합니다. |
+| [linux.py](../tests/linux.py) | Linux 창. 실행 방법과 필요한 도구는 파일 첫머리에 있습니다. |
 
 - 통합 테스트는 별도 임시 폴더에 기록을 만든 뒤 삭제합니다.
 - Chromium 실행 파일 경로는 `CHROMIUM`으로 지정할 수 있습니다. `SHOTS`에 폴더를 지정하면 화면을 저장합니다.
@@ -164,7 +166,7 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 ```
 
 - Mac 앱은 임시 서명합니다.
-- Linux 창 프로그램은 Linux에서 따로 컴파일합니다. 릴리스에서는 GitHub Actions가 만듭니다.
+- Linux 창 프로그램은 Linux에서 [build.sh](../linux/build.sh)로 컴파일해 `app/`에 둡니다. 릴리스에서는 GitHub Actions가 만듭니다. 창 없이 만들려면 `--no-linux-window`를 붙이세요.
 - Windows 설치 프로그램은 Inno Setup이 있는 Windows에서 [windows-setup.iss](../packaging/windows-setup.iss)로 만듭니다. WebView2 런타임이 없는 컴퓨터에는 설치 중에 추가합니다.
 - `preview.py`는 데이터를 저장하지 않는 HTML 체험판을 만듭니다. 체험판에서는 실제 초대 코드 발급과 가입을 지원하지 않습니다.
 
@@ -213,7 +215,9 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 
 | 파일 | 맡은 일 |
 | --- | --- |
-| [Dayfolio.swift](../mac/Dayfolio.swift) | macOS 창 |
+| [Dayfolio.swift](../mac/Dayfolio.swift), [window_darwin.go](../app/window_darwin.go) | macOS 창 |
+| [window_windows.go](../app/window_windows.go) | Windows 창 |
+| [window.c](../linux/window.c), [window_linux.go](../app/window_linux.go) | Linux 창과 그 실행 |
 | [release.py](../packaging/release.py) | 배포 파일 제작 |
 | [dayfolio_remote.py](../packaging/dayfolio_remote.py) | 원격 Linux 서버용 초안 전용 MCP 서버 |
 | [preview.py](../packaging/preview.py), [preview.js](../packaging/preview.js) | 체험판 |

@@ -904,8 +904,8 @@ document.addEventListener('click', (e) => {
     return;
   }
   let msg = {
-    savePost: '선택한 내용을 공동 공간에 올립니다.',
-    roomDownload: '선택한 자료를 확인하고 저장합니다.',
+    savePost: '공동 공간에 올리고 있습니다. 큰 파일은 몇 분 걸릴 수 있습니다.',
+    roomDownload: '자료를 받고 있습니다.',
     sendDeck: 'Slack에 전송합니다.',
     testNotion: 'Notion 읽기 권한을 확인합니다.',
     joinHub: '서버에 연결합니다.',
