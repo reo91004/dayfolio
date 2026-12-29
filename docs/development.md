@@ -1,6 +1,6 @@
 # 개발 안내
 
-Dayfolio 1.5의 구조, 빌드, 테스트, 배포 방법입니다. 앱을 쓰는 방법은 [사용 안내](guide.md)에, 서버 운영은 [서버 안내](server.md)에 있습니다.
+Dayfolio 1.6의 구조, 빌드, 테스트, 배포 방법입니다. 앱을 쓰는 방법은 [사용 안내](guide.md)에, 서버 운영은 [서버 안내](server.md)에 있습니다.
 
 ## 구조
 
@@ -32,7 +32,7 @@ flowchart LR
 | --- | --- |
 | 창 프로그램 | 엔진을 `--shell`로 실행하고, 엔진이 첫 줄에 출력한 주소를 엽니다. macOS는 WKWebView, Windows는 WebView2, Ubuntu는 WebKitGTK 4.1을 씁니다. |
 | 엔진 | `127.0.0.1`의 임의 포트에서 화면과 API를 제공하고 일지를 저장합니다. 창이 닫혀 표준 입력이 끝나면 종료합니다. 서버를 켜 둔 컴퓨터에서는 계속 실행됩니다. |
-| hub | 공동 공간의 글, 파일, 계정을 관리합니다. 개인 일지에는 접근하지 않습니다. |
+| hub | 공동 공간의 글, 파일, 계정을 관리합니다. 멤버가 동기화하는 개인 일지는 암호화된 상태로만 보관합니다. |
 | relay | 외부 연결을 별도 포트에서 받아 공동 공간 API로만 넘깁니다. 앱은 코드에 든 서버 인증서를 확인합니다. |
 
 업데이트로 앱이 교체되면 엔진이 종료 코드 75로 끝나고, 창 프로그램이 새 버전을 다시 실행합니다.
@@ -124,7 +124,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 | [teams.py](../tests/teams.py) | 두 사용자와 서버 하나로 공동 공간 사용 |
 | [headless.py](../tests/headless.py) | 화면 없는 서버의 실행, 관리자 기기 연결, 재시작. `HUB_IP`에 이 컴퓨터의 NetBird 주소를 넣으면 실제 망을 시험합니다. |
 | [update.py](../tests/update.py) | 로컬 릴리스 서버로 실행 중인 앱과 서버를 실제로 교체 |
-| [login.py](../tests/login.py) | 공개 서버에서 가입, 로그인, 비밀번호 복구 |
+| [login.py](../tests/login.py) | 공개 서버에서 가입, 로그인, 일지 동기화, 비밀번호 복구 |
 | [mac.py](../tests/mac.py) | 빌드한 macOS 앱의 창 |
 | [windows.py](../tests/windows.py) | Windows 창. Pillow도 필요합니다. |
 | [linux.py](../tests/linux.py) | Linux 창. 실행 방법과 필요한 도구는 파일 첫머리에 있습니다. |
@@ -142,7 +142,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 2. 같은 번호의 태그를 올립니다.
 
    ```sh
-   git tag v1.5.0 && git push origin v1.5.0
+   git tag v1.6.0 && git push origin v1.6.0
    ```
 
 [release.yml](../.github/workflows/release.yml)이 태그와 `version`이 같은지 확인하고, 테스트한 뒤 모든 설치 파일을 만들어 릴리스로 게시합니다. 설치된 앱은 최신 릴리스를 확인하고, GitHub가 기록한 SHA-256과 맞는 파일만 설치합니다.
@@ -200,10 +200,21 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 | 파일 | 맡은 일 |
 | --- | --- |
 | [host.go](../app/host.go) | 초대 코드, 인증서, 데스크톱 연결 |
-| [hub.go](../app/hub.go) | 개인 일지에 접근하지 않는 별도 공유 API |
+| [hub.go](../app/hub.go) | 개인 일지와 분리된 공유 API |
 | [relay.go](../app/relay.go), [relay_cli.go](../app/relay_cli.go) | 외부 초대와 서버 관리 |
-| [password.go](../app/password.go) | 비밀번호 저장과 시도 횟수 제한 |
+| [password.go](../app/password.go) | 로그인 확인과 시도 횟수 제한 |
 | [uitest.go](../app/uitest.go) | `tests/login.py`만 사용합니다. 배포본에는 들어가지 않습니다. |
+
+### 내 기기끼리 동기화
+
+| 파일 | 맡은 일 |
+| --- | --- |
+| [sync.go](../app/sync.go) | 기기 쪽. 바뀐 날짜를 올리고 받아 합치며, 첨부를 뒤이어 옮깁니다. |
+| [merge.go](../app/merge.go) | 두 곳에서 고친 날짜를 마지막으로 맞춘 내용과 비교해 합치기 |
+| [seal.go](../app/seal.go) | 일지와 첨부의 암호화, 비밀번호로 잠근 열쇠 |
+| [vault.go](../app/vault.go) | 서버 쪽. 암호문을 순서대로 보관하고, 뒤늦은 변경을 거절합니다. |
+
+기기는 하루를 하나의 항목으로 올리면서 자기가 마지막으로 본 변경 번호를 함께 보냅니다. 그 사이 다른 기기가 바꿨으면 서버가 거절하고, 기기는 새 내용을 받아 합친 뒤 다시 보냅니다. 바뀐 것이 없으면 아무 요청도 보내지 않습니다.
 
 ### 화면
 
@@ -214,6 +225,7 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 | [connect.js](../app/web/connect.js) | 연동과 백업 화면 |
 | [extra.js](../app/web/extra.js) | 보관함 연결, 강의, Slack 전송 설정 |
 | [spaces.js](../app/web/spaces.js) | 공동 공간 화면 |
+| [sync.js](../app/web/sync.js) | 동기화 설정과 로그인 창 |
 
 ### 창과 배포
 

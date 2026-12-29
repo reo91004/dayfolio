@@ -44,7 +44,9 @@ function syncLogin(server) {
 function syncPassword() {
   modal(
     '비밀번호 확인',
-    `<div class="col"><p class="detail">이 컴퓨터는 코드로 연결해서 일지를 열 비밀번호를 모릅니다. 계정의 비밀번호를 입력하세요.</p>${input('syncPass', '비밀번호', '', '', 'password')}</div>`,
+    `<div class="col"><p class="detail">일지를 열려면 계정의 비밀번호가 필요합니다.</p>${input('syncPass', '비밀번호', '', '', 'password')}
+ <p class="hint">비밀번호를 잊었으면 동기화를 켠 다른 컴퓨터에서 새로 정하세요. 그런 컴퓨터가 없으면 서버에 있는 사본을 지워야 새로 정할 수 있습니다.</p>
+ <button class="link danger" data-a="syncClear">서버에 있는 사본 지우기</button></div>`,
     btn('취소', 'close') + btn('동기화 켜기', 'syncUnlock', '', 'primary'),
   );
   $('#syncPass').focus();
@@ -87,7 +89,6 @@ async function syncActions(a, v) {
     case 'syncEnter': {
       const password = $('#syncPass').value.normalize('NFC');
       setTeam(await space(v, { nick: value('#syncName').normalize('NFC'), password }));
-      app.sync.key = true;
       await syncStart();
       break;
     }
@@ -114,7 +115,11 @@ async function syncActions(a, v) {
       app.sync = (await api('sync', { op: 'clear' })).sync;
       closeModal();
       render();
-      toast('서버에 있는 사본을 지웠습니다.');
+      toast(
+        app.sync.key
+          ? '서버에 있는 사본을 지웠습니다.'
+          : '서버에 있는 사본을 지웠습니다. 공동 공간의 서버 연결에서 비밀번호를 새로 정하세요.',
+      );
       break;
     default:
       return false;

@@ -97,7 +97,11 @@ func (db *Store) saveSync(s JournalSync) error {
 	if e := saveConfig(db.path("sync.json"), s); e != nil {
 		return e
 	}
+	news := s.On != db.journal.On || (s.Key == nil) != (db.journal.Key == nil)
 	db.journal = s
+	if news {
+		db.changed()
+	}
 	return nil
 }
 
