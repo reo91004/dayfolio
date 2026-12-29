@@ -72,11 +72,9 @@ async function loadTools() {
   if ($('#commands')) drawCommands();
 }
 function drawCommands() {
-  const cmd =
-    app.os === 'windows'
-      ? "'" + app.exe.replaceAll("'", "''") + "'"
-      : "'" + app.exe.replaceAll("'", "'\\''") + "'";
-  const exe = cmd + ' mcp' + ($('#allowRead').checked ? ' --read' : '');
+  const quoted = (s) => "'" + s.replaceAll("'", app.os === 'windows' ? "''" : "'\\''") + "'";
+  const exe =
+    quoted(app.exe) + ' mcp' + (app.home ? ' --home ' + quoted(app.home) : '') + ($('#allowRead').checked ? ' --read' : '');
   $('#commands').innerHTML = [
     ['codex', 'Codex CLI', 'codex mcp add dayfolio -- ' + exe],
     ['claude', 'Claude Code', 'claude mcp add --transport stdio --scope user dayfolio -- ' + exe],
@@ -173,12 +171,12 @@ async function syncLinks() {
 function value(id) {
   return $(id)?.value?.trim() || '';
 }
-function notionInputs(inModal = false) {
+function notionInputs(inModal = false, page = prefs.notion) {
   return (
     input(
       inModal ? 'npDialog' : 'np',
       'Notion 페이지 링크 또는 ID',
-      prefs.notion,
+      page,
       'https://www.notion.so/…',
     ) +
     input(
@@ -205,7 +203,7 @@ function notionBox(out = false, carry = {}) {
     `<div class="col"><p class="detail">${out ? '고른 페이지 아래에 새 하위 페이지를 만듭니다. 텍스트와 파일명만 전송하며 첨부 원본은 보내지 않습니다.' : account ? '페이지를 고르면 본문을 확인한 뒤 일지에 추가할 수 있습니다.' : '먼저 이 페이지에 Notion 연결을 추가하세요. 본문을 확인한 뒤 일지에 추가할 수 있습니다.'}</p>${
       account
         ? `<input type="hidden" id="npDialog" value="${esc(page)}"><p class="sm">고른 페이지 · <b id="npChosen">${esc(page && page === l.page ? l.pageTitle : page || '없음')}</b></p>${pagePicker()}`
-        : notionInputs(true)
+        : notionInputs(true, page)
     }${out ? input('notionTitle', '새 페이지 제목', outgoing.title) + `<label class="control">전송할 본문<textarea class="txt preview" id="notionContent">${esc(outgoing.text)}</textarea></label>` : ''}</div>`,
     btn('취소', 'close') +
       btn(

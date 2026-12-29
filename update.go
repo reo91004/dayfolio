@@ -219,6 +219,12 @@ func (a *App) update(ctx context.Context, v Request) (Obj, error) {
 		r, e := latestRelease(ctx)
 		return Obj{"version": version, "latest": r.number(), "page": r.Page, "available": newer(r.number(), version)}, e
 	}
+	a.clients.Lock()
+	open := len(a.windows)
+	a.clients.Unlock()
+	if open > 1 {
+		return nil, errors.New("Dayfolio 창이 여러 개 열려 있습니다. 다른 창을 닫은 뒤 업데이트하세요")
+	}
 	if !a.updating.TryLock() {
 		return nil, errors.New("업데이트를 설치하고 있습니다")
 	}

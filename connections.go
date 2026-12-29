@@ -289,10 +289,13 @@ func (db *Store) setNotionToken(ctx context.Context, token string, forget bool) 
 
 // notionRequest uses the signed-in account, or else a token with Notion's REST API.
 func (db *Store) notionRequest(ctx context.Context, v Request) (Obj, error) {
-	if v.Token != "" {
-		if e := db.pasted("notion", strings.TrimSpace(v.Token)); e != nil {
-			return nil, e
+	if token := strings.TrimSpace(v.Token); token != "" {
+		// Only a token that works replaces the stored one.
+		out, e := notion(token, v.Page, v.Title, v.Text, v.Write)
+		if e == nil {
+			e = db.pasted("notion", token)
 		}
+		return out, e
 	}
 	if l, ok := db.linked("notion"); ok && l.Method == "oauth" {
 		return db.notionPage(ctx, v.Page, v.Title, v.Text, v.Write)
@@ -318,7 +321,7 @@ func (db *Store) connectAPI(ctx context.Context, key string, v Request) (Obj, er
 	case "slack-channels":
 		return db.slackChannels(ctx)
 	case "tools":
-		return agentTools(ctx, v.Op, v.Where, v.Write)
+		return agentTools(ctx, v.Op, v.Where, otherHome(db.root), v.Write)
 	case "connect":
 		if e := db.connect(ctx, v.Where); e != nil {
 			return nil, e
@@ -396,7 +399,10 @@ func runTool(ctx context.Context, path string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir, _ = os.UserHomeDir()
 	// Tools installed with npm start through "env node", which needs the same folders.
-	cmd.Env = append(os.Environ(), "PATH="+strings.Join(append([]string{filepath.Dir(path)}, toolDirs()...), string(os.PathListSeparator)))
+	env := slices.DeleteFunc(os.Environ(), func(s string) bool {
+		return strings.HasPrefix(s, "NOTION_TOKEN=") || strings.HasPrefix(s, "DAYFOLIO_SLACK_TOKEN=")
+	})
+	cmd.Env = append(env, "PATH="+strings.Join(append([]string{filepath.Dir(path)}, toolDirs()...), string(os.PathListSeparator)))
 	cmd.WaitDelay = 5 * time.Second
 	hideWindow(cmd)
 	out, e := cmd.CombinedOutput()
@@ -408,9 +414,18 @@ func runTool(ctx context.Context, path string, args ...string) (string, error) {
 
 var engineExecutable = os.Executable
 
+// otherHome is the journal folder when it is not the usual one. The tools start this program without
+// its environment, so they have to be told.
+func otherHome(root string) string {
+	if os.Getenv("DAYFOLIO_HOME") == "" {
+		return ""
+	}
+	return root
+}
+
 // agentTools registers this program's MCP server with Claude Code or Codex using their own command,
 // so their settings files are never edited here.
-func agentTools(ctx context.Context, op, which string, read bool) (Obj, error) {
+func agentTools(ctx context.Context, op, which, home string, read bool) (Obj, error) {
 	exe, e := engineExecutable()
 	if e != nil {
 		return nil, e
@@ -428,6 +443,9 @@ func agentTools(ctx context.Context, op, which string, read bool) (Obj, error) {
 		if which == "claude" {
 			remove = []string{"mcp", "remove", "--scope", "user", "dayfolio"}
 			add = []string{"mcp", "add", "--transport", "stdio", "--scope", "user", "dayfolio", "--", exe, "mcp"}
+		}
+		if home != "" {
+			add = append(add, "--home", home)
 		}
 		if read {
 			add = append(add, "--read")
@@ -453,7 +471,7 @@ func agentTools(ctx context.Context, op, which string, read bool) (Obj, error) {
 		state := Obj{"found": false}
 		if path := findTool(name); path != "" {
 			out, e := runTool(ctx, path, "mcp", "get", "dayfolio")
-			state = Obj{"found": true, "added": e == nil, "current": e == nil && strings.Contains(out, exe), "read": e == nil && strings.Contains(out, "--read")}
+			state = Obj{"found": true, "added": e == nil, "current": e == nil && strings.Contains(out, exe) && strings.Contains(out, home), "read": e == nil && strings.Contains(out, "--read")}
 		}
 		result[name] = state
 	}

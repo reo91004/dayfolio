@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -167,7 +168,7 @@ func (db *Store) startHub() error {
 		listeners = append(listeners, self)
 	}
 	cert := tls.Certificate{Certificate: [][]byte{b.Client.Cert}, PrivateKey: ed25519.PrivateKey(b.Key)}
-	srv := &http.Server{Handler: db.hubData, ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 4 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	srv := &http.Server{Handler: db.hubData, ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 4 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: hubIdle, MaxHeaderBytes: 16 << 10}
 	db.hubServer = srv
 	for _, l := range listeners {
 		go func() {
@@ -286,6 +287,50 @@ func (db *Store) hostConfig(v Request) (Obj, error) {
 	}
 	return Obj{"ip": shown, "port": port, "guest": b.Client.Public != "", "relay": b.Relay.Address, "relayReady": db.relayServer != nil && b.Relay.Verified, "host": len(b.Key) > 0, "running": db.hubServer != nil, "enabled": b.Enabled, "ips": candidateIPs()}, nil
 }
+
+// patientConn gives up when nothing moves for a while, however long the whole transfer takes.
+type patientConn struct{ net.Conn }
+
+func (c patientConn) extend() { _ = c.SetDeadline(time.Now().Add(hubIdle)) }
+func (c patientConn) Read(p []byte) (int, error) {
+	n, e := c.Conn.Read(p)
+	if n > 0 {
+		c.extend()
+	}
+	return n, e
+}
+func (c patientConn) Write(p []byte) (int, error) {
+	n, e := c.Conn.Write(p)
+	if n > 0 {
+		c.extend()
+	}
+	return n, e
+}
+
+// hubClients keeps one client per server, because a new connection through a far proxy takes seconds.
+var hubClients sync.Map
+
+func hubClient(name, addr string, cert []byte, dial func(context.Context, string, string) (net.Conn, error)) (*http.Client, error) {
+	leaf, e := x509.ParseCertificate(cert)
+	if e != nil || leaf.IsCA || leaf.VerifyHostname(name) != nil {
+		return nil, errors.New("초대에 포함된 서버 인증서가 올바르지 않습니다")
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(leaf)
+	patient := func(ctx context.Context, network, address string) (net.Conn, error) {
+		c, e := dial(ctx, network, address)
+		if e != nil {
+			return nil, e
+		}
+		p := patientConn{c}
+		p.extend()
+		return p, nil
+	}
+	// The connection is dropped before the server does it, so no request meets a closed one.
+	t := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, ServerName: name, MinVersion: tls.VersionTLS13}, IdleConnTimeout: hubIdle - 10*time.Second, MaxIdleConnsPerHost: 1, DialContext: patient, TLSHandshakeTimeout: 10 * time.Second}
+	c, _ := hubClients.LoadOrStore(addr+string(cert), &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
+	return c.(*http.Client), nil
+}
 func (ep Endpoint) remote(ctx context.Context, q HubRequest, files []*os.File) (Obj, io.ReadCloser, error) {
 	name, addr := hubName, net.JoinHostPort(ep.IP, hubPort)
 	dial := (&net.Dialer{Timeout: 6 * time.Second}).DialContext
@@ -295,22 +340,21 @@ func (ep Endpoint) remote(ctx context.Context, q HubRequest, files []*os.File) (
 		if e != nil {
 			return nil, nil, e
 		}
-		dial = dialRelay
-		if a, ok := strings.CutPrefix(addr, "https://"); ok {
-			addr, dial = a, dialHTTPS(name)
+		dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			return dialRelay(ctx, network, address)
+		}
+		if strings.HasPrefix(addr, "https://") {
+			dial = dialHTTPS(name)
 		}
 	} else if !hubAddr(ep.IP) {
 		return nil, nil, errors.New("서버를 시작하거나 초대 코드를 입력하세요")
 	} else if slices.Contains(candidateIPs(), ep.IP) {
 		addr = net.JoinHostPort("127.0.0.1", hubPort)
 	}
-	leaf, e := x509.ParseCertificate(ep.Cert)
-	if e != nil || leaf.IsCA || leaf.VerifyHostname(name) != nil {
-		return nil, nil, errors.New("초대에 포함된 서버 인증서가 올바르지 않습니다")
+	c, e := hubClient(name, addr, ep.Cert, dial)
+	if e != nil {
+		return nil, nil, e
 	}
-	roots := x509.NewCertPool()
-	roots.AddCert(leaf)
-	c := http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, ServerName: name, MinVersion: tls.VersionTLS13}, DisableKeepAlives: true, DialContext: dial, TLSHandshakeTimeout: 6 * time.Second}, Timeout: 4 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	meta, e := json.Marshal(q)
 	if e != nil {
 		return nil, nil, e
@@ -324,7 +368,7 @@ func (ep Endpoint) remote(ctx context.Context, q HubRequest, files []*os.File) (
 		size += q.Files[i].Size
 		parts = append(parts, io.LimitReader(f, q.Files[i].Size))
 	}
-	req, e := http.NewRequestWithContext(ctx, "POST", "https://"+addr+"/dayfolio/v1", io.MultiReader(parts...))
+	req, e := http.NewRequestWithContext(ctx, "POST", "https://"+strings.TrimPrefix(addr, "https://")+"/dayfolio/v1", io.MultiReader(parts...))
 	if e != nil {
 		return nil, nil, e
 	}

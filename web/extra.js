@@ -81,7 +81,7 @@ function slackHint() {
     ? `<button class="link slackNote" data-a="view" data-v="connect">${ic('send', 13)}${esc(deckStatus(selected))}</button>`
     : '';
 }
-function slackSend(d, f, auto, deck) {
+function slackSend(d, f, auto, deck, channel = app.slack.channel) {
   return api('slack-send', {
     date: d,
     id: f.id,
@@ -122,7 +122,11 @@ function slackPanel() {
       ? [{ id: s.channel, name: s.name || s.channel }]
       : []
     ).concat(list);
-  return `${head}<label class="control">채널<select class="txt" id="slackChannel"><option value="">${slackChannels || slackChannelError ? '채널을 고르세요' : '채널 목록을 불러오는 중…'}</option>${options.map((c) => `<option value="${esc(c.id)}" data-name="${esc(c.name)}" ${c.id === s.channel ? 'selected' : ''}>#${esc(c.name)}</option>`).join('')}</select></label>
+  // A token without the right to list channels can still send to a known one.
+  const channel = slackChannelError
+    ? input('slackChannel', '채널 ID', s.channel, 'C0123456789')
+    : `<label class="control">채널<select class="txt" id="slackChannel"><option value="">${slackChannels || slackChannelError ? '채널을 고르세요' : '채널 목록을 불러오는 중…'}</option>${options.map((c) => `<option value="${esc(c.id)}" data-name="${esc(c.name)}" ${c.id === s.channel ? 'selected' : ''}>#${esc(c.name)}</option>`).join('')}</select></label>`;
+  return `${head}${channel}
  <p class="hint">${esc(slackChannelError) || '내가 들어가 있는 채널만 나옵니다. 봇 토큰이면 채널에 앱을 먼저 초대하세요.'} <button class="link" data-a="slackReload">목록 새로고침</button></p>
  <label class="choice"><input type="checkbox" id="slackAuto" ${on(s.auto)}>새로 첨부한 발표 PPT 자동 전송</label>
  <label class="choice"><input type="checkbox" id="slackThursday" ${on(s.thursday !== false)}>목요일 일지에 첨부할 때만</label>
@@ -318,10 +322,10 @@ async function extraActions(a, v) {
       break;
     }
     case 'askSlack': {
-      const chosen = $('#slackChannel').selectedOptions[0];
+      const channel = $('#slackChannel');
       currentSlack = {
-        channel: chosen.value,
-        title: chosen.dataset.name || '',
+        channel: channel.value.trim(),
+        title: channel.selectedOptions?.[0].dataset.name || '',
         auto: $('#slackAuto').checked,
         thursday: $('#slackThursday').checked,
         mode: $('#slackAll').checked ? 'all' : 'deck',
@@ -398,17 +402,20 @@ async function extraActions(a, v) {
           ' 채널로 보냅니다. 공개 범위와 이전 전송 내역을 확인하세요.',
         'sendDeck',
         '전송',
-        v,
+        v + ' ' + app.slack.channel,
         false,
       );
       break;
     }
     case 'sendDeck': {
+      // The channel the user just agreed to, even if another window changed it since.
+      const [file, channel] = v.split(' ');
       const r = await slackSend(
         selected,
-        draft.files.find((x) => x.id === v),
+        draft.files.find((x) => x.id === file),
         false,
         true,
+        channel,
       );
       closeModal();
       toast(r.sent ? 'Slack으로 전송했습니다.' : '같은 채널에 이미 보낸 원본입니다.');

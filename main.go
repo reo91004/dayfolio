@@ -224,7 +224,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return Obj{"items": inbox(a.root, a.s.Accepted), "rev": a.s.Rev, "links": a.linkInfo(), "slack": a.slackInfo()}, nil
 	case "status":
 		exe, _ := os.Executable()
-		return Obj{"version": version, "state": a.s, "localOnly": personalLocked(a.root), "slack": a.slackInfo(), "links": a.linkInfo(), "settings": a.p, "root": a.root, "exe": exe, "os": runtime.GOOS, "hasToken": a.hasNotion(), "items": inbox(a.root, a.s.Accepted)}, nil
+		return Obj{"version": version, "state": a.s, "localOnly": personalLocked(a.root), "slack": a.slackInfo(), "links": a.linkInfo(), "settings": a.p, "root": a.root, "exe": exe, "home": otherHome(a.root), "os": runtime.GOOS, "hasToken": a.hasNotion(), "items": inbox(a.root, a.s.Accepted)}, nil
 	case "prefs":
 		// The secret store is asked without the journal lock.
 		if v.Forget || v.Token != "" {
@@ -426,7 +426,7 @@ func run(root string, noOpen bool) error {
 		return e
 	}
 	defer listener.Close()
-	app := &App{Store: db, parent: shell, host: listener.Addr().String(), prefix: prefix, windows: map[chan struct{}]bool{}, last: time.Now(), left: make(chan struct{}, 1), stopping: make(chan struct{}), restart: make(chan struct{}, 1)}
+	app := &App{Store: db, parent: shell && resume == "", host: listener.Addr().String(), prefix: prefix, windows: map[chan struct{}]bool{}, last: time.Now(), left: make(chan struct{}, 1), stopping: make(chan struct{}), restart: make(chan struct{}, 1)}
 	db.changed = app.notify
 	u := "http://" + app.host + app.prefix
 	if e = atom(db.path(".active"), []byte(u)); e != nil {
@@ -455,6 +455,8 @@ func run(root string, noOpen bool) error {
 	if shell {
 		// The window reads the error output only once this program stopped, and may be gone by then.
 		log.SetOutput(io.Discard)
+	}
+	if app.parent {
 		go app.waitForShell()
 	}
 	srv.RegisterOnShutdown(func() { close(app.stopping) })
@@ -501,6 +503,8 @@ func run(root string, noOpen bool) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		srv.Shutdown(ctx)
+		// A sign-in that is being renewed has already used up its old token, so its new one is saved first.
+		db.refreshMu.Lock()
 	}()
 	if e = srv.Serve(listener); e != http.ErrServerClosed {
 		return e
@@ -558,6 +562,9 @@ func main() {
 	root, e := dataDir()
 	if e == nil {
 		if len(os.Args) > 1 && os.Args[1] == "mcp" {
+			if i := slices.Index(os.Args, "--home"); i > 0 && i+1 < len(os.Args) {
+				root = os.Args[i+1]
+			}
 			mcp(root, slices.Contains(os.Args[2:], "--read"), os.Stdin, os.Stdout)
 			return
 		}

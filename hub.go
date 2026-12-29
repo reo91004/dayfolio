@@ -631,6 +631,13 @@ func (h *Hub) apply(q HubRequest, token string, r io.Reader) (Obj, *os.File, err
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.serve(w, r, h.slots) }
 
 // serve takes the caller's slots, so busy visitors from outside never block the server's own network.
+// hubIdle keeps a member's connection open between the refreshes of an open space.
+const hubIdle = 90 * time.Second
+
+// transferTime allows for a slow way through a far proxy: at least 32 KB per second.
+func transferTime(size int64) time.Duration {
+	return 4*time.Minute + time.Duration(size>>15)*time.Second
+}
 func (h *Hub) serve(w http.ResponseWriter, r *http.Request, slots chan struct{}) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -660,7 +667,8 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request, slots chan struct{})
 		http.Error(w, "busy", 429)
 		return
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(4 * time.Minute))
+	_ = conn.SetReadDeadline(time.Now().Add(transferTime(r.ContentLength)))
+	_ = conn.SetWriteDeadline(time.Now().Add(transferTime(r.ContentLength) + time.Minute))
 	auth, authorized := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !authorized {
 		auth = ""
@@ -669,6 +677,9 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request, slots chan struct{})
 	if e == nil && file != nil {
 		defer file.Close()
 		w.Header().Set("Content-Type", "application/octet-stream")
+		if s, e := file.Stat(); e == nil {
+			_ = conn.SetWriteDeadline(time.Now().Add(transferTime(s.Size())))
+		}
 		io.Copy(w, file)
 		return
 	}

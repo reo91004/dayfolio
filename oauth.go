@@ -101,16 +101,20 @@ func (db *Store) linkInfo() Obj {
 
 // keep stores the tokens before anything uses them. refreshMu is held.
 func (db *Store) keep(service string, l link, g grant) error {
-	db.linkMu.Lock()
-	db.grants[service] = g
-	db.linkMu.Unlock()
 	b, _ := json.Marshal(g)
 	plain, e := secretSave(db.root, service, string(b))
 	if e != nil {
 		return fmt.Errorf("로그인 정보를 저장하지 못했습니다. %w", e)
 	}
+	db.use(service, g)
 	l.Plain = plain
 	return db.setLink(service, &l)
+}
+
+func (db *Store) use(service string, g grant) {
+	db.linkMu.Lock()
+	db.grants[service] = g
+	db.linkMu.Unlock()
 }
 
 func (db *Store) stored(service string) (grant, error) {
@@ -127,9 +131,7 @@ func (db *Store) stored(service string) (grant, error) {
 	if e != nil {
 		return g, fmt.Errorf("저장된 로그인 정보를 읽지 못했습니다. 연결을 해제한 뒤 다시 연결하세요. %w", e)
 	}
-	db.linkMu.Lock()
-	db.grants[service] = g
-	db.linkMu.Unlock()
+	db.use(service, g)
 	return g, nil
 }
 
@@ -171,6 +173,8 @@ func (db *Store) access(ctx context.Context, service, stale string) (string, err
 	if next.Refresh == "" {
 		next.Refresh = g.Refresh
 	}
+	// The old token is used up, so the new one counts even if it cannot be saved.
+	db.use(service, next)
 	if e = db.keep(service, l, next); e != nil {
 		return "", e
 	}

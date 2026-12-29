@@ -46,12 +46,11 @@ func serviceLoad(root, name string) (string, error) {
 }
 
 func serviceDelete(root, name string) error {
-	// Without secret-tool there is nothing stored there to clear.
-	if _, e := exec.LookPath("secret-tool"); e == nil {
-		secretTool("", "clear", "application", "dayfolio", "account", name+" "+root)
+	_, cleared := secretTool("", "clear", "application", "dayfolio", "account", name+" "+root)
+	e := os.Remove(secretFile(root, name))
+	// Without a file the token is in the Secret Service, so it must have been cleared there.
+	if os.IsNotExist(e) {
+		return cleared
 	}
-	if e := os.Remove(secretFile(root, name)); e != nil && !os.IsNotExist(e) {
-		return e
-	}
-	return nil
+	return e
 }

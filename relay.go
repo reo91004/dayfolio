@@ -313,7 +313,7 @@ func (c *relayConn) Read(p []byte) (int, error) {
 		}
 		if first[0] != 0x16 {
 			req, e := http.ReadRequest(r)
-			if e != nil || req.Method != "GET" || req.URL.Path != "/dayfolio/v1" || !strings.EqualFold(req.Header.Get("Connection"), "Upgrade") || !strings.EqualFold(req.Header.Get("Upgrade"), "dayfolio") {
+			if e != nil || req.Method != "GET" || req.URL.Path != "/dayfolio/v1" || !strings.Contains(strings.ToLower(strings.Join(req.Header.Values("Connection"), ",")), "upgrade") || !strings.EqualFold(req.Header.Get("Upgrade"), "dayfolio") {
 				io.WriteString(c.Conn, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 				return 0, io.EOF
 			}
@@ -388,13 +388,13 @@ func (db *Store) startRelay() error {
 	if e != nil {
 		return errors.New("외부 초대용 TCP 47832를 열지 못했습니다")
 	}
-	gate := &relayGate{h: db.hubData, host: name, slots: make(chan struct{}, 8)}
-	server := &http.Server{Handler: gate, ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 4 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 20 * time.Second, MaxHeaderBytes: 16 << 10, ErrorLog: log.New(io.Discard, "", 0)}
+	gate := &relayGate{h: db.hubData, host: name, slots: make(chan struct{}, 16)}
+	server := &http.Server{Handler: gate, ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 4 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: hubIdle, MaxHeaderBytes: 16 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{{Certificate: [][]byte{b.Relay.Cert}, PrivateKey: ed25519.PrivateKey(b.Key)}}}
 	db.relayServer = server
 	db.publishRoute()
 	go func() {
-		_ = server.Serve(tls.NewListener(&relayListener{Listener: ln, active: make(chan struct{}, 32)}, cfg))
+		_ = server.Serve(tls.NewListener(&relayListener{Listener: ln, active: make(chan struct{}, 64)}, cfg))
 		db.shareMu.Lock()
 		defer db.shareMu.Unlock()
 		if db.relayServer == server {

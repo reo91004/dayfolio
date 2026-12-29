@@ -50,6 +50,7 @@ func TestMain(m *testing.M) {
 		return nil
 	}
 	openURL = func(string) error { return nil }
+	passwordRounds = 1000
 	os.Exit(m.Run())
 }
 
@@ -505,35 +506,35 @@ esac
 		s := v[name].(Obj)
 		return fmt.Sprint(s["found"], s["added"], s["current"], s["read"])
 	}
-	v, e := agentTools(context.Background(), "", "", false)
+	v, e := agentTools(context.Background(), "", "", "", false)
 	check(t, e)
 	if state(v, "claude") != "true false false false" {
 		t.Fatal(v)
 	}
 	for _, name := range []string{"claude", "codex"} {
-		v, e = agentTools(context.Background(), "add", name, name == "claude")
+		v, e = agentTools(context.Background(), "add", name, "/other home", name == "claude")
 		check(t, e)
-		v, e = agentTools(context.Background(), "add", name, name == "claude") // connecting again replaces
+		v, e = agentTools(context.Background(), "add", name, "/other home", name == "claude") // connecting again replaces
 		check(t, e)
 	}
 	if state(v, "claude") != "true true true true" || state(v, "codex") != "true true true false" {
 		t.Fatal(v)
 	}
 	log, _ := os.ReadFile(filepath.Join(home, "claude.log"))
-	if !strings.Contains(string(log), "mcp add --transport stdio --scope user dayfolio -- "+exe+" mcp --read\n") {
+	if !strings.Contains(string(log), "mcp add --transport stdio --scope user dayfolio -- "+exe+" mcp --home /other home --read\n") {
 		t.Fatal(string(log))
 	}
 	log, _ = os.ReadFile(filepath.Join(home, "codex.log"))
-	if !strings.Contains(string(log), "mcp add dayfolio -- "+exe+" mcp\n") {
+	if !strings.Contains(string(log), "mcp add dayfolio -- "+exe+" mcp --home /other home\n") {
 		t.Fatal(string(log))
 	}
-	v, e = agentTools(context.Background(), "remove", "codex", false)
+	v, e = agentTools(context.Background(), "remove", "codex", "", false)
 	check(t, e)
 	if state(v, "codex") != "true false false false" {
 		t.Fatal(v)
 	}
 	exe = "/private/var/folders/x/AppTranslocation/1/d/Dayfolio.app/Contents/MacOS/Dayfolio"
-	if _, e = agentTools(context.Background(), "add", "codex", false); e == nil {
+	if _, e = agentTools(context.Background(), "add", "codex", "", false); e == nil {
 		t.Fatal("registered a temporary path")
 	}
 }

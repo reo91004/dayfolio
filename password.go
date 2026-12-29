@@ -17,8 +17,10 @@ type Password struct {
 	Rounds    int
 }
 
+var passwordRounds = 600000 // tests lower it
+
 func newPassword(s string) (Password, error) {
-	p := Password{Salt: make([]byte, 16), Rounds: 600000}
+	p := Password{Salt: make([]byte, 16), Rounds: passwordRounds}
 	rand.Read(p.Salt)
 	var e error
 	p.Key, e = pbkdf2.Key(sha256.New, s, p.Salt, p.Rounds, 32)

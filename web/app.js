@@ -1122,7 +1122,8 @@ function listen() {
   };
 }
 let refreshing = false,
-  refreshAgain = false;
+  refreshAgain = false,
+  staleTimer;
 // One at a time, so that a slow old answer cannot replace a newer one.
 async function refresh() {
   refreshAgain = true;
@@ -1168,6 +1169,9 @@ async function loadChanges() {
         toast('다른 창에서 변경된 내용이 있습니다. 입력 중인 내용을 보관하고 새로고침하세요.', true);
       }
     }
+    // Something here kept the newer journal from being shown. Look again soon.
+    clearTimeout(staleTimer);
+    if (v.rev !== state.rev) staleTimer = setTimeout(refresh, 5000);
   } catch {
     // The open connection reports a lost app.
   }
