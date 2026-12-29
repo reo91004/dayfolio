@@ -1,6 +1,6 @@
 """The desktop window on Windows 10/11: one window, saving on close, remembered position, restart after
 an update. Needs Go, the WebView2 runtime, playwright and pillow. SHOTS names a folder for screenshots."""
-import ctypes, faulthandler, functools, hashlib, http.server, json, os, shutil, socket, subprocess, tempfile, threading, time
+import ctypes, faulthandler, functools, hashlib, http.server, json, os, socket, subprocess, tempfile, threading, time
 from ctypes import wintypes
 from pathlib import Path
 from PIL import ImageGrab
@@ -18,8 +18,6 @@ enum = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 u.EnumWindows.argtypes = [enum, wintypes.LPARAM]
 u.MonitorFromRect.restype = wintypes.HANDLE
 u.GetForegroundWindow.restype = wintypes.HWND
-for f in (u.PostMessageW, u.ShowWindow, u.IsIconic, u.IsWindowVisible, u.GetWindowRect, u.SetWindowPos, u.GetClassNameW, u.GetWindowTextW):
-    f.argtypes = None
 WM_CLOSE, WM_COMMAND, IDYES, IDNO = 0x10, 0x111, 6, 7
 # The app must not hold the pipes of the CI step, or a killed test would leave the step waiting.
 QUIET = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
@@ -32,7 +30,7 @@ def windows(cls, title="Dayfolio"):
         c, t = ctypes.create_unicode_buffer(64), ctypes.create_unicode_buffer(64)
         u.GetClassNameW(wintypes.HWND(h), c, 64)
         u.GetWindowTextW(wintypes.HWND(h), t, 64)
-        if c.value == cls and t.value == title and u.IsWindowVisible(wintypes.HWND(h)):
+        if c.value.startswith(cls) and t.value == title and u.IsWindowVisible(wintypes.HWND(h)):
             found.append(h)
         return True
 
@@ -91,6 +89,7 @@ def gone():
     until("no Dayfolio process left", lambda: not processes())
 
 
+assert not processes(), "Close Dayfolio first. This test presses keys and closes windows."
 with tempfile.TemporaryDirectory(prefix="dayfolio-window-", ignore_cleanup_errors=True) as tmp, sync_playwright() as pw:
     tmp = Path(tmp).resolve()
     web, data = tmp / "web", tmp / "data"

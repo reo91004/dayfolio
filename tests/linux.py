@@ -1,7 +1,7 @@
 """The Linux window. Run on a display of its own with a window manager and a session bus:
   xvfb-run -a dbus-run-session sh -c 'openbox & python tests/linux.py'
 DAYFOLIO_BIN is a release build (go build -tags window ./app). Needs xdotool, wmctrl, ImageMagick, ss."""
-import os, subprocess, sys, tempfile, time
+import os, subprocess, tempfile, time
 from pathlib import Path
 
 app = os.environ["DAYFOLIO_BIN"]
@@ -113,13 +113,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert len(windows()) == 1, windows()
     assert len(out("pgrep", "-f", app + " --shell").split()) == 1, running()
     subprocess.run(["import", "-window", "root", shot], check=True)
-    send("Dayfolio", "ctrl+p")
-    press("Print", "Escape")
     close()
     assert first.wait(20) == 0
     wait("processes left:\n" + running(), lambda: not running(), 20)
     assert "width=" in (tmp / "data" / "window.ini").read_text()
-    print("window, second start, print dialog, close OK")
+    print("window, second start, close OK")
 
     program = tmp / "cache" / "dayfolio" / "window"
     fake = tmp / "fake-engine"

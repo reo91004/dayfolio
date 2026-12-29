@@ -368,6 +368,12 @@ func (ep Endpoint) remote(ctx context.Context, q HubRequest, files []*os.File) (
 		size += q.Files[i].Size
 		parts = append(parts, io.LimitReader(f, q.Files[i].Size))
 	}
+	if q.Op != "download" {
+		// A server that answers in drips must not hold the app for good. A download has its own limit.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, transferTime(size))
+		defer cancel()
+	}
 	req, e := http.NewRequestWithContext(ctx, "POST", "https://"+strings.TrimPrefix(addr, "https://")+"/dayfolio/v1", io.MultiReader(parts...))
 	if e != nil {
 		return nil, nil, e
@@ -376,6 +382,7 @@ func (ep Endpoint) remote(ctx context.Context, q HubRequest, files []*os.File) (
 	req.Header.Set("Dayfolio-Meta", strconv.Itoa(len(meta)))
 	req.ContentLength = size
 	if q.Op == "probe" {
+		c.CloseIdleConnections() // the check is about reaching the server anew
 		req.Header.Set("Dayfolio-Check", "2")
 	} else if ep.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+ep.Token)
@@ -511,6 +518,8 @@ func (db *Store) retrieveShared(ctx context.Context, ep Endpoint, q HubRequest, 
 	if !validDate(v.Date) || f.Name != safeName(f.Name) || !hashRE.MatchString(f.SHA) || f.Size < 0 || f.Size > shareFileLimit || !validKind(f.Kind) {
 		return nil, errors.New("공유 자료 정보를 확인하세요")
 	}
+	ctx, cancel := context.WithTimeout(ctx, transferTime(f.Size))
+	defer cancel()
 	_, r, e := ep.remote(ctx, q, nil)
 	if e != nil {
 		return nil, e

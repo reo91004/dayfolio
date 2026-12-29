@@ -1,6 +1,7 @@
 // Dayfolio's window on Linux. The Go program given as the first argument does the work; this one
 // starts it with --shell and shows its page. See window.go for what the two expect of each other.
 #include <fcntl.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <gtk/gtk.h>
@@ -15,6 +16,7 @@ static char *origin;  // set once the engine gave its address
 static off_t log_start;
 static char *log_path;
 static guint answer_timer;  // nonzero while the page is asked whether it may close
+static int question;        // number of the latest time it was asked
 static gboolean closing, restart;
 static int width = 1200, height = 820, maximized;
 
@@ -49,19 +51,24 @@ static gboolean no_answer(gpointer data) {
 }
 
 static void page_answered(WebKitUserContentManager *m, WebKitJavascriptResult *r, gpointer data) {
-  answer(jsc_value_to_boolean(webkit_javascript_result_get_js_value(r)));
+  int number = jsc_value_to_int32(webkit_javascript_result_get_js_value(r));
+  // The page may answer an earlier question after the user went on working.
+  if (abs(number) == question) answer(number > 0);
 }
 
 static gboolean on_close(GtkWidget *w, GdkEvent *e, gpointer data) {
   if (!origin) return FALSE;  // no page, nothing to lose
   if (!closing) {
     closing = TRUE;
+    question++;
     answer_timer = g_timeout_add_seconds(5, no_answer, NULL);
     // A script message instead of the script's result: older WebKitGTK cannot wait for a promise.
-    webkit_web_view_run_javascript(view,
-        "(()=>{const say=v=>window.webkit.messageHandlers.close.postMessage(v);"
+    char *script = g_strdup_printf(
+        "(()=>{const say=v=>window.webkit.messageHandlers.close.postMessage(v?%d:-%d);"
         "window.readyToClose?window.readyToClose().then(v=>say(v===true),()=>say(false)):say(true)})()",
-        NULL, NULL, NULL);
+        question, question);
+    webkit_web_view_run_javascript(view, script, NULL, NULL, NULL);
+    g_free(script);
   }
   return TRUE;
 }
@@ -167,9 +174,6 @@ static gboolean on_key(GtkWidget *w, GdkEventKey *e, gpointer data) {
     case GDK_KEY_plus: case GDK_KEY_equal: case GDK_KEY_KP_Add: zoom = MIN(zoom + 0.1, 3); break;
     case GDK_KEY_minus: case GDK_KEY_KP_Subtract: zoom = MAX(zoom - 0.1, 0.5); break;
     case GDK_KEY_0: case GDK_KEY_KP_0: zoom = 1; break;
-    case GDK_KEY_p: case GDK_KEY_P:
-      print_page();
-      return TRUE;
     default: return FALSE;  // editing keys are WebKit's own
   }
   webkit_web_view_set_zoom_level(view, zoom);
@@ -271,7 +275,9 @@ int main(int argc, char **argv) {
   engine = argv[1], state_dir = argv[2], icon = argv[3];
   // The desktop matches the window to dayfolio.desktop by this name.
   g_set_prgname("dayfolio");
-  GtkApplication *app = gtk_application_new("local.dayfolio.research", 0);
+  // One window for each journal folder.
+  char *id = g_strdup_printf("local.dayfolio.research.j%08x", g_str_hash(state_dir));
+  GtkApplication *app = gtk_application_new(id, 0);
   g_signal_connect(app, "activate", G_CALLBACK(on_activate), NULL);
   int status = g_application_run(G_APPLICATION(app), 0, NULL);
   if (window) size_file(TRUE);

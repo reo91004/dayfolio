@@ -111,7 +111,11 @@ DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/teams.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/headless.py
 python3 tests/update.py
 python3 tests/login.py
-python3 tests/mac.py /Applications/Dayfolio.app
+
+# 별도로 만든 앱으로 macOS 창을 확인합니다.
+mkdir -p dist/test
+PYTHONPATH=packaging python3 -c "import release, pathlib; release.bundle(pathlib.Path('dist/test').resolve())"
+python3 tests/mac.py dist/test/Dayfolio.app
 ```
 
 | 파일 | 확인하는 것 |

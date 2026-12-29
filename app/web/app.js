@@ -1022,6 +1022,12 @@ document.addEventListener('keydown', (e) => {
     run(() => toast('저장했습니다.'));
     return;
   }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') {
+    // Only a report has a printed form.
+    e.preventDefault();
+    if (view === 'reports' && !$('#overlay .modal')) $('[data-a=print]').click();
+    return;
+  }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     if (view === 'spaces' && team && roomNow()) {

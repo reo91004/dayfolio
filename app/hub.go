@@ -630,14 +630,34 @@ func (h *Hub) apply(q HubRequest, token string, r io.Reader) (Obj, *os.File, err
 }
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.serve(w, r, h.slots) }
 
-// serve takes the caller's slots, so busy visitors from outside never block the server's own network.
-// hubIdle keeps a member's connection open between the refreshes of an open space.
-const hubIdle = 90 * time.Second
+// hubIdle keeps a member's connection open between the refreshes of an open space. A transfer that
+// does not move for this long ends.
+var hubIdle = 90 * time.Second // tests lower it
 
 // transferTime allows for a slow way through a far proxy: at least 32 KB per second.
 func transferTime(size int64) time.Duration {
 	return 4*time.Minute + time.Duration(size>>15)*time.Second
 }
+
+// moving renews the short deadline of a transfer at every step, up to the end of its whole time.
+type moving struct {
+	io.Reader
+	io.Writer
+	deadline func(time.Time) error
+	end      time.Time
+}
+
+func (m moving) step() {
+	next := time.Now().Add(hubIdle)
+	if next.After(m.end) {
+		next = m.end
+	}
+	_ = m.deadline(next)
+}
+func (m moving) Read(p []byte) (int, error)  { m.step(); return m.Reader.Read(p) }
+func (m moving) Write(p []byte) (int, error) { m.step(); return m.Writer.Write(p) }
+
+// serve takes the caller's slots, so busy visitors from outside never block the server's own network.
 func (h *Hub) serve(w http.ResponseWriter, r *http.Request, slots chan struct{}) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -667,20 +687,21 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request, slots chan struct{})
 		http.Error(w, "busy", 429)
 		return
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(transferTime(r.ContentLength)))
-	_ = conn.SetWriteDeadline(time.Now().Add(transferTime(r.ContentLength) + time.Minute))
+	end := time.Now().Add(transferTime(r.ContentLength))
+	body := moving{Reader: r.Body, deadline: conn.SetReadDeadline, end: end}
+	body.step()
+	_ = conn.SetWriteDeadline(end.Add(time.Minute))
 	auth, authorized := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !authorized {
 		auth = ""
 	}
-	v, file, e := h.apply(q, auth, r.Body)
+	v, file, e := h.apply(q, auth, body)
 	if e == nil && file != nil {
 		defer file.Close()
 		w.Header().Set("Content-Type", "application/octet-stream")
 		if s, e := file.Stat(); e == nil {
-			_ = conn.SetWriteDeadline(time.Now().Add(transferTime(s.Size())))
+			io.Copy(moving{Writer: w, deadline: conn.SetWriteDeadline, end: time.Now().Add(transferTime(s.Size()))}, file)
 		}
-		io.Copy(w, file)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

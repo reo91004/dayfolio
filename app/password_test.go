@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -157,4 +159,29 @@ func TestOutsideUploadsLeaveServerReachable(t *testing.T) {
 	}
 	release.Close()
 	wait.Wait()
+}
+
+func TestStalledUploadGivesItsPlaceBack(t *testing.T) {
+	old := hubIdle
+	hubIdle = 200 * time.Millisecond
+	defer func() { hubIdle = old }()
+	token := id() + id()
+	h, e := openHub(t.TempDir(), "Admin", token)
+	check(t, e)
+	made, _, e := h.apply(HubRequest{Op: "create", Name: "Room", Mode: "study"}, token, nil)
+	check(t, e)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	c, e := net.Dial("tcp", srv.Listener.Addr().String())
+	check(t, e)
+	defer c.Close()
+	b, _ := json.Marshal(HubRequest{Op: "publish", Room: made["opened"].(string), Date: sample, Files: []File{{Name: "a.txt", Kind: "note", Size: 100 << 20, SHA: digest("a")}}})
+	fmt.Fprintf(c, "POST /dayfolio/v1 HTTP/1.1\r\nHost: x\r\nContent-Type: application/octet-stream\r\nDayfolio-Meta: %d\r\nAuthorization: Bearer %s\r\nContent-Length: %d\r\n\r\n%s", len(b), token, len(b)+100<<20, b)
+	c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	if _, e = io.ReadAll(c); e != nil {
+		t.Fatal("the server still waits for an upload that stopped", e)
+	}
+	if len(h.slots) != 0 {
+		t.Fatal("place not given back")
+	}
 }

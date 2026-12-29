@@ -72,6 +72,8 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.evaluate('window.print=()=>window.didPrint=true')
   click('print')
   assert p.evaluate('window.didPrint')
+  p.evaluate('window.didPrint=false');p.keyboard.press('Control+p')
+  assert p.evaluate('window.didPrint')
   pdf=p.pdf(prefer_css_page_size=True,print_background=True)
   assert pdf.startswith(b'%PDF')
   if os.getenv('SHOTS'):Path(os.environ['SHOTS']+'/ui.pdf').write_bytes(pdf)

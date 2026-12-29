@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 func acquire(p string) (*os.File, error) {
@@ -16,6 +18,8 @@ func acquire(p string) (*os.File, error) {
 	if e != nil {
 		return nil, e
 	}
+	// The installer asks to close Dayfolio while this name exists (AppMutex in windows-setup.iss).
+	windows.CreateMutex(nil, false, windows.StringToUTF16Ptr("Dayfolio"))
 	return os.NewFile(uintptr(h), p), nil
 }
 func diskFree(p string) (uint64, error) {

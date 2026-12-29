@@ -16,7 +16,6 @@ html=html.replace('<link rel="stylesheet" href="app.css">','<style>'+css+'</styl
 html=re.sub(r'<script src=.*?</script>', '',html)
 js="\n".join(read(f) for f in ['icons.js','app.js','views.js','connect.js','extra.js','spaces.js'])
 js=re.sub(r'async function api\(.*?async function reloadData', 'async function api(){} \nasync function reloadData',js,flags=re.S)
-js=re.sub(r"window.addEventListener\(['\"]page(hide|show)['\"].*?\n(?=window.addEventListener|document.addEventListener)",'',js,flags=re.S)
 js=re.sub(r'function listen\(.*?window.addEventListener', 'window.addEventListener',js,flags=re.S)
 js=js.replace('logo.svg',data('logo.svg','image/svg+xml'))
 js+='\n'+Path(__file__).with_name('preview.js').read_text()

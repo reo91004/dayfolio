@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -104,6 +105,11 @@ func (d *desktop) alert(text string) { d.message(text, windows.MB_OK|windows.MB_
 
 func (d *desktop) post(message, wp, lp uintptr) { user("PostMessageW", d.hwnd, message, wp, lp) }
 
+// class names the window after its journal folder, so that a second start finds the right one.
+func (d *desktop) class() *uint16 {
+	return windows.StringToUTF16Ptr(fmt.Sprintf("%s-%08x", windowName, crc32.ChecksumIEEE([]byte(d.root))))
+}
+
 func (d *desktop) run() error {
 	var e error
 	if d.exe, e = os.Executable(); e != nil {
@@ -114,7 +120,7 @@ func (d *desktop) run() error {
 	}
 	// One window for one journal. A second start brings the first window forward.
 	if d.lock, e = acquire(filepath.Join(d.root, ".window.lock")); e != nil {
-		class, _ := windows.UTF16PtrFromString(windowName)
+		class := d.class()
 		for i := 0; i < 50; i++ {
 			if h := user("FindWindowW", uintptr(unsafe.Pointer(class)), 0); h != 0 {
 				if user("IsIconic", h) != 0 {
@@ -210,7 +216,8 @@ func (d *desktop) create() error {
 	icon := func(cx, cy uintptr) uintptr {
 		return user("LoadImageW", uintptr(instance), 1, 1, user("GetSystemMetrics", cx), user("GetSystemMetrics", cy), 0x8000)
 	}
-	class, _ := windows.UTF16PtrFromString(windowName)
+	class := d.class()
+	title, _ := windows.UTF16PtrFromString(windowName)
 	wc := struct {
 		Size, Style                        uint32
 		Proc                               uintptr
@@ -232,7 +239,7 @@ func (d *desktop) create() error {
 		return errors.New("창을 만들지 못했습니다")
 	}
 	const overlapped, anywhere = 0x00CF0000, 0x80000000
-	d.hwnd = user("CreateWindowExW", 0, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(class)), overlapped, anywhere, anywhere, anywhere, anywhere, 0, 0, uintptr(instance), 0)
+	d.hwnd = user("CreateWindowExW", 0, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)), overlapped, anywhere, anywhere, anywhere, anywhere, 0, 0, uintptr(instance), 0)
 	if d.hwnd == 0 {
 		return errors.New("창을 만들지 못했습니다")
 	}

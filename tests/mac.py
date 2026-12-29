@@ -21,6 +21,7 @@ def connected(port):
     out = subprocess.run(["lsof", "-nP", f"-iTCP@127.0.0.1:{port}", "-sTCP:ESTABLISHED", "-Fc"], capture_output=True, text=True).stdout
     return "ccom.apple.WebKit" in out
 
+assert not running("Dayfolio"), "Quit this app first. The test ends every copy of it."
 with tempfile.TemporaryDirectory() as home:
     subprocess.run(["open", "-n", "--env", "DAYFOLIO_HOME=" + home, app], check=True)
     atexit.register(subprocess.run, ["pkill", "-f", str(app / "Contents/MacOS/Dayfolio")])

@@ -17,6 +17,9 @@ UninstallDisplayIcon={app}\Dayfolio.exe
 WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
+; An open window is closed by its user, so that nothing typed is lost. Force then only ends the
+; helper that Claude Code or Codex keeps running.
+AppMutex=Dayfolio
 CloseApplications=force
 
 [Languages]
