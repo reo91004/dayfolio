@@ -331,9 +331,9 @@ E
 	if out = ask("codex", "x"); !strings.Contains(out, "codex login") {
 		t.Fatal(out)
 	}
-	fake("claude", `echo '{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached"}'; exit 1`+"\n")
-	if out = ask("claude", "x"); !strings.Contains(out, "사용 한도") {
-		t.Fatal(out)
+	fake("claude", `echo '{"type":"system","subtype":"init","session_id":"s-2"}'; echo '{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached"}'; exit 1`+"\n")
+	if out = ask("claude", "x"); !strings.Contains(out, "사용 한도") || db.loadChat("f1").Session != "s-2" {
+		t.Fatal("a limit must keep the session", out)
 	}
 	// Stopping ends the tool and what it started.
 	fake("claude", "sleep 30 & wait\n")

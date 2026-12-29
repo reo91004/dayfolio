@@ -445,7 +445,9 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		out.Note = "15분이 지나 중지했습니다. 질문을 나눠 다시 보내세요"
 	case e != nil:
 		out.Note = e.Error()
-		c.Session = "" // the next message starts over, also when the old session is gone
+		if out.session == "" {
+			c.Session = "" // the session did not open, so the next message starts over
+		}
 	}
 	for _, id := range drafts() {
 		if !slices.Contains(before, id) {
