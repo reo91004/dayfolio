@@ -21,8 +21,8 @@ type Vault struct {
 type VaultItem struct {
 	Seq  int64
 	Data []byte
-	// The last requests that changed it. An app that got no answer learns here whether its own arrived.
-	Pushes []string
+	// Each device's last request that changed it. A device that got no answer learns here whether its own arrived.
+	Pushes map[string]string
 }
 
 // VaultRef names one item in a request. Its contents follow in the request body.
@@ -101,7 +101,7 @@ func (h *Hub) newVaultKey(me string, k WrappedKey) error {
 
 // journal answers a member's devices. Each change carries the number of the change it was based on,
 // so two devices can never overwrite each other.
-func (h *Hub) journal(me string, key WrappedKey, q HubRequest, r io.Reader) (Obj, *os.File, error) {
+func (h *Hub) journal(me, device string, key WrappedKey, q HubRequest, r io.Reader) (Obj, *os.File, error) {
 	dir := filepath.Join(h.vaultDir(me), "files")
 	var bodies [][]byte
 	var temp string
@@ -170,8 +170,12 @@ func (h *Hub) journal(me string, key WrappedKey, q HubRequest, r io.Reader) (Obj
 				continue
 			}
 			v.Seq++
-			pushes := append(slices.Clone(v.Items[it.Name].Pushes), q.Push)
-			v.Items[it.Name] = VaultItem{v.Seq, bodies[i], pushes[max(0, len(pushes)-8):]}
+			pushes := v.Items[it.Name].Pushes
+			if pushes == nil {
+				pushes = map[string]string{}
+			}
+			pushes[device] = q.Push
+			v.Items[it.Name] = VaultItem{v.Seq, bodies[i], pushes}
 			saved[it.Name] = v.Seq
 		}
 		sum := 0

@@ -201,9 +201,10 @@ func mergeFiles(base, local, remote []File) []File {
 	in := func(list []File, f File) bool {
 		return slices.ContainsFunc(list, func(x File) bool { return x.ID == f.ID })
 	}
-	return slices.DeleteFunc(mergeList(base, local, remote, func(f File) string { return f.SHA }), func(f File) bool {
-		return in(base, f) && !(in(local, f) && in(remote, f))
-	})
+	left := func(side, other []File) []File {
+		return slices.DeleteFunc(slices.Clone(side), func(f File) bool { return in(base, f) && !in(other, f) })
+	}
+	return mergeList(base, left(local, remote), left(remote, local), func(f File) string { return f.SHA })
 }
 
 func mergeEntry(base, local, remote Entry) Entry {

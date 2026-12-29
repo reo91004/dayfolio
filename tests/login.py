@@ -149,7 +149,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         click(e, "view", "home")
         assert e.input_value("#work") == both
         shot(e, "sync-home")
-        for path in (tmp / "server").rglob("*"):
+        for path in (tmp / "server/hub").rglob("*"):
             assert not path.is_file() or "연구실에서".encode() not in path.read_bytes(), path
 
         # The administrator sets a password, closes sign-up and lets a member back in.

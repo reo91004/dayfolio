@@ -53,23 +53,24 @@ func (s JournalSync) fresh() JournalSync { return JournalSync{Key: s.Key} }
 // arrived returns the last value of this computer that the server took for an item, although the
 // answer got lost. What others wrote after it is then a change of that value. It is known now, so
 // it no longer counts as sent without an answer.
-func (s *JournalSync) arrived(date string, pushes []string) (last journalItem, ok bool) {
-	at, sent := -1, []journalPush{}
-	for _, p := range s.Sent {
-		n := slices.Index(pushes, p.ID)
-		i := slices.IndexFunc(p.Items, func(v journalItem) bool { return v.Date == date })
-		if n >= 0 && i >= 0 {
-			if n > at {
-				last, at = p.Items[i], n
-			}
-			p.Items = slices.Delete(slices.Clone(p.Items), i, i+1)
+func (s *JournalSync) arrived(date string, pushes map[string]string) (last journalItem, ok bool) {
+	for _, id := range pushes {
+		n := slices.IndexFunc(s.Sent, func(p journalPush) bool { return p.ID == id })
+		if n < 0 {
+			continue
 		}
-		if len(p.Items) > 0 {
-			sent = append(sent, p)
+		dated := func(v journalItem) bool { return v.Date == date }
+		if i := slices.IndexFunc(s.Sent[n].Items, dated); i >= 0 {
+			last, ok = s.Sent[n].Items[i], true
 		}
+		s.Sent = slices.Clone(s.Sent)
+		for i := range n + 1 {
+			s.Sent[i].Items = slices.DeleteFunc(slices.Clone(s.Sent[i].Items), dated)
+		}
+		s.Sent = slices.DeleteFunc(s.Sent, func(p journalPush) bool { return len(p.Items) == 0 })
+		break // the others are requests of other devices
 	}
-	s.Sent = sent
-	return last, at >= 0
+	return last, ok
 }
 
 func (k journalKey) itemName(date string) string {
@@ -358,7 +359,7 @@ func (db *Store) pull(ctx context.Context, ep Endpoint) error {
 	}
 	type change struct {
 		journalItem
-		pushes []string
+		pushes map[string]string
 	}
 	got := []change{}
 	for name, it := range items {
@@ -588,7 +589,7 @@ func (db *Store) syncFiles() {
 			on = db.still(key)
 			db.Unlock()
 			if !on {
-				return
+				break
 			}
 			tried[f.SHA] = true
 			move := db.sendFile

@@ -240,8 +240,14 @@ func TestHubSyncAfterALostAnswer(t *testing.T) {
 	}
 	c.Transport = calm
 	check(t, b.syncNow(context.Background()))
-	write(t, b, sample, func(v *Entry) { v.Work = "셋째 고침" })
+	for i := range 12 {
+		write(t, b, sample, func(v *Entry) { v.Work = fmt.Sprint("셋째 고침 ", i) })
+		check(t, b.syncNow(context.Background()))
+	}
 	exchangeAll(t, b, a)
+	if a.s.Entries[sample].Work != "셋째 고침 11" || len(a.journal.Sent) != 0 {
+		t.Fatal(a.s.Entries, a.journal.Sent)
+	}
 	write(t, b, sample, func(v *Entry) { *v = Entry{} })
 	exchangeAll(t, b, a)
 	if len(a.s.Entries)+len(b.s.Entries) != 0 {

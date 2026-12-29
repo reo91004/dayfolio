@@ -525,7 +525,7 @@ func (h *Hub) apply(q HubRequest, token string, r io.Reader) (Obj, *os.File, err
 	key := h.db.Passwords[me].Journal
 	h.Unlock()
 	if strings.HasPrefix(q.Op, "journal") {
-		return h.journal(me, key, q, r)
+		return h.journal(me, digest(token)[:16], key, q, r)
 	}
 	if q.Op == "signup" || q.Op == "login" || q.Op == "password" {
 		var e error

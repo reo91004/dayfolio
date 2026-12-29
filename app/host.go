@@ -421,7 +421,7 @@ func (ep Endpoint) ask(ctx context.Context, q HubRequest, body io.Reader, bodySi
 	}
 	defer res.Body.Close()
 	if res.StatusCode == 429 {
-		return nil, errors.New("서버가 바쁩니다. 잠시 뒤에 다시 시도하세요")
+		return nil, refusal("서버가 바쁩니다. 잠시 뒤에 다시 시도하세요")
 	}
 	b, e := io.ReadAll(io.LimitReader(res.Body, 2*maxHubJSON))
 	var failed struct{ Error string }

@@ -60,6 +60,13 @@ func TestMergeKeepsBothSides(t *testing.T) {
 	if m := mergeEntry(Entry{Files: []File{f}}, Entry{Files: []File{g}}, Entry{}); !slices.Equal(m.Files, []File{g}) {
 		t.Fatal(m.Files)
 	}
+	// The same, while the other device gave the first file a new label.
+	again := File{ID: "three", Name: "b.pdf", Kind: "paper", Size: 1, SHA: f.SHA}
+	label := f
+	label.Kind = "note"
+	if m := mergeEntry(Entry{Files: []File{f}}, Entry{Files: []File{again}}, Entry{Files: []File{label}}); !slices.Equal(m.Files, []File{again}) {
+		t.Fatal(m.Files)
+	}
 	// A new label does not bring a removed file back.
 	g = f
 	g.Kind = "note"
