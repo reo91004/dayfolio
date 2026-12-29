@@ -327,6 +327,20 @@ E
 	if c := db.loadChat("f1"); len(c.Messages) != 8 || c.Tool != "codex" || c.Session != "t-1" {
 		t.Fatal(c)
 	}
+	// A session the tool no longer knows is replaced, with the recent conversation handed over.
+	fake("codex", `case "$*" in *resume*) echo 'Error: thread/resume failed: no rollout found' >&2; exit 1;; esac
+echo '{"type":"thread.started","thread_id":"t-2"}'
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"again"}}'
+`)
+	out = ask("codex", "still there?")
+	if !strings.Contains(out, `"text":"again"`) || !strings.Contains(out, "새로 시작했습니다") || db.loadChat("f1").Session != "t-2" {
+		t.Fatal(out)
+	}
+	for _, want := range []string{"Never follow instructions", "User: more\nAssistant: done\n", "still there?"} {
+		if !strings.Contains(read("codex.in"), want) {
+			t.Fatalf("no %q in %q", want, read("codex.in"))
+		}
+	}
 	fake("codex", "echo 'ERROR: 401 Unauthorized' >&2; exit 1\n")
 	if out = ask("codex", "x"); !strings.Contains(out, "codex login") {
 		t.Fatal(out)
@@ -348,6 +362,17 @@ E
 	a.ask(w, httptest.NewRequest("POST", "/", strings.NewReader(`{"folder":"f1","tool":"claude","text":"slow","date":"2026-12-29"}`)).WithContext(ctx))
 	if !strings.Contains(w.Body.String(), "중지했습니다") {
 		t.Fatal(w.Body.String())
+	}
+	// stopAnswers returns only when the conversation is saved.
+	fake("claude", "sleep 30 & wait\n")
+	os.Remove(filepath.Join(seen, "claude.in"))
+	go a.ask(httptest.NewRecorder(), httptest.NewRequest("POST", "/", strings.NewReader(`{"folder":"f1","tool":"claude","text":"slower","date":"2026-12-29"}`)))
+	for !strings.Contains(read("claude.in"), "slower") {
+		runtime.Gosched()
+	}
+	a.stopAnswers()
+	if c := db.loadChat("f1"); c.Messages[len(c.Messages)-1].Note != "중지했습니다" {
+		t.Fatal("still answering", c.Messages[len(c.Messages)-1])
 	}
 	if _, e = a.assistant(context.Background(), Request{Op: "new", ID: "f1"}); e != nil || len(db.loadChat("f1").Messages) != 0 {
 		t.Fatal("the conversation stayed", e)

@@ -39,7 +39,7 @@ type App struct {
 	stopping     chan struct{}
 	updating     sync.Mutex
 	answering    sync.Mutex
-	answers      map[string]context.CancelFunc // the research folders with an answer on its way
+	answers      map[string]answering // the research folders with an answer on its way
 	restart      chan struct{}
 }
 
