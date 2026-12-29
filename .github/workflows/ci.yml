@@ -62,3 +62,14 @@ jobs:
           CHECK_GIT: 1
       - run: python tests/teams.py
       - run: python tests/login.py
+      - name: macOS app window
+        if: runner.os == 'macOS'
+        run: |
+          mkdir app
+          python -c "import release, pathlib; release.bundle(pathlib.Path('app'))"
+          SHOTS="$PWD" python tests/mac.py app/Dayfolio.app
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'macOS'
+        with:
+          name: mac-window
+          path: mac.png

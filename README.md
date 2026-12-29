@@ -61,10 +61,10 @@ go build -buildvcs=false -trimpath -ldflags='-H=windowsgui' -o Dayfolio.exe .
 .\Dayfolio.exe
 ```
 
-- `Dayfolio --no-open`은 기본 창을 열지 않고 터미널에 이번 세션의 로컬 주소를 표시합니다. 개발 시 사용하고 주소를 공유하지 마세요.
+- `Dayfolio --no-open`은 창을 열지 않고 터미널에 이번 세션의 로컬 주소를 표시합니다. 개발할 때 브라우저로 여는 용도이며 주소를 공유하지 마세요.
+- `go run .`처럼 창 프로그램 없이 실행하면 기본 브라우저로 엽니다.
 - `Dayfolio version`은 버전을 표시하고 `Dayfolio update`는 새 버전을 설치합니다. Linux의 `Dayfolio desktop`은 앱 목록에 추가합니다.
 - `DAYFOLIO_HOME`에 별도 데이터 폴더의 절대 경로를 지정할 수 있습니다. 테스트에는 새 폴더를 사용하세요.
-- `DAYFOLIO_BROWSER=default`는 운영체제의 기본 브라우저를 사용합니다.
 - `Dayfolio mcp`는 표준 입출력으로 제안 도구를 제공합니다. 연동 잠금을 풀고 명시적으로 `--read`를 추가할 때만 일지 읽기를 제공합니다.
 - `NOTION_TOKEN`을 환경 변수로 받을 수 있습니다. 기본값은 없음입니다. Notion API 버전은 2026-12-01입니다.
 
@@ -75,7 +75,7 @@ go build -buildvcs=false -trimpath -ldflags='-H=windowsgui' -o Dayfolio.exe .
 
 GitHub Actions(`.github/workflows/release.yml`)가 테스트하고 모든 설치 파일을 만들어 릴리스로 게시합니다. 설치된 앱은 최신 릴리스를 확인하고, GitHub가 기록한 SHA-256과 맞는 파일만 설치합니다. 파일 이름은 `update.go`와 `install.sh`가 사용하므로 바꾸지 마세요.
 
-로컬에서 만들 때는 macOS에서 다음을 실행합니다. Mac 앱은 임시 서명하며 Windows 설치 프로그램은 Inno Setup이 있는 Windows에서 `windows-setup.iss`로 만듭니다.
+로컬에서 만들 때는 Xcode 명령어 도구가 있는 macOS에서 다음을 실행합니다. Mac 앱은 임시 서명하며 Windows 설치 프로그램은 Inno Setup이 있는 Windows에서 `windows-setup.iss`로 만듭니다.
 
 ```sh
 python3 release.py dist
@@ -94,6 +94,7 @@ DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/teams.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/headless.py
 python3 tests/update.py
 python3 tests/login.py
+python3 tests/mac.py /Applications/Dayfolio.app
 ```
 
 `update.py`는 로컬 릴리스 서버로 실행 중인 앱과 서버를 실제로 교체해 봅니다. Python 3.10 이상이 필요합니다. 통합 테스트는 별도 임시 폴더에 기록을 만든 후 삭제합니다. Chromium 실행 파일 경로는 CHROMIUM으로 지정할 수 있습니다. CHECK_SSH는 로컬 테스트용 별칭 testlab이 임시 폴더를 공유하는 경우에만 사용하세요. 실제 서버에 사용할 옵션이 아닙니다. Go 단위 테스트에서 Notion과 Slack 요청은 모의 응답으로 검증합니다. 협업 테스트는 127.0.0.1의 TCP 47831, 47832를 사용합니다. relay_test.go는 로컬 TCP 중계기로 외부 초대 경로를 검증합니다. 실제 NetBird 도메인은 필요하지 않습니다. 여러 협업 테스트를 동시에 실행하면 포트가 충돌할 수 있습니다.
@@ -101,6 +102,7 @@ python3 tests/login.py
 ## 주요 파일
 
 - main.go에서 실행, 단일 인스턴스, 루프백 HTTP 화면, 저장 요청의 버전 확인을 처리합니다.
+- window.go는 창과 엔진의 약속(`--shell`), 변경 알림, 파일 열기와 저장을 맡습니다. mac/Dayfolio.swift는 macOS 창입니다.
 - data.go는 일지와 파일을 관리하고 backup.go는 ZIP 생성, 검증, 복원을 처리합니다.
 - materials.go는 내용별 원본과 구버전 변환, slack.go는 발표 파일 전송을 처리합니다.
 - host.go는 초대 코드, 인증서와 데스크톱 연결을 관리합니다. hub.go는 개인 일지에 접근하지 않는 별도 공유 API입니다.

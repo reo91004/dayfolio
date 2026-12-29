@@ -545,6 +545,9 @@ func main() {
 			mcp(root, slices.Contains(os.Args[2:], "--read"), os.Stdin, os.Stdout)
 			return
 		}
+		if len(os.Args) == 1 && showWindow() {
+			return
+		}
 		shell := slices.Contains(os.Args, "--shell")
 		e = run(root, shell || slices.Contains(os.Args, "--no-open"))
 		if e == errRestart && shell {
@@ -555,7 +558,8 @@ func main() {
 		}
 	}
 	if e != nil {
-		log.Print(e)
+		// The desktop window shows this text to the user as it is.
+		fmt.Fprintln(os.Stderr, e)
 		if root != "" {
 			atom(filepath.Join(root, "startup-error.txt"), []byte(e.Error()))
 			if !slices.Contains(os.Args, "--no-open") && !slices.Contains(os.Args, "--shell") {

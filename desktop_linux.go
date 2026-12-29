@@ -37,3 +37,6 @@ func desktopEntry() error {
 	fmt.Println("앱 목록에 Dayfolio를 추가했습니다")
 	return nil
 }
+
+// showWindow is for systems with a window program.
+func showWindow() bool { return false }

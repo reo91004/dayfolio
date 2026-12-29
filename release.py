@@ -15,6 +15,14 @@ def build(osname,arch,dst):
     env=dict(os.environ,GOOS=osname,GOARCH=arch,CGO_ENABLED="0")
     subprocess.run(["go","build","-buildvcs=false","-trimpath","-ldflags="+flags,"-o",str(dst),"."],check=True,env=env)
 
+def mac_window(dst):
+    # The page needs nothing newer than the systems the app already supports.
+    parts=[]
+    for arch in ["x86_64","arm64"]:
+        parts.append(str(dst)+"-"+arch)
+        subprocess.run(["swiftc","-O","-swift-version","5","-target",arch+"-apple-macos13.0","mac/Dayfolio.swift","-o",parts[-1]],check=True)
+    subprocess.run(["lipo","-create","-output",str(dst)]+parts,check=True)
+
 def bundle(dir):
     bundle=dir/"Dayfolio.app"
     contents=bundle/"Contents"
@@ -36,25 +44,24 @@ def bundle(dir):
         data.extend(chunk)
     exe.write_bytes(header+data)
     exe.chmod(0o755)
+    mac_window(dir.parent/"window")
+    shutil.copy(dir.parent/"window",mac/"DayfolioApp")
     shutil.copy("Dayfolio.icns",res)
     (contents/"Info.plist").write_bytes(plistlib.dumps({
      "CFBundleName":"Dayfolio","CFBundleDisplayName":"Dayfolio",
-     "CFBundleIdentifier":"local.dayfolio.research","CFBundleExecutable":"Dayfolio",
+     "CFBundleIdentifier":"local.dayfolio.research","CFBundleExecutable":"DayfolioApp",
      "CFBundleIconFile":"Dayfolio.icns","CFBundlePackageType":"APPL",
      "CFBundleVersion":version,"CFBundleShortVersionString":version,
-     "LSMinimumSystemVersion":"13.0","LSUIElement":True,"NSHighResolutionCapable":True,
+     "LSMinimumSystemVersion":"13.0","NSHighResolutionCapable":True,
+     "NSAppTransportSecurity":{"NSAllowsLocalNetworking":True},
      "NSDocumentsFolderUsageDescription":"지정한 연구 저장소를 읽고 백업을 저장합니다.",
      "NSDownloadsFolderUsageDescription":"선택한 연구 기록과 백업을 관리합니다.",
      "NSDesktopFolderUsageDescription":"지정한 연구 저장소와 백업 폴더에 접근합니다.",
      "NSLocalNetworkUsageDescription":"선택한 연구 서버와 SSH로 연결합니다."
     }))
-    if shutil.which("rcodesign"):
-        subprocess.run(["rcodesign","sign",str(bundle)],check=True)
-        from verify_bundle import verify
-        verify(bundle)
-    else:
-        subprocess.run(["codesign","--force","--sign","-",str(bundle)],check=True)
-        subprocess.run(["codesign","--verify","--deep","--strict",str(bundle)],check=True)
+    for code in [exe,bundle]:
+        subprocess.run(["codesign","--force","--sign","-",str(code)],check=True)
+    subprocess.run(["codesign","--verify","--deep","--strict",str(bundle)],check=True)
 
 # These names are what update.go and install.sh download. Do not rename them.
 if __name__=="__main__":
