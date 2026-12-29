@@ -29,14 +29,11 @@ function connectView() {
     ) +
     `<section class="card accessPanel"><div class="row wrap gap12"><div class="grow"><div class="flex">${ic(app.localOnly ? 'shield-check' : 'shield', 19)}<b>개인 일지 외부 연동</b><span class="tag">${app.localOnly ? '잠김' : '개별 설정'}</span></div><p class="sm muted">${app.localOnly ? 'Notion, Slack, 원격 SSH·SFTP와 MCP 일지 읽기를 차단했습니다. 공동 공간에 직접 공유한 내용은 계속 전송됩니다.' : '일지는 이 기기에 저장됩니다. 선택한 연동과 직접 공유하는 내용만 외부로 보냅니다.'}</p></div>${btn(app.localOnly ? '잠금 해제' : '외부 연동 잠그기', 'lockBox', app.localOnly ? 'lock-open' : 'lock', 'soft')}</div></section>
  <div class="settingsGrid"><section class="card pad"><div><h2>Codex · Claude Code</h2><p class="muted sm">하루 작업을 요약해 일지 초안으로 받기</p></div>
- <p>쓰는 도구의 명령을 터미널에서 한 번 실행하세요. 앱을 다른 폴더로 옮기면 다시 실행해야 합니다.</p>
- <label class="choice"><input type="checkbox" id="allowRead" ${app.localOnly ? 'disabled' : ''}>저장된 일지 읽기도 허용 <span class="muted xs">선택</span></label>
+ <p>‘연결’을 누르면 이 컴퓨터의 도구에 Dayfolio를 등록합니다. 앱을 다른 폴더로 옮기면 다시 연결하세요.</p>
+ <label class="choice"><input type="checkbox" id="allowRead" ${app.localOnly ? 'disabled' : ''}>저장된 일지 읽기도 허용 <span class="muted xs">선택 · 연결할 때 적용</span></label>
  <div id="commands" class="col"></div><p class="hint">도구를 다시 열고 “오늘 한 작업을 Dayfolio에 제안해 줘”라고 요청하세요. 첨부 파일과 토큰은 도구에 전달되지 않습니다.</p>
  <div class="flex wrap">${btn('받은 초안 ' + items.length + '개', 'inbox', 'inbox', 'soft')}${btn('서버에서 가져오기', 'pullbox', 'server')}</div></section>
- <section class="card pad"><div><h2>Notion</h2><p class="muted sm">${notionLabel()}</p></div>
- <p>Notion에서 <a target="_blank" rel="noopener" href="https://www.notion.so/my-integrations">내부 연결</a>을 만들고 사용할 페이지에 연결을 추가하세요. 읽기와 새 하위 페이지 만들기를 지원합니다.</p>
- ${notionInputs()}<p class="hint">토큰은 저장하지 않습니다. 앱을 끄면 다시 입력해야 합니다.</p>
- <div class="flex wrap">${btn('설정 저장', 'saveNotion', '', 'soft')}${btn('연결 확인', 'testNotion', 'circle-check')}${btn('가져오기', 'notion', 'download')}${app.hasToken ? btn('토큰 지우기', 'forget', '', 'tiny') : ''}</div></section>
+ ${notionPanel()}
  ${slackPanel()}<section class="card pad"><div><h2>SSH 서버</h2><p class="muted sm">파일, Git 기록, 백업에 사용</p></div>
  <p>터미널에서 <b>ssh 서버이름</b>으로 비밀번호 없이 접속되는 서버만 쓸 수 있습니다.</p>
  ${input('sshHost', '서버', prefs.server, '예) lab-server')}${input('repoRemote', '서버의 Git 저장소', prefs.repo, '예) ~/projects/research')}${input('sshFolder', 'SFTP 백업 폴더', prefs.remote, '예) backups (이미 있는 폴더)')}
@@ -48,24 +45,31 @@ function connectView() {
  <p class="hint">대화 기록(JSONL)에서는 고른 날짜의 답변만 가져옵니다. 개인 정보가 있는지 확인하고 추가하세요.</p>
  ${btn('기록 파일 선택', 'textfile', 'file-text')}</section></div>`;
   if (app.localOnly) {
-    for (const sel of [
-      '#nt',
-      '#slackChannel',
-      '#slackToken',
-      '#slackAuto',
-      '#slackThursday',
-      '#slackAll',
-      '[data-a=askSlack]',
-      '[data-a=saveNotion]',
-      '[data-a=testNotion]',
-      '[data-a=notion]',
-      '[data-a=ssh]',
-      '[data-a=pullbox]',
-    ])
+    for (const sel of ['[data-a=ssh]', '[data-a=pullbox]'])
       $$('.settingsGrid ' + sel).forEach((e) => (e.disabled = true));
   }
+  lockCards();
   drawCommands();
   $('#allowRead').onchange = drawCommands;
+  loadTools();
+  loadChannels();
+}
+function lockCards() {
+  if (app.localOnly)
+    $$('#notionCard :is(input,select,button:not([data-a=unlink])), #slackCard :is(input,select,button:not([data-a=unlink]))').forEach(
+      (e) => (e.disabled = true),
+    );
+}
+let toolState = null;
+async function loadTools() {
+  if (app.demo) return;
+  try {
+    toolState = await api('tools');
+  } catch (e) {
+    toast(e.message, true);
+    return;
+  }
+  if ($('#commands')) drawCommands();
 }
 function drawCommands() {
   const cmd =
@@ -74,14 +78,97 @@ function drawCommands() {
       : "'" + app.exe.replaceAll("'", "'\\''") + "'";
   const exe = cmd + ' mcp' + ($('#allowRead').checked ? ' --read' : '');
   $('#commands').innerHTML = [
-    ['Codex CLI', 'codex mcp add dayfolio -- ' + exe],
-    ['Claude Code', 'claude mcp add --transport stdio --scope user dayfolio -- ' + exe],
+    ['codex', 'Codex CLI', 'codex mcp add dayfolio -- ' + exe],
+    ['claude', 'Claude Code', 'claude mcp add --transport stdio --scope user dayfolio -- ' + exe],
   ]
-    .map(
-      ([n, t]) =>
-        `<div><div class="row sm strong">${n} ${icon('copy', 'copycmd', '명령 복사')}</div><code class="command">${esc(t)}</code></div>`,
-    )
+    .map(([k, n, t]) => {
+      const s = toolState?.[k],
+        state = !s
+          ? '확인하는 중…'
+          : !s.found
+            ? '명령을 찾지 못함 · 터미널에서 직접 실행하세요'
+            : !s.added
+              ? '연결 안 됨'
+              : !s.current
+                ? '다른 위치의 앱에 연결됨'
+                : '연결됨' + (s.read ? ' · 일지 읽기 허용' : ''),
+        buttons = s?.found
+          ? btn(s.added ? '다시 연결' : '연결', 'toolAdd', '', s.added ? 'tiny' : 'soft', k) +
+            (s.added ? btn('연결 해제', 'toolRemove', '', 'tiny', k) : '')
+          : '';
+      return `<div><div class="row wrap sm"><span class="grow"><b>${n}</b> <span class="muted">${state}</span></span>${buttons}</div>${
+        s && !s.found
+          ? `<div class="row sm">터미널 명령 ${icon('copy', 'copycmd', '명령 복사')}</div><code class="command">${esc(t)}</code>`
+          : `<details><summary class="hint">터미널 명령</summary><div class="row sm">직접 실행할 때 ${icon('copy', 'copycmd', '명령 복사')}</div><code class="command">${esc(t)}</code></details>`
+      }</div>`;
+    })
     .join('');
+}
+function plainNote(l) {
+  return l?.plain
+    ? '<p class="hint">이 컴퓨터의 보안 저장소를 쓸 수 없어 로그인 정보를 저장 폴더의 파일(본인만 읽기)에 보관합니다.</p>'
+    : '';
+}
+// Why a connection is not usable yet.
+function linkNote(l) {
+  const t = l?.pending
+    ? '브라우저에서 허용을 기다리는 중입니다.'
+    : l?.error
+      ? l.error
+      : l?.expired
+        ? '로그인이 만료되었습니다. 다시 연결해 주세요.'
+        : '';
+  return t ? `<p class="sm" role="status"><b>${esc(t)}</b></p>` : '';
+}
+const signedIn = (l) => l?.method === 'oauth' && !l.expired;
+function notionPanel() {
+  const l = app.links?.notion || {},
+    head = `<section class="card pad" id="notionCard"><div><h2>Notion</h2><p class="muted sm">${esc(notionLabel())}</p></div>`;
+  if (signedIn(l))
+    return `${head}<p>페이지를 골라 본문을 가져오거나, 그 아래에 일지를 새 페이지로 만듭니다.</p>
+ <p class="sm">고른 페이지 · <b>${esc(l.page && l.page === prefs.notion ? l.pageTitle : prefs.notion || '없음')}</b></p>${plainNote(l)}
+ <div class="flex wrap">${btn('페이지 고르기', 'notionPages', 'file-text', 'soft')}${btn('가져오기', 'notion', 'download')}${btn('연결 해제', 'unlink', '', 'tiny', 'notion')}</div></section>`;
+  return `${head}<p>‘Notion 연결’을 누르면 브라우저에 Notion이 열립니다. 허용하면 끝입니다.</p>${linkNote(l)}
+ <div class="flex wrap">${btn(l.pending ? '브라우저 다시 열기' : 'Notion 연결', 'link', '', 'soft', 'notion')}${app.hasToken ? btn('가져오기', 'notion', 'download') + btn('연결 해제', 'unlink', '', 'tiny', 'notion') : ''}</div>
+ <details ${l.method === 'token' ? 'open' : ''}><summary class="sm">직접 토큰 입력</summary><div class="col"><p class="hint">Notion에서 <a target="_blank" rel="noopener" href="https://www.notion.so/my-integrations">내부 연결</a>을 만들고 사용할 페이지에 연결을 추가하세요.</p>
+ ${notionInputs()}<div class="flex wrap">${btn('설정 저장', 'saveNotion', '', 'soft')}${btn('연결 확인', 'testNotion', 'circle-check')}</div></div></details>${plainNote(l)}</section>`;
+}
+function pagePicker() {
+  return `${input('npSearch', '페이지 제목으로 찾기', '', '예) 연구 노트')}<div>${btn('찾기', 'notionFind', 'search', 'soft')}</div><div class="stack" id="npResults"></div>`;
+}
+function redraw(service) {
+  const card = $('#' + service + 'Card');
+  if (!card) return;
+  card.outerHTML = service === 'notion' ? notionPanel() : slackPanel();
+  lockCards();
+}
+// The sign-in finishes in the browser, and the app then tells every window.
+function applyLinks(v) {
+  for (const service of ['notion', 'slack']) {
+    const before = app.links?.[service],
+      after = v.links[service],
+      changed =
+        JSON.stringify(before) !== JSON.stringify(after) ||
+        (service === 'slack' && v.slack && JSON.stringify(app.slack) !== JSON.stringify(v.slack));
+    if (!changed) continue;
+    app.links = { ...app.links, ...v.links, [service]: after };
+    if (service === 'slack') {
+      if (v.slack) app.slack = v.slack;
+      slackChannels = null;
+    } else app.hasToken = after.method !== '' && !after.expired;
+    if (before?.pending && !after.pending)
+      toast(after.error || (service === 'notion' ? 'Notion' : 'Slack') + '에 연결했습니다.', !!after.error);
+    redraw(service);
+    if (service === 'slack') loadChannels();
+  }
+}
+async function syncLinks() {
+  try {
+    const v = await api('inbox');
+    if (app && v.links) applyLinks(v);
+  } catch {
+    // The open connection reports a lost app.
+  }
 }
 function value(id) {
   return $(id)?.value?.trim() || '';
@@ -109,10 +196,17 @@ async function savePrefs(p, t = '', forget = false) {
   app.hasToken = r.hasToken;
 }
 function notionBox(out = false, carry = {}) {
-  const t = out ? 'Notion에 새 페이지 만들기' : 'Notion 페이지 가져오기';
+  const t = out ? 'Notion에 새 페이지 만들기' : 'Notion 페이지 가져오기',
+    l = app.links?.notion,
+    account = signedIn(l),
+    page = carry.page || prefs.notion;
   modal(
     t,
-    `<div class="col"><p class="detail">${out ? '지정한 부모 페이지 아래에 새 하위 페이지를 만듭니다. 텍스트와 파일명만 전송하며 첨부 원본은 보내지 않습니다.' : '먼저 이 페이지에 Notion 연결을 추가하세요. 본문을 확인한 뒤 일지에 추가할 수 있습니다.'}</p>${notionInputs(true)}${out ? input('notionTitle', '새 페이지 제목', outgoing.title) + `<label class="control">전송할 본문<textarea class="txt preview" id="notionContent">${esc(outgoing.text)}</textarea></label>` : ''}<span class="hint">토큰은 저장하지 않으며 앱이 꺼지면 지워집니다.</span></div>`,
+    `<div class="col"><p class="detail">${out ? '고른 페이지 아래에 새 하위 페이지를 만듭니다. 텍스트와 파일명만 전송하며 첨부 원본은 보내지 않습니다.' : account ? '페이지를 고르면 본문을 확인한 뒤 일지에 추가할 수 있습니다.' : '먼저 이 페이지에 Notion 연결을 추가하세요. 본문을 확인한 뒤 일지에 추가할 수 있습니다.'}</p>${
+      account
+        ? `<input type="hidden" id="npDialog" value="${esc(page)}"><p class="sm">고른 페이지 · <b id="npChosen">${esc(page && page === l.page ? l.pageTitle : page || '없음')}</b></p>${pagePicker()}`
+        : notionInputs(true)
+    }${out ? input('notionTitle', '새 페이지 제목', outgoing.title) + `<label class="control">전송할 본문<textarea class="txt preview" id="notionContent">${esc(outgoing.text)}</textarea></label>` : ''}</div>`,
     btn('취소', 'close') +
       btn(
         out ? '새 페이지 만들기' : '본문 가져오기',
@@ -121,7 +215,6 @@ function notionBox(out = false, carry = {}) {
         'primary',
       ),
   );
-  if (carry.page) $('#overlay #npDialog').value = carry.page;
   if (carry.token) {
     $('#overlay #ntDialog').value = carry.token;
     $('#nt').value = '';
@@ -375,6 +468,53 @@ async function connectActions(a, v, el) {
       toast('일지에 추가했습니다.');
       break;
     }
+    case 'link':
+      applyLinks(await api('connect', { where: v }));
+      break;
+    case 'unlink': {
+      const r = await api('disconnect', { where: v });
+      await syncLinks();
+      toast(
+        r.revoked
+          ? '연결을 해제했습니다.'
+          : '이 컴퓨터에서는 해제했습니다. 서비스의 설정에서도 Dayfolio를 제거해 주세요.',
+      );
+      break;
+    }
+    case 'toolAdd':
+    case 'toolRemove':
+      toolState = await api('tools', {
+        op: a === 'toolAdd' ? 'add' : 'remove',
+        where: v,
+        write: $('#allowRead').checked,
+      });
+      drawCommands();
+      toast(a === 'toolAdd' ? '연결했습니다. 도구를 다시 열어 주세요.' : '연결을 해제했습니다.');
+      break;
+    case 'notionPages':
+      modal('Notion 페이지 고르기', `<div class="col">${pagePicker()}</div>`, btn('닫기', 'close'));
+      $('#npSearch').focus();
+      break;
+    case 'notionFind': {
+      const r = await api('notion-search', { text: value('#npSearch') });
+      $('#npResults').innerHTML =
+        r.pages.map((p) => info('file-text', p.title || '제목 없음', p.url, 'notionChoose', p.url)).join('') ||
+        empty('찾은 페이지가 없습니다', '제목의 다른 단어로 찾아 보세요.');
+      break;
+    }
+    case 'notionChoose': {
+      const title = el.querySelector('b').textContent,
+        r = await api('notion-pick', { page: v, title });
+      prefs = r.settings;
+      app.links = r.links;
+      redraw('notion');
+      if ($('#overlay #npDialog')) {
+        $('#npDialog').value = v;
+        $('#npChosen').textContent = title;
+        $('#npResults').replaceChildren();
+      } else closeModal();
+      break;
+    }
     case 'copycmd':
       await copyText(el.closest('.row').nextElementSibling.textContent);
       break;
@@ -422,10 +562,8 @@ async function connectActions(a, v, el) {
     }
     case 'saveNotion':
     case 'saveSSH':
-    case 'saveLocal':
-    case 'forget': {
+    case 'saveLocal': {
       if (a === 'saveNotion') await savePrefs({ notion: value('#np') }, value('#nt'));
-      if (a === 'forget') await savePrefs({}, '', true);
       if (a === 'saveSSH')
         await savePrefs({
           server: value('#sshHost'),
@@ -433,12 +571,12 @@ async function connectActions(a, v, el) {
           remote: value('#sshFolder'),
         });
       if (a === 'saveLocal') await savePrefs({ local: value('#repoLocal') });
-      if (a === 'saveNotion' || a === 'forget') {
+      if (a === 'saveNotion') {
         notionVerified = '';
-        $('#nt').value = '';
-        connectView();
+        await syncLinks();
+        redraw('notion');
       }
-      toast(a === 'forget' ? '토큰을 지웠습니다.' : '설정을 저장했습니다.');
+      toast('설정을 저장했습니다.');
       break;
     }
     case 'git':
@@ -538,3 +676,6 @@ async function connectActions(a, v, el) {
     }
   }
 }
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'npSearch' && !e.isComposing) $('[data-a=notionFind]').click();
+});

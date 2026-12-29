@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +21,7 @@ import (
 
 type SlackConfig struct {
 	Channel  string `json:"channel"`
+	Name     string `json:"name"`
 	Auto     bool   `json:"auto"`
 	Thursday bool   `json:"thursday"`
 	All      bool   `json:"all"`
@@ -27,6 +30,14 @@ type SlackConfig struct {
 var channelID = regexp.MustCompile(`^[CG][A-Z0-9]{6,22}$`)
 var slackRoot = "https://slack.com/api/"
 var slackClient = &http.Client{Timeout: 3 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+//go:embed slack-app.json
+var slackManifest string
+
+// slackAppURL opens Slack's "new app" page with the manifest filled in.
+func slackAppURL() string {
+	return "https://api.slack.com/apps?new_app=1&manifest_json=" + strings.ReplaceAll(url.QueryEscape(slackManifest), "+", "%20")
+}
 
 func readConfig(path string, target any) error {
 	raw, e := os.ReadFile(path)
@@ -51,35 +62,91 @@ func (db *Store) loadIntegrations() error {
 	if e := readConfig(db.path("slack.json"), &db.slack); e != nil {
 		return e
 	}
+	if e := db.loadLinks(); e != nil {
+		return e
+	}
 	return readConfig(db.path("rooms.json"), &db.sharing)
 }
+
+// slackToken holds only the one from the environment. Signed-in and pasted tokens are in the
+// secret store.
 func (db *Store) slackInfo() Obj {
-	return Obj{"channel": db.slack.Channel, "auto": db.slack.Auto, "all": db.slack.All, "thursday": db.slack.Thursday, "hasToken": db.slackToken != ""}
+	l, ok := db.linked("slack")
+	return Obj{"channel": db.slack.Channel, "name": db.slack.Name, "auto": db.slack.Auto, "all": db.slack.All, "thursday": db.slack.Thursday, "hasToken": db.slackToken != "" || ok && !l.Expired}
+}
+func (db *Store) slackAccess(ctx context.Context) (string, error) {
+	t, e := db.access(ctx, "slack", "")
+	if t == "" && e == nil {
+		db.Lock()
+		defer db.Unlock()
+		t = db.slackToken
+	}
+	return t, e
 }
 func (db *Store) configureSlack(v Request) (Obj, error) {
-	db.Lock()
-	defer db.Unlock()
-	p := SlackConfig{Channel: strings.TrimSpace(v.Channel), Auto: v.Auto, Thursday: v.Thursday, All: v.Mode == "all"}
-	t := db.slackToken
-	if v.Token != "" {
-		t = strings.TrimSpace(v.Token)
-	}
+	p := SlackConfig{Channel: strings.TrimSpace(v.Channel), Name: v.Title, Auto: v.Auto, Thursday: v.Thursday, All: v.Mode == "all"}
+	t := strings.TrimSpace(v.Token)
 	if v.Forget {
-		t = ""
-		p = SlackConfig{Thursday: true}
+		p, t = SlackConfig{Thursday: true}, ""
 	}
 	if (p.Channel != "" || p.Auto) && !channelID.MatchString(p.Channel) {
-		return nil, errors.New("채널 이름 대신 C 또는 G로 시작하는 Slack 채널 ID를 입력하세요")
+		return nil, errors.New("Slack 채널을 골라 주세요")
 	}
-	if p.Auto && t == "" {
-		return nil, errors.New("자동 전송을 켜려면 앱의 봇 토큰이 필요합니다")
+	revoked := true
+	var e error
+	if v.Forget {
+		revoked, e = db.unlink(context.Background(), "slack")
+	} else if t != "" {
+		e = db.pasted("slack", t)
+	}
+	if e != nil {
+		return nil, e
+	}
+	db.Lock()
+	defer db.Unlock()
+	if v.Forget {
+		db.slackToken = ""
+	}
+	if l, ok := db.linked("slack"); p.Auto && db.slackToken == "" && (!ok || l.Expired) {
+		return nil, errors.New("자동 전송을 켜려면 Slack을 먼저 연결하세요")
 	}
 	if e := saveConfig(db.path("slack.json"), p); e != nil {
 		return nil, e
 	}
 	db.slack = p
-	db.slackToken = t
-	return db.slackInfo(), nil
+	info := db.slackInfo()
+	info["revoked"] = revoked
+	return info, nil
+}
+
+// slackChannels lists the channels the connected account can post in, which means the ones it is in.
+func (db *Store) slackChannels(ctx context.Context) (Obj, error) {
+	tok, e := db.slackAccess(ctx)
+	if e != nil {
+		return nil, e
+	}
+	if tok == "" {
+		return nil, errors.New("Slack을 먼저 연결하세요")
+	}
+	found := []Obj{}
+	form := url.Values{"types": {"public_channel,private_channel"}, "exclude_archived": {"true"}, "limit": {"200"}}
+	for {
+		r, e := slackCall(ctx, "conversations.list", tok, form)
+		if e != nil {
+			return nil, e
+		}
+		for _, c := range r.Channels {
+			if c.Member && !c.Archived && channelID.MatchString(c.ID) {
+				found = append(found, Obj{"id": c.ID, "name": c.Name})
+			}
+		}
+		if r.Meta.Cursor == "" {
+			break
+		}
+		form.Set("cursor", r.Meta.Cursor)
+	}
+	slices.SortFunc(found, func(a, b Obj) int { return strings.Compare(a["name"].(string), b["name"].(string)) })
+	return Obj{"channels": found}, nil
 }
 
 type slackReply struct {
@@ -87,6 +154,15 @@ type slackReply struct {
 	Error     string `json:"error"`
 	FileID    string `json:"file_id"`
 	UploadURL string `json:"upload_url"`
+	Channels  []struct {
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		Member   bool   `json:"is_member"`
+		Archived bool   `json:"is_archived"`
+	} `json:"channels"`
+	Meta struct {
+		Cursor string `json:"next_cursor"`
+	} `json:"response_metadata"`
 }
 
 func slackCall(ctx context.Context, method, token string, form url.Values) (slackReply, error) {
@@ -106,7 +182,7 @@ func slackCall(ctx context.Context, method, token string, form url.Values) (slac
 		return r, fmt.Errorf("Slack 응답을 확인할 수 없습니다 (%d)", res.StatusCode)
 	}
 	if res.StatusCode != 200 || !r.OK {
-		msg := map[string]string{"missing_scope": "앱의 files:write 권한을 확인하세요", "not_in_channel": "채널에 Slack 앱을 초대하세요", "channel_not_found": "채널 ID와 앱 접근 권한을 확인하세요", "invalid_auth": "봇 토큰을 확인하세요", "token_revoked": "토큰이 만료되었거나 폐기되었습니다"}[r.Error]
+		msg := map[string]string{"missing_scope": "앱의 files:write, channels:read, groups:read 권한을 확인하세요", "not_in_channel": "채널에 Slack 앱을 초대하세요", "channel_not_found": "채널과 접근 권한을 확인하세요", "invalid_auth": "Slack 연결을 다시 확인하세요", "token_revoked": "Slack을 다시 연결해 주세요", "ratelimited": "잠시 후 다시 시도하세요"}[r.Error]
 		if msg == "" {
 			msg = r.Error
 		}
@@ -130,13 +206,17 @@ func (db *Store) sendSlack(ctx context.Context, v Request) (Obj, error) {
 	defer db.slackMu.Unlock()
 	db.Lock()
 	f, ok := db.find(v.Date, v.ID)
-	cfg, tok := db.slack, db.slackToken
+	cfg := db.slack
 	db.Unlock()
 	if !ok || !cfg.eligible(v, f) {
 		return nil, errors.New("전송 설정 또는 PPT 파일을 확인해 주세요")
 	}
+	tok, e := db.slackAccess(ctx)
+	if e != nil {
+		return nil, e
+	}
 	if tok == "" {
-		return nil, errors.New("외부 연동에서 Slack 봇 토큰을 다시 입력하세요")
+		return nil, errors.New("외부 연동에서 Slack을 연결하세요")
 	}
 	key := db.path("slack-receipts", v.Channel+"-"+f.SHA)
 	if _, e := os.Stat(key); e == nil {
@@ -166,7 +246,7 @@ func (db *Store) sendSlack(ctx context.Context, v Request) (Obj, error) {
 	if e != nil || u.Scheme != "https" || u.User != nil || !strings.HasSuffix(u.Hostname(), ".slack.com") || !ident.MatchString(begin.FileID) {
 		return nil, errors.New("Slack 업로드 주소가 올바르지 않습니다")
 	}
-	// No bot token goes to the single-use upload URL.
+	// No token goes to the single-use upload URL.
 	req, e := http.NewRequestWithContext(ctx, "POST", begin.UploadURL, io.LimitReader(file, f.Size))
 	if e != nil {
 		return nil, errors.New("업로드 요청 오류")

@@ -70,8 +70,11 @@ function deckStatus(d) {
   let s = app.slack || {};
   if (!s.auto) return '개인 일지에만 첨부 · 외부 연동에서 Slack 자동 전송 설정';
   if (!eligibleSlack(d, true)) return '목요일 일지만 자동 전송 · 이날은 개인 일지에만 저장';
-  if (!s.hasToken) return 'Slack 토큰 필요 · 개인 일지에만 저장';
-  return (s.all ? '모든 PPT' : '발표 PPT') + ' 첨부 시 Slack ' + s.channel + '에 자동 전송';
+  if (!s.hasToken) return 'Slack 연결 필요 · 개인 일지에만 저장';
+  return (s.all ? '모든 PPT' : '발표 PPT') + ' 첨부 시 Slack ' + channelLabel(s) + '에 자동 전송';
+}
+function channelLabel(s) {
+  return s.name ? '#' + s.name : s.channel;
 }
 function slackHint() {
   return app.slack?.auto
@@ -87,27 +90,75 @@ function slackSend(d, f, auto, deck) {
     mode: deck ? 'deck' : 'normal',
   });
 }
+let slackChannels = null,
+  slackChannelError = '';
 function slackPanel() {
   const s = app.slack || {},
-    on = (x) => (x ? 'checked' : '');
-  return `<section class="card pad"><div><h2>Slack</h2><p class="muted sm">${app.localOnly ? '외부 연동 잠김' : s.auto && s.hasToken ? '자동 전송 켜짐' : s.auto ? '토큰을 입력하면 자동 전송을 재개합니다' : '발표 자료 자동 전송 꺼짐'}</p></div>
- <p><a target="_blank" rel="noopener" href="https://api.slack.com/apps">Slack 앱</a>에 <b>files:write</b> 권한을 주고 대상 채널에 초대하세요. 설정을 저장해도 기존 파일은 전송하지 않습니다.</p>
- ${input('slackChannel', '채널 ID', s.channel, 'C0123456789') + input('slackToken', '봇 토큰', '', s.hasToken ? '현재 토큰 유지' : 'xoxb-…', 'password')}
+    l = app.links?.slack || {},
+    on = (x) => (x ? 'checked' : ''),
+    signIn = app.links?.slackSignIn,
+    label = app.localOnly
+      ? '외부 연동 잠김'
+      : s.hasToken
+        ? '연결됨' + (l.name ? ' · ' + l.name : '') + (s.auto ? ' · 자동 전송 켜짐' : '')
+        : s.auto
+          ? '연결하면 자동 전송을 재개합니다'
+          : '연결 안 됨',
+    head = `<section class="card pad" id="slackCard"><div><h2>Slack</h2><p class="muted sm">${esc(label)}</p></div>`,
+    unlink = s.hasToken || l.method || s.channel ? btn('연결 해제', 'unlink', '', 'tiny', 'slack') : '';
+  if (!s.hasToken) {
+    const token = `${input('slackToken', '봇 토큰', '', 'xoxb-…', 'password')}<div>${btn('토큰으로 연결', 'slackToken', '', 'soft')}</div>`;
+    return `${head}${
+      signIn
+        ? `<p>‘Slack 연결’을 누르면 브라우저에 Slack이 열립니다. 허용한 뒤 채널을 고르면 끝입니다.</p>${linkNote(l)}<div class="flex wrap">${btn(l.pending ? '브라우저 다시 열기' : 'Slack 연결', 'link', '', 'soft', 'slack')}${unlink}</div>
+ <details><summary class="sm">직접 토큰 입력</summary><div class="col">${token}</div></details>`
+        : `<p>Slack 앱을 한 번 만들어 워크스페이스에 설치하고 채널에 초대한 뒤, Bot User OAuth Token을 넣으세요.</p>${linkNote(l)}
+ <div><a class="btn soft" target="_blank" rel="noopener" href="${esc(app.links?.slackApp || 'https://api.slack.com/apps')}">Slack 앱 만들기</a></div>${token}<div>${unlink}</div>`
+    }</section>`;
+  }
+  const list = slackChannels || [];
+  const options =
+    (s.channel && !list.some((c) => c.id === s.channel)
+      ? [{ id: s.channel, name: s.name || s.channel }]
+      : []
+    ).concat(list);
+  return `${head}<label class="control">채널<select class="txt" id="slackChannel"><option value="">${slackChannels || slackChannelError ? '채널을 고르세요' : '채널 목록을 불러오는 중…'}</option>${options.map((c) => `<option value="${esc(c.id)}" data-name="${esc(c.name)}" ${c.id === s.channel ? 'selected' : ''}>#${esc(c.name)}</option>`).join('')}</select></label>
+ <p class="hint">${esc(slackChannelError) || '내가 들어가 있는 채널만 나옵니다. 봇 토큰이면 채널에 앱을 먼저 초대하세요.'} <button class="link" data-a="slackReload">목록 새로고침</button></p>
  <label class="choice"><input type="checkbox" id="slackAuto" ${on(s.auto)}>새로 첨부한 발표 PPT 자동 전송</label>
  <label class="choice"><input type="checkbox" id="slackThursday" ${on(s.thursday !== false)}>목요일 일지에 첨부할 때만</label>
  <label class="choice"><input type="checkbox" id="slackAll" ${on(s.all)}>일반 파일 추가로 첨부한 PPT도 포함</label>
- <p class="hint">PPT와 PPTX만 첨부 시점에 전송합니다. 같은 채널로 보낸 동일 원본은 건너뜁니다. 봇 토큰은 실행 중에만 보관합니다.</p>
- <div class="flex wrap">${btn('설정 저장', 'askSlack', '', 'soft')}${s.channel || s.hasToken ? btn('연결 해제', 'clearSlack', '', 'tiny') : ''}</div></section>`;
+ <p class="hint">PPT와 PPTX만 첨부 시점에 전송합니다. 같은 채널로 보낸 동일 원본은 건너뜁니다. 설정을 저장해도 기존 파일은 전송하지 않습니다.</p>${plainNote(l)}
+ <div class="flex wrap">${btn('설정 저장', 'askSlack', '', 'soft')}${unlink}</div></section>`;
+}
+async function loadChannels(again = false) {
+  if (app.demo || app.localOnly || !app.slack?.hasToken || (!again && (slackChannels || slackChannelError)))
+    return;
+  slackChannelError = '';
+  try {
+    slackChannels = (await api('slack-channels')).channels;
+  } catch (e) {
+    slackChannelError = e.message;
+  }
+  // Keep what the user already changed in the card.
+  const form = $$('#slackCard :is(select,input)').map((e) => [e.id, e.type === 'checkbox' ? e.checked : e.value]);
+  redraw('slack');
+  for (const [id, v] of form) {
+    const el = $('#' + id);
+    if (el?.type === 'checkbox') el.checked = v;
+    else if (el && v) el.value = v;
+  }
 }
 let notionVerified = '',
   currentSlack;
 function notionLabel() {
   if (app.localOnly) return '외부 연동 잠김';
+  const l = app.links?.notion;
+  if (signedIn(l)) return '연결됨' + (l.name ? ' · ' + l.name : '');
   return app.hasToken
     ? notionVerified && notionVerified === prefs.notion
       ? '페이지 읽기 확인됨'
       : '토큰 설정됨 · 권한 미확인'
-    : '미연결 · 토큰 필요';
+    : '연결 안 됨';
 }
 function validURL(v) {
   try {
@@ -267,23 +318,22 @@ async function extraActions(a, v) {
       break;
     }
     case 'askSlack': {
+      const chosen = $('#slackChannel').selectedOptions[0];
       currentSlack = {
-        token: value('#slackToken'),
-        channel: value('#slackChannel'),
+        channel: chosen.value,
+        title: chosen.dataset.name || '',
         auto: $('#slackAuto').checked,
         thursday: $('#slackThursday').checked,
         mode: $('#slackAll').checked ? 'all' : 'deck',
       };
-      if (!/^[CG][A-Z0-9]{6,22}$/.test(currentSlack.channel)) {
+      if (!currentSlack.channel) {
         currentSlack = null;
-        throw Error('C 또는 G로 시작하는 Slack 채널 ID를 입력하세요.');
+        throw Error('채널을 골라 주세요.');
       }
       if (currentSlack.auto) {
-        if (!currentSlack.token && !app.slack?.hasToken) throw Error('Slack 봇 토큰을 입력하세요.');
-        $('#slackToken').value = '';
         confirmBox(
           'Slack 자동 전송 켜기',
-          currentSlack.channel +
+          channelLabel({ channel: currentSlack.channel, name: currentSlack.title }) +
             ' 채널로 ' +
             (currentSlack.thursday ? '목요일' : '모든 날짜') +
             ' 일지에 ' +
@@ -304,16 +354,35 @@ async function extraActions(a, v) {
     case 'applySlack':
       await applySlack();
       break;
-    case 'clearSlack':
-      currentSlack = { forget: true };
-      await applySlack();
+    case 'slackToken': {
+      const s = app.slack || {},
+        token = value('#slackToken');
+      if (!token) throw Error('Slack 봇 토큰을 입력하세요.');
+      app.slack = await api('slack-save', {
+        token,
+        channel: s.channel,
+        title: s.name,
+        auto: s.auto,
+        thursday: s.thursday,
+        mode: s.all ? 'all' : 'deck',
+      });
+      slackChannels = null;
+      slackChannelError = '';
+      await syncLinks();
+      redraw('slack');
+      await loadChannels();
+      toast('Slack 토큰을 저장했습니다.');
+      break;
+    }
+    case 'slackReload':
+      await loadChannels(true);
       break;
     case 'postDeck': {
       const f = draft.files.find((x) => x.id === v);
       if (!app.slack?.hasToken || !app.slack?.channel) {
         confirmBox(
           'Slack 연결 필요',
-          '외부 연동에서 대상 채널 ID와 봇 토큰을 설정하세요. 자동 전송을 켜지 않아도 수동 전송할 수 있습니다.',
+          '외부 연동에서 Slack을 연결하고 채널을 고르세요. 자동 전송을 켜지 않아도 수동 전송할 수 있습니다.',
           'view',
           '외부 연동 열기',
           'connect',
@@ -325,7 +394,7 @@ async function extraActions(a, v) {
         'Slack으로 전송할까요?',
         f.name +
           ' 파일을 ' +
-          app.slack.channel +
+          channelLabel(app.slack) +
           ' 채널로 보냅니다. 공개 범위와 이전 전송 내역을 확인하세요.',
         'sendDeck',
         '전송',
@@ -356,6 +425,6 @@ async function applySlack() {
   if (!s) return;
   closeModal();
   app.slack = await api('slack-save', s);
-  connectView();
-  toast(s.forget ? 'Slack 연결을 해제했습니다.' : '전송 설정을 저장했습니다.');
+  redraw('slack');
+  toast('전송 설정을 저장했습니다.');
 }
