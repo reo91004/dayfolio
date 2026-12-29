@@ -125,7 +125,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
     exists('서버 작업 요약');click('review');click('accept')
     assert '서버 작업 요약' in p.input_value('#work')
     click('import');click('pullbox');p.fill('#pullhost','testlab');click('pull')
-    exists('새 제안이 없습니다');click('close')
+    exists('새 초안이 없습니다');click('close')
     print('Remote MCP inbox (idempotent import) OK')
    click('import');click('git');click('repoMode','remote')
    p.fill('#server','testlab');p.fill('#path',str(repo));click('fetchgit')
