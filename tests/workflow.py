@@ -155,8 +155,26 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert state()['entries'][D]['work']==bef['entries'][D]['work']
   assert len(state()['entries'][D]['files'])==len(bef['entries'][D]['files'])
   assert len(list((home/'data/rollback').glob('*.zip')))==1
-  assert not errors,errors
   print('ZIP backup, restore, rollback OK')
+  # A narrow window, half of a small screen, half of a large one, and a whole one.
+  p.keyboard.press('Escape');click('view','home','#side ');p.fill('#work','좁은 화면에서도 끝까지 보여야 하는 글입니다. '*4);saved()
+  for width in (480,756,960,1440):
+   p.set_viewport_size({'width':width,'height':860})
+   inline=width>=1000
+   for view in ('archive','stats','reports','spaces','connect','backup','home'):
+    if not inline:p.locator('#bar [data-a=sidebar]').click()
+    p.locator(f'#side [data-a=view][data-v={view}]').click()
+    p.locator('.sideOpen').wait_for(state='detached')
+    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),(width,view)
+    if view in ('connect','backup'):
+     # The controls of a group end on one line.
+     for edges in p.evaluate("[...document.querySelectorAll('.rows')].map(g=>[...new Set([...g.querySelectorAll(':scope>.line>:first-child:is(.grow,.control)~:last-child:is(.btn,.switch),:scope>.line>.control:last-child>input')].map(e=>Math.round(e.getBoundingClientRect().right)))])"):assert len(edges)<2,(width,view,edges)
+   assert p.evaluate("$('#work').clientHeight>=$('#work').scrollHeight"),width
+   if width>600:assert p.locator('#work').bounding_box()['y']<400,width
+  p.set_viewport_size({'width':756,'height':860})
+  p.locator('#bar [data-a=sidebar]').click();p.mouse.click(600,500);p.locator('.sideOpen').wait_for(state='detached')
+  assert not errors,errors
+  print('Window sizes OK')
  except:
   print('ERRORS',errors,p.locator('body').inner_text()[-1300:])
   shot('failed')

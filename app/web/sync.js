@@ -1,26 +1,59 @@
 'use strict';
 // The same journal on one person's computers, through the server of the shared spaces. Off by default.
 const oversized = () => new Set(allFiles().filter((x) => x.f.size > app.sync.limit).map((x) => x.f.sha256)).size;
-const synced = () => app.sync?.on && !app.sync.error;
-function syncCard() {
+const syncPlace = () => (app.sync.where === 'google' ? 'Google Drive' : '공동 공간 서버');
+// The account that the open question was about. Another window may sign in to a different one.
+let askedFor;
+function syncPanel() {
   if (app.demo) return '';
   const s = app.sync,
+    g = app.links?.google || {},
     waiting = s.missing.length,
-    large = s.on ? oversized() : 0;
-  const problem = s.error
-    ? `<div class="noteBox"><b>${s.on ? '맞추지 못했습니다' : '동기화가 꺼졌습니다'}</b><p>${esc(s.error)}</p></div>`
-    : '';
+    large = s.on ? oversized() : 0,
+    google = s.where === 'google';
+  const problem = s.error ? line(s.on ? '맞추지 못했습니다' : '동기화가 꺼졌습니다', '', esc(s.error)) : '';
   if (!s.on)
-    return `<section class="card pad"><h2>내 기기끼리 동기화</h2>
- <p>지금은 이 컴퓨터에만 저장합니다. 동기화를 켜면 같은 계정으로 로그인한 내 다른 컴퓨터에서도 같은 일지를 쓸 수 있습니다.</p>${problem}
- <div>${btn('동기화 켜기', 'syncOn', 'refresh-cw', 'primary')}</div>
- <p class="hint">일지와 첨부 파일을 이 컴퓨터에서 암호화한 뒤 공동 공간 서버에 보관합니다. 비밀번호를 모르면 서버 운영자도 읽을 수 없습니다. 각 컴퓨터에는 전체 일지가 그대로 남아 인터넷이 없어도 쓸 수 있습니다.</p></section>`;
-  return `<section class="card pad"><h2>내 기기끼리 동기화</h2>
- <p>켜져 있습니다. ${s.last ? short(iso(new Date(s.last))) + ' ' + new Date(s.last).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) + '에 맞췄습니다.' : '아직 맞추지 못했습니다.'}</p>${problem}
- ${waiting ? `<p>첨부 파일 ${waiting}개를 아직 받지 못했습니다.</p>` : ''}${large ? `<p>${bytes(s.limit)}가 넘는 파일 ${large}개는 처음 첨부한 컴퓨터에만 있습니다.</p>` : ''}
- <div class="flex wrap">${btn('지금 맞추기', 'syncNow', 'refresh-cw', 'soft')}${btn('동기화 끄기', 'syncOff')}</div>
- <p class="hint">글은 저장하고 몇 초 뒤에 올라갑니다. 다른 컴퓨터에서 쓴 글은 앱 창을 다시 볼 때 받습니다. 비밀번호를 잊고 로그인된 컴퓨터도 없으면 서버에 있는 사본은 아무도 열 수 없습니다.</p>
- <button class="link danger" data-a="syncClear">서버에 있는 사본 지우기</button></section>`;
+    return group(
+      '내 기기끼리 동기화',
+      '꺼짐',
+      problem +
+        (app.links?.googleSignIn
+          ? line(
+              'Google Drive',
+              signedIn(g)
+                ? btn('연결 해제', 'unlink', '', 'tiny', 'google') + btn('켜기', 'syncGoogle', '', 'primary tiny')
+                : btn(g.pending ? '브라우저 다시 열기' : 'Google로 로그인', 'link', '', 'primary tiny', 'google'),
+              signedIn(g) ? esc(g.name) : '브라우저에서 허용하면 끝입니다.',
+            ) + linkNote(g)
+          : '') +
+        line('공동 공간 서버', btn('켜기', 'syncOn', '', 'tiny'), '공동 공간과 같은 계정을 씁니다.'),
+      `지금은 이 컴퓨터에만 저장합니다. 켜면 같은 계정을 쓰는 내 다른 컴퓨터에서도 같은 일지를 쓸 수 있고, 각 컴퓨터에 전체 일지가 남아 인터넷이 없어도 됩니다. ${app.links?.googleSignIn ? 'Google Drive에서는 이 앱만 쓰는 숨은 공간에 저장하며 내 Google 계정으로만 열 수 있습니다. ' : ''}공동 공간 서버에는 비밀번호로 암호화해 올리므로 서버 운영자도 읽을 수 없습니다.`,
+      'googleCard',
+    );
+  const last = s.last
+    ? short(iso(new Date(s.last))) +
+      ' ' +
+      new Date(s.last).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) +
+      '에 맞췄습니다.'
+    : '아직 맞추지 못했습니다.';
+  return group(
+    '내 기기끼리 동기화',
+    '켜짐',
+    line(
+      syncPlace(),
+      btn('끄기', 'syncOff', '', 'tiny') + btn('지금 맞추기', 'syncNow', '', 'tiny'),
+      (google && g.name ? esc(g.name) + ' · ' : '') + last,
+    ) +
+      problem +
+      (google ? linkNote(g) : '') +
+      (google && g.expired ? lineTools(btn('Google로 다시 로그인', 'link', '', 'primary tiny', 'google')) : '') +
+      (waiting ? line('받는 중인 첨부 파일', '', waiting + '개') : '') +
+      (large ? line('올리지 않은 첨부 파일', '', `${bytes(s.limit)}가 넘는 파일 ${large}개는 처음 첨부한 컴퓨터에만 있습니다.`) : '') +
+      line('보관된 사본', btn('지우기', 'syncClear', '', 'tiny danger'), '모든 내 컴퓨터에서 동기화가 꺼집니다.'),
+    '글은 저장하고 몇 초 뒤에 올라갑니다. 다른 컴퓨터에서 쓴 글은 앱 창을 다시 볼 때 받습니다.' +
+      (google ? '' : ' 비밀번호를 잊고 로그인된 컴퓨터도 없으면 서버에 있는 사본은 아무도 열 수 없습니다.'),
+    'googleCard',
+  );
 }
 function applySync(s) {
   if (!s || JSON.stringify(s) === JSON.stringify(app.sync)) return;
@@ -51,8 +84,8 @@ function syncPassword() {
   );
   $('#syncPass').focus();
 }
-async function syncStart(password = '') {
-  const r = await api('sync', { op: 'on', password });
+async function syncStart(more = {}) {
+  const r = await api('sync', { op: 'on', ...more });
   app.sync = r.sync;
   state = r.state;
   resetDraft();
@@ -65,6 +98,7 @@ async function syncActions(a, v) {
     case 'syncOn': {
       // This window may not have heard yet that the password was just set.
       app.sync = (await api('sync', { op: 'look' })).sync;
+      askedFor = app.sync.account;
       const host = await api('host');
       if (!host.ip) {
         const { address } = await space('server');
@@ -82,11 +116,14 @@ async function syncActions(a, v) {
         );
       break;
     }
+    case 'syncGoogle':
+      await syncStart({ where: 'google' });
+      break;
     case 'syncJoin':
-      await syncStart();
+      await syncStart({ account: askedFor });
       break;
     case 'syncUnlock':
-      await syncStart($('#syncPass').value.normalize('NFC'));
+      await syncStart({ account: askedFor, password: $('#syncPass').value.normalize('NFC') });
       break;
     case 'syncEnter': {
       const password = $('#syncPass').value.normalize('NFC');
@@ -106,20 +143,22 @@ async function syncActions(a, v) {
       toast('동기화를 껐습니다. 일지는 이 컴퓨터에 그대로 있습니다.');
       break;
     case 'syncClear':
+      // The password dialog already knows which account it asked for.
+      if (!$('#overlay .modal')) askedFor = app.sync.account;
       confirmBox(
-        '서버에 있는 사본을 지울까요?',
+        syncPlace() + '에 있는 사본을 지울까요?',
         '되돌릴 수 없습니다. 동기화가 모든 내 컴퓨터에서 꺼지고, 각 컴퓨터에 있는 일지는 그대로 남습니다. 아직 받지 못한 첨부 파일은 받을 수 없게 됩니다.',
         'syncErase',
         '사본 지우기',
       );
       break;
     case 'syncErase':
-      app.sync = (await api('sync', { op: 'clear' })).sync;
+      app.sync = (await api('sync', { op: 'clear', account: askedFor })).sync;
       closeModal();
       render();
       toast(
-        app.sync.key
-          ? '서버에 있는 사본을 지웠습니다.'
+        app.sync.key || app.sync.where
+          ? '보관된 사본을 지웠습니다.'
           : '서버에 있는 사본을 지웠습니다. 공동 공간의 서버 연결에서 비밀번호를 새로 정하세요.',
       );
       break;

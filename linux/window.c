@@ -205,31 +205,12 @@ static void size_file(gboolean save) {
   g_key_file_free(k);
 }
 
-// GTK 3 does not read GNOME's dark style preference by itself. WebKit follows this GTK setting.
-static void follow_theme(GSettings *s) {
-  char *scheme = g_settings_get_string(s, "color-scheme");
-  g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", !strcmp(scheme, "prefer-dark"), NULL);
-  g_free(scheme);
-}
-
-static void watch_theme(void) {
-  GSettingsSchema *schema = g_settings_schema_source_lookup(g_settings_schema_source_get_default(), "org.gnome.desktop.interface", TRUE);
-  if (!schema) return;
-  if (g_settings_schema_has_key(schema, "color-scheme")) {
-    GSettings *s = g_settings_new("org.gnome.desktop.interface");
-    g_signal_connect(s, "changed::color-scheme", G_CALLBACK(follow_theme), NULL);
-    follow_theme(s);
-  }
-  g_settings_schema_unref(schema);
-}
-
 static void on_activate(GtkApplication *app, gpointer data) {
   if (window) {  // a second start
     gtk_window_present(window);
     return;
   }
   gdk_set_program_class("dayfolio");
-  watch_theme();
   window = GTK_WINDOW(gtk_application_window_new(app));
   gtk_window_set_title(window, "Dayfolio");
   gtk_window_set_icon_from_file(window, icon, NULL);

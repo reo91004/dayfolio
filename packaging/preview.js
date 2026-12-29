@@ -146,12 +146,6 @@ header = () => {
     '<span class="tag demoTag">체험판 · 예시 데이터</span>',
   );
 };
-const realSide = drawSide;
-drawSide = () => {
-  realSide();
-  $('.profile .xs').textContent = '닫으면 초기화';
-  document.querySelector('.profile').title = '체험판은 저장하지 않습니다.';
-};
 showStatus = () => {
   if ($('#saved'))
     $('#saved').innerHTML = '<span class="hint">체험판은 창을 닫으면 초기화됩니다.</span>';
@@ -212,7 +206,7 @@ document.addEventListener(
 );
 document.addEventListener('DOMContentLoaded', () => {
   const obs = new MutationObserver(() => {
-    for (const x of document.querySelectorAll('.settingsGrid input')) x.disabled = true;
+    for (const x of document.querySelectorAll('.settings input')) x.disabled = true;
   });
   obs.observe($('#main'), { subtree: true, childList: true });
 });

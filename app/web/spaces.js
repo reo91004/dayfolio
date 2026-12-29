@@ -233,8 +233,8 @@ function roomHeading() {
     requests = incoming();
   const title = spaceTab === 'friends' ? '친구' : r?.name || '공동 공간';
   const symbol = spaceTab === 'friends' ? 'users' : r?.mode === 'study' ? 'graduation-cap' : 'folder';
-  $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 열기 및 닫기', '', 'mobile')}
- <div class="barTitle spaceTitle"><button class="flex" data-a="chooseRoom" title="공간 전환">${ic(symbol, 19)}<span class="truncate">${esc(title)}</span>${ic('chevron-down', 15)}</button>${app.demo ? '<span class="tag demoTag">체험판 · 예시 데이터</span>' : ''}</div>
+  $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}
+ <div class="barTitle spaceTitle"><button class="flex" data-a="chooseRoom" title="공간 전환">${ic(symbol, 17)}<span class="truncate">${esc(title)}</span>${ic('chevron-down', 14)}</button>${app.demo ? '<span class="tag demoTag">체험판 · 예시 데이터</span>' : ''}</div>
  <div class="push flex spaceNav">${segment(
    'spaceTab',
    [
@@ -244,10 +244,11 @@ function roomHeading() {
    spaceTab,
  )}
  ${r ? icon('search', 'roomSearch', '이 공간에서 검색') : ''}${icon('refresh-cw', 'refreshSpace', '새로고침') + icon('settings', 'serverSettings', '서버 연결')}
- ${r && spaceTab === 'log' ? btn('멤버 · ' + r.people.length + '명', 'members', 'users', 'soft') : btn('공간 만들기', 'newSpace', 'plus', 'primary')}</div><div id="inboxBtn" hidden></div>`;
+ ${r && spaceTab === 'log' ? btn(r.people.length + '명', 'members', 'users') : btn('공간 만들기', 'newSpace', 'plus')}</div><div id="inboxBtn" hidden></div>`;
 }
-function roomPicker() {
-  modal(
+function roomPicker(button) {
+  menu(
+    button,
     '내 공간',
     `<div class="roomPicker">${
       Object.values(team.rooms)
@@ -257,7 +258,7 @@ function roomPicker() {
         )
         .join('') || '<p class="hint">첫 공간을 만들어 보세요.</p>'
     }</div>`,
-    btn('서버 연결', 'serverSettings', 'settings') + btn('공간 만들기', 'newSpace', 'plus', 'primary'),
+    btn('서버 연결', 'serverSettings', 'settings', 'tiny') + btn('공간 만들기', 'newSpace', 'plus', 'tiny'),
   );
 }
 function spacesView() {
@@ -291,8 +292,8 @@ function selectRoomDay(d, focus = true) {
   roomDays.set(roomKey(), d);
   closeModal();
   spaceTab = 'log';
-  spacesView();
-  if (focus && innerWidth <= 960) $('#sharedBook').scrollIntoView();
+  moveDay(spacesView, '#sharedBook');
+  if (focus && stacked()) $('#sharedBook').scrollIntoView();
   else window.scrollTo(0, 0);
 }
 function roomJump() {
@@ -320,7 +321,7 @@ function indexRoom(posts) {
 }
 function roomList(map, monthOnly = true) {
   const rows = [...map].filter(([d]) => !monthOnly || d.startsWith(roomDate().slice(0, 7)));
-  return `<div class="card timeline sharedList">${rows.map(([d, v]) => `<button class="menuitem entryLine ${d === roomDate() ? 'on' : ''}" ${attrs(monthOnly ? 'roomDay' : 'roomResult', d)}><span class="miniDate">${short(d)}<small>${d.slice(0, 4)} · ${weekday(d)}</small></span><span class="grow"><span class="truncate strong">${esc(summary(v) || '공유 기록')}</span><span class="flex xs muted"><span class="truncate">${esc(v.authors.map(person).join(', '))}</span> · ${v.posts.length}건 ${v.files.length ? ic('paperclip', 13) + v.files.length : ''}</span></span>${ic('chevron-right', 15)}</button>`).join('') || empty(monthOnly ? '이달에 해당하는 기록이 없습니다' : '검색 결과가 없습니다', monthOnly ? '월간 달력에서 날짜를 선택해 보세요.' : '다른 검색어를 입력해 보세요.')}</div>`;
+  return `<div class="card timeline sharedList">${rows.map(([d, v]) => `<button class="menuitem entryLine ${d === roomDate() ? 'on' : ''}" ${attrs(monthOnly ? 'roomDay' : 'roomResult', d)}>${listDate(d)}<span class="grow"><span class="truncate strong">${esc(summary(v) || '공유 기록')}</span><span class="flex xs muted"><span class="truncate">${esc(v.authors.map(person).join(', '))}</span> · ${v.posts.length}건 ${v.files.length ? ic('paperclip', 13) + v.files.length : ''}</span></span>${ic('chevron-right', 15)}</button>`).join('') || empty(monthOnly ? '이달에 해당하는 기록이 없습니다' : '검색 결과가 없습니다', monthOnly ? '월간 달력에서 날짜를 선택해 보세요.' : '다른 검색어를 입력해 보세요.')}</div>`;
 }
 function roomSearch() {
   modal(
@@ -470,7 +471,7 @@ function teamJournal() {
   const activity = `<section class="card activity"><div class="row"><div class="flex activityTitle">${study ? '스터디 활동' : '프로젝트 활동'}</div><button data-a="roomActivity" class="link">멤버별 보기</button></div><div id="miniGrass"></div></section>`;
   const label = r.goal || '이 공간의 멤버와 서버 운영자가 볼 수 있습니다.';
   return `<div class="home sharedHome">
-  <section class="board">${calendarTools(shown, roomDisplay, true)}${roomDisplay === 'month' ? calendarGrid(shown, d, roomData) : roomList(roomData)}${activity}</section>
+  <section class="board" data-mode="${roomDisplay}">${calendarTools(shown, roomDisplay, true)}${calendarGrid(shown, d, roomData)}${roomList(roomData)}${activity}</section>
   <section id="sharedBook" class="book card" aria-label="${esc(r.name)} · ${d}">
    ${dateBanner(d, icon('calendar-days', 'roomJump', '날짜로 이동', '', '', 18))}
    <div class="sharedBody">
@@ -590,7 +591,7 @@ async function teamChange(op, params = {}, message = '') {
   spacesView();
   if (message) toast(message);
 }
-async function spaceActions(a, v) {
+async function spaceActions(a, v, el) {
   const r = roomNow(),
     target = { room: spaceID, peer: v };
   switch (a) {
@@ -906,7 +907,7 @@ async function spaceActions(a, v) {
       selectRoomDay(v);
       break;
     case 'chooseRoom':
-      roomPicker();
+      roomPicker(el);
       break;
     case 'openSpace':
       if (!team.rooms[v]) break;
