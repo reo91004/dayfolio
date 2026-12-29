@@ -376,7 +376,7 @@ function backupView() {
    '백업',
    esc(prefs.last ? '최근 ' + prefs.last : '아직 백업하지 않았습니다'),
    fieldLine('localBackup', '백업 폴더', prefs.backup) +
-     lineTools(btn('백업 만들기', 'savelocal', '', 'primary tiny'), btn(open, 'showbackup', '', 'tiny')) +
+     lineTools(btn('백업 만들기', 'savelocal', '', 'primary tiny'), btn('백업 폴더 보기', 'showbackup', '', 'tiny')) +
      fieldLine('serverBackup', 'SSH 서버', prefs.server, '예) lab-server') +
      fieldLine('folderBackup', '서버 폴더', prefs.remote, '예) backups (이미 있는 폴더)') +
      lineTools(btn('백업하고 서버에도 전송', 'askserver', '', 'tiny')),
@@ -412,7 +412,7 @@ async function checkUpdate(auto = false) {
 function unsent() {
   return (
     roomDrafts.size > 0 ||
-    $$('#reportText, .modal textarea, .modal input:is([type=text], [type=url]):not(#npSearch)').some(
+    $$('#reportText, #overlay textarea, #overlay input:is([type=text], [type=url]):not(#npSearch)').some(
       (e) => e.value !== e.defaultValue,
     )
   );

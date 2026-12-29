@@ -220,6 +220,10 @@ p {
   flex: none;
   height: var(--bar);
   padding-left: var(--lights);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--grey);
 }
 .brand {
   padding: 0 8px;
@@ -387,6 +391,10 @@ kbd {
   .sideOpen #side {
     transform: none;
     visibility: visible;
+    /* Visible at once, so that it can take the keyboard. */
+    transition:
+      transform 0.24s cubic-bezier(0.2, 0, 0, 1),
+      box-shadow 0.24s;
     box-shadow: 4px 0 28px rgb(16 45 41 / 16%);
   }
   #bar {
@@ -649,6 +657,7 @@ kbd {
 /* The frame of the chosen day. It slides over from the day before it. */
 .ring {
   position: absolute;
+  pointer-events: none;
   top: 1px;
   left: calc(50% - 16px);
   width: 32px;
@@ -1565,6 +1574,19 @@ details[open] > summary {
 .menu .modalHead {
   display: none;
 }
+/* What is imported goes to the day named here. */
+.menu.broad .modalHead {
+  display: block;
+  padding: 4px 9px 3px;
+  border: 0;
+}
+.menu.broad .modalHead h2 {
+  font-size: 12px;
+  color: var(--muted);
+}
+.menu.broad .modalHead button {
+  display: none;
+}
 .menu .modalBody {
   padding: 0;
 }
@@ -1839,6 +1861,7 @@ details[open] > summary {
 }
 .spaceNav {
   gap: 5px;
+  flex: none;
 }
 .roomNav.sel .ic {
   color: var(--accent);
@@ -2000,7 +2023,6 @@ details[open] > summary {
   .board .entryLine {
     gap: 9px;
     padding: 7px 8px;
-    align-items: baseline;
     font-size: 13px;
   }
   .board .entryLine .miniDate {
@@ -2010,10 +2032,22 @@ details[open] > summary {
     color: var(--muted);
     text-align: right;
   }
+  .board .entryLine .grow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
   .board .entryLine .strong {
+    flex: 1;
     font-weight: 500;
   }
-  .board .entryLine :is(.miniDate > :not(.day), .xs, .ic) {
+  .board .entryLine .xs {
+    flex: none;
+    gap: 3px;
+    margin: 0;
+  }
+  .board .entryLine :is(.miniDate > :not(.day), .tag, .xs .truncate),
+  .board .entryLine > .ic {
     display: none;
   }
 }

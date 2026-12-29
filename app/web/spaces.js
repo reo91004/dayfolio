@@ -321,7 +321,7 @@ function indexRoom(posts) {
 }
 function roomList(map, monthOnly = true) {
   const rows = [...map].filter(([d]) => !monthOnly || d.startsWith(roomDate().slice(0, 7)));
-  return `<div class="card timeline sharedList">${rows.map(([d, v]) => `<button class="menuitem entryLine ${d === roomDate() ? 'on' : ''}" ${attrs(monthOnly ? 'roomDay' : 'roomResult', d)}>${listDate(d)}<span class="grow"><span class="truncate strong">${esc(summary(v) || '공유 기록')}</span><span class="flex xs muted"><span class="truncate">${esc(v.authors.map(person).join(', '))}</span> · ${v.posts.length}건 ${v.files.length ? ic('paperclip', 13) + v.files.length : ''}</span></span>${ic('chevron-right', 15)}</button>`).join('') || empty(monthOnly ? '이달에 해당하는 기록이 없습니다' : '검색 결과가 없습니다', monthOnly ? '월간 달력에서 날짜를 선택해 보세요.' : '다른 검색어를 입력해 보세요.')}</div>`;
+  return `<div class="card timeline sharedList">${rows.map(([d, v]) => `<button class="menuitem entryLine ${d === roomDate() ? 'on' : ''}" ${attrs(monthOnly ? 'roomDay' : 'roomResult', d)}>${listDate(d)}<span class="grow"><span class="truncate strong">${esc(summary(v) || '공유 기록')}</span><span class="flex xs muted"><span class="truncate">${esc(v.authors.map(person).join(', '))} ·</span> ${v.posts.length}건 ${v.files.length ? ic('paperclip', 13) + v.files.length : ''}</span></span>${ic('chevron-right', 15)}</button>`).join('') || empty(monthOnly ? '이달에 해당하는 기록이 없습니다' : '검색 결과가 없습니다', monthOnly ? '월간 달력에서 날짜를 선택해 보세요.' : '다른 검색어를 입력해 보세요.')}</div>`;
 }
 function roomSearch() {
   modal(

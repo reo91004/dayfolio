@@ -144,7 +144,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         click(b,'savePost')
         assert b.locator('.post').count()==1 and not b.input_value('#roomDraft')
         click(b,'roomMode','list')
-        assert b.locator('.sharedList .entryLine').count()>=1
+        assert b.locator('.sharedList .entryLine').first.is_visible() and not b.locator('.cal').is_visible()
         click(b,'roomMode','month')
         click(b,'roomMonth','1')
         assert b.evaluate('view')=='spaces' and b.evaluate('selected')==d

@@ -62,7 +62,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         source: """
           document.documentElement.style.setProperty('--lights', '\(lights)px');
           addEventListener('mousedown', (e) => {
-            if (e.button || !e.target.closest('#bar, .sideTop') || e.target.closest('button, a, input')) return;
+            const t = e.target, bar = t.closest('#bar, .sideTop') || t.matches('.veil') && e.clientY < \(barHeight);
+            if (e.button || !bar || t.closest('button, a, input')) return;
             e.preventDefault();
             webkit.messageHandlers.bar.postMessage(e.detail === 2 ? 'zoom' : 'drag');
           });

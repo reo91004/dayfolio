@@ -821,10 +821,24 @@ function jump() {
 }
 // From this width on, the sidebar stands beside the page. See app.css.
 const sideInline = matchMedia('(min-width: 1000px)');
+// Over the page, the open sidebar has the keyboard. It comes before its button in the page.
+let beforeSide = null;
+function toggleSide() {
+  if (sideInline.matches) document.body.classList.toggle('noSide');
+  else if (document.body.classList.toggle('sideOpen')) {
+    beforeSide = document.activeElement;
+    $('#side button').focus();
+  } else beforeSide?.focus({ preventScroll: true });
+}
+// The key and the menu bar search in what is on the screen.
+function search() {
+  if (view !== 'spaces' || !team || !roomNow()) run(() => openSearch());
+  else if (!$('#overlay .modal')) roomSearch();
+}
 async function action(a, v, el) {
   switch (a) {
     case 'sidebar':
-      document.body.classList.toggle(sideInline.matches ? 'noSide' : 'sideOpen');
+      toggleSide();
       break;
     case 'view':
       if (v === 'spaces') {
@@ -983,13 +997,19 @@ async function action(a, v, el) {
 }
 // The menu bar of the macOS window calls this.
 window.menuAction = (a) => {
-  if (!locked && !$('#overlay .modal')) run(() => action(a, ''));
+  if (locked || $('#overlay .modal')) return;
+  // Typing goes on when the sidebar beside the page comes or goes.
+  if (a === 'sidebar') toggleSide();
+  else if (a === 'search') search();
+  else run(() => action(a, ''));
 };
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-a]');
   if (locked) return;
   if (!e.target.closest('#side, [data-a=sidebar]')) document.body.classList.remove('sideOpen');
-  if ((e.target.classList.contains('veil') && !$('#postText')) || b?.dataset.a === 'close') {
+  // On macOS the top of the window is still its title bar, also under a dialog.
+  const onBar = native && app?.os === 'darwin' && e.clientY < $('#bar').offsetHeight && !$('#overlay .menu');
+  if ((e.target.classList.contains('veil') && !$('#postText') && !onBar) || b?.dataset.a === 'close') {
     closeModal();
     return;
   }
@@ -1144,18 +1164,14 @@ document.addEventListener('keydown', (e) => {
   }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
-    if (view === 'spaces' && team && roomNow()) {
-      if (!$('#overlay .modal')) roomSearch();
-      return;
-    }
-    run(() => openSearch());
+    search();
     return;
   }
   if (e.key === 'Escape') {
     // A post being written is closed only with its own button, as with a click outside.
     if ($('#postText')) return;
     if ($('#overlay .modal')) closeModal();
-    else document.body.classList.remove('sideOpen');
+    else if ($('.sideOpen')) toggleSide();
   }
   if (e.key === 'Enter' && e.target.matches('textarea.taskinput') && !e.shiftKey) {
     e.preventDefault();
@@ -1320,7 +1336,11 @@ window.addEventListener('DOMContentLoaded', async () => {
     }).observe($('#main'));
     // The first lines were measured in a stand-in font.
     document.fonts.addEventListener('loadingdone', () => $$('.write,.taskinput').forEach(reflow));
-    window.addEventListener('resize', fitBoard);
+    window.addEventListener('resize', () => {
+      fitBoard();
+      // A menu belongs to the place where its button was.
+      if ($('#overlay .menu')) closeModal();
+    });
     const scrolled = () => document.body.classList.toggle('scrolled', scrollY > 0);
     window.addEventListener('scroll', scrolled, { passive: true });
   } catch (e) {

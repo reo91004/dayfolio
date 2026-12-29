@@ -173,6 +173,10 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    if width>600:assert p.locator('#work').bounding_box()['y']<400,width
   p.set_viewport_size({'width':756,'height':860})
   p.locator('#bar [data-a=sidebar]').click();p.mouse.click(600,500);p.locator('.sideOpen').wait_for(state='detached')
+  focus=lambda:p.evaluate("[!!document.activeElement.closest('#side'),!!document.activeElement.closest('#bar')]")
+  p.locator('#bar [data-a=sidebar]').focus();p.keyboard.press('Enter');assert focus()==[True,False]
+  p.keyboard.press('Escape');assert focus()==[False,True]
+  click('import');p.locator('#overlay .menu').wait_for();p.set_viewport_size({'width':900,'height':860});p.locator('#overlay .menu').wait_for(state='detached')
   assert not errors,errors
   print('Window sizes OK')
  except:

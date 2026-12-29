@@ -1,6 +1,6 @@
 # 개발 안내
 
-Dayfolio 1.6의 구조, 빌드, 테스트, 배포 방법입니다. 앱을 쓰는 방법은 [사용 안내](guide.md)에, 서버 운영은 [서버 안내](server.md)에 있습니다.
+Dayfolio 1.7의 구조, 빌드, 테스트, 배포 방법입니다. 앱을 쓰는 방법은 [사용 안내](guide.md)에, 서버 운영은 [서버 안내](server.md)에 있습니다.
 
 ## 구조
 
@@ -143,7 +143,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 2. 같은 번호의 태그를 올립니다.
 
    ```sh
-   git tag v1.6.0 && git push origin v1.6.0
+   git tag v1.7.0 && git push origin v1.7.0
    ```
 
 [release.yml](../.github/workflows/release.yml)이 태그와 `version`이 같은지 확인하고, 테스트한 뒤 모든 설치 파일을 만들어 릴리스로 게시합니다. 설치된 앱은 최신 릴리스를 확인하고, GitHub가 기록한 SHA-256과 맞는 파일만 설치합니다.
