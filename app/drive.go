@@ -22,8 +22,8 @@ import (
 // the ID that the one before it announced, and Drive refuses an ID that is taken. So a change that
 // could be created proves that nobody else wrote since this computer last looked.
 //
-// Now and then one change carries the whole journal. root then points to it, and what came before the
-// previous such change is deleted.
+// Now and then one change carries the whole journal, and what came before the previous such change is
+// deleted. A computer that needs a deleted change goes on from the newest one that carries everything.
 
 var (
 	googleAPI    = "https://www.googleapis.com"
@@ -35,8 +35,7 @@ var (
 type driveRoot struct {
 	ID    string // of the copy
 	Key   []byte
-	First string // the change to start from
-	Seq   int64  // its number, or 0 for the very first
+	First string // the first change
 }
 
 type driveChange struct {
@@ -56,6 +55,8 @@ type chain struct {
 	Pushes     []string
 }
 
+// shortcut: a computer whose last answer was lost sends that text again when it returns after more
+// changes than these. A day deleted meanwhile then comes back. Keep them per computer if that happens.
 const keptPushes = 500
 
 type driveFile struct {
@@ -90,7 +91,7 @@ func (db *Store) moveTo(was journalKey, m movedDrive) error {
 	if !db.still(was) {
 		return errStopped
 	}
-	if e := db.saveSync(JournalSync{Where: "google", On: true, Key: m.key, Chain: m.at}); e != nil {
+	if e := db.saveSync(JournalSync{Where: "google", On: true, Key: m.key, Chain: m.at, Parked: db.journal.Parked}); e != nil {
 		return e
 	}
 	return errMoved
@@ -345,6 +346,10 @@ func (d drive) join(ctx context.Context, s JournalSync) (journalKey, chain, erro
 		}
 		b, _ := json.Marshal(driveRoot{ID: id(), Key: newJournalKey(), First: ids[1]})
 		made, e := d.create(ctx, ids[0], "root", b)
+		if e == errTaken {
+			// Nobody else knows this ID, so an earlier try arrived and only its answer was lost.
+			e = d.read(ctx, "GET", "/drive/v3/files/"+url.PathEscape(ids[0])+"?fields=id,name,createdTime", nil, nil, &made)
+		}
 		if e != nil {
 			return nil, chain{}, e
 		}
@@ -362,30 +367,12 @@ func (d drive) join(ctx context.Context, s JournalSync) (journalKey, chain, erro
 // pull follows the chain from where this computer stopped.
 func (d drive) pull(ctx context.Context, s JournalSync) (journalPage, error) {
 	page := journalPage{Items: map[string]VaultItem{}, Files: map[string]int64{}, Key: WrappedKey{ID: s.Key.id()}}
-	files, e := d.list(ctx, "")
-	if e != nil {
-		return page, e
-	}
 	c, seq, vault := s.Chain, s.Seq, s.Vault
-	if first := oldestRoot(files); first.ID != "" && older(first.ID, first.CreatedTime, c.Root, c.Born) {
-		// The list may still show a copy that was deleted.
-		if r, e := d.root(ctx, first.ID); e == nil {
-			return page, movedDrive{r.Key, chain{Root: first.ID, Born: first.CreatedTime}}
-		} else if e != errNotFound {
-			return page, e
-		}
-	}
-	for _, f := range files {
-		if hashRE.MatchString(f.Name) {
-			page.Files[f.Name], _ = strconv.ParseInt(f.Size, 10, 64)
-		}
-	}
 	root := func() (driveRoot, error) {
 		r, e := d.root(ctx, c.Root)
 		if e == errNotFound || e == nil && vault != "" && r.ID != vault {
 			e = errDriveGone
 		}
-		vault = r.ID
 		return r, e
 	}
 	if c.Next == "" {
@@ -393,24 +380,41 @@ func (d drive) pull(ctx context.Context, s JournalSync) (journalPage, error) {
 		if e != nil {
 			return page, e
 		}
-		c.Next = r.First
+		c.Next, vault = r.First, r.ID
 	}
 	for {
 		var ch driveChange
-		if e = d.fetch(ctx, c.Next, &ch); e == errNotFound {
-			// The end of the chain, unless this computer is so far behind that the next change is deleted.
-			r, e := root()
+		if e := d.fetch(ctx, c.Next, &ch); e == errNotFound {
+			files, e := d.list(ctx, "")
 			if e != nil {
 				return page, e
 			}
-			if r.Seq <= seq {
-				break
+			if first := oldestRoot(files); first.ID != "" && older(first.ID, first.CreatedTime, c.Root, c.Born) {
+				// The list may still show a copy that was deleted.
+				if r, e := d.root(ctx, first.ID); e == nil {
+					return page, movedDrive{r.Key, chain{Root: first.ID, Born: first.CreatedTime}}
+				} else if e != errNotFound {
+					return page, e
+				}
 			}
-			if c.Next == r.First {
-				return page, errors.New("Google Drive에 있는 일지 사본의 일부가 없습니다. 사본을 지우고 동기화를 다시 켜세요")
+			if _, e = root(); e != nil {
+				return page, e
 			}
-			c.Next = r.First
-			continue
+			// This is the end of the chain, unless this computer is so far behind that the next change is
+			// deleted. Then the newest change that carries everything goes on.
+			if full, number := newestFull(files, vault); number > seq {
+				if full == c.Next {
+					return page, errors.New("Google Drive에 있는 일지 사본의 일부가 없습니다. 사본을 지우고 동기화를 다시 켜세요")
+				}
+				c.Next = full
+				continue
+			}
+			for _, f := range files {
+				if name, ours := strings.CutPrefix(f.Name, vault+" "); ours {
+					page.Files[name], _ = strconv.ParseInt(f.Size, 10, 64)
+				}
+			}
+			break
 		} else if e != nil {
 			return page, e
 		}
@@ -437,13 +441,34 @@ func (d drive) pull(ctx context.Context, s JournalSync) (journalPage, error) {
 	return page, nil
 }
 
+// The names of the files besides "root" begin with the ID of the copy they belong to, or with what
+// kind of change they are. Two computers that signed in at once may have made two copies.
+func changeName(kind, vault string, seq int64) string {
+	return kind + " " + vault + " " + strconv.FormatInt(seq, 10)
+}
+
+// changeNumber is 0 for a file of another kind or copy.
+func changeNumber(f driveFile, kind, vault string) int64 {
+	number, ours := strings.CutPrefix(f.Name, kind+" "+vault+" ")
+	if !ours {
+		return 0
+	}
+	n, _ := strconv.ParseInt(number, 10, 64)
+	return n
+}
+
+func newestFull(files []driveFile, vault string) (id string, number int64) {
+	for _, f := range files {
+		if n := changeNumber(f, "full", vault); n > number {
+			id, number = f.ID, n
+		}
+	}
+	return id, number
+}
+
 func keep(list []string, push string) []string {
 	list = append(slices.Clone(list), push)
 	return list[max(0, len(list)-keptPushes):]
-}
-
-func changeName(vault string, seq int64) string {
-	return "change " + vault + " " + strconv.FormatInt(seq, 10)
 }
 
 // add puts a change at the end of the chain. errTaken means that another computer was faster.
@@ -457,7 +482,11 @@ func (d drive) add(ctx context.Context, s JournalSync, ch driveChange) (chain, e
 	if e != nil {
 		return s.Chain, e
 	}
-	if _, e = d.create(ctx, s.Chain.Next, changeName(s.Vault, ch.Seq), b); e != nil {
+	kind := "change"
+	if ch.Full {
+		kind = "full"
+	}
+	if _, e = d.create(ctx, s.Chain.Next, changeName(kind, s.Vault, ch.Seq), b); e != nil {
 		return s.Chain, e
 	}
 	next := s.Chain
@@ -503,7 +532,7 @@ func (db *Store) compact(ctx context.Context) error {
 		ch.Items[name] = s.Key.seal(name, b)
 	}
 	d := drive{db}
-	at, seq := s.Chain.Next, s.Seq+1
+	seq := s.Seq + 1
 	next, e := d.add(ctx, s, ch)
 	if e == errTaken {
 		return nil // somebody wrote meanwhile
@@ -524,23 +553,18 @@ func (db *Store) compact(ctx context.Context) error {
 		return e
 	}
 	// A crash from here on leaves older files behind, which the next time removes.
-	r, e := d.root(ctx, s.Chain.Root)
-	if e != nil || r.Seq >= seq {
-		return e
-	}
-	previous := r.Seq
-	r.First, r.Seq = at, seq
-	b, _ := json.Marshal(r)
-	if e = d.read(ctx, "PATCH", "/upload/drive/v3/files/"+url.PathEscape(s.Chain.Root)+"?uploadType=media", nil, b, nil); e != nil {
-		return e
-	}
 	files, e := d.list(ctx, "")
 	if e != nil {
 		return e
 	}
+	previous := int64(0)
 	for _, f := range files {
-		number, ours := strings.CutPrefix(f.Name, "change "+s.Vault+" ")
-		if n, e := strconv.ParseInt(number, 10, 64); ours && e == nil && n < previous {
+		if n := changeNumber(f, "full", s.Vault); n < seq {
+			previous = max(previous, n)
+		}
+	}
+	for _, f := range files {
+		if n := max(changeNumber(f, "change", s.Vault), changeNumber(f, "full", s.Vault)); n > 0 && n < previous {
 			if e := d.remove(ctx, f.ID); e != nil {
 				return e
 			}
@@ -549,10 +573,10 @@ func (db *Store) compact(ctx context.Context) error {
 	return nil
 }
 
-func (d drive) putFile(ctx context.Context, _, name string, size int64, src io.Reader) error {
+func (d drive) putFile(ctx context.Context, vault, name string, size int64, src io.Reader) error {
 	ctx, cancel := context.WithTimeout(ctx, transferTime(size))
 	defer cancel()
-	session, e := d.session(ctx, "", name, size)
+	session, e := d.session(ctx, "", vault+" "+name, size)
 	if e != nil {
 		return e
 	}
@@ -569,8 +593,8 @@ func (d drive) putFile(ctx context.Context, _, name string, size int64, src io.R
 	return nil
 }
 
-func (d drive) getFile(ctx context.Context, _, name string) (io.ReadCloser, error) {
-	files, e := d.list(ctx, name)
+func (d drive) getFile(ctx context.Context, vault, name string) (io.ReadCloser, error) {
+	files, e := d.list(ctx, vault+" "+name)
 	if e != nil {
 		return nil, e
 	}
@@ -591,7 +615,7 @@ func (d drive) drop(ctx context.Context, s JournalSync, unused []VaultRef) error
 		return e
 	}
 	for _, f := range files {
-		if slices.ContainsFunc(unused, func(v VaultRef) bool { return v.Name == f.Name }) {
+		if slices.ContainsFunc(unused, func(v VaultRef) bool { return s.Vault+" "+v.Name == f.Name }) {
 			if e := d.remove(ctx, f.ID); e != nil {
 				return e
 			}
@@ -600,8 +624,14 @@ func (d drive) drop(ctx context.Context, s JournalSync, unused []VaultRef) error
 	return nil
 }
 
-// clear deletes everything in the app's folder, the copies first so that other computers notice.
-func (d drive) clear(ctx context.Context) error {
+// clear deletes everything in the app's folder, the copies first so that other computers notice. It
+// stops when the copy this computer knows is not there: another account or a newer copy would be hit.
+func (d drive) clear(ctx context.Context, s JournalSync) error {
+	if _, e := d.root(ctx, s.Chain.Root); e == errNotFound {
+		return errDriveGone
+	} else if e != nil {
+		return e
+	}
 	files, e := d.list(ctx, "")
 	if e != nil {
 		return e

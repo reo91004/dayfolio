@@ -160,7 +160,7 @@ func (f *fakeDrive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case q.Get("alt") == "media":
 			w.Write(v.data)
 		default:
-			json.NewEncoder(w).Encode(Obj{"id": v.ID})
+			json.NewEncoder(w).Encode(Obj{"id": v.ID, "name": v.Name, "createdTime": v.CreatedTime})
 		}
 	case r.URL.Path == "/upload/drive/v3/files" && r.Method == "POST":
 		var meta struct {
@@ -205,14 +205,6 @@ func (f *fakeDrive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(f.sessions, r.URL.Path)
 		v.data = body
 		f.put(w, v)
-	case strings.HasPrefix(r.URL.Path, "/upload/drive/v3/files/") && r.Method == "PATCH":
-		v := f.files[strings.TrimPrefix(r.URL.Path, "/upload/drive/v3/files/")]
-		if v == nil {
-			w.WriteHeader(404)
-			return
-		}
-		v.data = body
-		json.NewEncoder(w).Encode(Obj{})
 	default:
 		f.t.Error("unknown request", r.Method, r.URL)
 		w.WriteHeader(400)
@@ -324,6 +316,9 @@ func TestDriveSharesTextAndFiles(t *testing.T) {
 	}
 	doc := b.s.Entries[sample].Files[0]
 	check(t, verifyObject(b.file("", doc), doc))
+	if len(g.named(a.journal.Vault+" ")) != 1 {
+		t.Fatal("the attachment is not under the name of its copy")
+	}
 	for _, v := range g.named("") {
 		for _, s := range []string{"비밀", "private bytes", "secret-paper", doc.SHA, sample} {
 			if v.Name != "root" && (bytes.Contains(v.data, []byte(s)) || strings.Contains(v.Name, s)) {
@@ -341,10 +336,8 @@ func TestDriveSharesTextAndFiles(t *testing.T) {
 	if got := b.s.Entries[sample]; got.Work != "비밀 실험 기록\n연구실에서\n집에서" || len(got.Files) != 0 || len(b.s.Entries) != 1 {
 		t.Fatal(b.s.Entries)
 	}
-	for _, v := range g.named("") {
-		if hashRE.MatchString(v.Name) {
-			t.Fatal("the removed attachment is still in Drive")
-		}
+	if len(g.named(a.journal.Vault+" ")) != 0 {
+		t.Fatal("the removed attachment is still in Drive")
 	}
 
 	// After the copy is deleted the others stop instead of filling it again.
@@ -530,7 +523,6 @@ func TestDriveCompactionStopsHalfway(t *testing.T) {
 			}
 			return *seen > 1 // the first one is the ordinary change
 		},
-		"the root":   func(r *http.Request, _ *int) bool { return r.Method == "PATCH" },
 		"the delete": func(r *http.Request, _ *int) bool { return r.Method == "DELETE" },
 	}
 	for step, stops := range steps {
@@ -721,15 +713,31 @@ func TestDriveAndLabServer(t *testing.T) {
 	if a.journal.Where != "google" || google.id() == labKey.id() || a.journal.Seq != 2 {
 		t.Fatal(a.journal)
 	}
-	// The lab account's password never locks or replaces Google's key.
+	// The lab account's password locks the lab's key and never Google's.
 	b := computer(t)
 	g.signIn(t, b)
-	denied(t, a, Request{Op: "password", Peer: me, Password: "another password"})
-	if a.journal.Key.id() != google.id() {
-		t.Fatal("the key was replaced")
+	call(t, a, Request{Op: "password", Peer: me, Password: "another password"})
+	if a.journal.Key.id() != google.id() || a.journal.at("").Key.id() != labKey.id() {
+		t.Fatal("a key was replaced")
 	}
+	// Going back needs no password, and a day removed meanwhile does not return from the lab's copy.
+	work(t, a, "2026-07-02", "곧 지울 날")
+	turnOn(t, a, "")
+	exchangeAll(t, a)
+	_, e := a.syncAPI(context.Background(), Request{Op: "on", Where: "google"})
+	check(t, e)
+	exchangeAll(t, a, b)
+	work(t, a, "2026-07-02", "")
 	work(t, a, sample, "Google에서")
 	exchangeAll(t, a, b)
+	for _, where := range []string{"", "google"} {
+		_, e = a.syncAPI(context.Background(), Request{Op: "on", Where: where})
+		check(t, e)
+		exchangeAll(t, a)
+		if a.journal.Where != where || a.s.Entries[sample].Work != "Google에서" || len(a.s.Entries) != 1 {
+			t.Fatal(where, a.s.Entries)
+		}
+	}
 	call(t, a, Request{Op: "signout"})
 	if a.journal.Where != "google" || !a.journal.On {
 		t.Fatal("signing out of the lab stopped Google Drive")
@@ -740,10 +748,7 @@ func TestDriveAndLabServer(t *testing.T) {
 	if a.journal.Where != "google" {
 		t.Fatal("signing in to the lab replaced Google Drive")
 	}
-	if _, e := a.syncAPI(context.Background(), Request{Op: "on"}); e != errNoKey {
-		t.Fatal(e)
-	}
-	turnOn(t, a, "correct horse")
+	turnOn(t, a, "")
 	if a.journal.Where != "" || a.journal.Key.id() == google.id() || a.s.Entries[sample].Work != "Google에서" {
 		t.Fatal(a.journal, a.s.Entries)
 	}
@@ -830,5 +835,59 @@ func TestBackupAndRestoreMessages(t *testing.T) {
 	r := httptest.NewRequest("POST", "/api/restore?rev="+seen, strings.NewReader("zip"))
 	if _, e = (&App{Store: db}).execute("restore", r); e == nil || !strings.Contains(e.Error(), "확인하는 동안") {
 		t.Fatal(e)
+	}
+}
+
+// Another computer may have deleted the copy and made a new one since this one last looked.
+func TestClearSparesANewerCopy(t *testing.T) {
+	g := fakeGoogle(t)
+	a, b := computer(t), computer(t)
+	work(t, a, sample, "글")
+	g.signIn(t, a)
+	g.signIn(t, b)
+	_, e := a.syncAPI(context.Background(), Request{Op: "clear"})
+	check(t, e)
+	_, e = a.syncAPI(context.Background(), Request{Op: "on", Where: "google"})
+	check(t, e)
+	files := len(g.named(""))
+	if _, e = b.syncAPI(context.Background(), Request{Op: "clear"}); !errors.Is(e, errDriveGone) || b.journal.On || len(g.named("")) != files {
+		t.Fatal(e, len(g.named("")), files)
+	}
+	syncOnce(t, a)
+}
+
+// Signing out while an exchange waits for its answer must not block either of them.
+func TestSignOutDuringAnExchange(t *testing.T) {
+	g := fakeGoogle(t)
+	a := computer(t)
+	work(t, a, sample, "글")
+	g.signIn(t, a)
+	waiting, goOn := make(chan bool), make(chan bool)
+	g.Lock()
+	g.fail = func(r *http.Request) (int, string) {
+		if r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/upload/") {
+			g.fail = nil
+			waiting <- true
+			<-goOn
+		}
+		return 0, ""
+	}
+	g.Unlock()
+	work(t, a, sample, "글 둘")
+	synced, out := make(chan error, 1), make(chan error, 1)
+	go func() { synced <- a.syncNow(context.Background()) }()
+	<-waiting
+	go func() { _, e := api(t, a, "disconnect", Request{Where: "google"}); out <- e }()
+	time.Sleep(20 * time.Millisecond)
+	close(goOn)
+	for _, done := range []chan error{synced, out} {
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("they wait for each other")
+		}
+	}
+	if a.journal.On || a.s.Entries[sample].Work != "글 둘" {
+		t.Fatal(a.journal, a.s.Entries)
 	}
 }

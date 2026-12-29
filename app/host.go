@@ -519,10 +519,7 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 	var key journalKey
 	if v.Op == "password" {
 		db.Lock()
-		// The key of a Google Drive journal is never locked with this password.
-		if db.journal.Where == "" {
-			key = db.journal.Key
-		}
+		key = db.journal.at("").Key // the key of a Google Drive journal is never locked with this password
 		db.Unlock()
 		if key == nil {
 			key = newJournalKey()
@@ -589,8 +586,8 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 	if v.Op == "password" {
 		db.Lock()
 		defer db.Unlock()
-		if !db.inDrive() && (db.journal.Where != "" || db.journal.Key == nil) {
-			e = db.saveSync(JournalSync{Key: key})
+		if db.journal.at("").Key == nil {
+			e = db.setHubKey(key)
 		}
 	}
 	return out, e

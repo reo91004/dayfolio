@@ -30,6 +30,8 @@ type JournalSync struct {
 	Entries  map[string]Entry
 	// Requests without an answer yet. Each may still have changed the server's copy.
 	Sent []journalPush
+	// The same for the other place, for when the user comes back to it.
+	Parked *JournalSync
 }
 type journalPush struct {
 	ID    string
@@ -53,6 +55,20 @@ func (s JournalSync) copy() JournalSync {
 
 // fresh keeps only the key and the place. The next exchange then joins both journals and removes nothing.
 func (s JournalSync) fresh() JournalSync { return JournalSync{Where: s.Where, Key: s.Key} }
+
+// at returns what is known about a place. The place used until now is parked.
+func (s JournalSync) at(where string) JournalSync {
+	if s.Where == where {
+		return s
+	}
+	there := JournalSync{Where: where}
+	if s.Parked != nil {
+		there = *s.Parked // there are only two places
+	}
+	s.On, s.Parked = false, nil
+	there.Parked = &s
+	return there
+}
 
 // arrived returns the last value of this computer that the server took for an item, although the
 // answer got lost. What others wrote after it is then a change of that value. It is known now, so
@@ -129,7 +145,7 @@ func (db *Store) syncSoon(d time.Duration) {
 	}
 }
 
-// syncInfo is what the window shows. The caller holds the journal lock.
+// syncInfo is what the window shows. "key" says that the lab server needs no password. The caller holds the journal lock.
 func (db *Store) syncInfo() Obj {
 	last, missing := "", []string{}
 	if !db.sync.last.IsZero() {
@@ -143,7 +159,7 @@ func (db *Store) syncInfo() Obj {
 	if text == "" {
 		text = db.sync.fileErr
 	}
-	return Obj{"on": db.journal.On, "key": len(db.journal.Key) > 0, "where": db.journal.Where, "account": db.account(), "error": text, "last": last, "missing": missing, "limit": shareFileLimit}
+	return Obj{"on": db.journal.On, "key": len(db.journal.at("").Key) > 0, "where": db.journal.Where, "account": db.account(), "error": text, "last": last, "missing": missing, "limit": shareFileLimit}
 }
 
 // account names the place, the member and the copy that a dialog shows. Another window may sign in to
@@ -221,7 +237,8 @@ type journalPlace interface {
 	putFile(ctx context.Context, vault, name string, size int64, src io.Reader) error
 	getFile(ctx context.Context, vault, name string) (io.ReadCloser, error)
 	drop(ctx context.Context, s JournalSync, unused []VaultRef) error
-	clear(ctx context.Context) error
+	// clear deletes the copy that s belongs to.
+	clear(ctx context.Context, s JournalSync) error
 }
 
 // pushed is what became of an offer. Seq and Chain are what this computer has seen now.
@@ -268,10 +285,13 @@ func (l labServer) drop(ctx context.Context, s JournalSync, unused []VaultRef) e
 	_, _, e := l.ep.remote(ctx, HubRequest{Op: "journal-drop", Vault: s.Vault, Since: s.Seq, Items: unused}, nil, 0)
 	return e
 }
-func (l labServer) clear(ctx context.Context) error {
+func (l labServer) clear(ctx context.Context, s JournalSync) error {
 	var page journalPage
 	if _, e := l.ep.ask(ctx, HubRequest{Op: "journal", Since: 1 << 62}, nil, 0, &page); e != nil {
 		return e
+	}
+	if s.Vault != "" && s.Vault != page.ID {
+		return errors.New("서버에 있는 사본이 다른 기기에서 새로 만들어졌습니다. ‘지금 맞추기’를 누른 뒤 다시 확인하세요")
 	}
 	_, _, e := l.ep.remote(ctx, HubRequest{Op: "journal-clear", Vault: page.ID}, nil, 0)
 	return e
@@ -286,9 +306,9 @@ func (db *Store) serverKey(ctx context.Context, password string) (journalKey, er
 		return nil, errors.New("먼저 로그인하세요")
 	}
 	db.Lock()
-	where, key := db.journal.Where, db.journal.Key
+	key := db.journal.at("").Key
 	db.Unlock()
-	if where == "" && key != nil {
+	if key != nil {
 		return key, nil
 	}
 	var page journalPage
@@ -313,7 +333,7 @@ func (db *Store) startSync(ctx context.Context, where, password string) error {
 		key, e = db.serverKey(ctx, password)
 	case "google":
 		db.Lock()
-		s := db.journal
+		s := db.journal.at(where)
 		db.Unlock()
 		key, at, e = drive{db}.join(ctx, s)
 	default:
@@ -327,10 +347,12 @@ func (db *Store) startSync(ctx context.Context, where, password string) error {
 	before, _ := json.Marshal(db.s)
 	e = atom(db.path("history", "before-sync-"+time.Now().Format("20060102-150405")+".json"), before)
 	if e == nil {
-		s := db.journal
+		s := db.journal.at(where)
 		// What this computer knows about one place or copy says nothing about another.
-		if s.Where != where || s.Chain.Root != at.Root {
-			s = JournalSync{Where: where, Chain: at}
+		if s.Chain.Root != at.Root {
+			s = JournalSync{Where: where, Chain: at, Parked: s.Parked}
+		}
+		if db.journal.Where != where || db.journal.Chain.Root != at.Root {
 			db.sync.stored, db.sync.missing, db.sync.last = map[string]int64{}, nil, time.Time{}
 		}
 		s.On, s.Key = true, key
@@ -358,19 +380,26 @@ func (db *Store) pauseSync() error {
 
 func (db *Store) clearVault(ctx context.Context) error {
 	db.Lock()
-	where := db.journal.Where
+	s := db.journal
 	db.Unlock()
-	if e := db.remoteFor(where).clear(ctx); e != nil {
+	if e := db.remoteFor(s.Where).clear(ctx, s); errors.Is(e, errDriveGone) {
+		return errors.Join(e, db.stopSync(nil, e.Error(), false))
+	} else if e != nil {
 		return e
 	}
-	return db.stopSync("", false)
+	return db.stopSync(nil, "", false)
 }
 
-// stopSync turns syncing off and forgets the copy elsewhere. The journal itself is not touched.
-func (db *Store) stopSync(reason string, forgetKey bool) error {
+// stopSync turns syncing off and forgets the copy elsewhere. The journal itself is not touched. An
+// exchange passes its key: when the user has turned to another copy meanwhile, that one goes on.
+func (db *Store) stopSync(from journalKey, reason string, forgetKey bool) error {
 	db.Lock()
 	defer db.Unlock()
+	if from != nil && !db.still(from) {
+		return errStopped
+	}
 	s := db.journal.fresh()
+	s.Parked = db.journal.Parked
 	if forgetKey {
 		s.Key = nil
 	}
@@ -389,11 +418,18 @@ func (db *Store) inDrive() bool {
 func (db *Store) hubAccount(key journalKey) error {
 	db.Lock()
 	defer db.Unlock()
+	return db.setHubKey(key)
+}
+
+// setHubKey forgets the lab server's copy and keeps the key. The caller holds the journal lock.
+func (db *Store) setHubKey(key journalKey) error {
 	if db.inDrive() {
-		return nil
+		s := db.journal
+		s.Parked = &JournalSync{Key: key}
+		return db.saveSync(s)
 	}
 	db.sync.err, db.sync.fileErr, db.sync.missing = "", "", nil
-	return db.saveSync(JournalSync{Key: key})
+	return db.saveSync(JournalSync{Key: key, Parked: db.journal.at("").Parked})
 }
 
 // syncNow exchanges the text at once and leaves the attachments to the background.
@@ -437,8 +473,9 @@ func (db *Store) syncNow(ctx context.Context) error {
 
 func (db *Store) exchange(ctx context.Context) error {
 	db.Lock()
-	at := db.remoteFor(db.journal.Where)
+	where := db.journal.Where
 	db.Unlock()
+	at := db.remoteFor(where) // not under the journal lock, which signing out takes last
 	for range 5 {
 		if e := db.pull(ctx, at); e == errMoved {
 			continue
@@ -486,7 +523,7 @@ func (db *Store) pull(ctx context.Context, at journalPlace) error {
 		case errors.As(e, &moved):
 			return db.moveTo(key, moved)
 		case errors.Is(e, errDriveGone):
-			return errors.Join(e, db.stopSync(e.Error(), false))
+			return errors.Join(e, db.stopSync(key, e.Error(), false))
 		case e != nil:
 			return e
 		}
@@ -496,14 +533,14 @@ func (db *Store) pull(ctx context.Context, at journalPlace) error {
 		}
 		if page.Key.ID != key.id() {
 			e := errors.New("다른 기기에서 비밀번호를 새로 정했습니다. 동기화를 다시 켜고 새 비밀번호를 입력하세요")
-			return errors.Join(e, db.stopSync(e.Error(), true))
+			return errors.Join(e, db.stopSync(key, e.Error(), true))
 		}
 		if vault == "" {
 			vault = page.ID
 		}
 		if page.ID != vault || page.Seq < seq {
 			e := errors.New("서버에 있던 일지 사본이 지워졌습니다. 동기화를 다시 켜면 이 기기의 일지를 올립니다")
-			return errors.Join(e, db.stopSync(e.Error(), false))
+			return errors.Join(e, db.stopSync(key, e.Error(), false))
 		}
 		maps.Copy(items, page.Items)
 		seq = page.Seq
