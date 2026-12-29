@@ -94,6 +94,8 @@ type Store struct {
 	shareMu     sync.Mutex
 	journal     JournalSync
 	sync        syncing
+	mirror      NotionSync
+	noting      noting
 	accounts
 }
 type Obj = map[string]any
@@ -295,6 +297,7 @@ func (db *Store) commit(s State) error {
 		db.sweep(old)
 	}
 	db.syncSoon(syncDelay)
+	db.notionSoon()
 	db.changed()
 	return nil
 }

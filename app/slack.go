@@ -68,6 +68,9 @@ func (db *Store) loadIntegrations() error {
 	if e := readConfig(db.path("sync.json"), &db.journal); e != nil {
 		return e
 	}
+	if e := readConfig(db.path("notion-sync.json"), &db.mirror); e != nil {
+		return e
+	}
 	e := readConfig(db.path("rooms.json"), &db.sharing)
 	db.member.Store(db.sharing.Client.Token)
 	return e

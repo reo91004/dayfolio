@@ -318,6 +318,29 @@ func (db *Store) connectAPI(ctx context.Context, key string, v Request) (Obj, er
 		return db.notionRequest(ctx, v)
 	case "notion-search":
 		return db.notionSearch(ctx, v.Text)
+	case "notion-sync":
+		switch v.Op {
+		case "on":
+			if e := db.notionOn(ctx); e != nil {
+				return nil, e
+			}
+			// The window does not wait for the first exchange.
+			go db.notionNow(context.Background())
+		case "off":
+			db.Lock()
+			e := db.notionOff()
+			db.Unlock()
+			if e != nil {
+				return nil, e
+			}
+		case "now":
+			go db.notionNow(context.Background())
+		case "look":
+			db.notionLook()
+		}
+		db.Lock()
+		defer db.Unlock()
+		return Obj{"mirror": db.notionInfo()}, nil
 	case "slack-channels":
 		return db.slackChannels(ctx)
 	case "tools":
@@ -354,8 +377,14 @@ func (db *Store) connectAPI(ctx context.Context, key string, v Request) (Obj, er
 			return nil, e
 		}
 		db.Lock()
+		if db.mirror.On {
+			e = db.notionOff()
+		}
 		db.token = ""
 		db.Unlock()
+		if e != nil {
+			return nil, e
+		}
 		return Obj{"links": db.linkInfo(), "revoked": revoked}, nil
 	case "notion-pick":
 		db.refreshMu.Lock()

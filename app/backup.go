@@ -250,6 +250,13 @@ func (db *Store) restore(r io.Reader) (string, []string, error) {
 		}
 		db.sync.err = "백업을 복원해 동기화를 껐습니다. 다시 켜면 " + there + "의 일지와 합칩니다"
 	}
+	// What was remembered about Notion no longer fits the journal. Turning it on again joins both.
+	if db.mirror.On || db.mirror.Days != nil {
+		db.mirror.Days = nil
+		if e := db.notionOff(); e != nil {
+			return "", nil, e
+		}
+	}
 	if e := db.commit(s); e != nil {
 		return "", nil, e
 	}

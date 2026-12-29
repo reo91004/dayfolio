@@ -186,6 +186,18 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.mouse.move(box['x']+20,box['y']+9);p.mouse.down();p.mouse.move(5,300);p.mouse.up();assert p.input_value('#pname')=='새 과제'
   p.mouse.click(5,300);p.locator('#pname').wait_for(state='detached')
   click('import');p.locator('#overlay .menu').wait_for();p.set_viewport_size({'width':900,'height':860});p.locator('#overlay .menu').wait_for(state='detached')
+  # Keeping the journal in Notion needs a sign-in, so the page is given that state.
+  p.set_viewport_size({'width':756,'height':860})
+  p.evaluate("""app.localOnly=false;app.links.notion={method:'oauth',name:'내 워크스페이스',page:'x',pageTitle:'연구 노트'};prefs.notion='x';goView('connect')""")
+  click('mirrorAsk');assert '일지 '+str(len(state()['entries']))+'일' in p.locator('#overlay .detail').inner_text();click('close')
+  p.evaluate("""applyMirror({on:true,busy:false,url:'https://www.notion.so/x',last:new Date().toISOString(),error:'Notion에 연결할 수 없습니다',note:''})""")
+  exists('지금 맞추기');exists('맞추지 못했습니다');assert p.locator('#side [aria-label="Notion 맞추기를 확인하세요"]').count()<=1
+  for width in (480,756,960,1440):
+   p.set_viewport_size({'width':width,'height':860})
+   assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
+   assert p.evaluate("new Set([...document.querySelectorAll('#notionCard .line>:first-child.grow~:last-child.btn')].map(e=>Math.round(e.getBoundingClientRect().right))).size")<2,width
+   p.locator('#notionCard').scroll_into_view_if_needed();shot('notion-'+str(width))
+  print('Notion panel OK')
   assert not errors,errors
   print('Window sizes OK')
  except:
