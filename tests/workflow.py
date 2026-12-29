@@ -77,7 +77,13 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   load_files('#files',data)
   exists('example.pdf')
   assert len(state()['entries'][D]['files'])==4
-  p.locator('.kindSelect').first.select_option('paper');saved()
+  # A list opens as a menu of the app: with the mouse, then with the keys. Escape leaves the dialog below open.
+  kind=p.locator('.kindSelect').first;kind.click();p.locator('#picker .menuitem',has_text='논문·자료').click();assert kind.input_value()=='paper';saved()
+  kind=p.locator('.kindSelect').first;kind.focus()
+  for k in ('Enter','ArrowDown','Escape'):p.keyboard.press(k)
+  assert kind.input_value()=='paper' and p.locator('#picker').count()==0
+  p.evaluate('roomBox()');p.locator('#roomKind').click();p.keyboard.press('Escape');assert p.locator('#picker').count()==0
+  p.locator('#roomKind').press('ArrowDown');p.keyboard.press('End');p.keyboard.press('Enter');assert p.input_value('#roomKind')=='study';p.keyboard.press('Escape');assert p.locator('#roomKind').count()==0
   p.reload();exists('example.pdf')
   with p.expect_download() as down:p.locator('a[download]').first.click()
   assert Path(down.value.path()).read_bytes()==data['연구 노트.md']

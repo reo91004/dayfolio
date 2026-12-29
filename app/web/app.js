@@ -103,6 +103,94 @@ function menu(button, title, body, foot = '', cls = '') {
   m.style.transformOrigin = `${at.left + at.width / 2 - m.offsetLeft}px 0`;
   appear(m, { opacity: 0, transform: 'scale(.95)' }, 260, lively);
 }
+// Each system draws the choices of a list in its own way, so they open as a menu of the app instead. The
+// <select> keeps the focus and the value, and tells about a change as usual.
+let picker = null;
+function closePicker() {
+  picker?.box.remove();
+  picker?.list.removeAttribute('aria-activedescendant');
+  picker = null;
+}
+function openPicker(list) {
+  const at = list.getBoundingClientRect(),
+    box = document.createElement('div');
+  box.id = 'picker';
+  box.innerHTML = `<div class="modal menu" role="listbox">${[...list.options].map((o, i) => `<div class="menuitem" role="option" id="option${i}" data-pick="${i}" aria-selected="${o.selected}">${ic('check', 14)}<span class="grow truncate">${esc(o.text)}</span></div>`).join('')}</div>`;
+  document.body.append(box);
+  picker = { list, box, on: -1 };
+  // It never covers the list itself, so the release of the same click picks nothing.
+  const m = box.firstChild,
+    below = innerHeight - at.bottom - 13,
+    under = m.offsetHeight <= below || below >= at.top - 13;
+  m.style.minWidth = at.width + 'px';
+  m.style.maxHeight = (under ? below : at.top - 13) + 'px';
+  m.style.top = (under ? at.bottom + 5 : at.top - 5 - m.offsetHeight) + 'px';
+  m.style.left = Math.max(8, Math.min(at.left, innerWidth - m.offsetWidth - 8)) + 'px';
+  m.style.transformOrigin = `${at.left + at.width / 2 - m.offsetLeft}px ${under ? '0' : '100%'}`;
+  lightPick(Math.max(0, list.selectedIndex));
+  appear(m, { opacity: 0, transform: 'scale(.97)' }, 180);
+}
+function lightPick(i) {
+  picker.box.querySelector('.on')?.classList.remove('on');
+  const el = picker.box.querySelector(`[data-pick="${i}"]`);
+  if (!el) return;
+  picker.on = i;
+  el.classList.add('on');
+  el.scrollIntoView({ block: 'nearest' });
+  picker.list.setAttribute('aria-activedescendant', el.id);
+}
+function pick(i) {
+  const { list } = picker;
+  closePicker();
+  if (i === list.selectedIndex || !list.isConnected) return;
+  list.selectedIndex = i;
+  list.dispatchEvent(new Event('change', { bubbles: true }));
+}
+document.addEventListener(
+  'mousedown',
+  (e) => {
+    if (picker) {
+      e.preventDefault(); // the list keeps the focus
+      if (e.target === picker.box) closePicker();
+    } else if (e.button === 0 && e.target.matches('select:enabled')) {
+      e.preventDefault();
+      e.target.focus();
+      openPicker(e.target);
+    }
+  },
+  true,
+);
+document.addEventListener('mouseup', (e) => {
+  const o = picker && e.target.closest('[data-pick]');
+  if (o) pick(+o.dataset.pick);
+});
+document.addEventListener('mousemove', (e) => {
+  const o = picker && e.target.closest('[data-pick]');
+  if (o && +o.dataset.pick !== picker.on) lightPick(+o.dataset.pick);
+});
+document.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return closePicker();
+    if (!picker) {
+      if (![' ', 'Enter', 'ArrowDown', 'ArrowUp'].includes(e.key) || !e.target.matches('select')) return;
+      e.preventDefault();
+      return openPicker(e.target);
+    }
+    e.stopPropagation(); // Escape closes this menu and not the dialog under it
+    if (e.key === 'Tab') return closePicker();
+    e.preventDefault();
+    const last = picker.list.length - 1;
+    const to = { ArrowDown: Math.min(last, picker.on + 1), ArrowUp: Math.max(0, picker.on - 1), Home: 0, End: last }[e.key];
+    if (to !== undefined) lightPick(to);
+    else if (e.key === 'Enter' || e.key === ' ') pick(picker.on);
+    else if (e.key === 'Escape') closePicker();
+  },
+  true,
+);
+document.addEventListener('focusout', closePicker);
+addEventListener('resize', closePicker);
+addEventListener('scroll', (e) => picker && !picker.box.contains(e.target) && closePicker(), true);
 function confirmBox(title, detail, action, label = '삭제', v = '', warn = true) {
   modal(
     title,
@@ -632,7 +720,7 @@ function addTask() {
 function pickProjects() {
   modal(
     '프로젝트 선택',
-    `<div class="stack">${state.projects.map((p) => `<label class="choice">${dot(p)}<span class="grow">${esc(p.name)}</span><input type="checkbox" data-choose="${p.id}" ${draft.projects.includes(p.id) ? 'checked' : ''}></label>`).join('')}<button class="menuitem accent" ${attrs('projectadd', 'pick')}>${ic('plus')}새 프로젝트</button></div>`,
+    `<div class="stack">${state.projects.map((p) => `<label class="choice"><input type="checkbox" data-choose="${p.id}" ${draft.projects.includes(p.id) ? 'checked' : ''}>${dot(p)}<span class="grow">${esc(p.name)}</span></label>`).join('')}<button class="menuitem accent" ${attrs('projectadd', 'pick')}>${ic('plus')}새 프로젝트</button></div>`,
     btn('취소', 'close') + btn('적용', 'picksave', '', 'primary'),
     'compact',
   );
