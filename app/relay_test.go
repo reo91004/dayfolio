@@ -320,7 +320,7 @@ func TestPersonalLock(t *testing.T) {
 		}
 	}
 	check(t, db.entry(sample, Entry{Learn: "local-only"}, ""))
-	if _, e = callTool(db.root, true, "read_journal", json.RawMessage(`{"date":"2026-12-29"}`)); e != lockMessage {
+	if _, e = callTool(db.root, true, nil, "read_journal", json.RawMessage(`{"date":"2026-12-29"}`)); e != lockMessage {
 		t.Fatal("MCP was not blocked")
 	}
 	if _, _, e = db.backup(t.TempDir(), "local"); e != nil {

@@ -139,6 +139,7 @@ function bytes(n) {
 const kinds = { paper: '논문·자료', note: '내 노트', result: '실험 결과', other: '기타' };
 const tabs = {
   home: ['calendar-days', '연구 일지'],
+  assistant: ['messages-square', '연구 도우미'],
   archive: ['folder-open', '자료 보관함'],
   stats: ['chart-no-axes-column', '연구 통계'],
   reports: ['notebook-text', '보고서'],
@@ -379,7 +380,7 @@ function goDate(d) {
   if (!/^\d{4}-\d\d-\d\d$/.test(d) || isNaN(+dt(d))) return;
   selected = d;
   month = d.slice(0, 7);
-  view = 'home';
+  if (view !== 'assistant') view = 'home';
   if (filter && !entry(d)?.projects?.includes(filter) && entry(d)) filter = '';
   resetDraft();
   closeModal();
@@ -410,7 +411,7 @@ function drawSide() {
   const badge = (n, t, cls = '') => `<span class="push badge ${cls}" title="${t}" aria-label="${t}">${ic(n, 14)}</span>`;
   $('#side').innerHTML =
     `<div class="sideTop">${native && app.os === 'darwin' ? '<span></span>' : '<button data-a="today" class="brand"><img src="logo.svg" alt="">Dayfolio</button>'}${icon('panel-left', 'sidebar', '사이드바 가리기')}</div>
- <nav>${['home', 'archive', 'stats', 'reports', 'spaces'].map((v) => nav(v)).join('')}</nav>
+ <nav>${['home', 'assistant', 'archive', 'stats', 'reports', 'spaces'].map((v) => nav(v)).join('')}</nav>
  ${
    view === 'spaces' && team
      ? roomNavigation()
@@ -450,6 +451,7 @@ function render() {
       stats: statsView,
       reports: reportsView,
       spaces: spacesView,
+      assistant: assistantView,
       connect: connectView,
       backup: backupView,
     })[view]();
@@ -569,7 +571,7 @@ function dateBanner(d, tools) {
 function drawBook() {
   $('#book').innerHTML = `${dateBanner(selected, icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19))}
  <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '추가' : '프로젝트 선택'}</button></div>
- <div class="field">${field('오늘 한 일')}<textarea class="write" id="work" aria-label="오늘 한 일" rows="1" placeholder="진행한 일, 결과">${esc(draft.work)}</textarea></div>
+ <div class="field"><div class="row">${field('오늘 한 일')}${view === 'assistant' ? '' : '<button class="link" data-a="view" data-v="assistant">연구 도우미</button>'}</div><textarea class="write" id="work" aria-label="오늘 한 일" rows="1" placeholder="진행한 일, 결과">${esc(draft.work)}</textarea></div>
  <div class="field">${field('배운 점과 질문')}<textarea class="write" id="learn" aria-label="배운 점과 질문" rows="1" placeholder="새로 안 것, 남은 질문">${esc(draft.learn)}</textarea></div>
  <div class="field"><div class="row">${field('다음 할 일')}${icon('plus', 'taskadd', '할 일 추가', '', 'small', 17)}</div><div class="tasks" id="tasks"></div></div>
  ${studyField()}

@@ -175,14 +175,14 @@ func TestMCPAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := json.RawMessage(`{"date":"2026-12-29"}`)
-	if _, e := callTool(db.root, false, "read_journal", args); e == nil {
+	if _, e := callTool(db.root, false, nil, "read_journal", args); e == nil {
 		t.Error("missing opt-in")
 	}
-	v, e := callTool(db.root, true, "read_journal", args)
+	v, e := callTool(db.root, true, nil, "read_journal", args)
 	if e != nil || !strings.Contains(v, "review") {
 		t.Error(e)
 	}
-	if _, e = callTool(db.root, false, "suggest_entry", json.RawMessage(`{"date":"2026-12-29","text":"Draft"}`)); e != nil {
+	if _, e = callTool(db.root, false, nil, "suggest_entry", json.RawMessage(`{"date":"2026-12-29","text":"Draft"}`)); e != nil {
 		t.Fatal(e)
 	}
 	list := inbox(db.root, nil)

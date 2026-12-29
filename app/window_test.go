@@ -39,7 +39,7 @@ func TestWindowHearsChangesAndIsMissed(t *testing.T) {
 	// A draft written by the separate program that Codex or Claude Code starts.
 	check(t, os.WriteFile(filepath.Join(a.root, ".active"), []byte("http://"+a.host+"/0123456789abcdef0123456789abcdef/"), 0600))
 	a.prefix = "/0123456789abcdef0123456789abcdef/"
-	_, e = callTool(a.root, false, "suggest_entry", []byte(`{"text":"done"}`))
+	_, e = callTool(a.root, false, nil, "suggest_entry", []byte(`{"text":"done"}`))
 	check(t, e)
 	if next() != "data: changed\n" {
 		t.Fatal("the window did not hear about the draft")
