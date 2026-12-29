@@ -376,7 +376,7 @@ function backupView() {
  ${group(
    '일지가 있는 곳',
    '이 컴퓨터',
-   `<div class="line"><div class="grow"><b>일지 폴더</b><small class="path">${esc(app.root)}</small></div>${btn(open, 'showroot', '', 'tiny')}</div>`,
+   `<div class="line"><div class="grow"><b>일지 폴더</b><small class="path">${esc(app.root)}</small></div>${btn(open, 'showroot', '', 'tiny')}${app.demo ? '' : btn('옮기기', 'moveroot', '', 'tiny')}</div>`,
    '글과 첨부 파일이 모두 이 폴더에 있습니다. 어느 날짜에도 첨부되지 않은 파일은 여기에서 지웁니다.',
  )}
  ${syncPanel()}
@@ -425,7 +425,17 @@ function unsent() {
     )
   );
 }
-// The new program listens on the same address, so this window only has to reload.
+function moveConfirm(r) {
+  moveTo = r.path;
+  modal(
+    '일지 폴더를 옮길까요?',
+    `<div class="col"><code class="command">${esc(r.dest)}</code><p class="detail">글, 첨부 파일, 설정을 모두 이 폴더로 복사해 확인한 뒤 앱을 다시 시작하고 지금 폴더는 지웁니다. 파일이 많으면 몇 분 걸릴 수 있습니다.</p></div>`,
+    btn('취소', 'close') + btn('옮기기', 'moveGo', '', 'primary'),
+    'compact',
+  );
+}
+let moveTo;
+// The new program on the same address, so this window only has to reload.
 async function applyUpdate() {
   if (unsent())
     throw Error('공유하지 않은 초안이나 고친 보고서가 있습니다. 공유하거나 복사한 뒤 업데이트하세요.');
@@ -434,10 +444,14 @@ async function applyUpdate() {
     toast('이미 최신 버전입니다.');
     return;
   }
+  await restarted((s) => s.version === r.version, '새 버전을 설치했습니다. 이 창을 닫고 Dayfolio를 다시 실행하세요.');
+}
+// Waits for the program that takes over, then loads its page.
+async function restarted(ready, otherwise) {
   for (let i = 0; i < 60; i++) {
     await new Promise((done) => setTimeout(done, 500));
     try {
-      if ((await api('status')).version !== r.version) continue;
+      if (!ready(await api('status'))) continue;
     } catch {
       continue;
     }
@@ -445,7 +459,7 @@ async function applyUpdate() {
     location.reload();
     return;
   }
-  throw Error('새 버전을 설치했습니다. 이 창을 닫고 Dayfolio를 다시 실행하세요.');
+  throw Error(otherwise);
 }
 async function connectActions(a, v, el) {
   switch (a) {
@@ -460,6 +474,30 @@ async function connectActions(a, v, el) {
     case 'import':
       importMenu(el);
       break;
+    case 'moveroot': {
+      const r = await api('folder', { op: 'choose' });
+      if (r.dest) moveConfirm(r);
+      else if (r.typed) {
+        modal(
+          '일지 폴더 옮기기',
+          `<div class="col">${input('movePath', '옮길 곳의 전체 경로', '', app.os === 'windows' ? 'D:\\일지' : '/media/usb/일지')}<p class="hint">비어 있지 않은 폴더를 적으면 그 안에 Dayfolio 폴더를 만듭니다.</p></div>`,
+          btn('취소', 'close') + btn('다음', 'moveCheck', '', 'primary'),
+        );
+        $('#movePath').focus();
+      }
+      break;
+    }
+    case 'moveCheck':
+      moveConfirm(await api('folder', { op: 'check', path: value('#movePath') }));
+      break;
+    case 'moveGo': {
+      if (unsent()) throw Error('공유하지 않은 초안이나 고친 보고서가 있습니다. 공유하거나 복사한 뒤 옮기세요.');
+      $('.lock').innerHTML = `<div class="spinner">${ic('loader-circle', 20)}일지를 옮기고 있습니다.</div>`;
+      const r = await api('folder', { op: 'move', path: moveTo });
+      closeModal();
+      await restarted((s) => s.root === r.dest, '일지를 옮겼습니다. 이 창을 닫고 Dayfolio를 다시 실행하세요.');
+      break;
+    }
     case 'showroot':
     case 'showbackup':
       await api('show', { where: a === 'showroot' ? 'root' : 'backup' });

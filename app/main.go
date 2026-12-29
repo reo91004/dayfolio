@@ -184,6 +184,8 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return a.update(r.Context(), v)
 	case "host":
 		return a.hostConfig(v)
+	case "folder":
+		return a.folderAPI(r.Context(), v)
 	case "space":
 		return a.roomAPI(r.Context(), v)
 	case "sync":
@@ -430,6 +432,9 @@ func run(root string, noOpen bool) error {
 	if e != nil {
 		return e
 	}
+	if e = db.removeMoved(); e != nil {
+		log.Print("옮기기 전의 폴더를 지우지 못했습니다. ", e)
+	}
 	if headless {
 		if len(os.Args) < 4 || slices.ContainsFunc(os.Args[4:], func(s string) bool { return s != "--pair" && s != "--auto-update" }) {
 			return errors.New("Dayfolio hub NETBIRD_IP NICK [--pair] [--auto-update]")
@@ -589,15 +594,21 @@ func main() {
 		}
 		return
 	}
-	root, e := dataDir()
-	if e == nil {
-		if len(os.Args) > 1 && os.Args[1] == "mcp" {
-			if i := slices.Index(os.Args, "--home"); i > 0 && i+1 < len(os.Args) {
-				root = os.Args[i+1]
-			}
-			mcp(root, slices.Contains(os.Args[2:], "--read"), os.Stdin, os.Stdout)
-			return
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		// The folder is looked up at every call, because the journal can move while a tool is running.
+		folder := dataDir
+		if i := slices.Index(os.Args, "--home"); i > 0 && i+1 < len(os.Args) {
+			folder = func() (string, error) { return os.Args[i+1], nil }
 		}
+		mcp(folder, slices.Contains(os.Args[2:], "--read"), os.Stdin, os.Stdout)
+		return
+	}
+	root, e := dataDir()
+	if e != nil && len(os.Args) == 1 && root != "" && showWindow(root) {
+		// The window starts this program again, which fails the same way and tells it why.
+		return
+	}
+	if e == nil {
 		// After an update a page that is still open waits for this program, not for a new window.
 		if len(os.Args) == 1 && os.Getenv(resumeEnv) == "" && showWindow(root) {
 			return

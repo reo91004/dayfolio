@@ -188,6 +188,46 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   click('import');p.locator('#overlay .menu').wait_for();p.set_viewport_size({'width':900,'height':860});p.locator('#overlay .menu').wait_for(state='detached')
   assert not errors,errors
   print('Window sizes OK')
+  if sys.platform!='win32':
+   # Moving the journal folder and iCloud Drive, on a computer of its own: DAYFOLIO_HOME would forbid moving.
+   user=(home/'user').resolve()
+   cloud=user/'Library/Mobile Documents/com~apple~CloudDocs'
+   cloud.mkdir(parents=True);(user/'Dropbox').mkdir();(user/'disk').mkdir();(user/'disk/other').write_text('x')
+   own={k:v for k,v in env.items() if k!='DAYFOLIO_HOME'}
+   own.update(HOME=str(user),XDG_CONFIG_HOME=str(user/'.config'))
+   second=subprocess.Popen([binary,'--no-open'],stdout=subprocess.PIPE,env=own)
+   atexit.register(second.terminate)
+   default=user/('Library/Application Support' if sys.platform=='darwin' else '.config')/'Dayfolio'
+   p.set_viewport_size({'width':1440,'height':940})
+   p.goto(second.stdout.readline().decode().strip())
+   # The system's folder chooser cannot be driven, so the window is told that there is none.
+   p.route('**/api/folder*',lambda r:r.fulfill(json={'typed':True}) if r.request.post_data_json['op']=='choose' else r.continue_())
+   p.fill('#work','옮겨 갈 글');saved()
+   load_files('#files',{'move.txt':b'moved attachment'})
+   click('view','backup','#side ')
+   if sys.platform=='darwin':
+    shot('sync-off')
+    click('syncCloud');exists('보관된 사본')
+    assert list((cloud/'Dayfolio').glob('*/*/projects'))
+    shot('sync-icloud')
+    p.set_viewport_size({'width':756,'height':860});shot('sync-icloud-756');p.set_viewport_size({'width':1440,'height':940})
+   click('moveroot');p.fill('#movePath',str(user/'Dropbox'));click('moveCheck');exists('동기화하는 폴더에는')
+   p.fill('#movePath',str(user/'disk'));click('moveCheck');exists(str(user/'disk/Dayfolio'))
+   shot('move')
+   p.set_viewport_size({'width':756,'height':860});shot('move-756');p.set_viewport_size({'width':1440,'height':940})
+   with p.expect_navigation(timeout=30000):p.locator('[data-a=moveGo]').click()
+   p.locator('#work').wait_for()
+   assert p.input_value('#work')=='옮겨 갈 글'
+   assert json.loads((default/'location.json').read_text())=={'Folder':str(user/'disk/Dayfolio')}
+   assert not (default/'journal.json').exists() and (user/'disk/Dayfolio/journal.json').exists() and (user/'disk/other').read_text()=='x'
+   click('view','backup','#side ');exists(str(user/'disk/Dayfolio'));shot('moved')
+   p.set_viewport_size({'width':756,'height':860});shot('moved-756')
+   # A tool registered before the move writes into the new folder.
+   out=subprocess.check_output([binary,'mcp'],input=(json.dumps(messages[-1])+'\n').encode(),env=own)
+   assert not json.loads(out)['result']['isError'] and list((user/'disk/Dayfolio/inbox').glob('*.json'))
+   assert not errors,errors
+   second.terminate();second.wait()
+   print('Journal folder move'+(', iCloud Drive' if sys.platform=='darwin' else '')+' OK')
  except:
   print('ERRORS',errors,p.locator('body').inner_text()[-1300:])
   shot('failed')
