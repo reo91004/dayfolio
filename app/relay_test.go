@@ -320,7 +320,7 @@ func TestPersonalLock(t *testing.T) {
 		}
 	}
 	check(t, db.entry(sample, Entry{Learn: "local-only"}, ""))
-	if _, e = callTool(db.root, true, "read_journal", json.RawMessage(`{"date":"2026-12-29"}`)); e != lockMessage {
+	if _, e = callTool(db.root, true, nil, "read_journal", json.RawMessage(`{"date":"2026-12-29"}`)); e != lockMessage {
 		t.Fatal("MCP was not blocked")
 	}
 	if _, _, e = db.backup(t.TempDir(), "local"); e != nil {
@@ -335,5 +335,24 @@ func TestPersonalLock(t *testing.T) {
 	cancel()
 	if _, _, e = db.sharing.Client.remote(ctx, HubRequest{}, nil, 0); e == nil {
 		t.Fatal("missing host accepted")
+	}
+}
+
+// The page is asked for at the given address, under the public name that the relay routes by.
+func TestTouchRelay(t *testing.T) {
+	got := make(chan string, 1)
+	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Method + " " + r.TLS.ServerName + " " + r.Host
+		http.NotFound(w, r)
+	}))
+	defer s.Close()
+	touchRelay("spaces.example.com:443", s.Listener.Addr().String())
+	select {
+	case v := <-got:
+		if v != "GET spaces.example.com spaces.example.com" {
+			t.Fatal(v)
+		}
+	default:
+		t.Fatal("nothing arrived")
 	}
 }

@@ -103,6 +103,94 @@ function menu(button, title, body, foot = '', cls = '') {
   m.style.transformOrigin = `${at.left + at.width / 2 - m.offsetLeft}px 0`;
   appear(m, { opacity: 0, transform: 'scale(.95)' }, 260, lively);
 }
+// Each system draws the choices of a list in its own way, so they open as a menu of the app instead. The
+// <select> keeps the focus and the value, and tells about a change as usual.
+let picker = null;
+function closePicker() {
+  picker?.box.remove();
+  picker?.list.removeAttribute('aria-activedescendant');
+  picker = null;
+}
+function openPicker(list) {
+  const at = list.getBoundingClientRect(),
+    box = document.createElement('div');
+  box.id = 'picker';
+  box.innerHTML = `<div class="modal menu" role="listbox">${[...list.options].map((o, i) => `<div class="menuitem" role="option" id="option${i}" data-pick="${i}" aria-selected="${o.selected}">${ic('check', 14)}<span class="grow truncate">${esc(o.text)}</span></div>`).join('')}</div>`;
+  document.body.append(box);
+  picker = { list, box, on: -1 };
+  // It never covers the list itself, so the release of the same click picks nothing.
+  const m = box.firstChild,
+    below = innerHeight - at.bottom - 13,
+    under = m.offsetHeight <= below || below >= at.top - 13;
+  m.style.minWidth = at.width + 'px';
+  m.style.maxHeight = (under ? below : at.top - 13) + 'px';
+  m.style.top = (under ? at.bottom + 5 : at.top - 5 - m.offsetHeight) + 'px';
+  m.style.left = Math.max(8, Math.min(at.left, innerWidth - m.offsetWidth - 8)) + 'px';
+  m.style.transformOrigin = `${at.left + at.width / 2 - m.offsetLeft}px ${under ? '0' : '100%'}`;
+  lightPick(Math.max(0, list.selectedIndex));
+  appear(m, { opacity: 0, transform: 'scale(.97)' }, 180);
+}
+function lightPick(i) {
+  picker.box.querySelector('.on')?.classList.remove('on');
+  const el = picker.box.querySelector(`[data-pick="${i}"]`);
+  if (!el) return;
+  picker.on = i;
+  el.classList.add('on');
+  el.scrollIntoView({ block: 'nearest' });
+  picker.list.setAttribute('aria-activedescendant', el.id);
+}
+function pick(i) {
+  const { list } = picker;
+  closePicker();
+  if (i === list.selectedIndex || !list.isConnected) return;
+  list.selectedIndex = i;
+  list.dispatchEvent(new Event('change', { bubbles: true }));
+}
+document.addEventListener(
+  'mousedown',
+  (e) => {
+    if (picker) {
+      e.preventDefault(); // the list keeps the focus
+      if (e.target === picker.box) closePicker();
+    } else if (e.button === 0 && e.target.matches('select:enabled')) {
+      e.preventDefault();
+      e.target.focus();
+      openPicker(e.target);
+    }
+  },
+  true,
+);
+document.addEventListener('mouseup', (e) => {
+  const o = picker && e.target.closest('[data-pick]');
+  if (o) pick(+o.dataset.pick);
+});
+document.addEventListener('mousemove', (e) => {
+  const o = picker && e.target.closest('[data-pick]');
+  if (o && +o.dataset.pick !== picker.on) lightPick(+o.dataset.pick);
+});
+document.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return closePicker();
+    if (!picker) {
+      if (![' ', 'Enter', 'ArrowDown', 'ArrowUp'].includes(e.key) || !e.target.matches('select')) return;
+      e.preventDefault();
+      return openPicker(e.target);
+    }
+    e.stopPropagation(); // Escape closes this menu and not the dialog under it
+    if (e.key === 'Tab') return closePicker();
+    e.preventDefault();
+    const last = picker.list.length - 1;
+    const to = { ArrowDown: Math.min(last, picker.on + 1), ArrowUp: Math.max(0, picker.on - 1), Home: 0, End: last }[e.key];
+    if (to !== undefined) lightPick(to);
+    else if (e.key === 'Enter' || e.key === ' ') pick(picker.on);
+    else if (e.key === 'Escape') closePicker();
+  },
+  true,
+);
+document.addEventListener('focusout', closePicker);
+addEventListener('resize', closePicker);
+addEventListener('scroll', (e) => picker && !picker.box.contains(e.target) && closePicker(), true);
 function confirmBox(title, detail, action, label = '삭제', v = '', warn = true) {
   modal(
     title,
@@ -139,6 +227,7 @@ function bytes(n) {
 const kinds = { paper: '논문·자료', note: '내 노트', result: '실험 결과', other: '기타' };
 const tabs = {
   home: ['calendar-days', '연구 일지'],
+  assistant: ['messages-square', '연구 도우미'],
   archive: ['folder-open', '자료 보관함'],
   stats: ['chart-no-axes-column', '연구 통계'],
   reports: ['notebook-text', '보고서'],
@@ -386,7 +475,7 @@ function goDate(d) {
   if (!/^\d{4}-\d\d-\d\d$/.test(d) || isNaN(+dt(d))) return;
   selected = d;
   month = d.slice(0, 7);
-  view = 'home';
+  if (view !== 'assistant') view = 'home';
   if (filter && !entry(d)?.projects?.includes(filter) && entry(d)) filter = '';
   resetDraft();
   closeModal();
@@ -417,14 +506,14 @@ function drawSide() {
   const badge = (n, t, cls = '') => `<span class="push badge ${cls}" title="${t}" aria-label="${t}">${ic(n, 14)}</span>`;
   $('#side').innerHTML =
     `<div class="sideTop">${native && app.os === 'darwin' ? '<span></span>' : '<button data-a="today" class="brand"><img src="logo.svg" alt="">Dayfolio</button>'}${icon('panel-left', 'sidebar', '사이드바 가리기')}</div>
- <nav>${['home', 'archive', 'stats', 'reports', 'spaces'].map((v) => nav(v)).join('')}</nav>
+ <nav>${['home', 'assistant', 'archive', 'stats', 'reports', 'spaces'].map((v) => nav(v)).join('')}</nav>
  ${
    view === 'spaces' && team
      ? roomNavigation()
      : `<div class="prjs"><div class="row">프로젝트${icon('plus', 'projectadd', '프로젝트 추가', '', 'small', 15)}</div></div>
  <div>${state.projects.map((p) => `<div class="prjRow"><button class="nav projnav ${filter === p.id ? 'sel' : ''}" ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${Object.values(state.entries).filter((v) => v.projects?.includes(p.id)).length}</span></button>${icon('ellipsis', 'projectedit', '프로젝트 편집', p.id, 'small', 15)}</div>`).join('')}</div>`
  }
- <div class="sideBottom">${nav('connect', app.localOnly ? badge('lock', '잠김') : '')}${nav('backup', app.sync?.error ? badge('circle-alert', '동기화를 확인하세요', 'warn') : '')}</div>`;
+ <div class="sideBottom">${nav('connect', app.localOnly ? badge('lock', '잠김') : app.mirror?.on && app.mirror.error ? badge('circle-alert', 'Notion 맞추기를 확인하세요', 'warn') : '')}${nav('backup', app.sync?.error ? badge('circle-alert', '동기화를 확인하세요', 'warn') : '')}</div>`;
 }
 function header() {
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}
@@ -457,6 +546,7 @@ function render() {
       stats: statsView,
       reports: reportsView,
       spaces: spacesView,
+      assistant: assistantView,
       connect: connectView,
       backup: backupView,
     })[view]();
@@ -576,7 +666,7 @@ function dateBanner(d, tools) {
 function drawBook() {
   $('#book').innerHTML = `${dateBanner(selected, icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19))}
  <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '추가' : '프로젝트 선택'}</button></div>
- <div class="field">${field('오늘 한 일')}<textarea class="write" id="work" aria-label="오늘 한 일" rows="1" placeholder="진행한 일, 결과">${esc(draft.work)}</textarea></div>
+ <div class="field"><div class="row">${field('오늘 한 일')}${view === 'assistant' ? '' : '<button class="link" data-a="view" data-v="assistant">연구 도우미</button>'}</div><textarea class="write" id="work" aria-label="오늘 한 일" rows="1" placeholder="진행한 일, 결과">${esc(draft.work)}</textarea></div>
  <div class="field">${field('배운 점과 질문')}<textarea class="write" id="learn" aria-label="배운 점과 질문" rows="1" placeholder="새로 안 것, 남은 질문">${esc(draft.learn)}</textarea></div>
  <div class="field"><div class="row">${field('다음 할 일')}${icon('plus', 'taskadd', '할 일 추가', '', 'small', 17)}</div><div class="tasks" id="tasks"></div></div>
  ${studyField()}
@@ -630,7 +720,7 @@ function addTask() {
 function pickProjects() {
   modal(
     '프로젝트 선택',
-    `<div class="stack">${state.projects.map((p) => `<label class="choice">${dot(p)}<span class="grow">${esc(p.name)}</span><input type="checkbox" data-choose="${p.id}" ${draft.projects.includes(p.id) ? 'checked' : ''}></label>`).join('')}<button class="menuitem accent" ${attrs('projectadd', 'pick')}>${ic('plus')}새 프로젝트</button></div>`,
+    `<div class="stack">${state.projects.map((p) => `<label class="choice"><input type="checkbox" data-choose="${p.id}" ${draft.projects.includes(p.id) ? 'checked' : ''}>${dot(p)}<span class="grow">${esc(p.name)}</span></label>`).join('')}<button class="menuitem accent" ${attrs('projectadd', 'pick')}>${ic('plus')}새 프로젝트</button></div>`,
     btn('취소', 'close') + btn('적용', 'picksave', '', 'primary'),
     'compact',
   );
@@ -1305,6 +1395,7 @@ async function loadChanges() {
     const v = await api('inbox');
     if (v.links) applyLinks(v);
     applySync(v.sync);
+    applyMirror(v.mirror);
     items = v.items;
     $('#inboxBtn').innerHTML = inboxIcon();
     const newer = () => v.rev !== state.rev || elsewhere;

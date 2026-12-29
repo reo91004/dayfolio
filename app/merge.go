@@ -23,7 +23,36 @@ func mergeText(base, local, remote string) string {
 		return remote
 	}
 	was := lines(base)
-	mine, theirs := changes(was, lines(local)), changes(was, lines(remote))
+	return strings.Join(walkChanges(was, lines(local), lines(remote), func(from, to int, mine, theirs []edit) []string {
+		l, r := apply(was, from, to, mine), apply(was, from, to, theirs)
+		switch {
+		case len(mine) == 0:
+			return r
+		case len(theirs) == 0:
+			return l
+		case len(l) == 0: // one side removed all of it: only what the other wrote stays
+			return written(nil, theirs)
+		case len(r) == 0:
+			return written(nil, mine)
+		case hasLines(l, r):
+			return l
+		case hasLines(r, l):
+			return r
+		case strings.TrimSpace(strings.Join(was[from:to], "")) == "":
+			return append(slices.Clone(r), l...) // both only wrote something new here
+		}
+		out := append(append(slices.Clone(r), mergeLine), l...)
+		if to < len(was) {
+			out = append(out, mergeEnd)
+		}
+		return out
+	}), "\n")
+}
+
+// walkChanges rebuilds a text that two sides changed. join gets every place [from, to) of the old
+// text that changed, with the edits of both sides that overlap it, and returns its new lines.
+func walkChanges(was, local, remote []string, join func(from, to int, mine, theirs []edit) []string) []string {
+	mine, theirs := changes(was, local), changes(was, remote)
 	out := []string{}
 	at := 0
 	for len(mine)+len(theirs) > 0 {
@@ -44,32 +73,10 @@ func mergeText(base, local, remote string) string {
 				to, t = max(to, theirs[t].to), t+1
 			}
 		}
-		out = append(out, was[at:from]...)
-		l, r := apply(was, from, to, mine[:m]), apply(was, from, to, theirs[:t])
-		switch {
-		case m == 0:
-			out = append(out, r...)
-		case t == 0:
-			out = append(out, l...)
-		case len(l) == 0: // one side removed all of it: only what the other wrote stays
-			out = written(out, theirs[:t])
-		case len(r) == 0:
-			out = written(out, mine[:m])
-		case hasLines(l, r):
-			out = append(out, l...)
-		case hasLines(r, l):
-			out = append(out, r...)
-		case strings.TrimSpace(strings.Join(was[from:to], "")) == "":
-			out = append(append(out, r...), l...) // both only wrote something new here
-		default:
-			out = append(append(append(out, r...), mergeLine), l...)
-			if to < len(was) {
-				out = append(out, mergeEnd)
-			}
-		}
+		out = append(append(out, was[at:from]...), join(from, to, mine[:m], theirs[:t])...)
 		at, mine, theirs = to, mine[m:], theirs[t:]
 	}
-	return strings.Join(append(out, was[at:]...), "\n")
+	return append(out, was[at:]...)
 }
 
 func lines(s string) []string {

@@ -15,13 +15,13 @@ import (
 )
 
 // JournalSync is this computer's side of a journal that one person's devices share through their
-// server or their Google Drive. It is off until the user turns it on. The whole journal stays on
+// server, their Google Drive or their iCloud Drive. It is off until the user turns it on. The whole journal stays on
 // every device.
 type JournalSync struct {
-	Where string // "" is the lab server, "google" is Google Drive. The rest belongs to that place.
+	Where string // "" is the lab server, "google" is Google Drive, "icloud". The rest belongs to that place.
 	On    bool
 	Key   journalKey
-	Chain chain  // this computer's place in Google Drive
+	Chain chain  // this computer's place in Google Drive, or the copy in iCloud Drive
 	Vault string // the server's copy that the rest belongs to
 	Seq   int64  // its last change that this computer has seen
 	Seqs  map[string]int64
@@ -30,7 +30,10 @@ type JournalSync struct {
 	Entries  map[string]Entry
 	// Requests without an answer yet. Each may still have changed the server's copy.
 	Sent []journalPush
-	// The same for the other place, for when the user comes back to it.
+	// iCloud Drive: this computer's name there, and which versions its days include.
+	Device string
+	Days   map[string]cloudDay
+	// The same for another place, for when the user comes back to it. That one holds the next.
 	Parked *JournalSync
 }
 type journalPush struct {
@@ -46,9 +49,15 @@ type journalItem struct {
 }
 
 func (s JournalSync) copy() JournalSync {
-	s.Seqs, s.Entries = maps.Clone(s.Seqs), maps.Clone(s.Entries)
+	s.Seqs, s.Entries, s.Days = maps.Clone(s.Seqs), maps.Clone(s.Entries), maps.Clone(s.Days)
 	if s.Seqs == nil {
-		s.Seqs, s.Entries = map[string]int64{}, map[string]Entry{}
+		s.Seqs = map[string]int64{}
+	}
+	if s.Entries == nil {
+		s.Entries = map[string]Entry{}
+	}
+	if s.Days == nil {
+		s.Days = map[string]cloudDay{}
 	}
 	return s
 }
@@ -62,12 +71,37 @@ func (s JournalSync) at(where string) JournalSync {
 		return s
 	}
 	there := JournalSync{Where: where}
-	if s.Parked != nil {
-		there = *s.Parked // there are only two places
+	for p := s.Parked; p != nil; p = p.Parked {
+		if p.Where == where {
+			there = *p
+		}
 	}
-	s.On, s.Parked = false, nil
+	s.On, s.Parked = false, without(s.Parked, where)
 	there.Parked = &s
 	return there
+}
+
+// without returns the parked places except one.
+func without(p *JournalSync, where string) *JournalSync {
+	if p == nil || p.Where == where {
+		if p != nil {
+			return p.Parked
+		}
+		return nil
+	}
+	v := *p
+	v.Parked = without(p.Parked, where)
+	return &v
+}
+
+func placeName(where string) string {
+	switch where {
+	case "google":
+		return "Google Drive"
+	case "icloud":
+		return "iCloud Drive"
+	}
+	return "서버"
 }
 
 // arrived returns the last value of this computer that the server took for an item, although the
@@ -118,6 +152,7 @@ type syncing struct {
 	last    time.Time
 	err     string
 	fileErr string
+	waiting int              // files that iCloud has not brought here yet
 	stored  map[string]int64 // attachments on the server
 	missing map[string]bool  // attachments that have not arrived here
 }
@@ -159,7 +194,7 @@ func (db *Store) syncInfo() Obj {
 	if text == "" {
 		text = db.sync.fileErr
 	}
-	return Obj{"on": db.journal.On, "key": len(db.journal.at("").Key) > 0, "where": db.journal.Where, "account": db.account(), "error": text, "last": last, "missing": missing, "limit": shareFileLimit}
+	return Obj{"on": db.journal.On, "key": len(db.journal.at("").Key) > 0, "where": db.journal.Where, "icloud": cloudAvailable(), "waiting": db.sync.waiting, "account": db.account(), "error": text, "last": last, "missing": missing, "limit": shareFileLimit}
 }
 
 // account names the place, the member and the copy that a dialog shows. Another window may sign in to
@@ -228,17 +263,22 @@ type journalPage struct {
 	Chain chain `json:"-"` // where Google Drive goes on
 }
 
-// journalPlace is where one person's devices keep their journal: the lab server or Google Drive.
+// journalPlace is where one person's devices keep their journal: the lab server, Google Drive or iCloud Drive.
 type journalPlace interface {
-	// pull returns what changed after s.Seq.
-	pull(ctx context.Context, s JournalSync) (journalPage, error)
-	// push offers changes. A change that another device made first makes the offer late.
-	push(ctx context.Context, s JournalSync, id string, items []VaultRef, body []byte) (pushed, error)
 	putFile(ctx context.Context, vault, name string, size int64, src io.Reader) error
 	getFile(ctx context.Context, vault, name string) (io.ReadCloser, error)
 	drop(ctx context.Context, s JournalSync, unused []VaultRef) error
 	// clear deletes the copy that s belongs to.
 	clear(ctx context.Context, s JournalSync) error
+}
+
+// journalChain is a place that takes one change after another. iCloud Drive cannot do that.
+type journalChain interface {
+	journalPlace
+	// pull returns what changed after s.Seq.
+	pull(ctx context.Context, s JournalSync) (journalPage, error)
+	// push offers changes. A change that another device made first makes the offer late.
+	push(ctx context.Context, s JournalSync, id string, items []VaultRef, body []byte) (pushed, error)
 }
 
 // pushed is what became of an offer. Seq and Chain are what this computer has seen now.
@@ -249,9 +289,12 @@ type pushed struct {
 	Chain chain
 }
 
-func (db *Store) remoteFor(where string) journalPlace {
-	if where == "google" {
+func (db *Store) remoteFor(s JournalSync) journalPlace {
+	switch s.Where {
+	case "google":
 		return drive{db}
+	case "icloud":
+		return cloud{s.Chain.Root}
 	}
 	return labServer{db.hub()}
 }
@@ -336,6 +379,11 @@ func (db *Store) startSync(ctx context.Context, where, password string) error {
 		s := db.journal.at(where)
 		db.Unlock()
 		key, at, e = drive{db}.join(ctx, s)
+	case "icloud":
+		db.Lock()
+		s := db.journal.at(where)
+		db.Unlock()
+		key, at, e = joinCloud(s)
 	default:
 		e = errors.New("잘못된 요청입니다")
 	}
@@ -353,7 +401,7 @@ func (db *Store) startSync(ctx context.Context, where, password string) error {
 			s = JournalSync{Where: where, Chain: at, Parked: s.Parked}
 		}
 		if db.journal.Where != where || db.journal.Chain.Root != at.Root {
-			db.sync.stored, db.sync.missing, db.sync.last = map[string]int64{}, nil, time.Time{}
+			db.sync.stored, db.sync.missing, db.sync.last, db.sync.waiting = map[string]int64{}, nil, time.Time{}, 0
 		}
 		s.On, s.Key = true, key
 		e = db.saveSync(s)
@@ -383,8 +431,8 @@ func (db *Store) clearVault(ctx context.Context, where string) error {
 	db.Lock()
 	s := db.journal.at(where)
 	db.Unlock()
-	reason, e := "", db.remoteFor(where).clear(ctx, s)
-	if errors.Is(e, errDriveGone) {
+	reason, e := "", db.remoteFor(s).clear(ctx, s)
+	if errors.Is(e, errDriveGone) || errors.Is(e, errCloudGone) {
 		reason = e.Error()
 	} else if e != nil {
 		return e
@@ -393,6 +441,7 @@ func (db *Store) clearVault(ctx context.Context, where string) error {
 	if now := db.journal; now.Where != where {
 		defer db.Unlock()
 		cleared := s.fresh()
+		cleared.Parked = without(now.Parked, where)
 		now.Parked = &cleared
 		return errors.Join(e, db.saveSync(now))
 	}
@@ -417,11 +466,11 @@ func (db *Store) stopSync(from journalKey, reason string, forgetKey bool) error 
 	return db.saveSync(s)
 }
 
-// inDrive reports that this journal belongs to Google Drive, which signing in or out of the lab
-// server must not touch. The caller holds the journal lock.
-func (db *Store) inDrive() bool {
+// elsewhere reports that this journal belongs to Google Drive or iCloud Drive, which signing in or out
+// of the lab server must not touch. The caller holds the journal lock.
+func (db *Store) elsewhere() bool {
 	_, linked := db.linked("google")
-	return db.journal.Where == "google" && linked
+	return db.journal.Where == "google" && linked || db.journal.Where == "icloud"
 }
 
 // hubAccount starts over for another account on the lab server.
@@ -433,9 +482,9 @@ func (db *Store) hubAccount(key journalKey) error {
 
 // setHubKey forgets the lab server's copy and keeps the key. The caller holds the journal lock.
 func (db *Store) setHubKey(key journalKey) error {
-	if db.inDrive() {
+	if db.elsewhere() {
 		s := db.journal
-		s.Parked = &JournalSync{Key: key}
+		s.Parked = &JournalSync{Key: key, Parked: without(s.Parked, "")}
 		return db.saveSync(s)
 	}
 	db.sync.err, db.sync.fileErr, db.sync.missing = "", "", nil
@@ -483,9 +532,12 @@ func (db *Store) syncNow(ctx context.Context) error {
 
 func (db *Store) exchange(ctx context.Context) error {
 	db.Lock()
-	where := db.journal.Where
+	now := db.journal
 	db.Unlock()
-	at := db.remoteFor(where) // not under the journal lock, which signing out takes last
+	if now.Where == "icloud" {
+		return db.cloudExchange(ctx)
+	}
+	at := db.remoteFor(now).(journalChain) // not under the journal lock, which signing out takes last
 	for range 5 {
 		if e := db.pull(ctx, at); e == errMoved {
 			continue
@@ -517,7 +569,7 @@ func (db *Store) still(key journalKey) bool {
 
 // pull brings in what other devices changed. All pages are read before anything is applied, because
 // a day can name a project from a later page.
-func (db *Store) pull(ctx context.Context, at journalPlace) error {
+func (db *Store) pull(ctx context.Context, at journalChain) error {
 	db.Lock()
 	from := db.journal
 	db.Unlock()
@@ -652,7 +704,7 @@ func (db *Store) unsent() []journalItem {
 }
 
 // push offers a batch of changes. Those that another device changed since are refused.
-func (db *Store) push(ctx context.Context, at journalPlace) (sent, late bool, e error) {
+func (db *Store) push(ctx context.Context, at journalChain) (sent, late bool, e error) {
 	db.Lock()
 	s, key := db.journal.copy(), db.journal.Key
 	list := db.unsent()
@@ -766,7 +818,7 @@ func (db *Store) syncFiles() {
 		if !on {
 			return
 		}
-		at := db.remoteFor(now.Where)
+		at := db.remoteFor(now)
 		if len(todo) == 0 {
 			if settled && len(unused) > 0 {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

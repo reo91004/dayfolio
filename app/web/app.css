@@ -17,6 +17,7 @@
   /* The top bar is the title bar on macOS. There the window sets the room that its buttons take. */
   --bar: 52px;
   --lights: 0px;
+  accent-color: var(--accent);
 }
 * {
   box-sizing: border-box;
@@ -69,6 +70,8 @@ select {
   outline-offset: 2px;
 }
 .write:focus-visible,
+.txt:focus-visible,
+select:focus-visible,
 .taskinput:focus-visible,
 .searchBox input:focus-visible,
 .modal:focus-visible {
@@ -910,10 +913,7 @@ textarea::placeholder {
   flex: 1;
 }
 .task input[type='checkbox'] {
-  margin: 4px 0 0;
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent);
+  margin-top: 3px;
 }
 .task.done textarea {
   text-decoration: line-through;
@@ -976,22 +976,6 @@ textarea::placeholder {
 }
 .fileline a:hover {
   color: var(--accent);
-}
-/* WebKit draws its own glossy box around a list with a border. This also applies to lists with .txt. */
-html:root select {
-  appearance: none;
-  padding-right: 24px;
-  background: white
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235a696e' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5M7 9l5-5 5 5'/%3E%3C/svg%3E")
-    no-repeat right 7px center;
-}
-.kindSelect {
-  border: 1px solid #d3dbd9;
-  padding: 4px 4px 4px 7px;
-  color: #526462;
-  border-radius: 6px;
-  font-size: 12px;
-  max-width: 84px;
 }
 .editorFooter {
   padding: 10px 20px;
@@ -1164,13 +1148,6 @@ html:root select {
 .menuitem.on {
   background: #edf6f3;
 }
-.choice input {
-  accent-color: var(--accent);
-  width: 17px;
-  height: 17px;
-  margin: 0;
-  flex: none;
-}
 .palette {
   margin-top: 10px;
 }
@@ -1197,8 +1174,65 @@ html:root select {
   outline: 2px solid var(--color);
   outline-offset: 2px;
 }
+select {
+  appearance: none;
+  height: 28px;
+  max-width: 100%;
+  padding: 0 25px 0 9px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  color: #203532;
+  font-size: 13px;
+  font-weight: 450;
+  text-overflow: ellipsis;
+  background: white
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235a696e' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5M7 9l5-5 5 5'/%3E%3C/svg%3E")
+    no-repeat right 8px center;
+}
+select:hover:enabled {
+  background-color: var(--grey);
+}
+select:disabled {
+  opacity: 0.55;
+}
+.kindSelect {
+  max-width: 92px;
+  font-size: 12px;
+}
+input[type='checkbox']:not(.switch) {
+  appearance: none;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  border: 1.5px solid #82938f;
+  border-radius: 5px;
+  background: white center / 13px no-repeat;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+input[type='checkbox']:not(.switch):is(:hover, :checked):enabled {
+  border-color: var(--accent);
+}
+input[type='checkbox']:not(.switch):checked {
+  background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+}
+input[type='checkbox']:disabled {
+  opacity: 0.45;
+}
+/* With the system's high contrast colors, the system's own marks stay visible. */
+@media (forced-colors: active) {
+  input[type='checkbox'],
+  input[type='checkbox']:not(.switch) {
+    appearance: auto;
+  }
+  .switch::after {
+    display: none;
+  }
+}
 input.txt,
-select.txt,
 textarea.txt,
 .searchBox {
   border: 1px solid var(--edge);
@@ -1215,14 +1249,37 @@ textarea.txt,
   line-height: 1.45;
 }
 .txt:focus,
+select:focus-visible,
 .searchBox:focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgb(10 117 99 / 18%);
 }
-.txt[type='date'],
 select.txt {
+  display: block;
+  width: 100%;
+  height: 34px;
+  margin: 6px 0 0;
+  padding-left: 10px;
+  font-size: 14px;
+}
+.txt[type='date'] {
+  position: relative;
   max-width: 100%;
   height: 34px;
+  padding-block: 0;
+  padding-right: 32px;
+  line-height: 28px; /* WebKit adds 2px above and below */
+  background: white
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235a696e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2v4M16 2v4M3 10h18'/%3E%3Crect width='18' height='18' x='3' y='4' rx='2'/%3E%3C/svg%3E")
+    right 10px center / 15px no-repeat;
+}
+/* Only some systems have this button. It lies unseen over the picture above. */
+.txt::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 32px;
+  height: auto;
+  opacity: 0;
 }
 .searchBox {
   display: flex;
@@ -1575,6 +1632,30 @@ details[open] > summary {
 .modal.menu.broad {
   width: 330px;
 }
+/* The choices of a list. They lie over everything, also over a dialog. */
+#picker {
+  position: fixed;
+  inset: 0;
+  z-index: 205;
+}
+#picker .menu {
+  display: block;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 16px));
+}
+#picker .menuitem {
+  gap: 7px;
+  padding: 6px 12px 6px 8px;
+}
+#picker .menuitem.on {
+  background: var(--press);
+}
+#picker .ic {
+  color: var(--accent);
+}
+#picker .menuitem:not([aria-selected='true']) .ic {
+  visibility: hidden;
+}
 .menu .modalHead {
   display: none;
 }
@@ -1905,14 +1986,7 @@ details[open] > summary {
   gap: 5px;
 }
 .roomFilters select {
-  font-size: 13px;
-  font-weight: 550;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  padding: 3px 7px;
-  color: #395854;
   max-width: 148px;
-  height: 28px;
 }
 .sharedCompose {
   padding: 15px 0 17px;
@@ -2205,6 +2279,156 @@ details[open] > summary {
   }
   .bannerInfo {
     padding: 24px 24px;
+  }
+}
+/* Research assistant: the chat in the calendar's place. */
+.ai {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: min(72vh, 600px);
+  padding: 12px;
+  gap: 10px;
+}
+.aiHead,
+.aiStart,
+.aiForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.ai .aiHead .txt {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  height: 30px;
+  margin: 0;
+  padding: 3px 24px 3px 9px;
+  text-overflow: ellipsis;
+}
+.aiLog {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding-right: 2px;
+}
+.aiEmpty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin: auto;
+}
+.msg {
+  margin-bottom: 14px;
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.msg.you {
+  white-space: pre-wrap;
+  margin-left: 32px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--pale);
+}
+.md :is(p, ul, ol, pre, .mdTable, h4) {
+  margin: 0 0 8px;
+}
+.md :is(ul, ol) {
+  padding-left: 20px;
+}
+.md h4 {
+  font-size: 14px;
+}
+.md code {
+  font-size: 12.5px;
+  background: var(--press);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.md pre {
+  background: var(--grey);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+.md pre code {
+  background: none;
+  padding: 0;
+}
+.md a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.mdTable {
+  overflow-x: auto;
+}
+.md table {
+  border-collapse: collapse;
+  overflow-wrap: normal;
+}
+.md :is(td, th) {
+  border: 1px solid var(--line);
+  padding: 3px 8px;
+  text-align: left;
+}
+.aiSteps {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.aiNote {
+  color: #a4442f;
+  font-size: 12.5px;
+  margin: 0 0 6px;
+}
+.aiDraft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+.aiDraft b,
+.aiDraft small {
+  display: block;
+}
+.aiDraft small {
+  color: var(--muted);
+}
+.aiConsent {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.aiForm {
+  flex-wrap: nowrap;
+  align-items: flex-end;
+}
+.ai .aiForm .txt {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  resize: none;
+}
+@container desk (min-width: 600px) {
+  .aiHome .ai {
+    position: sticky;
+    top: calc(var(--bar) + 14px);
+    height: calc(100vh - var(--bar) - 34px);
+  }
+}
+@container desk (min-width: 600px) and (max-width: 899.98px) {
+  .home.aiHome {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 16px;
   }
 }
 /* Too narrow for words next to icons */

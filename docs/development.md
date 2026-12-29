@@ -84,7 +84,7 @@ macOS와 Linux에서는 이렇게 만든 실행 파일이나 `go run ./app`에 �
 | `Dayfolio version` | 버전을 표시합니다. |
 | `Dayfolio update` | 새 버전을 설치합니다. |
 | `Dayfolio desktop` | Linux의 앱 목록에 추가합니다. |
-| `Dayfolio mcp` | 표준 입출력으로 초안 제안 도구를 제공합니다. 일지 읽기는 연동 잠금을 풀고 `--read`를 추가할 때만 제공합니다. |
+| `Dayfolio mcp` | 표준 입출력으로 초안 제안 도구를 제공합니다. 일지 읽기는 연동 잠금을 풀고 `--read`를 추가할 때만 제공합니다. `--folder ID --tool 이름`은 연구 도우미가 쓰며, 그 연구 폴더의 읽기 전용 도구를 더합니다. |
 | `Dayfolio hub`, `pair`, `relay` | [모니터 없는 서버](server.md#모니터-없는-서버)를 실행하고 관리합니다. |
 
 ### 환경 변수
@@ -143,7 +143,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 2. 같은 번호의 태그를 올립니다.
 
    ```sh
-   git tag v1.7.1 && git push origin v1.7.1
+   git tag v1.8.0 && git push origin v1.8.0
    ```
 
 [release.yml](../.github/workflows/release.yml)이 태그와 `version`이 같은지 확인하고, 테스트한 뒤 모든 설치 파일을 만들어 릴리스로 게시합니다. 설치된 앱은 최신 릴리스를 확인하고, GitHub가 기록한 SHA-256과 맞는 파일만 설치합니다.
@@ -190,11 +190,19 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 | [backup.go](../app/backup.go) | ZIP 생성, 검증, 복원 |
 | [connections.go](../app/connections.go) | Git과 OpenSSH 연동, Notion 토큰 연결, Claude Code와 Codex 등록 |
 | [notion.go](../app/notion.go), [oauth.go](../app/oauth.go) | Notion 계정 연결, 브라우저 로그인 |
+| [notionsync.go](../app/notionsync.go), [notionmd.go](../app/notionmd.go) | 일지와 Notion 데이터베이스를 양쪽으로 맞추기, 일반 글과 Notion Markdown 변환 |
 | [slack.go](../app/slack.go), [slack-app.json](../app/slack-app.json) | 발표 파일 전송, Slack 앱 설정 |
 | [privacy.go](../app/privacy.go) | 개인 일지 연동 잠금 |
+| [relocate.go](../app/relocate.go) | 일지 폴더 옮기기와 지금 폴더 찾기 |
 | [mcp.go](../app/mcp.go) | 로컬 MCP 서버 |
+| [folder.go](../app/folder.go) | 연구 폴더, 그 안의 목록·읽기·검색·Git 기록(로컬과 SSH) |
+| [assistant.go](../app/assistant.go) | 연구 도우미의 Claude Code·Codex 실행과 대화 |
 | [update.go](../app/update.go) | 새 버전 확인과 교체 |
 | [desktop_linux.go](../app/desktop_linux.go) | Linux 앱 목록 등록 |
+
+### 연구 도우미
+
+메시지마다 사용자의 `claude`나 `codex`를 한 번 실행하고, 다음 메시지는 그 도구의 세션을 이어 씁니다. 메시지는 표준 입력으로만 넘깁니다. 도구의 내장 기능은 끄고(`--tools ""`, `--disable`에 해당하는 Codex 설정), `Dayfolio mcp --folder`만 MCP 서버로 줍니다. 명령줄에는 폴더의 ID만 있고 경로와 서버 이름은 설정에서 읽습니다. 폴더 도구는 정해진 명령만 실행하며, 모든 링크를 따라간 실제 경로가 폴더 안일 때만 엽니다. SSH에서는 서버에 설치하는 것 없이 `sh` 스크립트로 같은 확인을 하고, OpenSSH의 ControlMaster로 연결 하나를 나눠 씁니다. 새 도구를 더할 때는 쓰기, 임의 명령, 네트워크 접근이 없어야 합니다.
 
 ### 공동 공간
 
@@ -212,6 +220,7 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 | --- | --- |
 | [sync.go](../app/sync.go) | 기기 쪽. 바뀐 날짜를 올리고 받아 합치며, 첨부를 뒤이어 옮깁니다. |
 | [drive.go](../app/drive.go) | 서버 대신 Google Drive에 보관하기 |
+| [icloud.go](../app/icloud.go) | 서버 대신 iCloud Drive의 폴더에 보관하기 |
 | [merge.go](../app/merge.go) | 두 곳에서 고친 날짜를 마지막으로 맞춘 내용과 비교해 합치기 |
 | [seal.go](../app/seal.go) | 일지와 첨부의 암호화, 비밀번호로 잠근 열쇠 |
 | [vault.go](../app/vault.go) | 서버 쪽. 암호문을 순서대로 보관하고, 뒤늦은 변경을 거절합니다. |
@@ -220,6 +229,10 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 
 Google Drive에서는 앱 전용 숨김 폴더(`appDataFolder`)에 변경 파일을 사슬처럼 이어 둡니다. `root` 파일에는 일지 열쇠와 첫 변경 파일의 ID가 있습니다. 각 변경 파일은 앞 파일이 알려 준 ID로 만들고, Drive는 이미 있는 ID를 거절하므로 두 기기가 서로 덮어쓸 수 없습니다. 변경이 200개쯤 쌓이면 일지 전체를 담은 변경 하나를 쓰고, 그 앞의 전체 변경보다 오래된 파일을 지웁니다. 지워진 변경이 필요한 기기는 가장 새로운 전체 변경부터 이어 읽습니다.
 
+iCloud Drive에는 늦게 온 쓰기를 거절하는 기능이 없고, 두 Mac이 한 파일을 쓰면 사본이 생깁니다. 그래서 컴퓨터마다 자기 폴더에만 날짜별 파일을 쓰고 모두의 파일을 읽어 합칩니다. 각 버전에는 컴퓨터별 번호(버전 벡터)가 있어 어느 버전이 다른 버전을 포함하는지 알 수 있고, 합칠 때 쓸 이전 버전을 몇 개 함께 담습니다. 파일이 없거나 읽을 수 없는 것은 삭제로 보지 않습니다. 지운 날은 빈 버전으로, 지운 사본은 `.cleared` 파일로 표시합니다. 테스트는 `cloudFolder`를 임시 폴더로 바꿉니다.
+
+일지 폴더를 옮기면 기본 위치의 `location.json`이 새 폴더를 가리킵니다. 복사본에는 `journal.json`을 마지막에 넣고, 전환하는 순간 이전 폴더의 `journal.json`은 `journal.moved.json`이 됩니다. 이전 폴더는 새 폴더를 연 다음 실행에서 지웁니다.
+
 Google Drive 동기화를 빌드하려면 Google Cloud에서 Drive API를 켜고 ‘데스크톱 앱’ OAuth 클라이언트를 만들어 ID와 보안 비밀번호를 넣습니다. 요청하는 범위는 `openid`, `email`, `drive.appdata`입니다. 값이 없으면 앱은 정상으로 빌드되고 Google Drive 연결만 꺼집니다.
 
 ```sh
@@ -227,6 +240,8 @@ go build -ldflags "-X main.googleClientID=ID -X main.googleClientSecret=SECRET" 
 ```
 
 릴리스는 저장소의 Actions 비밀 값 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`을 사용합니다.
+
+Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날마다 Notion이 돌려준 본문과, 그 본문이 담고 있는 Dayfolio의 글을 `notion-sync.json`에 함께 기억합니다. 양쪽 모두 자기 기억과 다를 때만 바뀐 것으로 보므로 서로 고쳐 쓰기를 반복하지 않습니다. 쓸 때는 달라진 줄만 정확한 문자열 치환으로 바꿔, Notion에서 넣은 서식과 블록을 남깁니다. 시험은 [notionsync_test.go](../app/notionsync_test.go)의 모의 Notion을 쓰며, 실제 Notion의 답 형식이 모의와 다를 수 있습니다.
 
 ### 화면
 
@@ -238,6 +253,7 @@ go build -ldflags "-X main.googleClientID=ID -X main.googleClientSecret=SECRET" 
 | [extra.js](../app/web/extra.js) | 보관함 연결, 강의, Slack 전송 설정 |
 | [spaces.js](../app/web/spaces.js) | 공동 공간 화면 |
 | [sync.js](../app/web/sync.js) | 동기화 설정과 로그인 창 |
+| [assistant.js](../app/web/assistant.js) | 연구 도우미의 대화 화면 |
 
 ### 창과 배포
 

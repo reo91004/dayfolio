@@ -514,6 +514,37 @@ func TestDriveCatchesUpAfterCompaction(t *testing.T) {
 	}
 }
 
+// Another computer adds the next change, one that carries everything, between the question for it and the list.
+func TestDriveChangeArrivesWhileLooking(t *testing.T) {
+	g := fakeGoogle(t)
+	a, b := computer(t), computer(t)
+	g.signIn(t, a)
+	g.signIn(t, b)
+	work(t, a, sample, "먼저")
+	exchangeAll(t, a, b)
+	driveCompact = 1
+	check(t, b.compact(context.Background()))
+	next, asked := a.journal.Chain.Next, 0
+	g.Lock()
+	if !strings.HasPrefix(g.files[next].Name, "full ") {
+		t.Fatal(g.files[next].Name)
+	}
+	g.fail = func(r *http.Request) (int, string) {
+		if strings.HasSuffix(r.URL.Path, "/"+next) {
+			if asked++; asked == 1 {
+				return 404, "notFound"
+			}
+		}
+		return 0, ""
+	}
+	g.Unlock()
+	syncOnce(t, a)
+	same(t, a, b)
+	if asked != 2 {
+		t.Fatal(asked)
+	}
+}
+
 // The computer that compacts can stop after any of its steps.
 func TestDriveCompactionStopsHalfway(t *testing.T) {
 	steps := map[string]func(*http.Request, *int) bool{

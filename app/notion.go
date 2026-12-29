@@ -112,10 +112,15 @@ func mcpCall(ctx context.Context, token, name string, args Obj) (string, error) 
 		}
 	}
 	if r.IsError {
-		return "", fmt.Errorf("Notion · %.300s", text)
+		return "", toolRefused(text)
 	}
 	return text, nil
 }
+
+// toolRefused is Notion saying no to a call, so nothing was done. Other errors leave that open.
+type toolRefused string
+
+func (e toolRefused) Error() string { return fmt.Sprintf("Notion · %.300s", string(e)) }
 
 // notionTool calls a tool with the signed-in account and renews a refused token once.
 func (db *Store) notionTool(ctx context.Context, name string, args Obj) (string, error) {

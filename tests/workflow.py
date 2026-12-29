@@ -3,9 +3,34 @@ import os,sys,subprocess,json,tempfile,zipfile,hashlib,atexit,datetime
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
+FAKE_CLAUDE=r'''
+import sys,json,subprocess,time
+if sys.argv[1]!='-p':sys.exit(1)
+prompt=sys.stdin.read()
+def out(v):print(json.dumps(v),flush=True)
+def say(t):out({'type':'stream_event','event':{'type':'content_block_delta','delta':{'type':'text_delta','text':t}}})
+out({'type':'system','subtype':'init','session_id':'fake-session'})
+if '기다려' in prompt:
+ say('기다리는 중');time.sleep(60)
+c=json.load(open(sys.argv[sys.argv.index('--mcp-config')+1]))['mcpServers']['dayfolio']
+calls=[('list_files',{}),('read_file',{'path':'results.txt'}),('suggest_entry',{'text':'도우미가 정리한 결과','next':['시드 바꿔 다시']})]
+lines=[{'jsonrpc':'2.0','id':i,'method':'tools/call','params':{'name':n,'arguments':a}} for i,(n,a) in enumerate(calls)]
+r=subprocess.check_output([c['command'],*c['args']],input=''.join(json.dumps(x)+'\n' for x in lines).encode())
+found=json.loads(r.splitlines()[1])['result']['content'][0]['text'].splitlines()[1]
+for n,a in calls:out({'type':'assistant','message':{'content':[{'type':'tool_use','name':'mcp__dayfolio__'+n,'input':a}]}})
+for t in ['## 결과\n\n- **정확도**: `',found,'`\n\n| 시드 | 값 |\n|---|---|\n| 7 | 0.91 |\n\n<img src=x onerror=alert(1)> [원문](javascript:alert(1)) [문서](https://example.com/a)']:say(t)
+out({'type':'result','subtype':'success','is_error':False,'result':''})
+'''
+
 with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright() as pw:
  home=Path(tmp)
  env={**os.environ,'DAYFOLIO_HOME':str(home/'data')}
+ # A stand-in for Claude Code that really reads through the MCP server Dayfolio gives it.
+ if os.name!='nt':
+  (home/'bin').mkdir()
+  (home/'bin/claude').write_text('#!'+sys.executable+'\n'+FAKE_CLAUDE)
+  (home/'bin/claude').chmod(0o700)
+  env['PATH']=str(home/'bin')+os.pathsep+env['PATH']
  binary=os.environ['DAYFOLIO_BIN']
  process=subprocess.Popen([binary,'--no-open'],stdout=subprocess.PIPE,env=env)
  atexit.register(process.terminate)
@@ -52,7 +77,13 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   load_files('#files',data)
   exists('example.pdf')
   assert len(state()['entries'][D]['files'])==4
-  p.locator('.kindSelect').first.select_option('paper');saved()
+  # A list opens as a menu of the app: with the mouse, then with the keys. Escape leaves the dialog below open.
+  kind=p.locator('.kindSelect').first;kind.click();p.locator('#picker .menuitem',has_text='논문·자료').click();assert kind.input_value()=='paper';saved()
+  kind=p.locator('.kindSelect').first;kind.focus()
+  for k in ('Enter','ArrowDown','Escape'):p.keyboard.press(k)
+  assert kind.input_value()=='paper' and p.locator('#picker').count()==0
+  p.evaluate('roomBox()');p.locator('#roomKind').click();p.keyboard.press('Escape');assert p.locator('#picker').count()==0
+  p.locator('#roomKind').press('ArrowDown');p.keyboard.press('End');p.keyboard.press('Enter');assert p.input_value('#roomKind')=='study';p.keyboard.press('Escape');assert p.locator('#roomKind').count()==0
   p.reload();exists('example.pdf')
   with p.expect_download() as down:p.locator('a[download]').first.click()
   assert Path(down.value.path()).read_bytes()==data['연구 노트.md']
@@ -110,8 +141,10 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    repo=home/'repo'
    subprocess.run(['git','init','-q',str(repo)],check=True)
    subprocess.run(['git','-C',str(repo),'-c','user.name=Researcher','-c','user.email=example@example.test','commit','-q','--allow-empty','-m','로컬 커밋 검증'],check=True)
-   click('import');click('git')
-   p.fill('#path',str(repo));click('fetchgit')
+   def addfolder(path,host=''):
+    p.fill('#folderPath',str(path));p.fill('#folderHost',host);click('folderSave')
+   click('import');click('git');click('folderEdit',None,'#overlay ');addfolder(repo)
+   click('import');click('git');click('fetchgit')
    assert '로컬 커밋 검증' in p.input_value('#addText')
    click('accept')
    print('Git OK')
@@ -129,13 +162,14 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
     click('import');click('pullbox');p.fill('#pullhost','testlab');click('pull')
     exists('새 초안이 없습니다');click('close')
     print('Remote MCP inbox (idempotent import) OK')
-   click('import');click('git');click('repoMode','remote')
-   p.fill('#server','testlab');p.fill('#path',str(repo));click('fetchgit')
+   click('view','connect');click('folderEdit',None,'#folderCard ');p.fill('#folderName','testlab');addfolder(repo,'testlab')
+   click('view','home','#side ')
+   click('import');click('git');p.select_option('#pick',label='testlab · testlab');click('fetchgit')
    assert '로컬 커밋 검증' in p.input_value('#addText');click('accept')
    path=home/"my file's notes.txt";path.write_text("SSH 원본 파일")
-   click('import');click('ssh');p.fill('#server','testlab');p.fill('#path',str(path));click('fetchremote')
+   click('import');click('ssh');p.fill('#path',str(path));click('fetchremote')
    assert p.input_value('#addText')=='SSH 원본 파일';click('accept')
-   click('import');click('ssh');p.fill('#server','testlab');p.fill('#path',str(path));click('attachremote')
+   click('import');click('ssh');p.fill('#path',str(path));click('attachremote')
    exists("my file's notes.txt");print('SSH Git, file & text import OK')
   bef=state()
   shot('populated')
@@ -156,12 +190,54 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert len(state()['entries'][D]['files'])==len(bef['entries'][D]['files'])
   assert len(list((home/'data/rollback').glob('*.zip')))==1
   print('ZIP backup, restore, rollback OK')
+  if os.name!='nt':
+   lab=home/'lab project';lab.mkdir();(lab/'results.txt').write_text('accuracy=0.91\n');(lab/'.env').write_text('TOKEN=1\n')
+   p.keyboard.press('Escape');click('view','connect');click('folderEdit',None,'#folderCard ');p.fill('#folderPath',str(lab));p.fill('#folderName','실험 폴더');click('folderSave');exists('실험 폴더');shot('folders')
+   click('view','home','#side ');p.locator('#book [data-a=view][data-v=assistant]').click();p.locator('#ai').wait_for()
+   p.select_option('#aiFolder',label='실험 폴더');p.locator('[data-ai=consent]').wait_for();assert p.locator('#aiText').count()==0
+   p.locator('[data-ai=consent]').click();p.locator('#aiText').wait_for()
+   work=p.input_value('#work')
+   # Shift+Enter and the Enter that ends Hangul composition do not send.
+   p.fill('#aiText','결과를 알려 줘');p.press('#aiText','Shift+Enter')
+   p.evaluate("$('#aiText').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true}))")
+   assert p.locator('.msg').count()==0
+   p.press('#aiText','Enter');p.locator('.aiDraft').wait_for(timeout=15000)
+   assert p.locator('.msg.reply td').last.inner_text()=='0.91' and p.locator('.msg.reply code').first.inner_text()=='accuracy=0.91'
+   assert p.locator('.msg.reply img').count()==0 and p.locator('.msg.reply a').evaluate_all('a=>a.map(x=>x.getAttribute("href"))')==['https://example.com/a']
+   assert p.input_value('#work')==work,'the assistant changed the journal'
+   # An answer is as tall as what it says.
+   assert p.evaluate("(()=>{const m=$('.msg.reply');return m.getBoundingClientRect().bottom-m.lastElementChild.getBoundingClientRect().bottom<30})()")
+   exists('읽은 것 3건');shot('assistant')
+   for width in (756,480):
+    p.set_viewport_size({'width':width,'height':860});assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),width;shot('assistant-%d'%width)
+   assert p.locator('#ai').bounding_box()['y']<p.locator('#book').bounding_box()['y']
+   p.set_viewport_size({'width':1440,'height':940})
+   assert p.locator('#ai').bounding_box()['x']<p.locator('#book').bounding_box()['x']
+   click('review',None,'#ai ');click('accept')
+   assert '도우미가 정리한 결과' in p.input_value('#work') and p.locator('#ai').count()==1
+   exists('일지 초안은 처리했습니다.')
+   p.locator('[data-ai=keep]').click();assert '정확도' in p.input_value('#addText');click('close',None,'#overlay ')
+   p.fill('#aiText','기다려');p.press('#aiText','Enter');p.locator('#aiAnswer').get_by_text('기다리는 중').first.wait_for()
+   p.fill('#learn','답을 기다리며 쓰기');saved()
+   # The next question is typed meanwhile, and the end of the answer leaves the box and the typing place alone.
+   p.locator('#aiText').click();p.keyboard.type('abc')
+   p.evaluate("$('[data-ai=stop]').click()");exists('중지했습니다');p.locator('[data-ai=send]').wait_for()
+   p.keyboard.type('def');assert p.input_value('#aiText')=='abcdef';p.fill('#aiText','')
+   # The tool itself ended, long before the stand-in would have: the app stored the stopped answer.
+   for _ in range(50):
+    if any(m.get('note')=='중지했습니다' for f in (home/'data/assistant').glob('*[!p].json') for m in json.loads(f.read_text())['messages']):break
+    p.wait_for_timeout(100)
+   else:raise AssertionError('the tool was not stopped')
+   p.reload();p.locator('#side [data-a=view][data-v=assistant]').click();p.locator('#aiFolder').wait_for()
+   p.select_option('#aiFolder',label='실험 폴더');exists('결과를 알려 줘')
+   p.locator('[data-ai=new]').click();p.locator('.msg').first.wait_for(state='detached')
+   print('Research assistant OK')
   # A narrow window, half of a small screen, half of a large one, and a whole one.
   p.keyboard.press('Escape');click('view','home','#side ');p.fill('#work','좁은 화면에서도 끝까지 보여야 하는 글입니다. '*4);saved()
   for width in (480,756,960,1440):
    p.set_viewport_size({'width':width,'height':860})
    inline=width>=1000
-   for view in ('archive','stats','reports','spaces','connect','backup','home'):
+   for view in ('archive','stats','reports','spaces','connect','backup','assistant','home'):
     if not inline:p.locator('#bar [data-a=sidebar]').click()
     p.locator(f'#side [data-a=view][data-v={view}]').click()
     p.locator('.sideOpen').wait_for(state='detached')
@@ -191,8 +267,62 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.mouse.move(box['x']+20,box['y']+9);p.mouse.down();p.mouse.move(5,300);p.mouse.up();assert p.input_value('#pname')=='새 과제'
   p.mouse.click(5,300);p.locator('#pname').wait_for(state='detached')
   click('import');p.locator('#overlay .menu').wait_for();p.set_viewport_size({'width':900,'height':860});p.locator('#overlay .menu').wait_for(state='detached')
+  # Keeping the journal in Notion needs a sign-in, so the page is given that state.
+  p.set_viewport_size({'width':756,'height':860})
+  p.evaluate("""app.localOnly=false;app.links.notion={method:'oauth',name:'내 워크스페이스',page:'x',pageTitle:'연구 노트'};prefs.notion='x';goView('connect')""")
+  click('mirrorAsk');assert '일지 '+str(len(state()['entries']))+'일' in p.locator('#overlay .detail').inner_text();click('close')
+  p.evaluate("""applyMirror({on:true,busy:false,url:'https://www.notion.so/x',last:new Date().toISOString(),error:'Notion에 연결할 수 없습니다',note:''})""")
+  exists('지금 맞추기');exists('맞추지 못했습니다');assert p.get_by_text('한 컴퓨터에서만 켜세요').count()==0
+  p.evaluate("app.sync.on=true;redraw('notion')");exists('한 컴퓨터에서만 켜세요')
+  assert p.locator('#side [aria-label="Notion 맞추기를 확인하세요"]').count()<=1
+  for width in (480,756,960,1440):
+   p.set_viewport_size({'width':width,'height':860})
+   assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
+   assert p.evaluate("new Set([...document.querySelectorAll('#notionCard .line>:first-child.grow~:last-child.btn')].map(e=>Math.round(e.getBoundingClientRect().right))).size")<2,width
+   p.locator('#notionCard').scroll_into_view_if_needed();shot('notion-'+str(width))
+  print('Notion panel OK')
   assert not errors,errors
   print('Window sizes OK')
+  if sys.platform!='win32':
+   # Moving the journal folder and iCloud Drive, on a computer of its own: DAYFOLIO_HOME would forbid moving.
+   user=(home/'user').resolve()
+   cloud=user/'Library/Mobile Documents/com~apple~CloudDocs'
+   cloud.mkdir(parents=True);(user/'Dropbox').mkdir();(user/'disk').mkdir();(user/'disk/other').write_text('x')
+   own={k:v for k,v in env.items() if k!='DAYFOLIO_HOME'}
+   own.update(HOME=str(user),XDG_CONFIG_HOME=str(user/'.config'))
+   second=subprocess.Popen([binary,'--no-open'],stdout=subprocess.PIPE,env=own)
+   atexit.register(second.terminate)
+   default=user/('Library/Application Support' if sys.platform=='darwin' else '.config')/'Dayfolio'
+   p.set_viewport_size({'width':1440,'height':940})
+   p.goto(second.stdout.readline().decode().strip())
+   # The system's folder chooser cannot be driven, so the window is told that there is none.
+   p.route('**/api/folder*',lambda r:r.fulfill(json={'typed':True}) if r.request.post_data_json['op']=='choose' else r.continue_())
+   p.fill('#work','옮겨 갈 글');saved()
+   load_files('#files',{'move.txt':b'moved attachment'})
+   click('view','backup','#side ')
+   if sys.platform=='darwin':
+    shot('sync-off')
+    click('syncCloud');exists('보관된 사본')
+    assert list((cloud/'Dayfolio').glob('*/*/projects'))
+    shot('sync-icloud')
+    p.set_viewport_size({'width':756,'height':860});shot('sync-icloud-756');p.set_viewport_size({'width':1440,'height':940})
+   click('moveroot');p.fill('#movePath',str(user/'Dropbox'));click('moveCheck');exists('동기화하는 폴더에는')
+   p.fill('#movePath',str(user/'disk'));click('moveCheck');exists(str(user/'disk/Dayfolio'))
+   shot('move')
+   p.set_viewport_size({'width':756,'height':860});shot('move-756');p.set_viewport_size({'width':1440,'height':940})
+   with p.expect_navigation(timeout=30000):p.locator('[data-a=moveGo]').click()
+   p.locator('#work').wait_for()
+   assert p.input_value('#work')=='옮겨 갈 글'
+   assert json.loads((default/'location.json').read_text())=={'Folder':str(user/'disk/Dayfolio')}
+   assert not (default/'journal.json').exists() and (user/'disk/Dayfolio/journal.json').exists() and (user/'disk/other').read_text()=='x'
+   click('view','backup','#side ');exists(str(user/'disk/Dayfolio'));shot('moved')
+   p.set_viewport_size({'width':756,'height':860});shot('moved-756')
+   # A tool registered before the move writes into the new folder.
+   out=subprocess.check_output([binary,'mcp'],input=(json.dumps(messages[-1])+'\n').encode(),env=own)
+   assert not json.loads(out)['result']['isError'] and list((user/'disk/Dayfolio/inbox').glob('*.json'))
+   assert not errors,errors
+   second.terminate();second.wait()
+   print('Journal folder move'+(', iCloud Drive' if sys.platform=='darwin' else '')+' OK')
  except:
   print('ERRORS',errors,p.locator('body').inner_text()[-1300:])
   shot('failed')

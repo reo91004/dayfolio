@@ -38,6 +38,8 @@ type App struct {
 	left         chan struct{}
 	stopping     chan struct{}
 	updating     sync.Mutex
+	answering    sync.Mutex
+	answers      map[string]answering // the research folders with an answer on its way
 	restart      chan struct{}
 }
 
@@ -70,6 +72,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(key, "api/") {
 		if r.Method != "POST" || r.Header.Get("X-Dayfolio") != "1" {
 			http.Error(w, "invalid request", 403)
+			return
+		}
+		if key == "api/ask" {
+			a.ask(w, r) // the answer is streamed
 			return
 		}
 		v, err := a.execute(strings.TrimPrefix(key, "api/"), r)
@@ -166,7 +172,11 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return nil, errors.New("요청 내용을 확인해 주세요")
 	}
 	if key == "privacy" {
-		return a.setPersonalLock(v.Write)
+		out, e := a.setPersonalLock(v.Write)
+		if e == nil && v.Write {
+			a.stopAnswers()
+		}
+		return out, e
 	}
 	if personalOutbound(key, v) {
 		a.extMu.RLock()
@@ -176,6 +186,10 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		}
 	}
 	switch key {
+	case "assistant":
+		return a.assistant(r.Context(), v)
+	case "ssh-hosts":
+		return Obj{"hosts": sshHosts()}, nil
 	case "open":
 		return a.openOutside(v)
 	case "download":
@@ -184,6 +198,8 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return a.update(r.Context(), v)
 	case "host":
 		return a.hostConfig(v)
+	case "folder":
+		return a.folderAPI(r.Context(), v)
 	case "space":
 		return a.roomAPI(r.Context(), v)
 	case "sync":
@@ -192,7 +208,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return a.configureSlack(v)
 	case "slack-send":
 		return a.sendSlack(r.Context(), v)
-	case "connect", "disconnect", "notion", "notion-search", "notion-pick", "slack-channels", "tools":
+	case "connect", "disconnect", "notion", "notion-search", "notion-pick", "notion-sync", "slack-channels", "tools":
 		return a.connectAPI(r.Context(), key, v)
 	case "git":
 		t, e := gitLog(v.Date, v.Path, v.Host, v.Remote)
@@ -225,10 +241,10 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	defer a.Unlock()
 	switch key {
 	case "inbox":
-		return Obj{"items": inbox(a.root, a.s.Accepted), "rev": a.s.Rev, "sync": a.syncInfo(), "links": a.linkInfo(), "slack": a.slackInfo()}, nil
+		return Obj{"items": inbox(a.root, a.s.Accepted), "rev": a.s.Rev, "sync": a.syncInfo(), "mirror": a.notionInfo(), "links": a.linkInfo(), "slack": a.slackInfo()}, nil
 	case "status":
 		exe, _ := os.Executable()
-		return Obj{"version": version, "state": a.s, "sync": a.syncInfo(), "localOnly": personalLocked(a.root), "slack": a.slackInfo(), "links": a.linkInfo(), "settings": a.p, "root": a.root, "exe": exe, "home": otherHome(a.root), "os": runtime.GOOS, "hasToken": a.hasNotion(), "items": inbox(a.root, a.s.Accepted)}, nil
+		return Obj{"version": version, "state": a.s, "sync": a.syncInfo(), "mirror": a.notionInfo(), "localOnly": personalLocked(a.root), "slack": a.slackInfo(), "links": a.linkInfo(), "settings": a.p, "root": a.root, "exe": exe, "home": otherHome(a.root), "os": runtime.GOOS, "hasToken": a.hasNotion(), "items": inbox(a.root, a.s.Accepted)}, nil
 	case "prefs":
 		// The secret store is asked without the journal lock.
 		if v.Forget || v.Token != "" {
@@ -241,10 +257,16 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		}
 		// Only the changed fields arrive, so another window's settings survive.
 		p := a.p
+		p.Folders = nil // decoded afresh, never into the list in use
 		if len(v.Prefs) > 0 {
 			if e := json.Unmarshal(v.Prefs, &p); e != nil {
 				return nil, errors.New("설정 내용을 확인해 주세요")
 			}
+		}
+		if p.Folders == nil {
+			p.Folders = a.p.Folders
+		} else if e := validFolders(p.Folders); e != nil {
+			return nil, e
 		}
 		p.Last = a.p.Last
 		if err := a.preferences(p); err != nil {
@@ -430,6 +452,9 @@ func run(root string, noOpen bool) error {
 	if e != nil {
 		return e
 	}
+	if e = db.removeMoved(); e != nil {
+		log.Print("옮기기 전의 폴더를 지우지 못했습니다. ", e)
+	}
 	if headless {
 		if len(os.Args) < 4 || slices.ContainsFunc(os.Args[4:], func(s string) bool { return s != "--pair" && s != "--auto-update" }) {
 			return errors.New("Dayfolio hub NETBIRD_IP NICK [--pair] [--auto-update]")
@@ -456,6 +481,7 @@ func run(root string, noOpen bool) error {
 	app := &App{Store: db, parent: shell && resume == "", host: listener.Addr().String(), prefix: prefix, windows: map[chan struct{}]bool{}, last: time.Now(), left: make(chan struct{}, 1), stopping: make(chan struct{}), restart: make(chan struct{}, 1)}
 	db.changed = app.notify
 	go db.syncNow(context.Background())
+	go db.notionNow(context.Background())
 	u := "http://" + app.host + app.prefix
 	if e = atom(db.path(".active"), []byte(u)); e != nil {
 		return e
@@ -589,15 +615,24 @@ func main() {
 		}
 		return
 	}
-	root, e := dataDir()
-	if e == nil {
-		if len(os.Args) > 1 && os.Args[1] == "mcp" {
-			if i := slices.Index(os.Args, "--home"); i > 0 && i+1 < len(os.Args) {
-				root = os.Args[i+1]
-			}
-			mcp(root, slices.Contains(os.Args[2:], "--read"), os.Stdin, os.Stdout)
-			return
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		// The folder is looked up at every call, because the journal can move while a tool is running.
+		folder, home := dataDir, ""
+		if i := slices.Index(os.Args, "--home"); i > 0 && i+1 < len(os.Args) {
+			home = os.Args[i+1]
+			folder = func() (string, error) { return home, nil }
 		}
+		scope, done := assistantScope(home, os.Args[2:])
+		defer done()
+		mcp(folder, slices.Contains(os.Args[2:], "--read"), scope, os.Stdin, os.Stdout)
+		return
+	}
+	root, e := dataDir()
+	if e != nil && len(os.Args) == 1 && root != "" && showWindow(root) {
+		// The window starts this program again, which fails the same way and tells it why.
+		return
+	}
+	if e == nil {
 		// After an update a page that is still open waits for this program, not for a new window.
 		if len(os.Args) == 1 && os.Getenv(resumeEnv) == "" && showWindow(root) {
 			return

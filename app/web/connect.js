@@ -2,8 +2,7 @@
 let restoreFile,
   restoreRev,
   proposal = null,
-  outgoing,
-  remoteMode = false;
+  outgoing;
 function input(id, t, value = '', placeholder = '', type = 'text') {
   return `<label class="control">${t}<input class="txt" id="${id}" type="${type}" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false"></label>`;
 }
@@ -66,22 +65,7 @@ function connectView() {
  )}
  ${notionPanel()}
  ${slackPanel()}
- ${group(
-   'SSH 서버',
-   '파일, Git 기록, 백업에 사용',
-   fieldLine('sshHost', '서버', prefs.server, '예) lab-server') +
-     fieldLine('repoRemote', '서버의 Git 저장소', prefs.repo, '예) ~/projects/research') +
-     fieldLine('sshFolder', 'SFTP 백업 폴더', prefs.remote, '예) backups (이미 있는 폴더)') +
-     lineTools(btn('설정 저장', 'saveSSH', '', 'tiny'), btn('파일 가져오기', 'ssh', '', 'tiny')),
-   '터미널에서 <b>ssh 서버이름</b>으로 비밀번호 없이 접속되는 서버만 쓸 수 있습니다.',
- )}
- ${group(
-   '이 컴퓨터의 작업 기록',
-   'Git 커밋과 대화 기록 파일',
-   fieldLine('repoLocal', 'Git 저장소 폴더', prefs.local, app.os === 'windows' ? 'C:\\Users\\Researcher\\repo' : '~/Documents/Repository') +
-     lineTools(btn('설정 저장', 'saveLocal', '', 'tiny'), btn('커밋 보기', 'git', '', 'tiny'), btn('기록 파일 선택', 'textfile', '', 'tiny')),
-   '고른 날짜의 커밋 제목과 대화 기록(JSONL)의 답변만 가져옵니다. 일지에 넣기 전에 고칠 수 있습니다.',
- )}</div>`;
+ ${folderPanel()}</div>`;
   if (app.localOnly) {
     for (const id of ['#allowRead', '.settings [data-a=ssh]', '.settings [data-a=pullbox]']) $(id).disabled = true;
   }
@@ -93,7 +77,7 @@ function connectView() {
 }
 function lockCards() {
   if (app.localOnly)
-    $$('#notionCard :is(input,select,button:not([data-a=unlink])), #slackCard :is(input,select,button:not([data-a=unlink]))').forEach(
+    $$('#notionCard :is(input,select,button:not([data-a=unlink],[data-a=mirrorOff])), #slackCard :is(input,select,button:not([data-a=unlink]))').forEach(
       (e) => (e.disabled = true),
     );
 }
@@ -152,6 +136,53 @@ function linkNote(l) {
   return t ? `<div class="line" role="status"><b>${esc(t)}</b></div>` : '';
 }
 const signedIn = (l) => l?.method === 'oauth' && !l.expired;
+// The journal kept in a database of the picked page, both ways.
+function mirrorRows(l) {
+  const m = app.mirror || {},
+    // Two computers that both write to Notion would make two rows of a day.
+    one = app.sync?.on
+      ? line('한 컴퓨터에서만 켜세요', '', '‘내 기기끼리 동기화’를 쓰면 다른 컴퓨터의 글은 동기화를 거쳐 Notion에 갑니다.')
+      : '';
+  if (!m.on)
+    return (
+      (m.note ? line('일지 맞추기 꺼짐', '', esc(m.note)) : '') +
+      (signedIn(l)
+        ? line(
+            '일지 맞추기',
+            btn('이 페이지에 연구 일지 맞추기', 'mirrorAsk', '', 'primary tiny'),
+            '고른 페이지에 데이터베이스를 만들고 하루를 한 줄씩 둡니다.',
+          ) + one
+        : '')
+    );
+  const last = m.last
+      ? new Date(m.last).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) + '에 맞췄습니다.'
+      : '아직 맞추지 못했습니다.',
+    open = m.url?.startsWith('https://')
+      ? ` <a target="_blank" rel="noopener" href="${esc(m.url)}">Notion에서 열기</a>`
+      : '';
+  return (
+    line(
+      '일지 맞추기 켜짐',
+      btn('끄기', 'mirrorOff', '', 'tiny') + btn('지금 맞추기', 'mirrorNow', '', 'tiny'),
+      (m.busy ? '맞추는 중입니다.' : last) + open,
+    ) +
+    (m.error ? line('맞추지 못했습니다', '', esc(m.error)) : '') +
+    (m.note ? line('일부를 쓰지 않았습니다', '', esc(m.note)) : '') +
+    one
+  );
+}
+function applyMirror(m) {
+  if (!m || JSON.stringify(m) === JSON.stringify(app.mirror)) return;
+  app.mirror = m;
+  drawSide();
+  if (!$('#overlay .modal') && !document.activeElement?.matches('#notionCard input')) redraw('notion');
+}
+// Rows may have been written in Notion while this window was in the background.
+function lookAtNotion() {
+  if (app?.mirror?.on && !app.localOnly && !document.hidden) api('notion-sync', { op: 'look' }).catch(() => {});
+}
+window.addEventListener('focus', lookAtNotion);
+document.addEventListener('visibilitychange', lookAtNotion);
 function notionPanel() {
   const l = app.links?.notion || {},
     panel = (rows, note) => group('Notion', esc(notionLabel()), rows, [note, plainNote(l)].filter(Boolean).join(' '), 'notionCard');
@@ -161,7 +192,9 @@ function notionPanel() {
         '고른 페이지',
         btn('페이지 고르기', 'notionPages', '', 'tiny'),
         esc(l.page && l.page === prefs.notion ? l.pageTitle : prefs.notion || '없음'),
-      ) + lineTools(btn('본문 가져오기', 'notion', '', 'tiny'), btn('연결 해제', 'unlink', '', 'tiny', 'notion')),
+      ) +
+        mirrorRows(l) +
+        lineTools(btn('본문 가져오기', 'notion', '', 'tiny'), btn('연결 해제', 'unlink', '', 'tiny', 'notion')),
       '페이지를 골라 본문을 가져오거나, 그 아래에 일지를 새 페이지로 만듭니다.',
     );
   return panel(
@@ -172,7 +205,8 @@ function notionPanel() {
       '브라우저에서 허용하면 끝입니다.',
     ) +
       linkNote(l) +
-      `<div class="line"><details ${l.method === 'token' ? 'open' : ''}><summary class="sm">직접 토큰 입력</summary><div class="col"><p class="hint">Notion에서 <a target="_blank" rel="noopener" href="https://www.notion.so/my-integrations">내부 연결</a>을 만들고 사용할 페이지에 연결을 추가하세요.</p>
+      mirrorRows(l) +
+      `<div class="line"><details ${l.method === 'token' ? 'open' : ''}><summary class="sm">직접 토큰 입력</summary><div class="col"><p class="hint">Notion에서 <a target="_blank" rel="noopener" href="https://www.notion.so/my-integrations">내부 연결</a>을 만들고 사용할 페이지에 연결을 추가하세요. 토큰으로는 가져오기와 새 페이지 내보내기만 됩니다. 일지 맞추기는 ‘Notion 연결’이 필요합니다.</p>
  ${notionInputs()}<div class="flex wrap">${btn('설정 저장', 'saveNotion', '', 'tiny')}${btn('연결 확인', 'testNotion', '', 'tiny')}</div></div></details></div>`,
   );
 }
@@ -209,6 +243,7 @@ async function syncLinks() {
   try {
     const v = await api('inbox');
     if (app && v.links) applyLinks(v);
+    if (app) applyMirror(v.mirror);
   } catch {
     // The open connection reports a lost app.
   }
@@ -263,33 +298,88 @@ function notionBox(out = false, carry = {}) {
     $('#nt').value = '';
   }
 }
-function gitBox(remote = false, host = '', repo = '') {
-  remoteMode = remote;
+// Research folders: what the assistant reads, and where commits and server files come from.
+const folderPlace = (f) => (f.host ? f.host : '이 컴퓨터') + ' · ' + f.path;
+function folderPanel() {
+  return group(
+    '연구 폴더',
+    '연구 도우미, Git 커밋, SSH 파일에 사용',
+    (prefs.folders || [])
+      .map((f) =>
+        line(
+          esc(f.name),
+          btn('고치기', 'folderEdit', '', 'tiny', f.id) + btn('빼기', 'folderDrop', '', 'tiny', f.id),
+          esc([folderPlace(f), project(f.project)?.name].filter(Boolean).join(' · ')),
+        ),
+      )
+      .join('') +
+      lineTools(
+        btn('폴더 추가', 'folderEdit', 'plus', 'tiny'),
+        btn('커밋 보기', 'git', '', 'tiny'),
+        btn('파일 가져오기', 'ssh', '', 'tiny'),
+        btn('기록 파일 선택', 'textfile', '', 'tiny'),
+      ),
+    '서버는 터미널에서 <b>ssh 서버이름</b>으로 비밀번호 없이 접속되어야 합니다. 커밋 제목과 대화 기록(JSONL)의 답변은 일지에 넣기 전에 고칠 수 있습니다.',
+    'folderCard',
+  );
+}
+async function folderBox(id) {
+  const f = (prefs.folders || []).find((x) => x.id === id) || { host: '', path: '', name: '', project: '' },
+    hosts = app.demo ? [] : (await api('ssh-hosts')).hosts;
+  modal(
+    id ? '연구 폴더 고치기' : '연구 폴더 추가',
+    `<div class="col">${input('folderName', '이름', f.name, '비우면 폴더 이름')}
+ ${input('folderHost', 'SSH 서버 (이 컴퓨터의 폴더면 비움)', f.host, '예) lab-server')}
+ <datalist id="hosts">${hosts.map((h) => `<option value="${esc(h)}"></option>`).join('')}</datalist>
+ ${input('folderPath', '폴더 경로', f.path, app.os === 'windows' ? 'C:\\Users\\Researcher\\repo' : '~/projects/research')}
+ <label class="control">프로젝트<select id="folderProject" class="txt"><option value="">정하지 않음</option>${state.projects.map((p) => `<option value="${p.id}" ${f.project === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+ <p class="hint">서버는 Linux와 macOS만 지원합니다. 서버에 설치할 것은 없습니다.</p></div>`,
+    btn('취소', 'close') + btn('저장', 'folderSave', '', 'primary', id),
+  );
+  $('#folderHost').setAttribute('list', 'hosts');
+}
+async function saveFolders(folders) {
+  await savePrefs({ folders });
+  closeModal();
+  ai.info = null;
+  render();
+}
+const chosenFolder = () => (prefs.folders || []).find((f) => f.id === value('#pick'));
+function folderPick(list) {
+  const day = list.find((f) => draft.projects.includes(f.project)) || list[0];
+  return `<label class="control">연구 폴더<select id="pick" class="txt">${list.map((f) => `<option value="${f.id}" ${f === day ? 'selected' : ''}>${esc(f.name + ' · ' + (f.host || '이 컴퓨터'))}</option>`).join('')}</select></label>`;
+}
+function gitBox() {
+  const list = prefs.folders || [];
   modal(
     'Git 기록 · ' + long(selected),
-    `<div class="col"><div>${segment(
-      'repoMode',
-      [
-        ['local', 'laptop', '이 컴퓨터'],
-        ['remote', 'terminal', 'SSH 서버'],
-      ],
-      remote ? 'remote' : 'local',
-    )}</div>
- ${remote ? input('server', 'SSH 서버 이름', host || prefs.server, '예) lab-server') : ''}
- ${input('path', '저장소 경로', repo || (remote ? prefs.repo : prefs.local), remote ? '~/projects/research' : '전체 경로')}
- <p class="hint">현재 브랜치에서 최대 250건을 찾습니다.</p></div>`,
-    btn('취소', 'close') + btn('커밋 가져오기', 'fetchgit', 'git-branch', 'primary'),
+    list.length
+      ? `<div class="col">${folderPick(list)}<p class="hint">현재 브랜치에서 최대 250건을 찾습니다.</p></div>`
+      : empty('연구 폴더가 없습니다', 'Git 저장소 폴더를 먼저 추가하세요.'),
+    btn('취소', 'close') +
+      (list.length ? btn('커밋 가져오기', 'fetchgit', 'git-branch', 'primary') : btn('폴더 추가', 'folderEdit', 'plus', 'primary')),
   );
 }
 function sshBox() {
+  const list = (prefs.folders || []).filter((f) => f.host);
   modal(
     'SSH 파일 가져오기',
-    `<div class="col">${input('server', 'SSH 서버 이름 또는 user@host', prefs.server, '예) lab-server')}${input('path', '파일 경로', '', '~/projects/research/notes.md')}
+    list.length
+      ? `<div class="col">${folderPick(list)}${input('path', '파일 경로', '', '예) results/notes.md')}
  <label class="control">첨부 분류<select id="rk" class="txt"><option value="">자동 분류</option>${kindOptions()}</select></label>
- <p class="hint">Linux 또는 Mac 서버에 키로 연결합니다. 신뢰하는 서버만 사용하세요. 텍스트와 JSONL 미리보기는 12 MB, 원본 파일 첨부는 128 MB까지 지원합니다.</p></div>`,
-    btn('텍스트 확인', 'fetchremote', 'file-text') +
-      btn('원본 첨부', 'attachremote', 'paperclip', 'primary'),
+ <p class="hint">경로는 연구 폴더 기준이며, /나 ~/로 시작하면 그대로 씁니다. 텍스트와 JSONL 미리보기는 12 MB, 원본 파일 첨부는 128 MB까지 지원합니다.</p></div>`
+      : empty('서버의 연구 폴더가 없습니다', 'SSH 서버의 폴더를 먼저 추가하세요.'),
+    btn('취소', 'close') +
+      (list.length
+        ? btn('텍스트 확인', 'fetchremote', 'file-text') + btn('원본 첨부', 'attachremote', 'paperclip', 'primary')
+        : btn('폴더 추가', 'folderEdit', 'plus', 'primary')),
   );
+}
+// The server and full path of the file named in the SSH dialog.
+function remoteFile() {
+  const f = chosenFolder(),
+    path = value('#path');
+  return { host: f.host, path: /^[~/]/.test(path) || !path ? path : f.path.replace(/\/+$/, '') + '/' + path };
 }
 function decodeLog(text, name) {
   if (!/\.jsonl$/i.test(name)) return text;
@@ -376,7 +466,7 @@ function backupView() {
  ${group(
    '일지가 있는 곳',
    '이 컴퓨터',
-   `<div class="line"><div class="grow"><b>일지 폴더</b><small class="path">${esc(app.root)}</small></div>${btn(open, 'showroot', '', 'tiny')}</div>`,
+   `<div class="line"><div class="grow"><b>일지 폴더</b><small class="path">${esc(app.root)}</small></div>${btn(open, 'showroot', '', 'tiny')}${app.demo ? '' : btn('옮기기', 'moveroot', '', 'tiny')}</div>`,
    '글과 첨부 파일이 모두 이 폴더에 있습니다. 어느 날짜에도 첨부되지 않은 파일은 여기에서 지웁니다.',
  )}
  ${syncPanel()}
@@ -425,7 +515,17 @@ function unsent() {
     )
   );
 }
-// The new program listens on the same address, so this window only has to reload.
+function moveConfirm(r) {
+  moveTo = r.path;
+  modal(
+    '일지 폴더를 옮길까요?',
+    `<div class="col"><code class="command">${esc(r.dest)}</code><p class="detail">글, 첨부 파일, 설정을 모두 이 폴더로 복사해 확인한 뒤 앱을 다시 시작하고 지금 폴더는 지웁니다. 파일이 많으면 몇 분 걸릴 수 있습니다.</p></div>`,
+    btn('취소', 'close') + btn('옮기기', 'moveGo', '', 'primary'),
+    'compact',
+  );
+}
+let moveTo;
+// The new program on the same address, so this window only has to reload.
 async function applyUpdate() {
   if (unsent())
     throw Error('공유하지 않은 초안이나 고친 보고서가 있습니다. 공유하거나 복사한 뒤 업데이트하세요.');
@@ -434,10 +534,14 @@ async function applyUpdate() {
     toast('이미 최신 버전입니다.');
     return;
   }
+  await restarted((s) => s.version === r.version, '새 버전을 설치했습니다. 이 창을 닫고 Dayfolio를 다시 실행하세요.');
+}
+// Waits for the program that takes over, then loads its page.
+async function restarted(ready, otherwise) {
   for (let i = 0; i < 60; i++) {
     await new Promise((done) => setTimeout(done, 500));
     try {
-      if ((await api('status')).version !== r.version) continue;
+      if (!ready(await api('status'))) continue;
     } catch {
       continue;
     }
@@ -445,7 +549,7 @@ async function applyUpdate() {
     location.reload();
     return;
   }
-  throw Error('새 버전을 설치했습니다. 이 창을 닫고 Dayfolio를 다시 실행하세요.');
+  throw Error(otherwise);
 }
 async function connectActions(a, v, el) {
   switch (a) {
@@ -460,6 +564,30 @@ async function connectActions(a, v, el) {
     case 'import':
       importMenu(el);
       break;
+    case 'moveroot': {
+      const r = await api('folder', { op: 'choose' });
+      if (r.dest) moveConfirm(r);
+      else if (r.typed) {
+        modal(
+          '일지 폴더 옮기기',
+          `<div class="col">${input('movePath', '옮길 곳의 전체 경로', '', app.os === 'windows' ? 'D:\\일지' : '/media/usb/일지')}<p class="hint">비어 있지 않은 폴더를 적으면 그 안에 Dayfolio 폴더를 만듭니다.</p></div>`,
+          btn('취소', 'close') + btn('다음', 'moveCheck', '', 'primary'),
+        );
+        $('#movePath').focus();
+      }
+      break;
+    }
+    case 'moveCheck':
+      moveConfirm(await api('folder', { op: 'check', path: value('#movePath') }));
+      break;
+    case 'moveGo': {
+      if (unsent()) throw Error('공유하지 않은 초안이나 고친 보고서가 있습니다. 공유하거나 복사한 뒤 옮기세요.');
+      $('.lock').innerHTML = `<div class="spinner">${ic('loader-circle', 20)}일지를 옮기고 있습니다.</div>`;
+      const r = await api('folder', { op: 'move', path: moveTo });
+      closeModal();
+      await restarted((s) => s.root === r.dest, '일지를 옮겼습니다. 이 창을 닫고 Dayfolio를 다시 실행하세요.');
+      break;
+    }
     case 'showroot':
     case 'showbackup':
       await api('show', { where: a === 'showroot' ? 'root' : 'backup' });
@@ -471,7 +599,7 @@ async function connectActions(a, v, el) {
     case 'pullbox':
       modal(
         '서버에 쌓인 초안',
-        `<div class="col">${input('pullhost', 'SSH 서버 이름 또는 user@host', prefs.server, '예) lab-server')}${input('pulldate', '가져올 날짜', selected, '', 'date')}
+        `<div class="col">${input('pullhost', 'SSH 서버 이름 또는 user@host', (prefs.folders || []).find((f) => f.host)?.host || prefs.server, '예) lab-server')}${input('pulldate', '가져올 날짜', selected, '', 'date')}
  <p class="detail">고른 날짜의 초안만 가져옵니다. 이미 받은 초안은 건너뜁니다.</p>
  <details><summary>Linux 서버에서 한 번만 설정하기</summary>
  <p class="hint">서버의 홈 폴더에서 파일을 내려받고, 서버에서 쓰는 도구의 명령을 실행하세요. Python 3.8 이상이 필요합니다.</p>
@@ -533,6 +661,30 @@ async function connectActions(a, v, el) {
       toast('일지에 추가했습니다.');
       break;
     }
+    case 'mirrorAsk': {
+      const l = app.links?.notion;
+      if (!prefs.notion) throw Error('먼저 페이지를 골라 주세요.');
+      confirmBox(
+        '연구 일지를 Notion과 맞출까요?',
+        `일지 ${Object.keys(state.entries).length}일을 ‘${l?.page === prefs.notion ? l.pageTitle : '고른 페이지'}’ 안의 ‘Dayfolio 연구 일지’ 데이터베이스에 씁니다. 데이터베이스가 없으면 새로 만들고, 있으면 합칩니다. 그 밖의 Notion 내용은 고치지 않습니다.`,
+        'mirrorOn',
+        '맞추기 시작',
+        '',
+        false,
+      );
+      break;
+    }
+    case 'mirrorOn':
+    case 'mirrorOff':
+    case 'mirrorNow': {
+      const op = a.slice(6).toLowerCase(),
+        r = await api('notion-sync', { op });
+      if (op === 'on') closeModal();
+      applyMirror(r.mirror);
+      redraw('notion');
+      if (op !== 'now') toast(op === 'on' ? '맞추기를 켰습니다.' : '맞추기를 껐습니다. 양쪽 글은 그대로 있습니다.');
+      break;
+    }
     case 'link':
       applyLinks(await api('connect', { where: v }));
       break;
@@ -572,6 +724,7 @@ async function connectActions(a, v, el) {
         r = await api('notion-pick', { page: v, title });
       prefs = r.settings;
       app.links = r.links;
+      applyMirror(r.mirror);
       redraw('notion');
       if ($('#overlay #npDialog')) {
         $('#npDialog').value = v;
@@ -625,38 +778,43 @@ async function connectActions(a, v, el) {
       } else preview({ ...r, source: 'Notion' });
       break;
     }
-    case 'saveNotion':
-    case 'saveSSH':
-    case 'saveLocal': {
-      if (a === 'saveNotion') await savePrefs({ notion: value('#np') }, value('#nt'));
-      if (a === 'saveSSH')
-        await savePrefs({
-          server: value('#sshHost'),
-          repo: value('#repoRemote'),
-          remote: value('#sshFolder'),
-        });
-      if (a === 'saveLocal') await savePrefs({ local: value('#repoLocal') });
-      if (a === 'saveNotion') {
-        notionVerified = '';
-        await syncLinks();
-        redraw('notion');
-      }
+    case 'saveNotion': {
+      await savePrefs({ notion: value('#np') }, value('#nt'));
+      notionVerified = '';
+      await syncLinks();
+      redraw('notion');
       toast('설정을 저장했습니다.');
       break;
     }
-    case 'git':
-      gitBox(false, '', value('#repoLocal'));
+    case 'folderEdit':
+      await folderBox(v);
       break;
-    case 'repoMode':
-      gitBox(v === 'remote');
+    case 'folderSave': {
+      const path = value('#folderPath'),
+        f = {
+          id: v || uid().replaceAll('-', ''),
+          name: value('#folderName') || path.split(/[\\/]/).filter(Boolean).at(-1) || '',
+          host: value('#folderHost'),
+          path,
+          project: value('#folderProject'),
+        },
+        list = prefs.folders || [];
+      await saveFolders(v ? list.map((x) => (x.id === v ? f : x)) : [...list, f]);
+      toast('연구 폴더를 저장했습니다.');
+      break;
+    }
+    case 'folderDrop':
+      confirmBox('연구 폴더 빼기', '목록에서만 뺍니다. 폴더의 파일은 그대로입니다.', 'folderGone', '빼기', v);
+      break;
+    case 'folderGone':
+      await saveFolders(prefs.folders.filter((f) => f.id !== v));
+      break;
+    case 'git':
+      gitBox();
       break;
     case 'fetchgit': {
-      let r = await api('git', {
-        date: selected,
-        remote: remoteMode,
-        host: value('#server'),
-        path: value('#path'),
-      });
+      const f = chosenFolder(),
+        r = await api('git', { date: selected, remote: !!f.host, host: f.host, path: f.path });
       preview({
         source: 'Git',
         text: r.text
@@ -672,16 +830,16 @@ async function connectActions(a, v, el) {
       sshBox();
       break;
     case 'fetchremote': {
-      let path = value('#path');
-      let r = await api('remote-read', { host: value('#server'), path });
+      const { host, path } = remoteFile();
+      let r = await api('remote-read', { host, path });
       preview({ source: 'SSH', text: decodeLog(r.text, path) });
       break;
     }
     case 'attachremote': {
-      let path = value('#path');
+      const { host, path } = remoteFile();
       state = (
         await api('remote-file', {
-          host: value('#server'),
+          host,
           path,
           where: value('#rk') || guess(path),
           date: selected,

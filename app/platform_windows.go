@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"strconv"
 	"syscall"
 	"unsafe"
 
@@ -36,3 +37,13 @@ func diskFree(p string) (uint64, error) {
 }
 func relaunch(exe string, args []string) error { return start(exe, args...) }
 func hideWindow(c *exec.Cmd)                   { c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
+
+// killTree makes a cancelled command end together with the programs it started.
+func killTree(c *exec.Cmd) {
+	hideWindow(c)
+	c.Cancel = func() error {
+		k := exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(c.Process.Pid))
+		hideWindow(k)
+		return k.Run()
+	}
+}

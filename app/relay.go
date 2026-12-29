@@ -417,6 +417,35 @@ func (db *Store) publishRoute() {
 		h.relay = db.sharing.Relay
 	}
 }
+
+// The relay closes its tunnel to this server after about 15 idle minutes. The next visitor would wait
+// some 20 seconds for a new one, which is longer than the app waits.
+const relayPause = 10 * time.Minute
+
+// keepOpen uses the tunnel of every address of the relay once.
+func (p RelayConfig) keepOpen() {
+	name, addr, e := relayAddress(p.Address)
+	if e != nil {
+		return
+	}
+	addr = strings.TrimPrefix(addr, "https://")
+	ips, _ := net.LookupHost(name)
+	for _, ip := range ips {
+		_, port, _ := net.SplitHostPort(addr)
+		touchRelay(addr, net.JoinHostPort(ip, port))
+	}
+}
+
+// touchRelay asks for a page that the server refuses. It sends nothing private, so the certificate,
+// which is the relay's or this server's own, does not matter.
+func touchRelay(addr, ip string) {
+	t := &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, ip)
+	}}
+	if r, e := (&http.Client{Transport: t, Timeout: time.Minute}).Get("https://" + strings.TrimSuffix(addr, ":443") + "/"); e == nil {
+		r.Body.Close()
+	}
+}
 func (db *Store) stopRelay() {
 	if db.relayServer != nil {
 		_ = db.relayServer.Close()

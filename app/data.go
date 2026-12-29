@@ -71,29 +71,35 @@ type Prefs struct {
 	Repo   string `json:"repo"`
 	Local  string `json:"local"`
 	Notion string `json:"notion"`
+	// Folders are the research folders. Repo and Local are only read from settings of earlier versions.
+	Folders []Folder `json:"folders"`
 	// Off means the app never asks GitHub for a newer release by itself.
 	NoUpdateCheck bool `json:"noUpdateCheck"`
 }
 type Store struct {
 	sync.Mutex
-	root        string
-	stale       []string // unlinked originals Windows could not delete while they were being read
-	s           State
-	p           Prefs
-	token       string
-	changed     func() // tells open windows that the journal or the received drafts changed
-	slackMu     sync.Mutex
-	slackToken  string
-	slack       SlackConfig
-	sharing     RoomBook
-	member      atomic.Value // sharing.Client.Token, readable under the journal lock
-	hubServer   *http.Server
-	relayServer *http.Server
-	extMu       sync.RWMutex
-	hubData     *Hub
-	shareMu     sync.Mutex
-	journal     JournalSync
-	sync        syncing
+	root         string
+	stale        []string // unlinked originals Windows could not delete while they were being read
+	s            State
+	p            Prefs
+	token        string
+	changed      func() // tells open windows that the journal or the received drafts changed
+	slackMu      sync.Mutex
+	slackToken   string
+	slack        SlackConfig
+	sharing      RoomBook
+	member       atomic.Value // sharing.Client.Token, readable under the journal lock
+	hubServer    *http.Server
+	relayServer  *http.Server
+	relayTouched time.Time
+	extMu        sync.RWMutex
+	hubData      *Hub
+	shareMu      sync.Mutex
+	held         *os.File // the lock of the folder the journal just moved to
+	journal      JournalSync
+	sync         syncing
+	mirror       NotionSync
+	noting       noting
 	accounts
 }
 type Obj = map[string]any
@@ -183,13 +189,6 @@ func (s State) validate() error {
 	}
 	return nil
 }
-func dataDir() (string, error) {
-	if s := os.Getenv("DAYFOLIO_HOME"); s != "" {
-		return filepath.Abs(s)
-	}
-	b, e := os.UserConfigDir()
-	return filepath.Join(b, "Dayfolio"), e
-}
 func atom(path string, b []byte) error {
 	dir := filepath.Dir(path)
 	if e := os.MkdirAll(dir, 0700); e != nil {
@@ -241,6 +240,9 @@ func openStore(root string) (*Store, error) {
 	} else if !errors.Is(e, os.ErrNotExist) {
 		return nil, e
 	}
+	if db.p.Folders == nil {
+		db.p.Folders = oldFolders(db.p)
+	}
 	if db.p.Backup == "" {
 		home, _ := os.UserHomeDir()
 		db.p.Backup = filepath.Join(home, "Dayfolio Backups")
@@ -260,8 +262,14 @@ func (db *Store) preferences(p Prefs) error {
 	if e != nil {
 		return e
 	}
-	if e = atom(db.path("settings.json"), b); e == nil {
-		db.p = p
+	if e = atom(db.path("settings.json"), b); e != nil {
+		return e
+	}
+	db.p = p
+	// Writing on into the page chosen before would surprise.
+	if db.mirror.On && pageID(p.Notion) != db.mirror.Page {
+		e = db.notionOff()
+		db.noting.note = "고른 페이지를 바꿔 일지 맞추기를 껐습니다. 새 페이지에 맞추려면 다시 켜세요."
 	}
 	return e
 }
@@ -295,6 +303,7 @@ func (db *Store) commit(s State) error {
 		db.sweep(old)
 	}
 	db.syncSoon(syncDelay)
+	db.notionSoon()
 	db.changed()
 	return nil
 }

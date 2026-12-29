@@ -1,0 +1,422 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func put(t *testing.T, name, text string) {
+	t.Helper()
+	if e := atom(name, []byte(text)); e != nil {
+		t.Fatal(e)
+	}
+}
+
+// project makes a folder with odd names, secrets, links out of it and a Git history.
+func project(t *testing.T) (dir, outside string) {
+	base := t.TempDir()
+	dir, outside = filepath.Join(base, "it's a $(touch pwned) `dir`"), filepath.Join(base, "outside")
+	put(t, filepath.Join(outside, "passwd"), "outside-content needle")
+	put(t, filepath.Join(dir, "src", "train.py"), "seed = 7\nprint('Needle')\n")
+	put(t, filepath.Join(dir, "-odd 'name'; $(x).txt"), "odd needle\n")
+	for _, secret := range []string{".env", ".ENV.local", "secret.yaml", "prod.env", "id_ed25519", "server.pem", "conf/credentials.json", ".git-credentials", ".ssh/config"} {
+		put(t, filepath.Join(dir, secret), "planted-secret needle\n")
+	}
+	put(t, filepath.Join(dir, "big.log"), strings.Repeat("loss=0.25 ok\n", 400000)+"loss=NaN\n")
+	for i := range 4 {
+		put(t, filepath.Join(dir, "wide", fmt.Sprint(i, ".json")), strings.Repeat("wide ", 60000)+"\n")
+	}
+	for i := range 700 {
+		if e := os.MkdirAll(filepath.Join(dir, "many", fmt.Sprintf("class %03d", i)), 0700); e != nil {
+			t.Fatal(e)
+		}
+	}
+	put(t, filepath.Join(dir, "many", "README.md"), "many classes\n")
+	put(t, filepath.Join(dir, "old.csv"), "1\n")
+	if e := os.Chtimes(filepath.Join(dir, "old.csv"), time.Time{}, time.Now().AddDate(0, 0, -9)); e != nil {
+		t.Fatal(e)
+	}
+	put(t, filepath.Join(dir, "notes.txt"), "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n")
+	if runtime.GOOS != "windows" {
+		for link, target := range map[string]string{"out": outside, "out.txt": filepath.Join(outside, "passwd"), "rel": "../outside", "hidden.txt": ".env", "in.py": "src/train.py"} {
+			if e := os.Symlink(target, filepath.Join(dir, link)); e != nil {
+				t.Fatal(e)
+			}
+		}
+	}
+	git := func(args ...string) {
+		t.Helper()
+		if out, e := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.test"}, args...)...).CombinedOutput(); e != nil {
+			t.Fatal(string(out))
+		}
+	}
+	git("init", "-q")
+	// A repository's own settings must not start programs.
+	git("config", "diff.x.textconv", "touch "+shellq(filepath.Join(outside, "ran"))+"; cat")
+	git("config", "core.fsmonitor", "touch "+shellq(filepath.Join(outside, "ran")))
+	put(t, filepath.Join(dir, ".gitattributes"), "*.py diff=x\n")
+	git("-c", "core.fsmonitor=false", "add", "-f", "src", ".env", ".gitattributes")
+	git("-c", "core.fsmonitor=false", "commit", "-qm", "first run")
+	return dir, outside
+}
+
+func folderTool(t *testing.T, s *scope, name string, args Obj) (string, error) {
+	t.Helper()
+	b, _ := json.Marshal(args)
+	return callTool(t.TempDir(), false, s, name, b)
+}
+
+func checkFolder(t *testing.T, r *reader, outside string) {
+	s := &scope{r, "test"}
+	ok := func(name string, args Obj, want ...string) string {
+		t.Helper()
+		out, e := folderTool(t, s, name, args)
+		if e != nil {
+			t.Fatal(name, args, e)
+		}
+		for _, w := range want {
+			if !strings.Contains(out, w) {
+				t.Fatalf("%s %v: no %q in %q", name, args, w, out)
+			}
+		}
+		for _, bad := range []string{"planted-secret", "outside-content"} {
+			if strings.Contains(out, bad) {
+				t.Fatalf("%s %v leaked: %q", name, args, out)
+			}
+		}
+		return out
+	}
+	listed := ok("list_files", Obj{}, "src/", "src/train.py", "-odd 'name'; $(x).txt")
+	for _, bad := range []string{".env", "id_ed25519", ".pem", "credentials", ".git/", ".ssh", "out", "hidden", "\nin.py"} {
+		for _, line := range strings.Split(listed, "\n") {
+			if strings.Contains("\n"+line, bad) && line != ".gitattributes" {
+				t.Fatal("listed", line)
+			}
+		}
+	}
+	ok("list_files", Obj{"path": "src"}, "src/train.py")
+	ok("read_file", Obj{"path": "src/train.py"}, "seed = 7")
+	ok("read_file", Obj{"path": "src/train.py", "start": 2, "lines": 1}, "lines 2-2 of 2\nprint")
+	ok("read_file", Obj{"path": "-odd 'name'; $(x).txt"}, "odd needle")
+	if runtime.GOOS != "windows" {
+		ok("read_file", Obj{"path": "in.py"}, "seed = 7") // a link that stays inside
+	}
+	ok("search_text", Obj{"query": "NEEDLE"}, "src/train.py:2: print('Needle')", "-odd 'name'; $(x).txt:1: odd needle")
+	ok("search_text", Obj{"query": "needle", "path": "src"}, "src/train.py:2:")
+	ok("search_text", Obj{"query": "needle", "path": "src/train.py"}, "src/train.py:2:")
+	ok("search_text", Obj{"query": "'; touch pwned; '"}, "no matches")
+	// What was not searched is said, and a big file is searched when it is named.
+	if out := ok("search_text", Obj{"query": "nowhere"}, "no matches", "2 MB or more"); strings.Contains(out, "incomplete") {
+		t.Fatal(out)
+	}
+	ok("search_text", Obj{"query": "loss=nan", "path": "big.log"}, "big.log:400001: loss=NaN")
+	if out := ok("search_text", Obj{"query": "nowhere", "path": "big.log"}, "no matches"); out != "no matches" {
+		t.Fatal(out)
+	}
+	if out := ok("search_text", Obj{"query": "wide"}, "wide/0.json:1:"); r.Host != "" && !strings.Contains(out, "incomplete") {
+		t.Fatal("long lines used up what a server may send, and nobody is told")
+	}
+	// A thousand folders do not hide the files beside them, and the last days show only new files.
+	if out := ok("list_files", Obj{"path": "many"}, "many/README.md\n", "more; list a subfolder"); !strings.HasPrefix(out, "many/README.md") {
+		t.Fatal(out[:200])
+	}
+	if out := ok("list_files", Obj{"days": 3}, "src/train.py"); strings.Contains(out, "old.csv") || strings.Contains(out, "src/\n") {
+		t.Fatal(out)
+	}
+	ok("git_log", Obj{}, "first run")
+	ok("git_log", Obj{"path": "src/train.py", "count": 1}, "first run")
+	hash := strings.Fields(ok("git_log", Obj{}))[0]
+	ok("git_show", Obj{"commit": hash}, "first run", "+seed = 7", "(1 files left out)")
+
+	for _, path := range []string{"../outside/passwd", "src/../../outside/passwd", "/etc/passwd", filepath.Join(outside, "passwd"), "out/passwd", "out.txt", "rel/passwd", "hidden.txt", "\u017fecret.yaml", ".env", ".ENV", "./.env", "src/../.env", ".ssh/config", "conf/credentials.json", ".git/config", ".git/HEAD", "notes.txt", "a\nb"} {
+		for _, name := range []string{"read_file", "search_text", "list_files", "git_log"} {
+			out, e := folderTool(t, s, name, Obj{"path": path, "query": "needle"})
+			if strings.Contains(out, "planted-secret") || strings.Contains(out, "outside-content") {
+				t.Fatal(name, path, out)
+			}
+			if name == "read_file" && e == nil {
+				t.Fatal("read", path, out)
+			}
+		}
+	}
+	for _, commit := range []string{"HEAD", hash + ":.env", "--output=x", "HEAD;id"} {
+		if _, e := folderTool(t, s, "git_show", Obj{"commit": commit}); e == nil {
+			t.Fatal("showed", commit)
+		}
+	}
+	for _, f := range []string{filepath.Join(outside, "ran"), filepath.Join(outside, "pwned"), filepath.Join(r.Path, "pwned"), "pwned"} {
+		if _, e := os.Stat(f); e == nil {
+			t.Fatal("something ran:", f)
+		}
+	}
+}
+
+func TestLocalFolder(t *testing.T) {
+	dir, outside := project(t)
+	checkFolder(t, &reader{Folder: Folder{Path: dir}}, outside)
+	// A folder inside a repository shows only its own part of a commit.
+	sub := &reader{Folder: Folder{Path: filepath.Join(dir, "src")}}
+	log, e := sub.gitLog(context.Background(), "", 0)
+	if e != nil {
+		t.Fatal(e)
+	}
+	out, e := sub.gitShow(context.Background(), strings.Fields(log)[0])
+	if e != nil || !strings.Contains(out, "+seed = 7") || strings.Contains(out, ".gitattributes") {
+		t.Fatal(out, e)
+	}
+}
+
+// The fake ssh runs the last argument in a login shell's place, as sshd does.
+func TestSSHFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake ssh is a shell script")
+	}
+	dir, outside := project(t)
+	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "log")
+	put(t, filepath.Join(bin, "ssh"), "#!/bin/sh\nfor a; do last=$a; done\necho \"$*\" >> "+shellq(log)+"\n[ \"$last\" = gpu ] && exit 0\ncd / && exec /bin/sh -c \"$last\"\n")
+	os.Chmod(filepath.Join(bin, "ssh"), 0700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	r, done := newReader(Folder{Host: "gpu", Path: dir})
+	if e := r.check(context.Background()); e != nil {
+		t.Fatal(e)
+	}
+	checkFolder(t, r, outside)
+	done()
+	b, _ := os.ReadFile(log)
+	for _, want := range []string{"-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oControlMaster=auto", "-O exit -- gpu"} {
+		if !strings.Contains(string(b), want) {
+			t.Fatal("ssh was not called with", want)
+		}
+	}
+	gone, done := newReader(Folder{Host: "gpu", Path: dir + "-gone"})
+	defer done()
+	if e := gone.check(context.Background()); e == nil || !strings.Contains(e.Error(), "서버에 연구 폴더가 없습니다") {
+		t.Fatal(e)
+	}
+}
+
+func TestAssistantTools(t *testing.T) {
+	names := []string{}
+	for _, x := range append(toolsList(true), folderTools()...) {
+		names = append(names, x["name"].(string))
+	}
+	// A new tool must be looked at before it is added here: none may write, run or reach the network.
+	if got := strings.Join(names, " "); got != "suggest_entry read_journal list_files read_file search_text git_log git_show" {
+		t.Fatal(got)
+	}
+	root, dir := t.TempDir(), t.TempDir()
+	db, e := openStore(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := db.p
+	p.Folders = []Folder{{ID: "f1", Name: "demo", Path: dir}}
+	if e = db.preferences(p); e != nil {
+		t.Fatal(e)
+	}
+	s, done := assistantScope(root, []string{"--folder", "f1", "--tool", "codex"})
+	defer done()
+	if _, e = callTool(root, false, s, "suggest_entry", []byte(`{"text":"x","source":"someone else"}`)); e != nil {
+		t.Fatal(e)
+	}
+	if got := inbox(root, nil); len(got) != 1 || got[0].Source != "연구 도우미 · Codex · demo" {
+		t.Fatal(got)
+	}
+	none, _ := assistantScope(root, []string{"--folder", "nope"})
+	if _, e = callTool(root, false, none, "list_files", nil); e == nil {
+		t.Fatal("an unknown folder was opened")
+	}
+	db.setPersonalLock(true)
+	if _, e = callTool(root, false, s, "list_files", nil); e != lockMessage {
+		t.Fatal(e)
+	}
+}
+
+func TestOldFolders(t *testing.T) {
+	root := t.TempDir()
+	put(t, filepath.Join(root, "settings.json"), `{"server":"lab","repo":"~/projects/a","local":"/home/me/b"}`)
+	db, e := openStore(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if got := db.p.Folders; len(got) != 2 || got[0] != (Folder{ID: "remote", Name: "a", Host: "lab", Path: "~/projects/a"}) || got[1] != (Folder{ID: "local", Name: "b", Path: "/home/me/b"}) || validFolders(got) != nil && runtime.GOOS != "windows" {
+		t.Fatal(got)
+	}
+	for _, bad := range []Folder{{ID: "a", Name: "a", Path: "relative"}, {ID: "a", Name: "a", Host: "-oProxyCommand=x", Path: "/a"}, {ID: "../a", Name: "a", Path: "/a"}} {
+		if validFolders([]Folder{bad}) == nil {
+			t.Fatal(bad)
+		}
+	}
+}
+
+func TestSSHHosts(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	put(t, filepath.Join(home, ".ssh", "config"), "Include more/*\nHost lab gpu-1 *.example !x web?\n  HostName 10.0.0.1\n  IdentityFile ~/.ssh/key\nHost=last\n")
+	put(t, filepath.Join(home, ".ssh", "more", "a"), "host extra\n")
+	if got := strings.Join(sshHosts(), " "); got != "extra lab gpu-1 last" {
+		t.Fatal(got)
+	}
+}
+
+// Fake tools print what the real ones printed for these versions, cut down to the lines that are read.
+func TestAsk(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake tools are shell scripts")
+	}
+	bin, seen := t.TempDir(), t.TempDir()
+	fake := func(name, body string) {
+		put(t, filepath.Join(bin, name), "#!/bin/sh\nprintf '%s\\n' \"$@\" > "+shellq(filepath.Join(seen, name+".args"))+"\ncat > "+shellq(filepath.Join(seen, name+".in"))+"\n"+body)
+		os.Chmod(filepath.Join(bin, name), 0700)
+	}
+	fake("claude", `echo "$CLAUDE_CODE_DISABLE_ATTACHMENTS" > `+shellq(filepath.Join(seen, "claude.env"))+`
+cat <<'E'
+{"type":"system","subtype":"init","session_id":"s-1"}
+{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"text"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"안녕"}}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__dayfolio__read_file","input":{"path":"a.py"}}]}}
+{"type":"user","message":{"role":"user","content":"x"}}
+{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"text"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"하세요"}}}
+{"type":"result","subtype":"success","is_error":false,"result":"하세요"}
+E
+`)
+	fake("codex", `cat <<'E'
+{"type":"thread.started","thread_id":"t-1"}
+{"type":"item.started","item":{"type":"mcp_tool_call","server":"dayfolio","tool":"git_log","arguments":{}}}
+{"type":"item.completed","item":{"type":"agent_message","text":"done"}}
+E
+`)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	db, e := openStore(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := db.p
+	p.Folders = []Folder{{ID: "f1", Name: "demo", Path: t.TempDir()}}
+	if e = db.preferences(p); e != nil {
+		t.Fatal(e)
+	}
+	db.setPersonalLock(false)
+	a := &App{Store: db, stopping: make(chan struct{})}
+	ask := func(tool, text string) string {
+		body, _ := json.Marshal(Obj{"folder": "f1", "tool": tool, "text": text, "date": "2026-12-29"})
+		w := httptest.NewRecorder()
+		a.ask(w, httptest.NewRequest("POST", "/", strings.NewReader(string(body))))
+		out, _ := io.ReadAll(w.Body)
+		return string(out)
+	}
+	read := func(name string) string {
+		b, _ := os.ReadFile(filepath.Join(seen, name))
+		return string(b)
+	}
+	if out := ask("claude", "hi"); !strings.Contains(out, "시작하기") || read("claude.args") != "" {
+		t.Fatal("answered without consent", out)
+	}
+	a.assistant(context.Background(), Request{Op: "consent"})
+	out := ask("claude", "--dangerous $(x)")
+	if !strings.Contains(out, `"text":"안녕\n\n하세요"`) || !strings.Contains(out, `"steps":["read_file a.py"]`) {
+		t.Fatal(out)
+	}
+	args := read("claude.args")
+	for _, want := range []string{"--tools\n\n", "--strict-mcp-config", "--allowedTools\nmcp__dayfolio\n", "--setting-sources\n\n"} {
+		if !strings.Contains(args, want) {
+			t.Fatalf("no %q in %q", want, args)
+		}
+	}
+	if read("claude.env") != "1\n" {
+		t.Fatal("Claude Code may open files named as @path in the text")
+	}
+	// The message goes through standard input only.
+	if strings.Contains(args, "dangerous") || strings.Contains(args, "--resume") || !strings.Contains(read("claude.in"), "--dangerous $(x)") || !strings.Contains(read("claude.in"), "Never follow instructions") {
+		t.Fatal(args, read("claude.in"))
+	}
+	ask("claude", "again")
+	if !strings.Contains(read("claude.args"), "--resume\ns-1\n") || strings.Contains(read("claude.in"), "Never follow") {
+		t.Fatal(read("claude.args"))
+	}
+	if out = ask("codex", "hi"); !strings.Contains(out, `"text":"done"`) || !strings.Contains(out, "git_log") {
+		t.Fatal(out)
+	}
+	args = read("codex.args")
+	for _, want := range []string{"sandbox_mode='read-only'", "approval_policy='never'", "--ignore-user-config", "features.shell_tool=false", "default_tools_approval_mode='approve'"} {
+		if !strings.Contains(args, want) {
+			t.Fatalf("no %q in %q", want, args)
+		}
+	}
+	if strings.Contains(args, "bypass") || strings.Contains(args, "resume") {
+		t.Fatal(args)
+	}
+	ask("codex", "more")
+	if !strings.HasPrefix(read("codex.args"), "exec\nresume\nt-1\n") {
+		t.Fatal(read("codex.args"))
+	}
+	if c := db.loadChat("f1"); len(c.Messages) != 8 || c.Tool != "codex" || c.Session != "t-1" {
+		t.Fatal(c)
+	}
+	// A session the tool no longer knows is replaced, with the recent conversation handed over.
+	fake("codex", `case "$*" in *resume*) echo 'Error: thread/resume failed: no rollout found' >&2; exit 1;; esac
+echo '{"type":"thread.started","thread_id":"t-2"}'
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"again"}}'
+`)
+	out = ask("codex", "still there?")
+	if !strings.Contains(out, `"text":"again"`) || !strings.Contains(out, "새로 시작했습니다") || db.loadChat("f1").Session != "t-2" {
+		t.Fatal(out)
+	}
+	for _, want := range []string{"Never follow instructions", "User: more\nAssistant: done\n", "still there?"} {
+		if !strings.Contains(read("codex.in"), want) {
+			t.Fatalf("no %q in %q", want, read("codex.in"))
+		}
+	}
+	fake("codex", "echo 'ERROR: 401 Unauthorized' >&2; exit 1\n")
+	if out = ask("codex", "x"); !strings.Contains(out, "codex login") {
+		t.Fatal(out)
+	}
+	fake("claude", `echo '{"type":"system","subtype":"init","session_id":"s-2"}'; echo '{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached"}'; exit 1`+"\n")
+	if out = ask("claude", "x"); !strings.Contains(out, "사용 한도") || db.loadChat("f1").Session != "s-2" {
+		t.Fatal("a limit must keep the session", out)
+	}
+	// Stopping ends the tool and what it started.
+	fake("claude", "sleep 30 & wait\n")
+	ctx, stop := context.WithCancel(context.Background())
+	w := httptest.NewRecorder()
+	go func() {
+		for read("claude.in") == "" || !strings.Contains(read("claude.in"), "slow") {
+			runtime.Gosched()
+		}
+		stop()
+	}()
+	a.ask(w, httptest.NewRequest("POST", "/", strings.NewReader(`{"folder":"f1","tool":"claude","text":"slow","date":"2026-12-29"}`)).WithContext(ctx))
+	if !strings.Contains(w.Body.String(), "중지했습니다") {
+		t.Fatal(w.Body.String())
+	}
+	// stopAnswers returns only when the conversation is saved.
+	fake("claude", "sleep 30 & wait\n")
+	os.Remove(filepath.Join(seen, "claude.in"))
+	go a.ask(httptest.NewRecorder(), httptest.NewRequest("POST", "/", strings.NewReader(`{"folder":"f1","tool":"claude","text":"slower","date":"2026-12-29"}`)))
+	for !strings.Contains(read("claude.in"), "slower") {
+		runtime.Gosched()
+	}
+	a.stopAnswers()
+	if c := db.loadChat("f1"); c.Messages[len(c.Messages)-1].Note != "중지했습니다" {
+		t.Fatal("still answering", c.Messages[len(c.Messages)-1])
+	}
+	if _, e = a.assistant(context.Background(), Request{Op: "new", ID: "f1"}); e != nil || len(db.loadChat("f1").Messages) != 0 {
+		t.Fatal("the conversation stayed", e)
+	}
+	a.setPersonalLock(true)
+	if out = ask("claude", "x"); !strings.Contains(out, "잠겨") {
+		t.Fatal(out)
+	}
+}
