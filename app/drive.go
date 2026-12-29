@@ -382,6 +382,7 @@ func (d drive) pull(ctx context.Context, s JournalSync) (journalPage, error) {
 		}
 		c.Next, vault = r.First, r.ID
 	}
+	again := ""
 	for {
 		var ch driveChange
 		if e := d.fetch(ctx, c.Next, &ch); e == errNotFound {
@@ -403,10 +404,11 @@ func (d drive) pull(ctx context.Context, s JournalSync) (journalPage, error) {
 			// This is the end of the chain, unless this computer is so far behind that the next change is
 			// deleted. Then the newest change that carries everything goes on.
 			if full, number := newestFull(files, vault); number > seq {
-				if full == c.Next {
+				// Another computer may have made it after this one asked for it, so it is asked for twice.
+				if full == again {
 					return page, errors.New("Google Drive에 있는 일지 사본의 일부가 없습니다. 사본을 지우고 동기화를 다시 켜세요")
 				}
-				c.Next = full
+				again, c.Next = full, full
 				continue
 			}
 			for _, f := range files {
