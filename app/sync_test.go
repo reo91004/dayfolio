@@ -170,7 +170,7 @@ func TestHubSyncsOnePersonsDevices(t *testing.T) {
 
 	// Restoring a backup must not delete days elsewhere.
 	c.Lock()
-	name, e := c.backup(t.TempDir(), "x")
+	name, _, e := c.backup(t.TempDir(), "x")
 	check(t, e)
 	c.Unlock()
 	write(t, a, "2026-07-04", func(v *Entry) { v.Work = "새 글" })
@@ -231,6 +231,30 @@ func TestHubSyncAfterALostAnswer(t *testing.T) {
 	if got := b.s.Entries[sample]; got.Work != "처음" || got.Learn != "그동안 쓴 글" || !sameState(a.s, b.s) {
 		t.Fatal(got)
 	}
+
+	// Once the lost change has come back from the server, it must not return after somebody deletes it.
+	c.Transport, n = lossy{calm, func() bool { n++; return n == 2 }}, 0
+	write(t, a, sample, func(v *Entry) { v.Work = "셋째" })
+	if a.syncNow(context.Background()) == nil {
+		t.Fatal("no answer was lost")
+	}
+	c.Transport = calm
+	check(t, b.syncNow(context.Background()))
+	write(t, b, sample, func(v *Entry) { v.Work = "셋째 고침" })
+	exchangeAll(t, b, a)
+	write(t, b, sample, func(v *Entry) { *v = Entry{} })
+	exchangeAll(t, b, a)
+	if len(a.s.Entries)+len(b.s.Entries) != 0 {
+		t.Fatal(a.s.Entries, b.s.Entries)
+	}
+
+	// Turning it on without a connection does not start it later behind the user's back.
+	check(t, a.pauseSync())
+	c.Transport = lossy{calm, func() bool { return true }}
+	if _, e = a.syncAPI(context.Background(), Request{Op: "on"}); e == nil || a.journal.On {
+		t.Fatal("on without a server", e)
+	}
+	c.Transport = calm
 }
 
 // Three devices write, delete and sync at the same time, and some answers get lost. In the end all have

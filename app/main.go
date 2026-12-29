@@ -262,11 +262,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return Obj{}, opener(folder)
 	case "backup":
 		// Attachments still on their way from another device must not keep the rest from being saved.
-		var damaged *[]string
-		if missing := []string{}; a.journal.On {
-			damaged = &missing
-		}
-		name, e := a.archive(a.p.Backup, "Dayfolio", damaged)
+		name, damaged, e := a.backup(a.p.Backup, "Dayfolio")
 		if e != nil {
 			return nil, e
 		}
@@ -439,7 +435,6 @@ func run(root string, noOpen bool) error {
 		}
 	}
 	db.maintain()
-	go db.syncNow(context.Background())
 	address, prefix := "127.0.0.1:0", "/"+id()+"/"
 	if resume != "" {
 		address, prefix, _ = strings.Cut(strings.TrimPrefix(resume, "http://"), "/")
@@ -452,6 +447,7 @@ func run(root string, noOpen bool) error {
 	defer listener.Close()
 	app := &App{Store: db, parent: shell && resume == "", host: listener.Addr().String(), prefix: prefix, windows: map[chan struct{}]bool{}, last: time.Now(), left: make(chan struct{}, 1), stopping: make(chan struct{}), restart: make(chan struct{}, 1)}
 	db.changed = app.notify
+	go db.syncNow(context.Background())
 	u := "http://" + app.host + app.prefix
 	if e = atom(db.path(".active"), []byte(u)); e != nil {
 		return e

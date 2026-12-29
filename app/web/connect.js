@@ -658,7 +658,7 @@ async function connectActions(a, v, el) {
         prefs = r.settings;
         toast(remote ? '서버에 백업했습니다.' : '백업했습니다.');
         if (r.damaged?.length)
-          toast(`이 컴퓨터에 없는 첨부 파일 ${r.damaged.length}개는 백업에서 빠졌습니다. ZIP의 ‘누락된 파일.txt’에서 이름을 확인하세요.`, true);
+          toast(`없거나 손상된 첨부 파일 ${r.damaged.length}개는 백업에서 빠졌습니다. ZIP의 ‘누락된 파일.txt’에서 이름을 확인하세요.`, true);
       } finally {
         prefs = (await api('status')).settings;
         backupView();

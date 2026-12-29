@@ -108,7 +108,8 @@ let app,
   // The day as this window last read or saved it. A save sends it along, so that the app can join
   // what changed elsewhere in the meantime.
   draftBase,
-  elsewhere = false;
+  elsewhere = false,
+  staleTimer;
 let version = 0,
   saved = 0,
   timer,
@@ -1152,8 +1153,7 @@ function listen() {
   };
 }
 let refreshing = false,
-  refreshAgain = false,
-  staleTimer;
+  refreshAgain = false;
 // One at a time, so that a slow old answer cannot replace a newer one.
 async function refresh() {
   refreshAgain = true;

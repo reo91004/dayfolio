@@ -323,7 +323,7 @@ func TestPersonalLock(t *testing.T) {
 	if _, e = callTool(db.root, true, "read_journal", json.RawMessage(`{"date":"2026-12-29"}`)); e != lockMessage {
 		t.Fatal("MCP was not blocked")
 	}
-	if _, e = db.backup(t.TempDir(), "local"); e != nil {
+	if _, _, e = db.backup(t.TempDir(), "local"); e != nil {
 		t.Fatal("local backup blocked")
 	}
 	_, e = db.setPersonalLock(false)

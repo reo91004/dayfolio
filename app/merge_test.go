@@ -12,6 +12,7 @@ func TestMergeKeepsBothSides(t *testing.T) {
 		{"a", "b", "a", "b"},
 		{"a", "", "b", "b"},
 		{"a", "b", "", "b"},
+		{"첫줄", "", "첫줄\n둘째줄", "둘째줄"},
 		{"", "same", "same", "same"},
 		{"아침\n", "아침\n저녁", "아침\n점심", "아침\n점심\n저녁"},
 		{"아침", "아침\n저녁", "아침\n점심", "아침\n점심\n저녁"},
@@ -53,6 +54,10 @@ func TestMergeKeepsBothSides(t *testing.T) {
 	g := f
 	g.ID = "two"
 	if m := mergeEntry(Entry{}, Entry{Files: []File{f}}, Entry{Files: []File{g}}); !slices.Equal(m.Files, []File{g}) {
+		t.Fatal(m.Files)
+	}
+	// Attached again with another name on a device that had not heard of the removal elsewhere.
+	if m := mergeEntry(Entry{Files: []File{f}}, Entry{Files: []File{g}}, Entry{}); !slices.Equal(m.Files, []File{g}) {
 		t.Fatal(m.Files)
 	}
 	// A new label does not bring a removed file back.

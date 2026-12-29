@@ -16,13 +16,11 @@ const mergeEnd = "── 여기까지 ──"
 
 // mergeText joins two versions line by line. Lines that both changed differently are both kept.
 func mergeText(base, local, remote string) string {
-	switch {
-	case local == remote || remote == base:
+	if local == remote || remote == base {
 		return local
-	case local == base || strings.TrimSpace(local) == "":
+	}
+	if local == base {
 		return remote
-	case strings.TrimSpace(remote) == "":
-		return local
 	}
 	was := lines(base)
 	mine, theirs := changes(was, lines(local)), changes(was, lines(remote))
@@ -197,10 +195,11 @@ func mergeProjects(base, local, remote []Project) []Project {
 	return mergeList(base, local, remote, func(p Project) string { return p.ID })
 }
 
-// mergeFiles lets a removal win. The other side may only know the name of a file it never received.
+// mergeFiles lets a removal win, because the other side may only know the name of a file it never
+// received. The same contents attached again are a new file with another ID.
 func mergeFiles(base, local, remote []File) []File {
 	in := func(list []File, f File) bool {
-		return slices.ContainsFunc(list, func(x File) bool { return x.SHA == f.SHA })
+		return slices.ContainsFunc(list, func(x File) bool { return x.ID == f.ID })
 	}
 	return slices.DeleteFunc(mergeList(base, local, remote, func(f File) string { return f.SHA }), func(f File) bool {
 		return in(base, f) && !(in(local, f) && in(remote, f))

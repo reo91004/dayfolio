@@ -346,6 +346,11 @@ func (ep Endpoint) remote(ctx context.Context, q HubRequest, body io.Reader, siz
 	return out, r, e
 }
 
+// refusal is the server's own answer that it did not do what was asked.
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+
 // ask reads the answer into out, except for a file, which it returns.
 func (ep Endpoint) ask(ctx context.Context, q HubRequest, body io.Reader, bodySize int64, out any) (io.ReadCloser, error) {
 	file := q.Op == "download" || q.Op == "journal-file"
@@ -424,7 +429,7 @@ func (ep Endpoint) ask(ctx context.Context, q HubRequest, body io.Reader, bodySi
 		return nil, errors.New("공동 공간의 응답을 읽지 못했습니다")
 	}
 	if failed.Error != "" {
-		return nil, errors.New(failed.Error)
+		return nil, refusal(failed.Error)
 	}
 	if res.StatusCode != 200 || file || json.Unmarshal(b, out) != nil {
 		return nil, errors.New("서버에서 요청을 처리하지 못했습니다")

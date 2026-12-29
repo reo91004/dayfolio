@@ -387,7 +387,7 @@ func TestSlackSignInAndSecrets(t *testing.T) {
 		clean(key, b)
 	}
 	check(t, db.entry(sample, Entry{Work: "실험"}, ""))
-	name, e := db.backup(t.TempDir(), "secrets")
+	name, _, e := db.backup(t.TempDir(), "secrets")
 	check(t, e)
 	z, e := zip.OpenReader(name)
 	check(t, e)

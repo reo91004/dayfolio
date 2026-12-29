@@ -182,7 +182,8 @@ func TestV1UpgradeAndBackup(t *testing.T) {
 		t.Fatal("bad link")
 	}
 	var b bytes.Buffer
-	check(t, db.writeArchive(&b, nil))
+	_, e = db.writeArchive(&b)
+	check(t, e)
 	zr, e := zip.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()))
 	check(t, e)
 	docs := 0

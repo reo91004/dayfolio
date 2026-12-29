@@ -125,6 +125,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         a.check('#onlyFiles')
         assert a.locator('.post').count()==1
         click(a,'serverSettings')
+        a.locator('[data-a="passwordBox"]').wait_for()  # syncing needs a password on any server
         click(a,'stopHub');click(a,'stopNow')
         click(a,'startHub')
         click(b,'refreshSpace')

@@ -93,7 +93,7 @@ async function syncActions(a, v) {
       break;
     }
     case 'syncNow':
-      app.sync = (await api('sync', { op: 'now' })).sync;
+      await api('sync', { op: 'now' });
       await reloadData();
       render();
       toast('일지를 맞췄습니다.');

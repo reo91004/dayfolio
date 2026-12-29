@@ -51,21 +51,25 @@ func (s JournalSync) copy() JournalSync {
 func (s JournalSync) fresh() JournalSync { return JournalSync{Key: s.Key} }
 
 // arrived returns the last value of this computer that the server took for an item, although the
-// answer got lost. What others wrote after it is then a change of that value.
-func (s JournalSync) arrived(date string, pushes []string) (journalItem, bool) {
-	for _, p := range slices.Backward(pushes) {
-		for _, sent := range s.Sent {
-			if sent.ID != p {
-				continue
+// answer got lost. What others wrote after it is then a change of that value. It is known now, so
+// it no longer counts as sent without an answer.
+func (s *JournalSync) arrived(date string, pushes []string) (last journalItem, ok bool) {
+	at, sent := -1, []journalPush{}
+	for _, p := range s.Sent {
+		n := slices.Index(pushes, p.ID)
+		i := slices.IndexFunc(p.Items, func(v journalItem) bool { return v.Date == date })
+		if n >= 0 && i >= 0 {
+			if n > at {
+				last, at = p.Items[i], n
 			}
-			for _, v := range sent.Items {
-				if v.Date == date {
-					return v, true
-				}
-			}
+			p.Items = slices.Delete(slices.Clone(p.Items), i, i+1)
+		}
+		if len(p.Items) > 0 {
+			sent = append(sent, p)
 		}
 	}
-	return journalItem{}, false
+	s.Sent = sent
+	return last, at >= 0
 }
 
 func (k journalKey) itemName(date string) string {
@@ -136,12 +140,7 @@ func (db *Store) syncAPI(ctx context.Context, v Request) (Obj, error) {
 	case "on":
 		e = db.startSync(ctx, v.Password)
 	case "off":
-		db.Lock()
-		s := db.journal
-		s.On = false
-		e = db.saveSync(s)
-		db.sync.err, db.sync.fileErr = "", ""
-		db.Unlock()
+		e = db.pauseSync()
 	case "now":
 		e = db.syncNow(ctx)
 	case "look":
@@ -223,7 +222,20 @@ func (db *Store) startSync(ctx context.Context, password string) error {
 	if e != nil {
 		return e
 	}
-	return db.syncNow(ctx)
+	if e = db.syncNow(ctx); e != nil {
+		return errors.Join(e, db.pauseSync())
+	}
+	return nil
+}
+
+// pauseSync turns syncing off on this computer. Turning it on again continues where it stopped.
+func (db *Store) pauseSync() error {
+	db.Lock()
+	defer db.Unlock()
+	s := db.journal
+	s.On = false
+	db.sync.err, db.sync.fileErr = "", ""
+	return db.saveSync(s)
 }
 
 func (db *Store) clearVault(ctx context.Context) error {
@@ -470,15 +482,19 @@ func (db *Store) push(ctx context.Context, ep Endpoint) (sent, late bool, e erro
 		Saved map[string]int64
 		Late  int
 	}
-	if _, e = ep.ask(ctx, q, bytes.NewReader(body), int64(len(body)), &out); e != nil {
-		return false, false, e
-	}
+	_, e = ep.ask(ctx, q, bytes.NewReader(body), int64(len(body)), &out)
 	db.Lock()
 	defer db.Unlock()
 	if !db.still(key) {
 		return false, false, errStopped
 	}
 	s = db.journal.copy()
+	if no := refusal(""); errors.As(e, &no) {
+		s.Sent = slices.DeleteFunc(slices.Clone(s.Sent), func(p journalPush) bool { return p.ID == q.Push })
+		return false, false, errors.Join(e, db.saveSync(s))
+	} else if e != nil {
+		return false, false, e
+	}
 	for _, v := range list {
 		name := key.itemName(v.Date)
 		n, ok := out.Saved[name]
@@ -568,6 +584,12 @@ func (db *Store) syncFiles() {
 			return
 		}
 		for _, f := range todo {
+			db.Lock()
+			on = db.still(key)
+			db.Unlock()
+			if !on {
+				return
+			}
 			tried[f.SHA] = true
 			move := db.sendFile
 			if missing[f.SHA] {
@@ -599,7 +621,6 @@ func (db *Store) sendFile(ep Endpoint, key journalKey, vault string, f File) err
 	}
 	db.Lock()
 	defer db.Unlock()
-	db.sync.stored = maps.Clone(db.sync.stored)
 	db.sync.stored[ref.Name] = ref.Size
 	return nil
 }
@@ -631,18 +652,26 @@ func (db *Store) fetchFile(ep Endpoint, key journalKey, vault string, f File) er
 	return e
 }
 
-// finishSync sends the last changes before the program ends, unless the server takes too long.
+// finishSync sends the last changes and attachments before the program ends, unless the server takes too long.
 func (db *Store) finishSync(limit time.Duration) {
 	db.Lock()
-	waiting := db.journal.On && len(db.unsent()) > 0
+	on, text := db.journal.On, len(db.unsent()) > 0
+	online := db.sync.err == "" && !db.sync.last.IsZero()
 	db.Unlock()
-	if !waiting {
+	if !on || !text && !online {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	done := make(chan struct{})
-	go func() { _ = db.syncNow(ctx); close(done) }()
+	go func() {
+		defer close(done)
+		if text && db.syncNow(ctx) != nil {
+			return
+		}
+		db.syncFiles()
+		db.sync.files.Lock() // a round that was already running
+	}()
 	select {
 	case <-done:
 	case <-ctx.Done():

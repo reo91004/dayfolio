@@ -183,7 +183,7 @@ func (d HubData) visible(me string) Obj {
 			rooms[k] = r
 		}
 	}
-	return Obj{"me": me, "people": people, "edges": edges, "rooms": rooms, "password": len(d.Passwords[me].Key) > 0, "open": d.Open}
+	return Obj{"me": me, "people": people, "edges": edges, "rooms": rooms, "password": d.Passwords[me].Journal.ID != "", "open": d.Open}
 }
 
 var errClosed = errors.New("지금은 새로 가입할 수 없습니다. 서버 관리자에게 초대 코드를 요청하세요")

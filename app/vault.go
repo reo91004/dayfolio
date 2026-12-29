@@ -45,6 +45,7 @@ func (k WrappedKey) valid() bool {
 
 const vaultText = 32 << 20
 const vaultFiles = 2 << 30
+const vaultCount = 20000 // days, and attachments
 const vaultPage = 8 << 20
 
 // A single day can be as large as the window may send.
@@ -177,7 +178,7 @@ func (h *Hub) journal(me string, key WrappedKey, q HubRequest, r io.Reader) (Obj
 		for _, it := range v.Items {
 			sum += len(it.Data)
 		}
-		if sum > vaultText {
+		if sum > vaultText || len(v.Items) > vaultCount {
 			return nil, nil, errors.New("동기화할 수 있는 글의 한도(32 MB)를 넘었습니다")
 		}
 		return Obj{"seq": v.Seq, "saved": saved, "late": late}, nil, h.saveVault(me, v)
@@ -187,7 +188,7 @@ func (h *Hub) journal(me string, key WrappedKey, q HubRequest, r io.Reader) (Obj
 		for _, n := range v.Files {
 			sum += n
 		}
-		if sum > vaultFiles {
+		if sum > vaultFiles || len(v.Files) >= vaultCount {
 			return nil, nil, errors.New("동기화할 수 있는 첨부 파일의 한도(2 GB)를 넘었습니다")
 		}
 		if os.Rename(temp, filepath.Join(dir, it.Name)) != nil {
