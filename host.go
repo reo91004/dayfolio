@@ -62,7 +62,7 @@ func candidateIPs() []string {
 
 // A self-signed, server-only certificate is distributed with the invitation.
 // A stable name supports a reassigned NetBird IPv4. Only the pinned certificate
-// can authenticate the server. A numeric peer address is always dialed directly.
+// can authenticate the server. A numeric peer address is dialed directly, except this computer's own.
 const hubName = "dayfolio.internal"
 
 func printPair(root string) error {
@@ -155,17 +155,33 @@ func (db *Store) startHub() error {
 	if e != nil {
 		return errors.New("서버 대기 중입니다. NetBird 주소와 TCP " + hubPort + " 사용 여부를 확인하세요")
 	}
+	listeners := []net.Listener{ln}
+	if b.Client.IP != "127.0.0.1" {
+		// macOS sends packets for its own NetBird address into the tunnel, where they are lost.
+		// The pair command and the app on this computer connect here instead.
+		self, e := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", hubPort))
+		if e != nil {
+			ln.Close()
+			return errors.New("TCP " + hubPort + "를 다른 프로그램이 사용하고 있습니다")
+		}
+		listeners = append(listeners, self)
+	}
 	cert := tls.Certificate{Certificate: [][]byte{b.Client.Cert}, PrivateKey: ed25519.PrivateKey(b.Key)}
 	srv := &http.Server{Handler: db.hubData, ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 4 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	db.hubServer = srv
-	go func() {
-		_ = srv.Serve(tls.NewListener(ln, &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}))
-		db.shareMu.Lock()
-		if db.hubServer == srv {
-			db.hubServer = nil
-		}
-		db.shareMu.Unlock()
-	}()
+	for _, l := range listeners {
+		go func() {
+			e := srv.Serve(tls.NewListener(l, &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}))
+			if e != http.ErrServerClosed {
+				srv.Close() // Free both addresses so that maintain can open them again.
+			}
+			db.shareMu.Lock()
+			if db.hubServer == srv {
+				db.hubServer = nil
+			}
+			db.shareMu.Unlock()
+		}()
+	}
 	return db.startRelay()
 }
 
@@ -282,6 +298,8 @@ func (ep Endpoint) remote(ctx context.Context, q HubRequest, files []*os.File) (
 		dial = dialRelay
 	} else if !hubAddr(ep.IP) {
 		return nil, nil, errors.New("서버를 시작하거나 초대 코드를 입력하세요")
+	} else if slices.Contains(candidateIPs(), ep.IP) {
+		addr = net.JoinHostPort("127.0.0.1", hubPort)
 	}
 	leaf, e := x509.ParseCertificate(ep.Cert)
 	if e != nil || leaf.IsCA || leaf.VerifyHostname(name) != nil {
