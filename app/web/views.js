@@ -44,10 +44,16 @@ function grass(a, b, ds, shared = null) {
 function scale() {
   return `<span class="flex scale">적음 ${[0, 1, 2, 3, 4].map((i) => `<i class="square lv${i}"></i>`).join('')} 많음</span>`;
 }
-// Low rows have room for one line of text only.
+// In a tall window the days are not stretched and leave room for the list. Low rows show one line of text.
 function fitBoard() {
-  const cal = $('.cal');
-  if (cal) cal.classList.toggle('tight', cal.lastElementChild.offsetHeight < 88);
+  const cal = $('.cal'),
+    day = cal?.lastElementChild,
+    board = cal?.parentElement;
+  if (!cal) return;
+  board.classList.remove('tall');
+  board.style.setProperty('--day', Math.round(day.offsetWidth * 1.1) + 'px');
+  board.classList.toggle('tall', day.offsetHeight > day.offsetWidth * 1.4);
+  cal.classList.toggle('tight', day.offsetHeight < 88);
 }
 function miniGrass(shared = null, shown = month) {
   const el = $('#miniGrass');

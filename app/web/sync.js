@@ -68,7 +68,7 @@ function syncLogin(server) {
   modal(
     '동기화 켜기',
     `<div class="col"><p class="detail">로그인한 컴퓨터끼리 같은 일지를 씁니다. 공동 공간에서 쓰는 계정과 같습니다.</p>
- ${input('syncName', '닉네임', '', '서버 사용자에게 보이는 이름')}${input('syncPass', '비밀번호', '', '8자 이상', 'password')}
+ ${input('syncName', '닉네임', '', '서버 사용자에게 보이는 이름')}${input('syncPass', '비밀번호', '', '', 'password')}
  <p class="hint">${esc(server)} 서버에 연결합니다. 비밀번호는 일지를 여는 열쇠이기도 합니다. 서버로 보내지 않으니 잊지 않게 적어 두세요.</p></div>`,
     btn('취소', 'close') + btn('새로 가입', 'syncEnter', '', '', 'signup') + btn('로그인', 'syncEnter', '', 'primary', 'login'),
   );

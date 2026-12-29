@@ -1087,7 +1087,8 @@ html:root select {
   box-shadow: 0 6px 24px rgb(11 43 36 / 22%);
   font-size: 13.5px;
 }
-.spinner .ic {
+.spinner .ic,
+.waiting .ic {
   animation: spin 0.9s linear infinite;
 }
 @keyframes spin {
@@ -2132,6 +2133,16 @@ details[open] > summary {
     overflow: hidden;
     padding: 0 2px;
   }
+  /* See fitBoard. */
+  .board.tall .cal {
+    flex: none;
+    grid-template-rows: 32px repeat(var(--rows), var(--day));
+  }
+  .board.tall .timeline {
+    display: block;
+    min-height: 0;
+    margin-top: 14px;
+  }
   .cal.tight .snip {
     -webkit-line-clamp: 1;
     word-break: break-all;
@@ -2139,7 +2150,10 @@ details[open] > summary {
   .cell .marks {
     margin-top: auto;
     padding: 0 3px 1px;
-    gap: 4px;
+    /* What has no room goes to a second line, out of sight. */
+    flex-wrap: wrap;
+    gap: 15px 4px;
+    overflow: hidden;
     height: 15px;
     flex: none;
   }
@@ -2256,7 +2270,8 @@ details[open] > summary {
   .todayBtn:active {
     transform: none;
   }
-  .spinner .ic {
+  .spinner .ic,
+  .waiting .ic {
     animation-duration: 3s;
   }
 }

@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
  base=process.stdout.readline().decode().strip()
  assert base
  b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'),args=['--no-zygote','--disable-dev-shm-usage'])
- p=b.new_page(viewport={'width':1440,'height':940},locale='ko-KR',timezone_id='Asia/Seoul')
+ p=b.new_page(viewport={'width':1440,'height':940},locale='ko-KR')
  p.set_default_timeout(4000)
  errors=[]
  p.on('pageerror',lambda e: errors.append(str(e)))
@@ -171,6 +171,11 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
      for edges in p.evaluate("[...document.querySelectorAll('.rows')].map(g=>[...new Set([...g.querySelectorAll(':scope>.line>:first-child:is(.grow,.control)~:last-child:is(.btn,.switch),:scope>.line>.control:last-child>input')].map(e=>Math.round(e.getBoundingClientRect().right)))])"):assert len(edges)<2,(width,view,edges)
    assert p.evaluate("$('#work').clientHeight>=$('#work').scrollHeight"),width
    if width>600:assert p.locator('#work').bounding_box()['y']<400,width
+  # In a tall window the days keep their shape, and the month's list stands below them.
+  for size,tall in (((1200,1077),True),((900,1077),True),((1440,860),False)):
+   p.set_viewport_size({'width':size[0],'height':size[1]})
+   p.wait_for_timeout(150);day=p.locator('.cal .cell').last.bounding_box();assert day['height']<day['width']*1.4+1,(size,day)
+   assert p.locator('.board .timeline').is_visible()==tall,size
   p.set_viewport_size({'width':756,'height':860})
   p.locator('#bar [data-a=sidebar]').click();p.mouse.click(600,500);p.locator('.sideOpen').wait_for(state='detached')
   focus=lambda:p.evaluate("[!!document.activeElement.closest('#side'),!!document.activeElement.closest('#bar')]")

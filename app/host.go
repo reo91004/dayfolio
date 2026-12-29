@@ -24,7 +24,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 )
 
 const hubPort = "47831"
@@ -492,8 +491,8 @@ func (db *Store) joinHub(ctx context.Context, v Request) (Obj, error) {
 
 // lock prepares a new password: the value to sign in with, and the journal's key locked with it.
 func (q *HubRequest) lock(key journalKey, password string) (e error) {
-	if utf8.RuneCountInString(password) < 8 {
-		return errors.New("비밀번호는 8자 이상으로 정하세요")
+	if password == "" {
+		return errors.New("비밀번호를 입력하세요")
 	}
 	if q.Proof, e = loginProof(password); e == nil {
 		q.Key, e = key.wrap(password)
