@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
   pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -10,7 +13,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          # The browser tests use the Chrome that comes with each runner.
+          - os: ubuntu-latest
+            chrome: /usr/bin/google-chrome
+          - os: windows-latest
+            chrome: C:\Program Files\Google\Chrome\Application\chrome.exe
+          - os: macos-latest
+            chrome: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -18,6 +28,7 @@ jobs:
         shell: bash
     env:
       PYTHONUTF8: 1
+      CHROMIUM: ${{ matrix.chrome }}
       DAYFOLIO_BIN: ${{ github.workspace }}/Dayfolio${{ matrix.os == 'windows-latest' && '.exe' || '' }}
     steps:
       - uses: actions/checkout@v7
@@ -44,7 +55,7 @@ jobs:
           ! DAYFOLIO_RELEASE="file://$PWD/release" sh install.sh
           ~/.local/bin/dayfolio version
           test ! -e ~/.local/bin/.dayfolio.new
-      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: pip install playwright
       - run: python tests/workflow.py
         env:
           CHECK_GIT: 1
