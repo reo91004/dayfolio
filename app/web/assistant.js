@@ -11,9 +11,9 @@ const ai = {
 };
 const toolLabel = { claude: 'Claude Code', codex: 'Codex' };
 const starters = [
-  ['오늘 한 일 정리', '화면에 열린 날짜에 이 프로젝트에서 한 일을 Git 커밋과 최근 파일에서 찾아 정리하고, 일지 초안으로 제안해 줘.'],
+  ['오늘 한 일 정리', '화면에 열린 날짜에 이 프로젝트에서 한 일을 Git 커밋과 최근에 바뀐 파일에서 찾아 정리하고, 일지 초안으로 제안해 줘.'],
   ['이 프로젝트 설명', '이 프로젝트가 무엇을 하는지, 구조와 실행 방법을 파일을 읽고 설명해 줘.'],
-  ['최근 결과 같이 보기', '최근 실험 결과 파일을 찾아 읽고, 무엇이 나왔는지와 확인할 점을 정리해 줘.'],
+  ['최근 결과 같이 보기', '최근에 바뀐 실험 결과 파일을 찾아 읽고, 무엇이 나왔는지와 확인할 점을 정리해 줘.'],
 ];
 
 // Enough Markdown for an answer. Everything is escaped first, and only http links become links.
@@ -110,8 +110,8 @@ function drawAI() {
   const tools = Object.keys(toolLabel).filter((t) => info.tools[t]),
     sending = ai.live?.folder === ai.folder;
   const log = (info.messages || []).map(aiMessage).join('') + (sending ? `<div id="aiAnswer">${aiLive()}</div>` : '');
-  const focused = document.activeElement?.id === 'aiText';
-  box.innerHTML = `<div class="aiHead">${aiSelect('aiFolder', '연구 폴더', prefs.folders.map((f) => [f.id, f.name]), ai.folder)}${tools.length ? aiSelect('aiTool', '도구', tools.map((t) => [t, toolLabel[t]]), ai.tool) : ''}<button class="btn tiny" data-ai="new" ${ai.live ? 'disabled' : ''}>새 대화</button></div>
+  const next = document.createElement('div');
+  next.innerHTML = `<div class="aiHead">${aiSelect('aiFolder', '연구 폴더', prefs.folders.map((f) => [f.id, f.name]), ai.folder)}${tools.length ? aiSelect('aiTool', '도구', tools.map((t) => [t, toolLabel[t]]), ai.tool) : ''}<button class="btn tiny" data-ai="new" ${ai.live ? 'disabled' : ''}>새 대화</button></div>
  <div class="aiLog" id="aiLog">${log || `<p class="hint">폴더를 읽고 설명하거나 일지 쓰기를 돕습니다. 파일을 고치거나 실행하지 않습니다.</p>`}</div>
  ${
    !tools.length
@@ -123,8 +123,13 @@ function drawAI() {
    sending ? '<button class="btn" data-ai="stop">중지</button>' : `<button class="btn primary" data-ai="send" ${ai.live ? 'disabled' : ''}>보내기</button>`
  }</div>`
  }`;
+  // The box for typing stays where it is. A new one would move the cursor and break off a Hangul syllable.
+  const text = $('#aiText');
+  if (text && next.querySelector('#aiText')) {
+    for (const part of ['.aiHead', '.aiLog', '.aiStart', '.aiForm .btn']) box.querySelector(part).replaceWith(next.querySelector(part));
+    if (text.value !== ai.input) text.value = ai.input;
+  } else box.replaceChildren(...next.childNodes);
   $('#aiLog').scrollTop = 1e9;
-  if (focused) $('#aiText')?.focus({ preventScroll: true });
 }
 async function loadAI() {
   if (app.demo || app.localOnly || !prefs.folders?.length) return;
@@ -254,6 +259,7 @@ document.addEventListener('change', (e) => {
   if (e.target.id === 'aiTool') ai.tool = e.target.value;
   if (e.target.id === 'aiFolder') {
     ai.folder = e.target.value;
+    ai.tool = ''; // the one its conversation was held with
     ai.info = null;
     drawAI();
     loadAI();

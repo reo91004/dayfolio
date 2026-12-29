@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -112,9 +113,12 @@ var secretDirs = []string{".git", ".ssh", ".aws", ".azure", ".gnupg", ".kube", "
 var skipDirs = []string{".git", "node_modules", "__pycache__", ".venv", "venv"}
 var privateKey = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----`)
 
+// The disk of a Mac takes these letters for the plain ones, and ToLower does not.
+var sameLetters = strings.NewReplacer("ſ", "s", "ß", "ss", "ﬅ", "st", "ﬆ", "st")
+
 // secret says whether a path inside the folder stays closed. Disks on macOS and Windows ignore case.
 func secret(rel string) bool {
-	parts := strings.Split(strings.ToLower(filepath.ToSlash(rel)), "/")
+	parts := strings.Split(sameLetters.Replace(strings.ToLower(filepath.ToSlash(rel))), "/")
 	for _, p := range parts {
 		if slices.Contains(secretDirs, p) || secretName.MatchString(p) {
 			return true
@@ -144,11 +148,13 @@ func inside(p string) (string, error) {
 
 var errSecret = errors.New("this file may hold secrets and cannot be opened")
 var errOutside = errors.New("no such file inside the research folder")
+var errBig = errors.New("the file is too large to search")
 
 const (
 	toolOutput = 60000   // characters one tool call may return
 	fileLimit  = 4 << 20 // the largest file that is read
-	findLimit  = 2 << 20 // the largest file that is searched
+	findLimit  = 2 << 20 // files from this size on are searched only when named
+	bigLimit   = 64 << 20
 	listLimit  = 600
 	hitLimit   = 200
 )
@@ -220,6 +226,8 @@ func (r *reader) remote(ctx context.Context, script string, max int) ([]byte, er
 			return nil, errors.New("the research folder does not exist on the server")
 		case 4:
 			return nil, errOutside
+		case 5:
+			return nil, errBig
 		}
 	}
 	return b, e
@@ -336,7 +344,7 @@ func (r *reader) read(ctx context.Context, p string, start, count int) (string, 
 		return "", e
 	}
 	if len(data) > fileLimit {
-		return "", errors.New("file is larger than 4 MB; use search_text")
+		return "", errors.New("file is larger than 4 MB; use search_text with this path")
 	}
 	if bytes.IndexByte(data, 0) >= 0 {
 		return "", errors.New("binary file")
@@ -364,42 +372,48 @@ func findArgs(depth string) string {
 	return `find . ` + depth + ` \( ` + strings.Join(q, " -o ") + ` \) -prune -o`
 }
 
-// list gives folders with a trailing slash and then files, down to a few levels, near ones first.
-func (r *reader) list(ctx context.Context, p string) (string, error) {
+// list gives files and folders down to a few levels, near ones first. Folders end in a slash. With days it
+// gives only the files that changed since.
+func (r *reader) list(ctx context.Context, p string, days int) (string, error) {
 	p, e := inside(p)
 	if e != nil {
 		return "", e
 	}
-	var dirs, files []string
+	var all []string
 	if r.Host != "" {
 		s, e := r.resolve(p)
 		if e != nil {
 			return "", e
 		}
-		find := findArgs("-maxdepth 4")
-		out, e := r.remote(ctx, s+`; [ "$name" = . ] || exit 4; `+find+` -type d -print0 | head -c 300000; printf "\0"; `+find+` -type f -print0 | head -c 600000`, 1<<20)
+		// The files next to the folder come first, so that many folders cannot push them out.
+		near, far, since, folders := findArgs("-maxdepth 1"), findArgs("-maxdepth 4"), "", ""
+		if days > 0 {
+			since = fmt.Sprintf(" -mtime -%d", days)
+		} else {
+			folders = far + ` -type d -print0 | head -c 300000; `
+		}
+		out, e := r.remote(ctx, s+`; [ "$name" = . ] || exit 4; `+near+` -type f`+since+` -print0 | head -c 100000; printf "\0/\0"; `+folders+
+			`printf "\0-\0"; `+far+` -type f`+since+` -print0 | head -c 600000`, 1<<20)
 		if e != nil {
 			return "", e
 		}
 		rel, rest, _ := bytes.Cut(out, []byte("\n"))
-		into := &dirs
+		slash := ""
 		for _, x := range strings.Split(string(rest), "\x00") {
-			if x == "" {
-				into = &files
+			switch x {
+			case "", ".":
+				continue
+			case "/": // folders follow
+				slash = "/"
+				continue
+			case "-": // files again
+				slash = ""
 				continue
 			}
-			if x = path.Join(string(rel), x); x != path.Join(string(rel), ".") && !secret(x) && !ctrl.MatchString(x) {
-				*into = append(*into, x)
+			if x = path.Join(string(rel), x); !secret(x) && !ctrl.MatchString(x) {
+				all = append(all, x+slash)
 			}
 		}
-		depth := func(a, b string) int {
-			if n := strings.Count(a, "/") - strings.Count(b, "/"); n != 0 {
-				return n
-			}
-			return strings.Compare(a, b)
-		}
-		slices.SortFunc(dirs, depth)
-		slices.SortFunc(files, depth)
 	} else {
 		root, rel, e := r.local(p)
 		if e != nil {
@@ -410,28 +424,41 @@ func (r *reader) list(ctx context.Context, p string) (string, error) {
 			return "", errOutside
 		}
 		level := []string{rel}
-		for depth := 0; depth < 4 && len(dirs)+len(files) <= listLimit; depth++ {
+		for depth := 0; depth < 4 && len(all) <= listLimit; depth++ {
 			var next []string
 			for _, d := range level {
+				if ctx.Err() != nil {
+					return "", errors.New("this took too long; list a subfolder")
+				}
 				entries, _ := fs.ReadDir(root.FS(), d)
 				for _, x := range entries {
 					name := path.Join(d, x.Name())
 					switch {
 					case secret(name) || ctrl.MatchString(name) || slices.Contains(skipDirs, x.Name()):
 					case x.IsDir():
-						dirs, next = append(dirs, name), append(next, name)
+						next = append(next, name)
+						if days == 0 {
+							all = append(all, name+"/")
+						}
 					case x.Type().IsRegular(): // links are not followed
-						files = append(files, name)
+						if days > 0 {
+							if info, e := x.Info(); e != nil || time.Since(info.ModTime()) > time.Duration(days)*24*time.Hour {
+								continue
+							}
+						}
+						all = append(all, name)
 					}
 				}
 			}
 			level = next
 		}
 	}
-	for i := range dirs {
-		dirs[i] += "/"
-	}
-	all := append(dirs, files...)
+	// Files stand before the folders beside them.
+	slices.SortFunc(all, func(a, b string) int {
+		x, y := strings.TrimSuffix(a, "/"), strings.TrimSuffix(b, "/")
+		return cmp.Or(strings.Count(x, "/")-strings.Count(y, "/"), len(a)-len(x)-len(b)+len(y), strings.Compare(a, b))
+	})
+	all = slices.Compact(all)
 	if len(all) == 0 {
 		return "no files", nil
 	}
@@ -441,7 +468,8 @@ func (r *reader) list(ctx context.Context, p string) (string, error) {
 	return cut(strings.Join(all, "\n")), nil
 }
 
-// search finds a piece of text, ignoring case, and answers path:line: text.
+// search finds a piece of text, ignoring case, and answers path:line: text. The answer says what was
+// left out: "no matches" alone would pass for a whole search.
 func (r *reader) search(ctx context.Context, query, p string) (string, error) {
 	if query == "" || len(query) > 200 || ctrl.MatchString(query) {
 		return "", errors.New("give one line of text to search for")
@@ -451,6 +479,8 @@ func (r *reader) search(ctx context.Context, query, p string) (string, error) {
 		return "", e
 	}
 	var hits []string
+	note := "(files of 2 MB or more were not searched; give the path of one to search it)"
+	partial := func() { note = "(incomplete: the search was cut off; search a subfolder or a longer text)\n" + note }
 	add := func(name, line, text string) {
 		if !secret(name) && !ctrl.MatchString(name) && len(hits) <= hitLimit {
 			if len(text) > 300 {
@@ -464,14 +494,24 @@ func (r *reader) search(ctx context.Context, query, p string) (string, error) {
 		if e != nil {
 			return "", e
 		}
-		// /dev/null keeps grep from waiting for input when nothing is found.
-		out, e := r.remote(ctx, s+`; [ "$name" = . ] && echo d || echo f; `+strings.Replace(findArgs(""), "find .", `find "$name"`, 1)+
-			fmt.Sprintf(` -type f -size -%dk -print0 | xargs -0 grep -HnIiF --null -e %s -- /dev/null | head -c 400000`, findLimit>>10, shellq(query)), 500000)
+		const most = 400000
+		// /dev/null keeps grep from waiting for input when nothing is found. Without timeout, a stopped search
+		// would run on over there until it is through.
+		out, e := r.remote(ctx, s+fmt.Sprintf(`; k=%d; if [ "$name" = . ]; then echo d; else echo f; k=%d; [ $(wc -c < "$name") -lt $((k*1024-1024)) ] || exit 5; fi; `, findLimit>>10, bigLimit>>10)+
+			`t=$(command -v timeout) && t="$t 40"; `+strings.Replace(findArgs(""), "find .", `find "$name"`, 1)+
+			fmt.Sprintf(` -type f -size -${k}k -print0 | { $t xargs -0 grep -HnIiF --null -e %s -- /dev/null; [ $? = 124 ] && printf "\0cut"; } | head -c %d`, shellq(query), most), most+4096)
 		if e != nil {
 			return "", e
 		}
 		rel, rest, _ := bytes.Cut(out, []byte("\n"))
 		kind, rest, _ := bytes.Cut(rest, []byte("\n"))
+		if string(kind) == "f" {
+			note = ""
+		}
+		rest, late := bytes.CutSuffix(rest, []byte("\x00cut"))
+		if late || len(rest) >= most {
+			partial()
+		}
 		for len(rest) > 0 {
 			name, after, ok := bytes.Cut(rest, []byte{0})
 			if !ok {
@@ -492,6 +532,13 @@ func (r *reader) search(ctx context.Context, query, p string) (string, error) {
 			return "", e
 		}
 		defer root.Close()
+		limit := int64(findLimit)
+		if info, e := root.Stat(rel); e == nil && info.Mode().IsRegular() {
+			note, limit = "", bigLimit
+			if info.Size() >= limit {
+				return "", errBig
+			}
+		}
 		want := bytes.ToLower([]byte(query))
 		e = fs.WalkDir(root.FS(), rel, func(name string, d fs.DirEntry, err error) error {
 			if ctx.Err() != nil || len(hits) > hitLimit {
@@ -507,7 +554,7 @@ func (r *reader) search(ctx context.Context, query, p string) (string, error) {
 				return nil
 			}
 			info, err := d.Info()
-			if err != nil || !info.Mode().IsRegular() || info.Size() >= findLimit || secret(name) {
+			if err != nil || !info.Mode().IsRegular() || info.Size() >= limit || secret(name) {
 				return nil
 			}
 			data, err := fs.ReadFile(root.FS(), name)
@@ -524,19 +571,22 @@ func (r *reader) search(ctx context.Context, query, p string) (string, error) {
 		if e != nil {
 			return "", e
 		}
+		if ctx.Err() != nil {
+			partial()
+		}
 	}
 	if len(hits) == 0 {
-		return "no matches", nil
+		hits = []string{"no matches"}
 	}
 	if len(hits) > hitLimit {
 		hits = append(hits[:hitLimit], "… (more; search a subfolder or a longer text)")
 	}
-	return cut(strings.Join(hits, "\n")), nil
+	return strings.TrimSpace(cut(strings.Join(hits, "\n")) + "\n" + note), nil
 }
 
 // git runs one read-only Git command in the folder. A repository's settings must not start programs.
 func (r *reader) git(ctx context.Context, max int, args ...string) ([]byte, error) {
-	args = append([]string{"--no-pager", "-c", "core.fsmonitor=false"}, args...)
+	args = append([]string{"--no-pager", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false"}, args...)
 	if r.Host != "" {
 		root, e := r.remoteRoot()
 		if e != nil {

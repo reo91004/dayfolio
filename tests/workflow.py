@@ -219,7 +219,10 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    p.locator('[data-ai=keep]').click();assert '정확도' in p.input_value('#addText');click('close',None,'#overlay ')
    p.fill('#aiText','기다려');p.press('#aiText','Enter');p.locator('#aiAnswer').get_by_text('기다리는 중').first.wait_for()
    p.fill('#learn','답을 기다리며 쓰기');saved()
-   p.locator('[data-ai=stop]').click();exists('중지했습니다');p.locator('[data-ai=send]').wait_for()
+   # The next question is typed meanwhile, and the end of the answer leaves the box and the typing place alone.
+   p.locator('#aiText').click();p.keyboard.type('abc')
+   p.evaluate("$('[data-ai=stop]').click()");exists('중지했습니다');p.locator('[data-ai=send]').wait_for()
+   p.keyboard.type('def');assert p.input_value('#aiText')=='abcdef';p.fill('#aiText','')
    # The tool itself ended, long before the stand-in would have: the app stored the stopped answer.
    for _ in range(50):
     if any(m.get('note')=='중지했습니다' for f in (home/'data/assistant').glob('*[!p].json') for m in json.loads(f.read_text())['messages']):break

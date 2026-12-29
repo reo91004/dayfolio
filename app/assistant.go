@@ -290,8 +290,10 @@ func (a *reply) line(b []byte) {
 			a.paragraph()
 			a.text(v.Item.Text)
 		}
-	case "error":
+	case "error": // also a dropped connection that Codex opens again
 		a.failure = v.Message
+	case "turn.completed":
+		a.failure = ""
 	case "turn.failed":
 		a.failure = string(v.Error)
 	}
@@ -328,7 +330,8 @@ func (db *Store) run(ctx context.Context, tool, path string, args []string, prom
 		return e
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
-	cmd.Dir, cmd.Env = dir, toolEnv(path)
+	// Without this, Claude Code opens every file named as @path in the text, also outside the folder.
+	cmd.Dir, cmd.Env = dir, append(toolEnv(path), "CLAUDE_CODE_DISABLE_ATTACHMENTS=1")
 	cmd.Stdin = strings.NewReader(prompt)
 	errs := &capped{max: 4000}
 	cmd.Stderr, cmd.WaitDelay = errs, 3*time.Second

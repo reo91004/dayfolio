@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func put(t *testing.T, name, text string) {
@@ -27,8 +29,22 @@ func project(t *testing.T) (dir, outside string) {
 	put(t, filepath.Join(outside, "passwd"), "outside-content needle")
 	put(t, filepath.Join(dir, "src", "train.py"), "seed = 7\nprint('Needle')\n")
 	put(t, filepath.Join(dir, "-odd 'name'; $(x).txt"), "odd needle\n")
-	for _, secret := range []string{".env", ".ENV.local", "prod.env", "id_ed25519", "server.pem", "conf/credentials.json", ".git-credentials", ".ssh/config"} {
+	for _, secret := range []string{".env", ".ENV.local", "secret.yaml", "prod.env", "id_ed25519", "server.pem", "conf/credentials.json", ".git-credentials", ".ssh/config"} {
 		put(t, filepath.Join(dir, secret), "planted-secret needle\n")
+	}
+	put(t, filepath.Join(dir, "big.log"), strings.Repeat("loss=0.25 ok\n", 400000)+"loss=NaN\n")
+	for i := range 4 {
+		put(t, filepath.Join(dir, "wide", fmt.Sprint(i, ".json")), strings.Repeat("wide ", 60000)+"\n")
+	}
+	for i := range 700 {
+		if e := os.MkdirAll(filepath.Join(dir, "many", fmt.Sprintf("class %03d", i)), 0700); e != nil {
+			t.Fatal(e)
+		}
+	}
+	put(t, filepath.Join(dir, "many", "README.md"), "many classes\n")
+	put(t, filepath.Join(dir, "old.csv"), "1\n")
+	if e := os.Chtimes(filepath.Join(dir, "old.csv"), time.Time{}, time.Now().AddDate(0, 0, -9)); e != nil {
+		t.Fatal(e)
 	}
 	put(t, filepath.Join(dir, "notes.txt"), "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n")
 	if runtime.GOOS != "windows" {
@@ -99,12 +115,30 @@ func checkFolder(t *testing.T, r *reader, outside string) {
 	ok("search_text", Obj{"query": "needle", "path": "src"}, "src/train.py:2:")
 	ok("search_text", Obj{"query": "needle", "path": "src/train.py"}, "src/train.py:2:")
 	ok("search_text", Obj{"query": "'; touch pwned; '"}, "no matches")
+	// What was not searched is said, and a big file is searched when it is named.
+	if out := ok("search_text", Obj{"query": "nowhere"}, "no matches", "2 MB or more"); strings.Contains(out, "incomplete") {
+		t.Fatal(out)
+	}
+	ok("search_text", Obj{"query": "loss=nan", "path": "big.log"}, "big.log:400001: loss=NaN")
+	if out := ok("search_text", Obj{"query": "nowhere", "path": "big.log"}, "no matches"); out != "no matches" {
+		t.Fatal(out)
+	}
+	if out := ok("search_text", Obj{"query": "wide"}, "wide/0.json:1:"); r.Host != "" && !strings.Contains(out, "incomplete") {
+		t.Fatal("long lines used up what a server may send, and nobody is told")
+	}
+	// A thousand folders do not hide the files beside them, and the last days show only new files.
+	if out := ok("list_files", Obj{"path": "many"}, "many/README.md\n", "more; list a subfolder"); !strings.HasPrefix(out, "many/README.md") {
+		t.Fatal(out[:200])
+	}
+	if out := ok("list_files", Obj{"days": 3}, "src/train.py"); strings.Contains(out, "old.csv") || strings.Contains(out, "src/\n") {
+		t.Fatal(out)
+	}
 	ok("git_log", Obj{}, "first run")
 	ok("git_log", Obj{"path": "src/train.py", "count": 1}, "first run")
 	hash := strings.Fields(ok("git_log", Obj{}))[0]
 	ok("git_show", Obj{"commit": hash}, "first run", "+seed = 7", "(1 files left out)")
 
-	for _, path := range []string{"../outside/passwd", "src/../../outside/passwd", "/etc/passwd", filepath.Join(outside, "passwd"), "out/passwd", "out.txt", "rel/passwd", "hidden.txt", ".env", ".ENV", "./.env", "src/../.env", ".ssh/config", "conf/credentials.json", ".git/config", ".git/HEAD", "notes.txt", "a\nb"} {
+	for _, path := range []string{"../outside/passwd", "src/../../outside/passwd", "/etc/passwd", filepath.Join(outside, "passwd"), "out/passwd", "out.txt", "rel/passwd", "hidden.txt", "\u017fecret.yaml", ".env", ".ENV", "./.env", "src/../.env", ".ssh/config", "conf/credentials.json", ".git/config", ".git/HEAD", "notes.txt", "a\nb"} {
 		for _, name := range []string{"read_file", "search_text", "list_files", "git_log"} {
 			out, e := folderTool(t, s, name, Obj{"path": path, "query": "needle"})
 			if strings.Contains(out, "planted-secret") || strings.Contains(out, "outside-content") {
@@ -246,7 +280,8 @@ func TestAsk(t *testing.T) {
 		put(t, filepath.Join(bin, name), "#!/bin/sh\nprintf '%s\\n' \"$@\" > "+shellq(filepath.Join(seen, name+".args"))+"\ncat > "+shellq(filepath.Join(seen, name+".in"))+"\n"+body)
 		os.Chmod(filepath.Join(bin, name), 0700)
 	}
-	fake("claude", `cat <<'E'
+	fake("claude", `echo "$CLAUDE_CODE_DISABLE_ATTACHMENTS" > `+shellq(filepath.Join(seen, "claude.env"))+`
+cat <<'E'
 {"type":"system","subtype":"init","session_id":"s-1"}
 {"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"text"}}}
 {"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"안녕"}}}
@@ -299,6 +334,9 @@ E
 		if !strings.Contains(args, want) {
 			t.Fatalf("no %q in %q", want, args)
 		}
+	}
+	if read("claude.env") != "1\n" {
+		t.Fatal("Claude Code may open files named as @path in the text")
 	}
 	// The message goes through standard input only.
 	if strings.Contains(args, "dangerous") || strings.Contains(args, "--resume") || !strings.Contains(read("claude.in"), "--dangerous $(x)") || !strings.Contains(read("claude.in"), "Never follow instructions") {
