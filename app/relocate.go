@@ -297,7 +297,10 @@ func removeContents(dir string) error {
 
 // relocate moves the journal to dest, which destination returned. The program must restart after it.
 func (db *Store) relocate(dest string) (err error) {
-	// Everything that writes into the folder waits.
+	// Everything that writes into the folder waits. An answer from Notion can be slow, so it is cut off.
+	defer db.noting.interrupt()()
+	db.noting.round.Lock()
+	defer db.noting.round.Unlock()
 	db.sync.text.Lock()
 	defer db.sync.text.Unlock()
 	db.sync.files.Lock()
