@@ -1,5 +1,5 @@
 """Sign up, sign in on a second computer and recover a password through the published server. Needs Go."""
-import functools, http.server, os, subprocess, tempfile, threading
+import functools, http.server, json, os, subprocess, tempfile, threading, urllib.request
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -48,6 +48,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert a.locator("#loginName").count() == 0, "no server is published yet"
         admin("relay", "study.example.org:443")
         (tmp / "web/server.json").write_text(admin("relay", "json"))
+
+        # The server stays invitation-only until its administrator opens it.
+        local = (tmp / "server/.active").read_text() + "api/space"
+        body = json.dumps({"op": "signups", "mode": "on"}).encode()
+        urllib.request.urlopen(urllib.request.Request(local, body, {"X-Dayfolio": "1"}), timeout=10).close()
 
         # A new member signs up and makes a space on the published server without any code.
         click(a, "view", "home")

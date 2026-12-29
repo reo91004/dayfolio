@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -66,25 +67,25 @@ func (h *Hub) checkPassword(me string, q *HubRequest) (string, error) {
 		if !stored.matches(q.Password) {
 			return "", errors.New("닉네임이나 비밀번호가 맞지 않습니다")
 		}
-		h.Lock()
-		delete(h.tries, me)
-		h.Unlock()
 		return me, nil
 	}
 	if utf8.RuneCountInString(q.Password) < 8 {
 		return "", errors.New("비밀번호는 8자 이상으로 정하세요")
 	}
 	h.Lock()
-	closed := q.Op == "signup" && h.db.Closed
-	ok := closed || h.allow(q.Op+me, 20, time.Hour)
-	h.Unlock()
-	if closed {
-		return "", errClosed
-	}
-	if !ok {
-		return "", errors.New("요청이 너무 많습니다. 한 시간 뒤에 다시 시도하세요")
-	}
 	var e error
+	switch {
+	case q.Op == "signup" && !h.db.Open:
+		e = errClosed
+	case q.Op == "signup" && !uniqueName(h.db, strings.TrimSpace(q.Nick)):
+		e = errName
+	case !h.allow(q.Op+me, 60, time.Hour):
+		e = errors.New("요청이 너무 많습니다. 한 시간 뒤에 다시 시도하세요")
+	}
+	h.Unlock()
+	if e != nil {
+		return "", e
+	}
 	q.hashed, e = newPassword(q.Password)
 	return me, e
 }

@@ -2,9 +2,16 @@ package main
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestPasswordAccounts(t *testing.T) {
@@ -16,6 +23,11 @@ func TestPasswordAccounts(t *testing.T) {
 		return out, e
 	}
 	token := id() + id()
+	if _, e := do("", HubRequest{Op: "signup", Nick: "Early", Password: "long enough", Secret: token}); e != errClosed {
+		t.Fatal("an invitation-only server accepted a new account", e)
+	}
+	_, e = do(adminToken, HubRequest{Op: "signups", Mode: "on"})
+	check(t, e)
 	out, e := do("", HubRequest{Op: "signup", Nick: "Jisu", Password: "correct horse", Secret: token})
 	check(t, e)
 	me := out["me"].(string)
@@ -38,9 +50,24 @@ func TestPasswordAccounts(t *testing.T) {
 	admin := out["people"].(map[string]Member)
 	for k := range admin {
 		if k != me {
-			if _, e := do(token, HubRequest{Op: "pair", Peer: k}); e == nil {
+			if _, e := do(token, HubRequest{Op: "recover", Peer: k}); e == nil {
 				t.Fatal("a member issued a login code for the administrator")
 			}
+		}
+	}
+	if _, e := do(token, HubRequest{Op: "password", Password: "for another account", Peer: "someone-else"}); e == nil {
+		t.Fatal("changed the password of an account the window did not show")
+	}
+	// One member cannot fill the index that everyone needs for signing in.
+	made, e := do(token, HubRequest{Op: "create", Name: "Room", Mode: "study"})
+	check(t, e)
+	for i := 0; ; i++ {
+		_, e = do(token, HubRequest{Op: "publish", Room: made["opened"].(string), Date: sample, Text: strings.Repeat("a", 60000)})
+		if e != nil {
+			break
+		}
+		if i > memberLimit/60000 {
+			t.Fatal("posts are not limited")
 		}
 	}
 	if _, e := do(token, HubRequest{Op: "signups", Mode: "off"}); e == nil {
@@ -67,4 +94,49 @@ func TestPasswordAccounts(t *testing.T) {
 	if len(h.db.Passwords) != 0 {
 		t.Fatal("a removed member can still sign in")
 	}
+}
+
+func TestOutsideUploadsLeaveServerReachable(t *testing.T) {
+	token := id() + id()
+	h, e := openHub(t.TempDir(), "Admin", token)
+	check(t, e)
+	made, _, e := h.apply(HubRequest{Op: "create", Name: "Room", Mode: "study"}, token, nil)
+	check(t, e)
+	gate := &relayGate{h: h, host: "study.example.org", slots: make(chan struct{}, 8)}
+	send := func(handler http.Handler, q HubRequest, rest io.Reader, size int64) int {
+		b, _ := json.Marshal(q)
+		r := httptest.NewRequest("POST", "https://study.example.org/dayfolio/v1", io.MultiReader(bytes.NewReader(b), rest))
+		r.RemoteAddr = "127.0.0.1:1"
+		r.TLS = &tls.ConnectionState{ServerName: "study.example.org"}
+		r.ContentLength = int64(len(b)) + size
+		r.Header.Set("Content-Type", "application/octet-stream")
+		r.Header.Set("Dayfolio-Meta", strconv.Itoa(len(b)))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w.Code
+	}
+	stalled, release := io.Pipe()
+	var wait sync.WaitGroup
+	for range cap(gate.slots) {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			send(gate, HubRequest{Op: "publish", Room: made["opened"].(string), Date: sample, Files: []File{{Name: "a.txt", Kind: "note", Size: 1, SHA: digest("a")}}}, stalled, 1)
+		}()
+	}
+	for i := 0; len(gate.slots) < cap(gate.slots); i++ {
+		if i > 500 {
+			t.Fatal("uploads did not start")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if send(gate, HubRequest{Op: "get"}, strings.NewReader(""), 0) != 429 {
+		t.Fatal("outside requests are not limited")
+	}
+	if send(h, HubRequest{Op: "get"}, strings.NewReader(""), 0) != 200 {
+		t.Fatal("outside uploads blocked the server's own network")
+	}
+	release.Close()
+	wait.Wait()
 }

@@ -439,7 +439,7 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 	if e != nil {
 		return nil, e
 	}
-	if v.Op == "invite" || v.Op == "pair" {
+	if v.Op == "invite" || v.Op == "pair" || v.Op == "recover" {
 		secret, _ := out["invite"].(string)
 		if !hashRE.MatchString(secret) {
 			return nil, errors.New("초대를 발급할 수 없습니다")

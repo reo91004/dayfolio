@@ -222,8 +222,9 @@ func defaultServer(ctx context.Context) (Endpoint, error) {
 }
 
 type relayGate struct {
-	h    *Hub
-	host string
+	h     *Hub
+	host  string
+	slots chan struct{}
 	sync.Mutex
 	start time.Time
 	hits  int
@@ -286,7 +287,7 @@ func (g *relayGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid request", 400)
 		return
 	}
-	g.h.ServeHTTP(w, r)
+	g.h.serve(w, r, g.slots)
 }
 func (db *Store) startRelay() error {
 	b := db.sharing
@@ -301,7 +302,7 @@ func (db *Store) startRelay() error {
 	if e != nil {
 		return errors.New("외부 초대용 TCP 47832를 열지 못했습니다")
 	}
-	gate := &relayGate{h: db.hubData, host: name}
+	gate := &relayGate{h: db.hubData, host: name, slots: make(chan struct{}, 8)}
 	server := &http.Server{Handler: gate, ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 4 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 20 * time.Second, MaxHeaderBytes: 16 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{{Certificate: [][]byte{b.Relay.Cert}, PrivateKey: ed25519.PrivateKey(b.Key)}}}
 	db.relayServer = server
