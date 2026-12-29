@@ -14,6 +14,8 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -266,4 +268,194 @@ func (db *Store) collect(rows []Suggestion) (int, error) {
 		db.changed()
 	}
 	return added, nil
+}
+
+// hasNotion is called with the Store lock held. a.token holds only the one from the environment.
+func (db *Store) hasNotion() bool {
+	l, ok := db.linked("notion")
+	return db.token != "" || ok && !l.Expired
+}
+
+func (db *Store) setNotionToken(ctx context.Context, token string, forget bool) error {
+	if !forget {
+		return db.pasted("notion", strings.TrimSpace(token))
+	}
+	_, e := db.unlink(ctx, "notion")
+	db.Lock()
+	db.token = ""
+	db.Unlock()
+	return e
+}
+
+// notionRequest uses the signed-in account, or else a token with Notion's REST API.
+func (db *Store) notionRequest(ctx context.Context, v Request) (Obj, error) {
+	if v.Token != "" {
+		if e := db.pasted("notion", strings.TrimSpace(v.Token)); e != nil {
+			return nil, e
+		}
+	}
+	if l, ok := db.linked("notion"); ok && l.Method == "oauth" {
+		return db.notionPage(ctx, v.Page, v.Title, v.Text, v.Write)
+	}
+	token, e := db.access(ctx, "notion", "")
+	if e != nil {
+		return nil, e
+	}
+	if token == "" {
+		db.Lock()
+		token = db.token
+		db.Unlock()
+	}
+	return notion(token, v.Page, v.Title, v.Text, v.Write)
+}
+
+func (db *Store) connectAPI(ctx context.Context, key string, v Request) (Obj, error) {
+	switch key {
+	case "notion":
+		return db.notionRequest(ctx, v)
+	case "notion-search":
+		return db.notionSearch(ctx, v.Text)
+	case "slack-channels":
+		return db.slackChannels(ctx)
+	case "tools":
+		return agentTools(ctx, v.Op, v.Where, v.Write)
+	case "connect":
+		if e := db.connect(ctx, v.Where); e != nil {
+			return nil, e
+		}
+	case "disconnect":
+		if v.Where == "slack" {
+			info, e := db.configureSlack(Request{Forget: true})
+			if e != nil {
+				return nil, e
+			}
+			return Obj{"links": db.linkInfo(), "revoked": info["revoked"]}, nil
+		}
+		revoked, e := db.unlink(ctx, "notion")
+		if e != nil {
+			return nil, e
+		}
+		db.Lock()
+		db.token = ""
+		db.Unlock()
+		return Obj{"links": db.linkInfo(), "revoked": revoked}, nil
+	case "notion-pick":
+		db.refreshMu.Lock()
+		defer db.refreshMu.Unlock()
+		if l, ok := db.linked("notion"); ok {
+			l.Page, l.PageTitle = v.Page, v.Title
+			if e := db.setLink("notion", &l); e != nil {
+				return nil, e
+			}
+		}
+		db.Lock()
+		defer db.Unlock()
+		p := db.p
+		p.Notion = v.Page
+		if e := db.preferences(p); e != nil {
+			return nil, e
+		}
+		return Obj{"settings": db.p, "links": db.linkInfo()}, nil
+	}
+	return Obj{"links": db.linkInfo()}, nil
+}
+
+var systemToolDirs = []string{"/opt/homebrew/bin", "/usr/local/bin"}
+
+// An app started from the desktop does not get the shell's PATH.
+func toolDirs() []string {
+	home, _ := os.UserHomeDir()
+	dirs := filepath.SplitList(os.Getenv("PATH"))
+	for _, d := range []string{".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin", ".volta/bin"} {
+		dirs = append(dirs, filepath.Join(home, d))
+	}
+	nvm, _ := filepath.Glob(filepath.Join(home, ".nvm", "versions", "node", "*", "bin"))
+	slices.Reverse(nvm)
+	dirs = append(dirs, nvm...)
+	if runtime.GOOS == "windows" {
+		return append(dirs, filepath.Join(os.Getenv("APPDATA"), "npm"))
+	}
+	return append(dirs, systemToolDirs...)
+}
+
+func findTool(name string) string {
+	for _, d := range toolDirs() {
+		if !filepath.IsAbs(d) {
+			continue
+		}
+		if p, e := exec.LookPath(filepath.Join(d, name)); e == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+func runTool(ctx context.Context, path string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Dir, _ = os.UserHomeDir()
+	// Tools installed with npm start through "env node", which needs the same folders.
+	cmd.Env = append(os.Environ(), "PATH="+strings.Join(append([]string{filepath.Dir(path)}, toolDirs()...), string(os.PathListSeparator)))
+	cmd.WaitDelay = 5 * time.Second
+	hideWindow(cmd)
+	out, e := cmd.CombinedOutput()
+	if e != nil {
+		return string(out), fmt.Errorf("실행 실패 (%v) %.600s", e, strings.TrimSpace(string(out)))
+	}
+	return string(out), nil
+}
+
+var engineExecutable = os.Executable
+
+// agentTools registers this program's MCP server with Claude Code or Codex using their own command,
+// so their settings files are never edited here.
+func agentTools(ctx context.Context, op, which string, read bool) (Obj, error) {
+	exe, e := engineExecutable()
+	if e != nil {
+		return nil, e
+	}
+	if op == "add" || op == "remove" {
+		if which != "claude" && which != "codex" {
+			return nil, errors.New("잘못된 요청입니다")
+		}
+		path := findTool(which)
+		if path == "" {
+			return nil, errors.New("명령을 찾지 못했습니다. 아래 명령을 복사해 터미널에서 실행하세요")
+		}
+		remove := []string{"mcp", "remove", "dayfolio"}
+		add := []string{"mcp", "add", "dayfolio", "--", exe, "mcp"}
+		if which == "claude" {
+			remove = []string{"mcp", "remove", "--scope", "user", "dayfolio"}
+			add = []string{"mcp", "add", "--transport", "stdio", "--scope", "user", "dayfolio", "--", exe, "mcp"}
+		}
+		if read {
+			add = append(add, "--read")
+		}
+		if op == "remove" {
+			if _, e = runTool(ctx, path, remove...); e != nil {
+				return nil, e
+			}
+		} else {
+			// macOS runs a downloaded app from a temporary place until it is moved.
+			if strings.Contains(exe, "/AppTranslocation/") || strings.HasPrefix(exe, "/Volumes/") {
+				return nil, errors.New("Dayfolio를 Applications 폴더로 옮겨 다시 연 뒤 연결하세요")
+			}
+			// Adding over an existing entry fails, so an old one goes first. There may be none.
+			runTool(ctx, path, remove...)
+			if _, e = runTool(ctx, path, add...); e != nil {
+				return nil, e
+			}
+		}
+	}
+	result := Obj{}
+	for _, name := range []string{"claude", "codex"} {
+		state := Obj{"found": false}
+		if path := findTool(name); path != "" {
+			out, e := runTool(ctx, path, "mcp", "get", "dayfolio")
+			state = Obj{"found": true, "added": e == nil, "current": e == nil && strings.Contains(out, exe), "read": e == nil && strings.Contains(out, "--read")}
+		}
+		result[name] = state
+	}
+	return result, nil
 }

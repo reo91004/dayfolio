@@ -88,6 +88,7 @@ type Store struct {
 	extMu       sync.RWMutex
 	hubData     *Hub
 	shareMu     sync.Mutex
+	accounts
 }
 type Obj = map[string]any
 

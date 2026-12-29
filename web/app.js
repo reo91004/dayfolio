@@ -657,7 +657,7 @@ async function uploads(fs, deck = false) {
             if (!latest) {
               toast('이미 첨부된 PPT입니다. 보내려면 파일 옆의 전송 버튼을 이용하세요.', true);
             } else if (!sc.hasToken)
-              toast('PPT는 저장했습니다. Slack 봇 토큰을 입력한 뒤 전송 버튼을 누르세요.', true);
+              toast('PPT는 저장했습니다. Slack을 연결한 뒤 전송 버튼을 누르세요.', true);
             else
               try {
                 const result = await slackSend(d, latest, true, deck);
@@ -1102,6 +1102,7 @@ function listen() {
   const events = new EventSource('events');
   let lost;
   events.onmessage = refresh;
+  events.addEventListener('message', syncLinks);
   events.onopen = () => {
     clearTimeout(lost);
     if (offline) {

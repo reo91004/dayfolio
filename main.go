@@ -187,14 +187,8 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return a.configureSlack(v)
 	case "slack-send":
 		return a.sendSlack(r.Context(), v)
-	case "notion":
-		a.Lock()
-		if v.Token != "" {
-			a.token = strings.TrimSpace(v.Token)
-		}
-		tok := a.token
-		a.Unlock()
-		return notion(tok, v.Page, v.Title, v.Text, v.Write)
+	case "connect", "disconnect", "notion", "notion-search", "notion-pick", "slack-channels", "tools":
+		return a.connectAPI(r.Context(), key, v)
 	case "git":
 		t, e := gitLog(v.Date, v.Path, v.Host, v.Remote)
 		return Obj{"text": t}, e
@@ -226,11 +220,20 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	defer a.Unlock()
 	switch key {
 	case "inbox":
-		return Obj{"items": inbox(a.root, a.s.Accepted), "rev": a.s.Rev}, nil
+		return Obj{"items": inbox(a.root, a.s.Accepted), "rev": a.s.Rev, "links": a.linkInfo(), "slack": a.slackInfo()}, nil
 	case "status":
 		exe, _ := os.Executable()
-		return Obj{"version": version, "state": a.s, "localOnly": personalLocked(a.root), "slack": a.slackInfo(), "settings": a.p, "root": a.root, "exe": exe, "os": runtime.GOOS, "hasToken": a.token != "", "items": inbox(a.root, a.s.Accepted)}, nil
+		return Obj{"version": version, "state": a.s, "localOnly": personalLocked(a.root), "slack": a.slackInfo(), "links": a.linkInfo(), "settings": a.p, "root": a.root, "exe": exe, "os": runtime.GOOS, "hasToken": a.hasNotion(), "items": inbox(a.root, a.s.Accepted)}, nil
 	case "prefs":
+		// The secret store is asked without the journal lock.
+		if v.Forget || v.Token != "" {
+			a.Unlock()
+			e := a.setNotionToken(r.Context(), v.Token, v.Forget)
+			a.Lock()
+			if e != nil {
+				return nil, e
+			}
+		}
 		// Only the changed fields arrive, so another window's settings survive.
 		p := a.p
 		if len(v.Prefs) > 0 {
@@ -239,15 +242,10 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 			}
 		}
 		p.Last = a.p.Last
-		if v.Forget {
-			a.token = ""
-		} else if v.Token != "" {
-			a.token = strings.TrimSpace(v.Token)
-		}
 		if err := a.preferences(p); err != nil {
 			return nil, err
 		}
-		return Obj{"settings": a.p, "hasToken": a.token != ""}, nil
+		return Obj{"settings": a.p, "hasToken": a.hasNotion()}, nil
 	case "show":
 		folder := a.root
 		if v.Where == "backup" {

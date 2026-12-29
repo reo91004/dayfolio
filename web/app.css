@@ -365,6 +365,10 @@ kbd {
   background: white;
   white-space: nowrap;
 }
+/* The reset for a.btn above outranks the padding of .btn. */
+a.btn {
+  padding: 0 14px;
+}
 .btn:hover {
   background: var(--grey);
   border-color: #c6d3d0;

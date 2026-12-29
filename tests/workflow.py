@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert p.is_disabled('#allowRead')
   click('lockBox');click('toggleLocal')
   assert not p.is_disabled('#allowRead')
-  p.check('#allowRead');assert '--read' in p.locator('#commands').inner_text()
+  p.check('#allowRead');assert '--read' in p.locator('#commands').text_content()
   shot('connect')
   # MCP makes suggestions even if the journal UI and server are busy.
   messages=[

@@ -10,8 +10,11 @@
     }
   },
   "oauth_config": {
+    "redirect_urls": ["http://localhost:47833/callback"],
     "scopes": {
-      "bot": ["files:write"]
-    }
+      "bot": ["files:write", "channels:read", "groups:read"],
+      "user": ["files:write", "channels:read", "groups:read"]
+    },
+    "pkce_enabled": true
   }
 }
