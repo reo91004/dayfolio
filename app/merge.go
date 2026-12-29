@@ -49,9 +49,15 @@ func mergeText(base, local, remote string) string {
 		switch {
 		case m == 0:
 			out = append(out, r...)
-		case t == 0 || len(r) == 0 || hasLines(l, r):
+		case t == 0:
 			out = append(out, l...)
-		case len(l) == 0 || hasLines(r, l):
+		case len(l) == 0: // one side removed all of it: only what the other wrote stays
+			out = written(out, theirs[:t])
+		case len(r) == 0:
+			out = written(out, mine[:m])
+		case hasLines(l, r):
+			out = append(out, l...)
+		case hasLines(r, l):
 			out = append(out, r...)
 		case strings.TrimSpace(strings.Join(was[from:to], "")) == "":
 			out = append(append(out, r...), l...) // both only wrote something new here
@@ -82,6 +88,14 @@ func hasLines(all, part []string) bool {
 type edit struct {
 	from, to int
 	text     []string
+}
+
+// written adds the new text of the edits.
+func written(out []string, edits []edit) []string {
+	for _, e := range edits {
+		out = append(out, e.text...)
+	}
+	return out
 }
 
 // apply returns the old lines [from, to) after the edits, which all lie inside.
