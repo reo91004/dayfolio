@@ -17,7 +17,9 @@ var lockMessage = errors.New("개인 일지 외부 연동이 잠겨 있습니다
 
 func personalOutbound(key string, v Request) bool {
 	switch key {
-	case "connect", "notion", "notion-search", "slack-channels", "slack-send", "pull", "remote-read", "remote-file":
+	case "connect":
+		return v.Where != "google" // signing in there only starts syncing
+	case "notion", "notion-search", "slack-channels", "slack-send", "pull", "remote-read", "remote-file":
 		return true
 	case "git", "backup":
 		return v.Remote

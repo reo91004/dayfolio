@@ -244,7 +244,11 @@ func (db *Store) restore(r io.Reader) (string, []string, error) {
 		return "", nil, e
 	}
 	if db.sync.missing = nil; stopped {
-		db.sync.err = "백업을 복원해 동기화를 껐습니다. 다시 켜면 서버의 일지와 합칩니다"
+		there := "서버"
+		if db.journal.Where == "google" {
+			there = "Google Drive"
+		}
+		db.sync.err = "백업을 복원해 동기화를 껐습니다. 다시 켜면 " + there + "의 일지와 합칩니다"
 	}
 	if e := db.commit(s); e != nil {
 		return "", nil, e

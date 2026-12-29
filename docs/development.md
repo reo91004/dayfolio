@@ -94,12 +94,13 @@ macOS와 Linux에서는 이렇게 만든 실행 파일이나 `go run ./app`에 �
 | `DAYFOLIO_HOME` | 별도 데이터 폴더의 절대 경로. 테스트에는 새 폴더를 사용하세요. |
 | `NOTION_TOKEN` | Notion 토큰. 기본값은 없습니다. |
 | `DAYFOLIO_SLACK_TOKEN` | Slack 토큰. 저장된 연결이 없을 때 사용합니다. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `packaging/release.py`가 빌드에 넣는 Google OAuth 클라이언트. 앱 실행에는 쓰지 않습니다. |
 
 토큰으로 연결할 때 쓰는 Notion API 버전은 2026-12-01입니다.
 
 ## 테스트
 
-단위 테스트는 `go test ./app`으로 실행합니다. Notion과 Slack 요청은 모의 응답으로 검증합니다. [relay_test.go](../app/relay_test.go)는 로컬 TCP 중계기로 외부 초대 경로를 검증합니다. 실제 NetBird 도메인은 필요하지 않습니다.
+단위 테스트는 `go test ./app`으로 실행합니다. Notion, Slack, Google Drive 요청은 모의 응답으로 검증합니다. [relay_test.go](../app/relay_test.go)는 로컬 TCP 중계기로 외부 초대 경로를 검증합니다. 실제 NetBird 도메인은 필요하지 않습니다.
 
 통합 테스트에는 Python 3.10 이상과 Playwright가 필요합니다. 먼저 `Dayfolio`를 빌드하세요.
 
@@ -210,11 +211,22 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 | 파일 | 맡은 일 |
 | --- | --- |
 | [sync.go](../app/sync.go) | 기기 쪽. 바뀐 날짜를 올리고 받아 합치며, 첨부를 뒤이어 옮깁니다. |
+| [drive.go](../app/drive.go) | 서버 대신 Google Drive에 보관하기 |
 | [merge.go](../app/merge.go) | 두 곳에서 고친 날짜를 마지막으로 맞춘 내용과 비교해 합치기 |
 | [seal.go](../app/seal.go) | 일지와 첨부의 암호화, 비밀번호로 잠근 열쇠 |
 | [vault.go](../app/vault.go) | 서버 쪽. 암호문을 순서대로 보관하고, 뒤늦은 변경을 거절합니다. |
 
 기기는 하루를 하나의 항목으로 올리면서 자기가 마지막으로 본 변경 번호를 함께 보냅니다. 그 사이 다른 기기가 바꿨으면 서버가 거절하고, 기기는 새 내용을 받아 합친 뒤 다시 보냅니다. 바뀐 것이 없으면 아무 요청도 보내지 않습니다.
+
+Google Drive에서는 앱 전용 숨김 폴더(`appDataFolder`)에 변경 파일을 사슬처럼 이어 둡니다. `root` 파일에는 일지 열쇠와 첫 변경 파일의 ID가 있습니다. 각 변경 파일은 앞 파일이 알려 준 ID로 만들고, Drive는 이미 있는 ID를 거절하므로 두 기기가 서로 덮어쓸 수 없습니다. 변경이 200개쯤 쌓이면 일지 전체를 담은 변경 하나를 쓰고, 그 앞의 전체 변경보다 오래된 파일을 지웁니다.
+
+Google Drive 동기화를 빌드하려면 Google Cloud에서 Drive API를 켜고 ‘데스크톱 앱’ OAuth 클라이언트를 만들어 ID와 보안 비밀번호를 넣습니다. 요청하는 범위는 `openid`, `email`, `drive.appdata`입니다. 값이 없으면 앱은 정상으로 빌드되고 Google Drive 연결만 꺼집니다.
+
+```sh
+go build -ldflags "-X main.googleClientID=ID -X main.googleClientSecret=SECRET" -o Dayfolio ./app
+```
+
+릴리스는 저장소의 Actions 비밀 값 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`을 사용합니다.
 
 ### 화면
 

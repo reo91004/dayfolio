@@ -10,6 +10,10 @@ def build(osname,arch,dst,tags=""):
     flags="-s -w"
     if osname=="windows":
         flags+=" -H=windowsgui"
+    # The lab's Google client for syncing through Drive. Without it the app is built with that turned off.
+    for name,var in [("GOOGLE_CLIENT_ID","googleClientID"),("GOOGLE_CLIENT_SECRET","googleClientSecret")]:
+        if os.environ.get(name):
+            flags+=" -X main."+var+"="+os.environ[name]
     env=dict(os.environ,GOOS=osname,GOARCH=arch,CGO_ENABLED="0")
     subprocess.run(["go","build","-buildvcs=false","-trimpath","-tags="+tags,"-ldflags="+flags,"-o",str(dst),"./app"],check=True,env=env)
 

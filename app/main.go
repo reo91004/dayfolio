@@ -140,7 +140,7 @@ func (a *App) serveFile(w http.ResponseWriter, r *http.Request) {
 }
 
 type Request struct {
-	Op, Ask, Revision, Password                                        string
+	Op, Ask, Revision, Password, Account                               string
 	Days                                                               []string
 	Shared                                                             File
 	Project, Channel, Room, Nick, Mode, Peer, Goal, Next, Link, Post   string
@@ -277,7 +277,11 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 			e = uploadBackup(host, folder, name)
 			a.Lock()
 			if e != nil {
-				return nil, fmt.Errorf("로컬 백업은 완료했습니다. 서버 전송 실패 · %v", e)
+				missing := ""
+				if len(damaged) > 0 {
+					missing = fmt.Sprintf(". 백업에서 빠진 첨부 파일 %d개 · %s", len(damaged), strings.Join(damaged, ", "))
+				}
+				return nil, fmt.Errorf("로컬 백업은 완료했습니다. 서버 전송 실패 · %v%s", e, missing)
 			}
 		}
 		return Obj{"settings": a.p, "path": name, "damaged": damaged}, nil
@@ -300,6 +304,10 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	// A day and the project list join what changed elsewhere since the window read them. Attaching
 	// only adds. Everything else needs the journal that the window shows.
 	merges := key == "save" && v.Base != nil || key == "projects" && v.Known != nil || key == "upload" || key == "reuse" || key == "remote-file"
+	if a.s.Rev != v.Rev && key == "restore" {
+		// The page sends the revision it showed when the dialog opened.
+		return nil, errors.New("확인하는 동안 일지가 바뀌었습니다. 내용을 다시 확인한 뒤 복원하세요")
+	}
 	if a.s.Rev != v.Rev && !merges {
 		return nil, errors.New("다른 창에서 일지를 바꿨습니다. 현재 내용을 복사한 뒤 앱을 다시 실행하세요")
 	}

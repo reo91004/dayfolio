@@ -68,7 +68,9 @@ func (db *Store) loadIntegrations() error {
 	if e := readConfig(db.path("sync.json"), &db.journal); e != nil {
 		return e
 	}
-	return readConfig(db.path("rooms.json"), &db.sharing)
+	e := readConfig(db.path("rooms.json"), &db.sharing)
+	db.member.Store(db.sharing.Client.Token)
+	return e
 }
 
 // slackToken holds only the one from the environment. Signed-in and pasted tokens are in the
