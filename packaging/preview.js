@@ -123,16 +123,7 @@ api = async function (key, b = {}, bin = null, q = {}) {
     demoLink(n, f);
   } else if (key === 'save') {
     const v = normalize(b.entry);
-    if (
-      !v.work &&
-      !v.learn &&
-      !v.parts.some((p) => p.text) &&
-      !v.projects.length &&
-      !v.files.length &&
-      !v.tasks.length &&
-      !v.lectures.length
-    )
-      delete db.entries[b.date];
+    if (blank(v) && !v.parts.length) delete db.entries[b.date];
     else db.entries[b.date] = v;
     if (b.accept) demoItems = demoItems.filter((x) => x.id !== b.accept);
   } else if (key === 'sections') {

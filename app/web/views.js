@@ -79,7 +79,7 @@ function archiveView() {
       '같은 파일을 여러 날에 첨부해도 한 번만 저장합니다.',
       btn(short(selected) + '에 첨부', 'upload', 'paperclip', 'soft'),
     ) +
-    `<div class="row wrap tools">${segment('kind', [['', '', '전체'], ...Object.entries(kinds).map(([k, v]) => [k, '', v])], archKind)}<div class="searchBox flex">${ic('search', 16)}<input type="search" id="aq" aria-label="자료 검색" value="${esc(query)}" placeholder="파일명 또는 날짜"></div></div><section class="card pad" id="archive"></section>`;
+    `<div class="row wrap tools">${segment('kind', [['', '', '전체'], ...kindChoices().map(([k, v]) => [k, '', esc(v)])], archKind)}<div class="searchBox flex">${ic('search', 16)}<input type="search" id="aq" aria-label="자료 검색" value="${esc(query)}" placeholder="파일명 또는 날짜"></div></div><section class="card pad" id="archive"></section>`;
   drawArchive();
 }
 function drawArchive() {
@@ -88,7 +88,7 @@ function drawArchive() {
     .flatMap((d) => normalize(entry(d)).files.map((f) => [d, f]))
     .filter(
       ([d, f]) =>
-        (!archKind || f.kind === archKind) &&
+        (!archKind || kindValue(entry(d), f) === archKind) &&
         (d + ' ' + f.name).toLowerCase().includes(query.toLowerCase()),
     );
   $('#archive').innerHTML =
@@ -154,7 +154,7 @@ function dailyText(d, level = 1) {
   const rest = {
     tasks: () => taskText(v),
     lectures: () => v.lectures.map(lectureText).join('\n'),
-    files: () => v.files.map((f) => '- [' + kinds[f.kind] + '] ' + f.name).join('\n'),
+    files: () => v.files.map((f) => '- [' + kindName(v, f) + '] ' + f.name).join('\n'),
   };
   return (
     '#'.repeat(level) +
@@ -200,7 +200,7 @@ function weeklyText(ds) {
       if (t.key !== 'work' && t.key !== 'learn') more.set(t.title, [...(more.get(t.title) || []), ...items(t.text)]);
     for (let t of v.tasks) (t.done ? done : todo).push(t.text.trim());
     for (let l of v.lectures) files.push('- ' + prefix + '[강의] ' + lectureText(l).slice(2));
-    for (let f of v.files) files.push('- ' + prefix + '[' + kinds[f.kind] + '] ' + f.name);
+    for (let f of v.files) files.push('- ' + prefix + '[' + kindName(v, f) + '] ' + f.name);
   }
   let top = [...groups]
     .filter(([, ls]) => ls.length)

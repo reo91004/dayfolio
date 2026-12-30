@@ -377,7 +377,38 @@ const standardSections = [
   { id: 'lectures', title: '강의' },
   { id: 'files', title: '첨부 자료' },
 ];
-const sectionList = () => (state.sections?.length ? state.sections : standardSections);
+const isTemplate = (x) => x.id.startsWith('template-');
+const itemList = () => (state.sections?.length ? state.sections.filter((x) => !isTemplate(x)) : standardSections);
+// A template names the items of the days that chose it. The day keeps the choice as a part.
+const templates = () => (state.sections || []).filter(isTemplate);
+const templateOf = (v) => templates().find((t) => t.items && partOf(v, t.id));
+// The items as a template has them: its own in that order, and the others off.
+function arranged(t) {
+  const list = itemList();
+  if (!t) return list;
+  const ids = (t.items || '').split(' '),
+    own = ids.map((id) => list.find((x) => x.id === id)).filter(Boolean);
+  return [...own.map((x) => ({ ...x, off: false })), ...list.filter((x) => !own.includes(x)).map((x) => ({ ...x, off: true }))];
+}
+const sectionList = (v) => arranged(templateOf(v));
+function setTemplate(v, id) {
+  v.parts = v.parts.filter((p) => !isTemplate(p));
+  if (id) addPart(v, id).off = true;
+}
+// A label of one's own on a file. Its kind stays ‘other’, which every version knows, and the day keeps the
+// name in a part.
+const labelID = (f) => 'label-' + materialID(f).slice(0, 32);
+const labelOf = (v, f) => partOf(v, labelID(f))?.title || '';
+const kindName = (v, f) => labelOf(v, f) || kinds[f.kind];
+const kindValue = (v, f) => (labelOf(v, f) ? 'label:' + labelOf(v, f) : f.kind);
+const labels = () => [...new Set([draft, ...Object.values(state.entries)].flatMap((v) => (v.files || []).map((f) => labelOf(v, f))))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ko'));
+const kindChoices = () => [...Object.entries(kinds), ...labels().map((l) => ['label:' + l, l])];
+function setKind(f, kind) {
+  const own = kind.startsWith('label:');
+  f.kind = own ? 'other' : kind;
+  draft.parts = draft.parts.filter((p) => p.id !== labelID(f));
+  if (own) Object.assign(addPart(draft, labelID(f)), { title: kind.slice(6), off: true });
+}
 const isText = (id) => !['tasks', 'lectures', 'files'].includes(id);
 const partOf = (v, id) => v.parts?.find((p) => p.id === id);
 const textOf = (v, k) => (k === 'work' || k === 'learn' ? v[k] : partOf(v, k)?.text) || '';
@@ -390,12 +421,12 @@ function setText(v, k, s) {
   if (k === 'work' || k === 'learn') v[k] = s;
   else addPart(v, k).text = s;
 }
-const titleFor = (id, v) => (v && partOf(v, id)?.title) || sectionList().find((x) => x.id === id)?.title || '이름 없는 항목';
+const titleFor = (id, v) => (v && partOf(v, id)?.title) || itemList().find((x) => x.id === id)?.title || '이름 없는 항목';
 const holds = (v, id) =>
   isText(id) ? !!textOf(v, id).trim() : id === 'tasks' ? !!v.tasks?.some((t) => t.text.trim()) : !!v[id]?.length;
 // The sections of a day in their order. One that holds something is always among them.
 function dayLayout(v) {
-  const list = sectionList();
+  const list = sectionList(v);
   return [
     ...list.filter((x) => holds(v, x.id) || !(partOf(v, x.id) || x).off),
     ...(v.parts || []).filter((p) => !list.some((x) => x.id === p.id) && (!p.off || p.text)),
@@ -423,12 +454,19 @@ function normalize(v = {}) {
 function clean(v) {
   let x = normalize(v);
   x.tasks = x.tasks.filter((t) => t.text.trim());
-  // Titles and switches alone make no day, and a part that says what the list says goes.
-  const written = [x.work, x.learn, ...x.parts.map((p) => p.text)].join('').trim();
-  if (!written && !(x.tasks.length + x.files.length + x.projects.length + x.lectures.length)) x.parts = [];
-  x.parts = x.parts.filter((p) => p.title || p.text || p.off || !sectionList().some((s) => s.id === p.id && !s.off));
+  // A part that says what the list says goes, and the label of a file that is gone.
+  const list = sectionList(x),
+    named = new Set(x.files.map(labelID));
+  x.parts = x.parts.filter((p) =>
+    p.id.startsWith('label-') ? named.has(p.id) : p.title || p.text || p.off || !list.some((s) => s.id === p.id && !s.off),
+  );
   return x;
 }
+// A day on which only the items were arranged has nothing to read, and counts as empty.
+const blank = (v) =>
+  ![v?.work, v?.learn, ...(v?.parts || []).map((p) => p.text)].join('').trim() &&
+  !['tasks', 'projects', 'lectures', 'files'].some((k) => v?.[k]?.length);
+const writtenDays = () => Object.keys(state.entries).filter((d) => !blank(entry(d)));
 function sameDay(a, b) {
   const plain = (v) => {
     const x = normalize(v);
@@ -455,7 +493,7 @@ function resetDraft() {
 }
 function days() {
   const mine = filter && within(filter);
-  return Object.keys(state.entries)
+  return writtenDays()
     .sort()
     .filter((d) => !mine || mine(entry(d)));
 }
@@ -512,7 +550,7 @@ async function saveNow() {
       d = selected,
       x = clean(draft);
     if (
-      !entry(d) &&
+      blank(entry(d)) &&
       filterTag() &&
       !x.projects.length &&
       (x.work || x.learn || x.parts.some((p) => p.text) || x.tasks.length || x.lectures.length)
@@ -610,7 +648,7 @@ function goDate(d, stay) {
   selected = d;
   month = d.slice(0, 7);
   if (view !== 'assistant') view = 'home';
-  if (!stay && filter && entry(d) && !within(filter)(entry(d))) filter = '';
+  if (!stay && filter && !blank(entry(d)) && !within(filter)(entry(d))) filter = '';
   resetDraft();
   closeModal();
   moveDay(render, '#book');
@@ -829,12 +867,12 @@ function sectionField(x) {
   return `<div class="field ${x.id === 'work' ? 'mainText' : ''}"><div class="row">${textTitle(x)}${x.id !== 'work' || view === 'assistant' ? '' : '<button class="link" data-a="view" data-v="assistant">연구 도우미</button>'}</div><md-text class="write" id="${x.id === 'work' || x.id === 'learn' ? x.id : 'part-' + x.id}" aria-label="${esc(x.title)}" placeholder="${standard ? hints[x.id] : ''}" value="${esc(textOf(draft, x.id))}"></md-text></div>`;
 }
 function drawBook() {
-  const outside = filter && entry(selected) && !within(filter)(draft),
+  const outside = filter && !blank(entry(selected)) && !within(filter)(draft),
     book = $('#book'),
     old = book.dataset.day === selected ? $$('#book md-text') : [];
   book.dataset.day = selected;
   book.innerHTML = `${dateBanner(selected, icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19))}
- <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '추가' : '프로젝트 선택'}</button></div>
+ <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '추가' : '프로젝트 선택'}</button><span class="flex push">${templates().length ? `<select class="kindSelect" id="dayTemplate" aria-label="이날의 템플릿"><option value="">기본</option>${templates().map((t) => `<option value="${t.id}" ${t.id === templateOf(draft)?.id ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</select>` : ''}${icon('settings', 'sections', '일지 템플릿', templateOf(draft)?.id || '', 'small', 16)}</span></div>
  ${outside ? `<p class="hint outside">‘${esc(project(filter).name)}’에 없는 날의 기록입니다 ${isGroup(filter) ? '<button class="link" data-a="pickprojects">프로젝트 고르기</button>' : '<button class="link" data-a="tagfilter">이 프로젝트에 추가</button>'}</p>` : ''}
  ${dayLayout(draft).map(sectionField).join('')}
  <div class="field"><button class="addTag flex" data-a="addsection">${ic('plus', 14)}항목 추가</button></div></div>
@@ -847,30 +885,35 @@ function drawBook() {
   drawTasks();
   showStatus();
 }
-const everyDay = '<label class="choice"><input type="checkbox" id="titleAll">모든 날짜에 적용</label>';
+const everyDay = (text = '모든 날짜에 적용') => `<label class="choice"><input type="checkbox" id="titleAll">${esc(text)}</label>`;
 function titleMenu(button, id) {
   const full = holds(draft, id);
   menu(
     button,
     '항목 바꾸기',
-    `<div class="col"><label>이름<input class="txt" id="titleText" autofocus maxlength="40" value="${esc(titleFor(id, draft))}"></label>${everyDay}<button class="btn" ${attrs('partoff', id)} ${full ? 'disabled aria-describedby="offHint"' : ''}>이 날짜에서 빼기</button>${full ? '<p class="hint" id="offHint">내용이 있는 항목은 뺄 수 없습니다.</p>' : ''}</div>`,
-    `<button class="link" style="margin-right:auto" data-a="sections">모든 날의 항목 편집</button>` + btn('저장', 'titlesave', '', 'primary', id),
+    `<div class="col"><label>이름<input class="txt" id="titleText" autofocus maxlength="40" value="${esc(titleFor(id, draft))}"></label>${everyDay()}<button class="btn" ${attrs('partoff', id)} ${full ? 'disabled aria-describedby="offHint"' : ''}>이 날짜에서 빼기</button>${full ? '<p class="hint" id="offHint">내용이 있는 항목은 뺄 수 없습니다.</p>' : ''}</div>`,
+    `<button class="link" style="margin-right:auto" data-a="sections" data-v="${templateOf(draft)?.id || ''}">템플릿 편집</button>` + btn('저장', 'titlesave', '', 'primary', id),
   );
 }
 function addSectionMenu(button) {
   const shown = new Set(dayLayout(draft).map((x) => x.id)),
-    off = [...sectionList(), ...draft.parts.filter((p) => !sectionList().some((x) => x.id === p.id))].filter((x) => !shown.has(x.id));
+    list = sectionList(draft),
+    own = draft.parts.filter((p) => !/^(template|label)-/.test(p.id) && !list.some((x) => x.id === p.id)),
+    off = [...list, ...own].filter((x) => !shown.has(x.id)),
+    t = templateOf(draft);
   menu(
     button,
     '항목 추가',
-    `<div class="col">${off.length ? `<div class="stack">${off.map((x) => `<button class="menuitem" ${attrs('parton', x.id)}>${ic('plus')}${esc(titleFor(x.id, draft))}</button>`).join('')}</div>` : ''}<label>새 항목 이름<input class="txt" id="newSection" autofocus maxlength="40"></label>${everyDay}</div>`,
+    `<div class="col">${off.length ? `<div class="stack">${off.map((x) => `<button class="menuitem" ${attrs('parton', x.id)}>${ic('plus')}${esc(titleFor(x.id, draft))}</button>`).join('')}</div>` : ''}<label>새 항목 이름<input class="txt" id="newSection" autofocus maxlength="40"></label>${everyDay(t && `‘${t.title}’ 템플릿에도 넣기`)}</div>`,
     btn('추가', 'sectionnew', '', 'primary'),
   );
 }
-async function saveSections(list) {
-  state = (await api('sections', { sections: list, knownSections: state.sections || [] })).state;
+async function saveSections(list, own = templates()) {
+  state = (await api('sections', { sections: [...list, ...own], knownSections: state.sections || [] })).state;
 }
-const listCopy = () => sectionList().map((x) => ({ ...x }));
+const listCopy = () => itemList().map((x) => ({ ...x }));
+// The templates with one more item in the one that the open day follows.
+const withItem = (id) => templates().map((t) => (t.id === templateOf(draft)?.id ? { ...t, items: [...new Set([...t.items.split(' '), id])].join(' ') } : t));
 function roomFor(list) {
   if (list.length >= 20) throw Error('항목은 20개까지 만들 수 있습니다.');
 }
@@ -898,7 +941,7 @@ async function saveTitle(id, text) {
     }
     await saveSections(list);
   }
-  const mine = all || title === sectionList().find((x) => x.id === id)?.title ? '' : title;
+  const mine = all || title === itemList().find((x) => x.id === id)?.title ? '' : title;
   if (mine || partOf(draft, id)) addPart(draft, id).title = mine;
   closeModal();
   mark();
@@ -907,7 +950,7 @@ async function saveTitle(id, text) {
   $(`#book [data-a=title][data-v="${id}"]`).focus();
 }
 async function partOff(id) {
-  const own = sectionList().find((x) => x.id === id);
+  const own = sectionList(draft).find((x) => x.id === id);
   if (own && !own.off) addPart(draft, id).off = true;
   else draft.parts = draft.parts.filter((p) => p.id !== id);
   await changedSection(id);
@@ -916,8 +959,8 @@ async function partOn(id) {
   const list = listCopy(),
     own = list.find((x) => x.id === id);
   if ($('#titleAll').checked && own) {
-    delete own.off;
-    await saveSections(list);
+    if (!templateOf(draft)) delete own.off;
+    await saveSections(list, withItem(id));
   }
   addPart(draft, id).off = false;
   await changedSection(id);
@@ -929,74 +972,124 @@ async function newSection(name) {
   if ($('#titleAll').checked) {
     const list = listCopy();
     roomFor(list);
-    await saveSections([...list, { id, title }]);
+    await saveSections([...list, { id, title, off: !!templateOf(draft) }], withItem(id));
   } else {
     roomFor(dayLayout(draft));
     addPart(draft, id).title = title;
   }
   await changedSection(id);
 }
-let editing = []; // the list as the dialog shows it
+// The dialog of templates: the titles of all items, and for every day and each template the rows in their order.
+let editing = null;
+const shownList = () => editing.lists[editing.at];
 function readSections() {
-  for (const el of $$('[data-section]')) editing[el.dataset.section].title = el.value;
-  for (const el of $$('[data-shown]')) {
-    if (el.checked) delete editing[el.dataset.shown].off;
-    else editing[el.dataset.shown].off = true;
-  }
+  const { rows } = shownList();
+  for (const el of $$('[data-section]')) editing.titles[rows[el.dataset.section].id] = el.value;
+  for (const el of $$('[data-shown]')) rows[el.dataset.shown].off = !el.checked;
+  if ($('#templateName')) shownList().name = $('#templateName').value;
 }
 function sectionsBox(focus) {
+  const { id, name, rows } = shownList();
   modal(
-    '일지 항목',
-    `<p class="hint">모든 날에 적용됩니다. 한 날짜에서만 바꾼 것은 그대로이고, 내용이 있는 항목은 그날에 계속 보입니다.</p><div class="col">${editing
+    '일지 템플릿',
+    `<div class="flex wrap templateTabs">${segment('sectiontab', editing.lists.map((t, i) => [String(i), '', esc(t.id ? t.name.trim() || '새 템플릿' : '기본')]), String(editing.at))}<button class="link" data-a="templateadd">${ic('plus', 14)}새 템플릿</button></div>
+ ${id ? `<label>템플릿 이름<input class="txt" id="templateName" maxlength="40" placeholder="예) 논문 읽는 날" value="${esc(name)}"></label>` : ''}
+ <p class="hint">${id ? '이 템플릿을 고른 날에 켜 둔 항목만 보입니다. 항목 이름은 모든 템플릿에서 같습니다.' : '템플릿을 고르지 않은 모든 날에 적용됩니다. 한 날짜에서만 바꾼 것은 그대로입니다.'} 내용이 있는 항목은 그날에 계속 보입니다.</p><div class="col">${rows
       .map((x, i) => {
-        const name = x.title || '새 항목',
-          own = !standardSections.some((s) => s.id === x.id);
-        return `<div class="flex sectionRow"><input class="txt grow" data-section="${i}" aria-label="항목 이름 ${i + 1}" placeholder="항목 이름" maxlength="40" value="${esc(x.title)}">${icon('chevron-up', 'sectionup', name + ' 위로', i, 'small', 15)}${icon('chevron-down', 'sectiondown', name + ' 아래로', i, 'small', 15)}<input type="checkbox" class="switch" data-shown="${i}" aria-label="${esc(name)} 보이기" ${x.off ? '' : 'checked'}>${own ? icon('x', 'sectiondrop', name + ' 삭제', i, 'small', 15) : '<span class="dropGap"></span>'}</div>`;
+        const title = editing.titles[x.id],
+          named = title || '새 항목',
+          own = !id && !standardSections.some((s) => s.id === x.id);
+        return `<div class="flex sectionRow"><input class="txt grow" data-section="${i}" aria-label="항목 이름 ${i + 1}" placeholder="항목 이름" maxlength="40" value="${esc(title)}">${icon('chevron-up', 'sectionup', named + ' 위로', i, 'small', 15)}${icon('chevron-down', 'sectiondown', named + ' 아래로', i, 'small', 15)}<input type="checkbox" class="switch" data-shown="${i}" aria-label="${esc(named)} 보이기" ${x.off ? '' : 'checked'}>${own ? icon('x', 'sectiondrop', named + ' 삭제', i, 'small', 15) : '<span class="dropGap"></span>'}</div>`;
       })
-      .join('')}</div><div class="row"><button class="link" data-a="sectionadd">${ic('plus', 14)}항목 추가</button><button class="link" data-a="sectionreset">기본값으로</button></div>`,
+      .join('')}</div><div class="row"><button class="link" data-a="sectionadd">${ic('plus', 14)}항목 추가</button>${id ? '<button class="link danger" data-a="templatedrop">템플릿 삭제</button>' : '<button class="link" data-a="sectionreset">기본값으로</button>'}</div>`,
     btn('취소', 'close') + btn('저장', 'sectionssave', '', 'primary'),
   );
   if (focus) $(focus)?.focus();
 }
+// Removes the items for which test is true from every list.
+function dropItems(test) {
+  for (const t of editing.lists) t.rows = t.rows.filter((x) => !test(x.id));
+}
 async function sectionsAction(a, v) {
   if (a === 'sections') {
-    editing = listCopy();
+    const rows = (list) => list.map((x) => ({ id: x.id, off: !!x.off })),
+      own = templates();
+    editing = {
+      titles: Object.fromEntries(itemList().map((x) => [x.id, x.title])),
+      lists: [{ id: '', rows: rows(itemList()) }, ...own.map((t) => ({ id: t.id, name: t.title, rows: rows(arranged(t)) }))],
+      at: own.findIndex((t) => t.id === v) + 1,
+    };
     closeModal();
     sectionsBox();
     return;
   }
   readSections();
-  const i = +v;
-  if (a === 'sectionup' || a === 'sectiondown') {
+  const i = +v,
+    { rows } = shownList();
+  if (a === 'sectiontab') {
+    editing.at = i;
+    sectionsBox(`[data-a=sectiontab][data-v="${i}"]`);
+  } else if (a === 'templateadd') {
+    editing.at = editing.lists.push({ id: 'template-' + uid(), name: '', rows: rows.map((x) => ({ ...x })), fresh: true }) - 1;
+    sectionsBox('#templateName');
+  } else if (a === 'templatedrop') {
+    editing.lists.splice(editing.at, 1);
+    editing.at = 0;
+    sectionsBox('[data-a=templateadd]');
+  } else if (a === 'sectionup' || a === 'sectiondown') {
     const to = i + (a === 'sectionup' ? -1 : 1);
-    if (editing[to]) [editing[i], editing[to]] = [editing[to], editing[i]];
-    sectionsBox(`[data-a=${a}][data-v="${editing[to] ? to : i}"]`);
+    if (rows[to]) [rows[i], rows[to]] = [rows[to], rows[i]];
+    sectionsBox(`[data-a=${a}][data-v="${rows[to] ? to : i}"]`);
   } else if (a === 'sectiondrop') {
-    editing.splice(i, 1);
+    const { id } = rows[i];
+    dropItems((x) => x === id);
     sectionsBox('[data-a=sectionadd]');
   } else if (a === 'sectionadd') {
-    roomFor(editing);
-    editing.push({ id: 'x' + uid(), title: '' });
-    sectionsBox(`[data-section="${editing.length - 1}"]`);
+    roomFor(rows);
+    const id = 'x' + uid();
+    editing.titles[id] = '';
+    for (const t of editing.lists) t.rows.push({ id, off: t !== shownList() });
+    sectionsBox(`[data-section="${rows.length - 1}"]`);
   } else if (a === 'sectionreset') {
-    editing = standardSections.map((x) => ({ ...x }));
+    for (const x of standardSections) editing.titles[x.id] = x.title;
+    dropItems((id) => !standardSections.some((x) => x.id === id));
+    shownList().rows = standardSections.map((x) => ({ id: x.id, off: false }));
     sectionsBox('[data-a=sectionreset]');
-  } else {
-    for (const x of editing) x.title = x.title.trim();
-    if (editing.some((x) => !x.title)) throw Error('항목 이름을 입력해 주세요.');
-    await saveSections(editing);
-    closeModal();
-    // The answer can bring what another window wrote on this day.
-    if (!sameDay(entry(selected), draftBase)) resetDraft();
-    if ($('#book')) drawBook();
-    refreshCalendar();
-    countTodos();
-  }
+  } else await sectionsSave();
 }
-function kindOptions(k) {
-  return Object.entries(kinds)
-    .map(([v, t]) => `<option value="${v}" ${k === v ? 'selected' : ''}>${t}</option>`)
-    .join('');
+async function sectionsSave() {
+  const { titles, lists } = editing,
+    [every, ...own] = lists,
+    shown = shownList();
+  for (const id in titles) titles[id] = titles[id].trim();
+  if (every.rows.some((x) => !titles[x.id])) throw Error('항목 이름을 입력해 주세요.');
+  for (const t of own) {
+    t.name = t.name.trim();
+    if (t.name && t.rows.some((x) => !x.off)) continue;
+    editing.at = lists.indexOf(t);
+    sectionsBox('#templateName');
+    throw Error(t.name ? '템플릿에서 보일 항목을 하나 이상 켜 주세요.' : '템플릿 이름을 입력해 주세요.');
+  }
+  await saveSections(
+    every.rows.map(({ id, off }) => ({ id, title: titles[id], off })),
+    own.map((t) => ({ id: t.id, title: t.name, off: true, items: t.rows.filter((x) => !x.off).map((x) => x.id).join(' ') })),
+  );
+  closeModal();
+  // The answer can bring what another window wrote on this day.
+  if (!sameDay(entry(selected), draftBase)) resetDraft();
+  // A template that was just made is for the day it was made on.
+  if (shown.fresh) {
+    setTemplate(draft, shown.id);
+    mark();
+    await saveNow();
+    toast(`‘${shown.name}’ 템플릿을 만들고 이 날짜에 적용했습니다.`);
+  }
+  if ($('#book')) drawBook();
+  refreshCalendar();
+  countTodos();
+}
+function kindOptions(chosen, list = Object.entries(kinds)) {
+  return list.map(([k, t]) => `<option value="${esc(k)}" ${k === chosen ? 'selected' : ''}>${esc(t)}</option>`).join('');
 }
 function guess(name) {
   return /\.pdf$/i.test(name)
@@ -1011,8 +1104,8 @@ function fileLine(d, f, edit) {
   let type = f.name.includes('.') ? f.name.split('.').pop().toLowerCase() : 'file';
   let image = ['png', 'jpeg', 'jpg', 'webp', 'gif'].includes(type);
   let opened = image || ['md', 'log', 'txt', 'csv', 'pdf'].includes(type);
-  return `<div class="fileline"><span class="fileIcon ${type === 'pdf' ? 'pdf' : image ? 'img' : ''}">${image ? `<img alt="" loading="lazy" src="${fileURL(d, f, true)}">` : esc(type.slice(0, 4).toUpperCase())}</span><a class="grow" title="${esc(f.name)}" href="${fileURL(d, f, opened)}" target="_blank" rel="noopener"><span class="sm truncate strong">${esc(f.name)}</span><span class="xs muted">${bytes(f.size)}${app.sync?.missing.includes(f.sha256) ? (f.size > app.sync.limit ? ' · 다른 컴퓨터에만 있음' : ' · 아직 받지 못함') : ''}${esc(linkInfo(f))}${!edit ? ' · ' + esc(kinds[f.kind]) : ''}</span></a>
- ${edit ? `<select class="kindSelect" aria-label="자료 분류" data-kind="${f.id}">${kindOptions(f.kind)}</select>` : `<button class="link" ${attrs('day', d)}>${d}</button>`}
+  return `<div class="fileline"><span class="fileIcon ${type === 'pdf' ? 'pdf' : image ? 'img' : ''}">${image ? `<img alt="" loading="lazy" src="${fileURL(d, f, true)}">` : esc(type.slice(0, 4).toUpperCase())}</span><a class="grow" title="${esc(f.name)}" href="${fileURL(d, f, opened)}" target="_blank" rel="noopener"><span class="sm truncate strong">${esc(f.name)}</span><span class="xs muted">${bytes(f.size)}${app.sync?.missing.includes(f.sha256) ? (f.size > app.sync.limit ? ' · 다른 컴퓨터에만 있음' : ' · 아직 받지 못함') : ''}${esc(linkInfo(f))}${!edit ? ' · ' + esc(kindName(entry(d), f)) : ''}</span></a>
+ ${edit ? `<select class="kindSelect" aria-label="자료 분류" data-kind="${f.id}">${kindOptions(kindValue(draft, f), [...kindChoices(), ['+', '새 라벨…']])}</select>` : `<button class="link" ${attrs('day', d)}>${d}</button>`}
  ${edit && isDeck(f.name) ? icon('send', 'postDeck', 'Slack에 전송', f.id, 'small', 15) : ''}<a class="icon small" title="원본 다운로드" href="${fileURL(d, f)}" download>${ic('download', 15)}</a>${edit ? icon('x', 'rmfile', '첨부 해제', f.id, 'small', 15) : ''}</div>`;
 }
 const listDate = (d) =>
@@ -1092,6 +1185,8 @@ function projectMenu(at, id = '') {
     p
       ? item('plus', '아래에 새 프로젝트', 'projectchild') +
           item('pencil', '편집', 'projectedit') +
+          (siblings(id)[0] ? item('chevron-up', '위로 이동', 'projectup') : '') +
+          (siblings(id)[1] ? item('chevron-down', '아래로 이동', 'projectdown') : '') +
           (p.parent ? item('corner-left-up', '맨 위로 꺼내기', 'projecttop') : '') +
           item('trash-2', '삭제', 'projectdelete', 'danger')
       : item('plus', '새 프로젝트', 'projectadd') + item('folder-plus', '새 분류', 'groupadd'),
@@ -1102,8 +1197,18 @@ async function saveProjects(ps) {
   resetDraft();
   reportCustom = '';
 }
-async function moveProject(id, parent) {
-  await saveProjects(state.projects.map((p) => (p.id === id ? { ...p, parent: parent || undefined } : p)));
+// The projects right above and below one that have the same parent.
+function siblings(id) {
+  const list = state.projects.filter((p) => (p.parent || '') === (project(id).parent || '')),
+    at = list.findIndex((p) => p.id === id);
+  return [list[at - 1]?.id, list[at + 1]?.id, list[at + 2]?.id];
+}
+// Puts a project below a parent, in front of one that is there or at the end.
+async function moveProject(id, parent, before) {
+  const ps = state.projects.filter((p) => p.id !== id),
+    at = ps.findIndex((p) => p.id === before);
+  ps.splice(at < 0 ? ps.length : at, 0, { ...project(id), parent: parent || undefined });
+  await saveProjects(ps);
   if (parent) fold(parent, false);
   closeModal();
   render();
@@ -1148,7 +1253,7 @@ function openSearch() {
 }
 function searchResults(q) {
   q = q.trim().toLowerCase();
-  const matches = Object.keys(state.entries)
+  const matches = writtenDays()
     .sort()
     .reverse()
     .filter((d) => {
@@ -1176,7 +1281,7 @@ function dayMenu(button) {
     button,
     long(selected),
     item('notebook-text', '주간 보고서 보기', 'week') +
-      item('list', '일지 항목', 'sections') +
+      item('list', '일지 템플릿', 'sections') +
       item('copy', '일지 텍스트 복사', 'daycopy') +
       item('users', '공동 공간에 선택 공유', 'shareDay') +
       item('send', 'Notion으로 내보내기', 'daynotion') +
@@ -1199,7 +1304,7 @@ async function uploads(fs, deck = false) {
         for (let f of files) {
           if (f.size > 2147483648) throw Error('파일당 최대 크기는 2 GB입니다. ' + f.name);
           if (deck && !isDeck(f.name)) throw Error('발표용 파일은 PPT와 PPTX만 가능합니다.');
-          let fresh = !entry(d);
+          let fresh = blank(entry(d));
           const r = await api('upload', {}, f, {
             date: d,
             name: f.name,
@@ -1338,7 +1443,22 @@ async function action(a, v, el) {
     case 'sectionnew':
       await newSection($('#newSection').value);
       break;
+    case 'labelsave': {
+      const name = $('#labelName').value.trim(),
+        f = draft.files.find((x) => x.id === v);
+      if (!name) throw Error('라벨 이름을 입력해 주세요.');
+      setKind(f, Object.keys(kinds).find((k) => kinds[k] === name) || 'label:' + name);
+      closeModal();
+      mark();
+      await saveNow();
+      drawBook();
+      $(`#book [data-kind="${v}"]`).focus();
+      break;
+    }
     case 'sections':
+    case 'sectiontab':
+    case 'templateadd':
+    case 'templatedrop':
     case 'sectionup':
     case 'sectiondown':
     case 'sectiondrop':
@@ -1421,7 +1541,7 @@ async function action(a, v, el) {
       goView('reports');
       break;
     case 'dayreport':
-      if (!entry(selected)) {
+      if (blank(entry(selected))) {
         toast('먼저 일지를 작성해 주세요.');
         return;
       }
@@ -1477,6 +1597,10 @@ async function action(a, v, el) {
       break;
     case 'projecttop':
       await moveProject(v, '');
+      break;
+    case 'projectup':
+    case 'projectdown':
+      await moveProject(v, project(v).parent, siblings(v)[a === 'projectup' ? 0 : 2]);
       break;
     case 'projectdelete':
       confirmBox(
@@ -1609,7 +1733,7 @@ function edge(el) {
   if (el.closest('#pdfReader')) return { key: 'notes', column: $('#main'), way: -1, least: 320, most: desk - 380 };
   const home = el.parentElement;
   return desk >= 900
-    ? { key: 'book', column: home.lastElementChild, way: -1, least: 340, most: desk - 480 }
+    ? { key: 'book', column: home.lastElementChild, way: -1, least: 340, most: desk - 370 }
     : { key: home.matches('.aiHome') ? 'ai' : 'board', column: home.firstElementChild, way: 1, least: 220, most: desk - 390 };
 }
 function setSize(key, width) {
@@ -1637,7 +1761,9 @@ document.addEventListener('pointerdown', (e) => {
   el.onlostpointercapture = () => {
     el.onpointermove = el.onlostpointercapture = null;
     document.body.classList.remove('resizing');
-    if (moved) saveSize(key);
+    if (!moved) return;
+    saveSize(key);
+    if (view === 'home') miniGrass();
   };
 });
 document.addEventListener('dblclick', (e) => {
@@ -1726,7 +1852,7 @@ document.addEventListener('input', (e) => {
   let t = e.target;
   if (t.matches(textBoxes)) {
     setText(draft, boxKey(t), t.value);
-    if (filterTag() && !entry(selected) && !draft.projects.length) {
+    if (filterTag() && blank(entry(selected)) && !draft.projects.length) {
       draft.projects = [filter];
       $('#book .projectLine').insertAdjacentHTML(
         'afterbegin',
@@ -1770,10 +1896,19 @@ document.addEventListener('change', (e) => {
   }
   if (t.dataset.kind) {
     let f = draft.files.find((x) => x.id === t.dataset.kind);
-    if (f) {
-      f.kind = t.value;
+    if (f && t.value === '+') {
+      t.value = kindValue(draft, f);
+      menu(t, '새 라벨', '<label>라벨 이름<input class="txt" id="labelName" autofocus maxlength="40"></label>', btn('적용', 'labelsave', '', 'primary', f.id));
+    } else if (f) {
+      setKind(f, t.value);
       mark();
     }
+  }
+  if (t.id === 'dayTemplate') {
+    setTemplate(draft, t.value);
+    mark();
+    drawBook();
+    $('#dayTemplate').focus();
   }
   if (t.id === 'updateCheck')
     savePrefs({ noUpdateCheck: !t.checked }).catch((e) => toast(e.message, true));
@@ -1879,23 +2014,38 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     addTask();
   }
-  if (e.key === 'Enter' && e.target.matches('#pname,#jump,#titleText,#newSection,#signPassAgain,#newPassAgain')) {
+  if (e.key === 'Enter' && e.target.matches('#pname,#jump,#titleText,#newSection,#labelName,#signPassAgain,#newPassAgain')) {
     $('.modalFoot .primary')?.click();
   }
   if (e.key === 'Enter' && e.target.matches('#loginName,#loginPass')) $('[data-a="login"]').click();
 });
-// A project dragged onto another one goes below it, and into the free room to the top.
+// A project dragged onto the middle of another one goes below it, onto an edge of its row before or after it,
+// and into the free room to the end of the top.
 let dragged = '';
 function dropPlace(e) {
-  const area = e.target.closest('.prjArea'),
-    row = area && e.target.closest('.prjNode')?.firstElementChild,
-    to = row?.dataset.project || '';
-  if (!area || to === dragged || to === (project(dragged)?.parent || '') || tree(dragged).some((p) => p.id === to)) return;
-  return { el: row || area, to };
+  const area = e.target.closest('.prjArea');
+  if (!area) return;
+  const row = $$('.prjRow').find((r) => {
+    const box = r.getBoundingClientRect();
+    return box.height && e.clientY >= box.top && e.clientY < box.bottom;
+  });
+  if (!row) return { el: area, cls: 'dropInto', parent: '' };
+  const to = row.dataset.project,
+    box = row.getBoundingClientRect(),
+    part = (e.clientY - box.top) / box.height,
+    under = (parent) => state.projects.filter((p) => (p.parent || '') === parent && p.id !== dragged).map((p) => p.id);
+  if (to === dragged || tree(dragged).some((p) => p.id === to)) return;
+  const own = project(to).parent || '',
+    list = under(own);
+  if (part < 0.3) return { el: row, cls: 'dropBefore', parent: own, before: to };
+  if (part < 0.7) return { el: row, cls: 'dropInto', parent: to };
+  return row.parentElement.querySelector(':scope > .prjSub:not([hidden])')
+    ? { el: row, cls: 'dropAfter', parent: to, before: under(to)[0] }
+    : { el: row, cls: 'dropAfter', parent: own, before: list[list.indexOf(to) + 1] };
 }
-const dropMark = (el) => {
-  $$('.dropInto').forEach((x) => x !== el && x.classList.remove('dropInto'));
-  el?.classList.add('dropInto');
+const dropMark = (place) => {
+  $$('.dropInto, .dropBefore, .dropAfter').forEach((x) => x.classList.remove('dropInto', 'dropBefore', 'dropAfter'));
+  place?.el.classList.add(place.cls);
 };
 document.addEventListener('dragstart', (e) => {
   dragged = e.target.closest?.('.prjRow')?.dataset.project || '';
@@ -1908,7 +2058,7 @@ document.addEventListener('dragover', (e) => {
   if (dragged) {
     const place = dropPlace(e);
     if (place) e.preventDefault();
-    dropMark(place?.el);
+    dropMark(place);
   } else if (e.dataTransfer.types.includes('Files')) {
     e.preventDefault();
     if (!$('#overlay .modal')) $('#book')?.classList.add('drag');
@@ -1922,7 +2072,7 @@ document.addEventListener('drop', (e) => {
   if (dragged) {
     const place = dropPlace(e),
       id = dragged;
-    if (place) run(() => moveProject(id, place.to));
+    if (place) run(() => moveProject(id, place.parent, place.before));
     return;
   }
   $('#book')?.classList.remove('drag');

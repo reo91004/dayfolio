@@ -277,10 +277,16 @@ async function extraActions(a, v) {
           id: v,
           date: selected,
           where: row.date,
-          project: !entry(selected) ? filterTag() : '',
+          project: blank(entry(selected)) ? filterTag() : '',
         })
       ).state;
       resetDraft();
+      const f = draft.files.find((f) => materialID(f) === materialID(row.f)),
+        label = labelOf(entry(row.date), row.f);
+      if (f && label && !labelOf(draft, f)) {
+        setKind(f, 'label:' + label);
+        mark();
+      }
       closeModal();
       render();
       toast('첨부했습니다.');

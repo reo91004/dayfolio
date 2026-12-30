@@ -738,7 +738,7 @@ async function connectActions(a, v, el) {
       if (!prefs.notion) throw Error('먼저 페이지를 골라 주세요.');
       confirmBox(
         '연구 일지를 Notion과 맞출까요?',
-        `일지 ${Object.keys(state.entries).length}일을 ‘${l?.page === prefs.notion ? l.pageTitle : '고른 페이지'}’ 안의 ‘Dayfolio 연구 일지’ 데이터베이스에 씁니다. 데이터베이스가 없으면 새로 만들고, 있으면 합칩니다. 그 밖의 Notion 내용은 고치지 않습니다.`,
+        `일지 ${writtenDays().length}일을 ‘${l?.page === prefs.notion ? l.pageTitle : '고른 페이지'}’ 안의 ‘Dayfolio 연구 일지’ 데이터베이스에 씁니다. 데이터베이스가 없으면 새로 만들고, 있으면 합칩니다. 그 밖의 Notion 내용은 고치지 않습니다.`,
         'mirrorOn',
         '동기화 시작',
         '',

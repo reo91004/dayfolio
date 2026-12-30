@@ -252,6 +252,8 @@ func sameEntry(a, b Entry) bool {
 	return a.Work == b.Work && a.Learn == b.Learn && slices.Equal(a.Parts, b.Parts) && slices.Equal(a.Tasks, b.Tasks) && slices.Equal(a.Lectures, b.Lectures) &&
 		slices.Equal(a.Projects, b.Projects) && slices.Equal(a.Files, b.Files)
 }
+
+// blank days have nothing to read. They can still say which items they show, see empty.
 func (v Entry) blank() bool {
 	for _, p := range v.Parts {
 		if strings.TrimSpace(p.Text) != "" {
@@ -261,9 +263,11 @@ func (v Entry) blank() bool {
 	return strings.TrimSpace(v.Work+v.Learn) == "" && len(v.Tasks)+len(v.Files)+len(v.Projects)+len(v.Lectures) == 0
 }
 
+func (v Entry) empty() bool { return v.blank() && len(v.Parts) == 0 }
+
 // put stores a day, or removes it when nothing is left in it.
 func (s *State) put(d string, v Entry) {
-	if v.blank() {
+	if v.empty() {
 		delete(s.Entries, d)
 	} else {
 		s.Entries[d] = v

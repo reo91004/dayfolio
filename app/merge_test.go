@@ -155,7 +155,7 @@ func TestSections(t *testing.T) {
 	}
 	// A removed item stays switched off while a day has text in it, else it is gone.
 	check(t, db.sections(nil))
-	if got := db.s.Sections; len(got) != 6 || got[5] != (Section{"own", "내 항목", true}) {
+	if got := db.s.Sections; len(got) != 6 || got[5] != (Section{ID: "own", Title: "내 항목", Off: true}) {
 		t.Fatal(got)
 	}
 	for _, bad := range []Entry{{Work: "w", Parts: part(strings.Repeat("가", 41), "", false)}, {Work: "w", Parts: part("두\n줄", "", false)}, {Work: "w", Parts: []Part{{ID: "x"}, {ID: "x"}}}} {

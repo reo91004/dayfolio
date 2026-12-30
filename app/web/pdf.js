@@ -267,7 +267,7 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
    <div class="pdfWrap"><div class="pdfScroll" tabindex="0"><div class="pdfViewer"></div></div><div class="pdfState"><span class="waiting">${ic('loader-circle', 22)}</span><span class="hint"></span></div></div>
   </div>
   ${grip}
-  <div class="pdfSel" hidden>${btn('일지에 인용', '', 'notebook-pen', 'tiny quote')}${btn('복사', '', 'copy', 'tiny copy')}</div>`;
+  <div class="pdfSel" hidden>${btn('일지에 인용', '', 'notebook-pen', 'tiny quote')}${icon('chevron-down', '', '인용할 항목 고르기', '', 'small quoteTo', 15)}${btn('복사', '', 'copy', 'tiny copy')}</div>`;
   const back = document.createElement('button');
   back.id = 'pdfBack';
   back.className = 'btn primary';
@@ -301,7 +301,8 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
   on('.next', 'click', () => pdfSearch('again', false));
   on('.done', 'click', pdfFindClose);
   on('.pdfSel', 'mousedown', (e) => e.preventDefault()); // the selection stays
-  on('.quote', 'click', pdfQuote);
+  on('.quote', 'click', () => pdfQuote(pdfSelected()));
+  on('.quoteTo', 'click', (e) => pdfQuoteTo(e.currentTarget));
   on('.copy', 'click', async () => {
     const text = pdfSelected()?.text;
     if (!text) return;
@@ -677,7 +678,8 @@ function pdfSelection() {
     shown = reader.box.getBoundingClientRect();
   bar.hidden = !found || reader.dragging || last.bottom < shown.top || last.top > shown.bottom;
   if (bar.hidden) return;
-  bar.querySelector('.quote').hidden = reader.view !== 'home' || !!reader.paper.shared;
+  bar.querySelectorAll('.quote, .quoteTo').forEach((b) => (b.hidden = reader.view !== 'home' || !!reader.paper.shared));
+  bar.querySelector('.quote').title = `‘${quoteBox()?.getAttribute('aria-label') || '일지'}’에 넣습니다`;
   const rect = last,
     at = reader.el.getBoundingClientRect();
   bar.style.left = Math.max(8, Math.min(rect.right - at.left - bar.offsetWidth / 2, at.width - bar.offsetWidth - 8)) + 'px';
@@ -690,11 +692,29 @@ document.addEventListener('focusin', (e) => {
   const box = e.target.closest?.(textBoxes);
   if (box) [pdfField, pdfDay] = [box, selected];
 });
-function pdfQuote() {
+// Where a quote goes: into the chosen item if the day has it, else where the cursor was, or to the learnings.
+function quoteBox() {
+  // A box of another day is gone from the page. One whose text came from elsewhere was drawn anew.
+  const last = pdfField?.isConnected ? pdfField : pdfDay === selected && document.getElementById(pdfField.id);
+  return (prefs.quoteTo && boxOf(prefs.quoteTo)) || last || boxOf('learn') || $(textBoxes);
+}
+function pdfQuoteTo(button) {
+  // The dialog may end the selection.
   const found = pdfSelected(),
-    // A box of another day is gone from the page. One whose text came from elsewhere was drawn anew.
-    field = pdfField?.isConnected ? pdfField : null,
-    box = field || (pdfDay === selected && document.getElementById(pdfField.id)) || boxOf('learn') || $(textBoxes);
+    row = (id, name) => `<button class="menuitem" data-to="${esc(id)}" aria-pressed="${id === (prefs.quoteTo || '')}"><span class="grow">${esc(name)}</span>${id === (prefs.quoteTo || '') ? ic('check', 15) : ''}</button>`;
+  menu(button, '인용할 항목', row('', '마지막에 쓰던 곳') + dayTexts().map((t) => row(t.key, t.title)).join(''));
+  $('#overlay .modal').onclick = (e) => {
+    const to = e.target.closest('[data-to]')?.dataset.to;
+    if (to === undefined) return;
+    prefs.quoteTo = to;
+    savePrefs({ quoteTo: to }).catch((x) => toast(x.message, true));
+    closeModal();
+    pdfQuote(found);
+  };
+}
+function pdfQuote(found) {
+  const box = quoteBox(),
+    field = box === pdfField ? pdfField : null;
   if (!found) return;
   if (!box) return toast('이 날짜에는 글을 쓰는 항목이 없습니다.', true);
   const { paper } = reader,
@@ -715,7 +735,7 @@ function pdfQuote() {
   editor.dispatch({ changes: { from, to: line.to, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true, userEvent: 'input' });
   getSelection().removeAllRanges();
   reader.el.querySelector('.pdfSel').hidden = true;
-  toast('일지에 인용했습니다.');
+  toast(`‘${box.getAttribute('aria-label')}’에 인용했습니다.`);
 }
 // The passages of this paper that the journal quotes: the quoted lines above each link to it.
 function pdfQuotes(sha) {

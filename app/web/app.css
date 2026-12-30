@@ -308,6 +308,18 @@ p {
 .prjRow.dropInto {
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }
+.prjRow:is(.dropBefore, .dropAfter)::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: -1px 0 auto;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+.prjRow.dropAfter::after {
+  inset: auto 0 -1px;
+}
 /* In the gap left of the dot, and over the line of the tree. */
 .fold {
   position: absolute;
@@ -1048,7 +1060,7 @@ button.square:hover {
   padding: 0 8px;
   gap: 4px;
 }
-.addTag:only-child {
+.addTag:first-child {
   margin-left: -8px;
 }
 .addTag:hover {
@@ -1110,6 +1122,17 @@ textarea::placeholder {
 }
 .col:has(> .sectionRow) + .row {
   margin-top: 14px;
+}
+.templateTabs {
+  gap: 8px 12px;
+}
+.templateTabs .segment,
+.tools .segment {
+  flex-wrap: wrap;
+}
+.templateTabs + label {
+  display: block;
+  margin: 14px 0;
 }
 .dropGap {
   width: 25px;
@@ -2486,7 +2509,7 @@ details[open] > summary {
 /* A whole screen: a calendar with contents beside the day */
 @container desk (min-width: 900px) {
   .home {
-    grid-template-columns: minmax(0, 1fr) clamp(340px, var(--book, clamp(360px, 36cqi, 495px)), 100% - 430px);
+    grid-template-columns: minmax(0, 1fr) clamp(340px, var(--book, clamp(360px, 36cqi, 495px)), 100% - 320px);
   }
   .board {
     min-height: calc(100vh - var(--bar) - 34px);
@@ -2501,6 +2524,9 @@ details[open] > summary {
   .board .timeline {
     flex: 1 1 0;
     min-height: 320px;
+  }
+  .home > .board {
+    container: board / inline-size;
   }
   .cal {
     flex: 1 1 0;
@@ -2619,6 +2645,23 @@ details[open] > summary {
   }
   .friendGrid {
     grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr);
+  }
+}
+/* The calendar of a whole screen, dragged narrow: dots instead of texts */
+@container board (max-width: 440px) {
+  .monthbar h2 {
+    font-size: 17px;
+  }
+  .monthbar .segment span {
+    display: none;
+  }
+  .cell {
+    padding: 5px 3px;
+    align-items: center;
+  }
+  .cell .snip,
+  .cell .paperCount {
+    display: none;
   }
 }
 @container desk (min-width: 1250px) {

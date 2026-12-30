@@ -512,7 +512,7 @@ function friendDetails(k) {
 }
 function chooseDays() {
   const marked = new Set(myAccount().days || []);
-  const all = [...new Set([...marked, ...Object.keys(state.entries)])].sort().reverse();
+  const all = [...new Set([...marked, ...writtenDays()])].sort().reverse();
   modal(
     '친구에게 표시할 날짜',
     `<p class="detail">체크한 날짜만 서버에 저장합니다. 모든 친구에게 해당 날짜에 기록했다는 사실이 표시됩니다. 본문, 프로젝트, 파일은 보내지 않습니다.</p><div class="row subt"><b>기록 날짜</b>${btn('전체 해제', 'uncheckDays', '', 'tiny')}</div>` +

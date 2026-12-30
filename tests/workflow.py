@@ -86,7 +86,15 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert kind.input_value()=='paper' and p.locator('#picker').count()==0
   p.evaluate('roomBox()');p.locator('#roomKind').click();p.keyboard.press('Escape');assert p.locator('#picker').count()==0
   p.locator('#roomKind').press('ArrowDown');p.keyboard.press('End');p.keyboard.press('Enter');assert p.input_value('#roomKind')=='study';p.keyboard.press('Escape');assert p.locator('#roomKind').count()==0
-  p.reload();exists('example.pdf')
+  # A label of one's own: made in the list of kinds, offered for other files, and gone with its last file.
+  names=lambda:p.locator('#picker .menuitem').all_inner_texts()
+  kind.click();p.locator('#picker .menuitem',has_text='새 라벨').click();p.fill('#labelName','회의록');p.keyboard.press('Enter');p.locator('#overlay .modal').wait_for(state='detached');saved()
+  f=state()['entries'][D]['files'][0];assert kind.input_value()=='label:회의록' and f['kind']=='other' and [x['title'] for x in state()['entries'][D]['parts']]==['회의록']
+  p.reload();exists('example.pdf');assert kind.input_value()=='label:회의록' and '[회의록]' in p.evaluate('dailyText(selected)')
+  click('view','archive');click('kind','label:회의록');assert p.locator('.fileline').count()==1;click('kind','');click('view','home','#side ')
+  other=p.locator('.kindSelect[data-kind]').nth(1);other.click();assert '회의록' in names();p.keyboard.press('Escape')
+  kind.click();p.locator('#picker .menuitem',has_text='논문·자료').click();saved();p.wait_for_timeout(700);assert not state()['entries'][D].get('parts')
+  p.reload();exists('example.pdf');other.click();assert '회의록' not in names();p.keyboard.press('Escape')
   with p.expect_download() as down:p.locator('a[download]').first.click()
   assert Path(down.value.path()).read_bytes()==data['연구 노트.md']
   click('search');p.fill('#search','실험 결과 비교');click('day',D,'#found ')
@@ -108,6 +116,14 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   click('filter',group);p.locator('.outside [data-a=pickprojects]').click();assert p.locator('[data-choose]').count()==5 and not p.locator(f'[data-choose="{group}"]').count()
   p.keyboard.press('Escape');click('view','home','#side ')
   p.locator('[data-fold]').click();drop('새 연구',p.locator('.prjArea'),target_position=free());assert 'parent' not in held('새 연구')
+  # The edges of a row put a project before or after it, the menu moves it by one.
+  order=lambda:[x['name'] for x in state()['projects'] if not x.get('parent')]
+  was=order();head,tail=was[0],was[-1]
+  drop(tail,row(head),target_position={'x':80,'y':3});assert order()==[tail]+was[:-1],order()
+  h=row(head).bounding_box()['height'];drop(tail,row(head),target_position={'x':80,'y':h-3});assert order()==[head,tail]+was[1:-1],order()
+  row(tail).click(button='right');click('projectup');assert order()[0]==tail
+  row(tail).click(button='right');click('projectdown');assert order()[:2]==[head,tail]
+  drop(tail,p.locator('.prjArea'),target_position=free());assert order()==was,order()
   row('묶음').click(button='right');click('projectdelete');click('projectremove');assert len(state()['projects'])==5
   # A dragged column keeps its width, and a double click gives the usual one back.
   width=lambda:p.evaluate("$('#book').offsetWidth")
@@ -342,9 +358,9 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert p.is_checked('.palette .own [type=radio]');click('projectsave')
   child=pid('아주 긴 이름을 가진 센서 보정과 잡음 측정 실험')
   assert state()['projects'][-1]=={'id':child,'name':'아주 긴 이름을 가진 센서 보정과 잡음 측정 실험','color':'#f4e04d','parent':'experiment'}
-  click('projectadd');p.fill('#pname','잡음');p.select_option('#pparent',child);click('projectsave')
+  click('projectmenu','');click('projectadd');p.fill('#pname','잡음');p.select_option('#pparent',child);click('projectsave')
   leaf=pid('잡음')
-  p.locator('#side [data-a=filter][data-v="'+child+'"]').hover();click('projectedit',child)
+  p.locator('#side [data-a=filter][data-v="'+child+'"]').hover();click('projectmenu',child);click('projectedit',child)
   assert p.is_checked('.palette .own [type=radio]') and p.input_value('#pown')=='#f4e04d'
   assert p.locator('#pparent option').evaluate_all('l=>l.map(o=>o.value)')==['','study','reading','experiment','meeting',pid('새 연구')]
   click('close')
@@ -372,14 +388,14 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert p.evaluate("tag({name:'x',color:'#ffffff'})").count('25%')==1
   r=p.evaluate("api('projects',{rev:state.rev,known:state.projects,projects:state.projects.map(x=>x.id==='experiment'?{...x,parent:'"+leaf+"'}:x)}).catch(e=>e.message)")
   assert r=='상위 프로젝트를 확인하세요',r
-  p.locator('#side [data-a=filter][data-v="'+child+'"]').hover();click('projectedit',child);click('projectdelete')
+  p.locator('#side [data-a=filter][data-v="'+child+'"]').hover();click('projectmenu',child);click('projectedit',child);click('projectdelete')
   exists('한 단계 위로');click('projectremove')
   assert {x['id']:x.get('parent') for x in state()['projects']}[leaf]=='experiment' and count('experiment')==str(before+1)
   assert not errors,errors
   print('Project tree OK')
   # ‘연구 일지’ shows every project's days, a project at the left only its own.
   X,Y=[str(first+datetime.timedelta(days=i)) for i in range(3) if first+datetime.timedelta(days=i)!=date][:2]
-  click('projectadd');p.fill('#pname','달력');click('projectsave');k=pid('달력')
+  click('projectmenu','');click('projectadd');p.fill('#pname','달력');click('projectsave');k=pid('달력')
   p.evaluate("async([x,y,k])=>{for(const[d,projects]of[[x,[k]],[y,[]]])state=(await api('save',{rev:state.rev,date:d,base:normalize(entry(d)),entry:{...normalize(),work:'달력 시험',projects}})).state;resetDraft();render()}",[X,Y,k])
   current=lambda:p.evaluate("[...document.querySelectorAll('#side [aria-current]')].map(e=>e.dataset.a+':'+e.dataset.v)")
   click('filter',k,'#side ');assert p.evaluate('selected')==X and current()==['filter:'+k]
@@ -482,8 +498,33 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.set_viewport_size({'width':756,'height':860});shot('day-756');p.set_viewport_size({'width':640,'height':860});shot('day-640')
   assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
   p.set_viewport_size({'width':1440,'height':940})
-  # Without its text the day is gone, whatever it says about its sections.
-  p.fill('#part-'+own+' .cm-content','');p.fill('#part-'+extra+' .cm-content','');p.wait_for_timeout(900);assert E not in state()['entries']
+  # Without its text the day counts as empty. What was chosen for its items stays until the day is deleted.
+  p.fill('#part-'+own+' .cm-content','');p.fill('#part-'+extra+' .cm-content','');p.wait_for_timeout(900)
+  assert p.evaluate("d=>!!entry(d)&&blank(entry(d))&&!days().includes(d)",E) and parts(E)[extra]['title']=='그날만'
+  click('daymenu');click('daydelete');click('clearentry');settle();assert E not in state()['entries']
+  rename('learn','오늘 읽은 논문');go(F);go(E);assert titles()[1]=='오늘 읽은 논문'
+  p.reload();p.locator('#work').wait_for();go(E);assert titles()[1]=='오늘 읽은 논문' and p.evaluate("d=>$('.cell[data-v=\"'+d+'\"] .marks')",E) is None
+  # Templates: made from the gear of a day, chosen for another one, changed, and removed.
+  def templates():return {x['title']:x for x in state()['sections'] if x['id'].startswith('template-')}
+  click('sections',None,'#book ');click('templateadd');assert p.evaluate("document.activeElement.id")=='templateName'
+  click('sectionssave');p.locator('.toast').first.wait_for();assert p.locator('#templateName').count()==1
+  p.fill('#templateName','논문 읽는 날')
+  for i in (2,3):p.locator(f'[data-shown="{i}"]').uncheck()
+  p.locator('[data-a=sectionup][data-v="1"]').click();p.locator('.lock').wait_for(state='detached');shot('templates')
+  click('sectionssave');settle();T=templates()['논문 읽는 날']
+  assert T['items'].split(' ')[:3]==['learn','work','files'] and p.input_value('#dayTemplate')==T['id'],T
+  assert titles()[:3]==['오늘 읽은 논문',titles()[1],'첨부 자료'] and '강의' not in titles()
+  go(F);assert p.input_value('#dayTemplate')=='' and '다음 할 일' in titles()
+  p.locator('#dayTemplate').click();p.locator('#picker .menuitem',has_text='논문 읽는 날').click();p.wait_for_timeout(800)
+  assert '다음 할 일' not in titles() and T['id'] in parts(F),titles()
+  p.fill('#work .cm-content','읽은 논문');saved();p.reload();p.locator('#work').wait_for();go(F);assert '다음 할 일' not in titles()
+  assert '다음 할 일' not in p.evaluate('dailyText(selected)')
+  add('핵심 문장',True);assert '핵심 문장' in titles() and len(templates()['논문 읽는 날']['items'].split(' '))==len(T['items'].split(' '))+1
+  go(D);assert '핵심 문장' not in titles();go(F)
+  click('sections',None,'#book ');assert p.input_value('#templateName')=='논문 읽는 날';click('templatedrop');click('sectionssave');settle()
+  assert not templates() and p.locator('#dayTemplate').count()==0 and '다음 할 일' in titles() and '핵심 문장' not in titles()
+  click('sections',None,'#book ');click('sectionreset');click('sectionssave');settle();assert 'sections' not in state()
+  click('daymenu');click('daydelete');click('clearentry');settle();go(E);click('daymenu');click('daydelete');click('clearentry');settle()
   go(D);rename('work','아주 긴 제목을 마흔 글자 가까이 적어서 좁은 화면을 확인합니다')
   p.set_viewport_size({'width':640,'height':860});shot('title-long-640')
   assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')

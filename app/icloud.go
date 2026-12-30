@@ -114,7 +114,7 @@ type cloudRecord struct {
 // content is what two versions are compared by. When a day was saved does not matter.
 func content(v journalItem) []byte {
 	v.Entry.Updated = ""
-	if v.Date != "" && v.Entry.blank() {
+	if v.Date != "" && v.Entry.empty() {
 		v.Entry = Entry{}
 	}
 	v.V = 0
@@ -183,7 +183,7 @@ func merge(a, b cloudRecord, untouched []Project) journalItem {
 		return journalItem{Projects: mergeProjects(base.Item.Projects, a.Item.Projects, b.Item.Projects), Sections: mergeSections(base.Item.Sections, a.Item.Sections, b.Item.Sections)}
 	}
 	v := mergeEntry(base.Item.Entry, a.Item.Entry, b.Item.Entry)
-	if v.blank() {
+	if v.empty() {
 		v = Entry{}
 	}
 	return journalItem{Date: a.Item.Date, Entry: v}
@@ -219,6 +219,11 @@ func fold(list []cloudRecord, device string, untouched []Project) cloudRecord {
 		newest := slices.MaxFunc(marked, func(a, b cloudRecord) int { return a.VV.sum() - b.VV.sum() })
 		for i := range list {
 			list[i].Item = restore(list[i].Item, newest.Item)
+		}
+	}
+	for i := range list {
+		for _, r := range list {
+			list[i].Item.Sections = fillItems(list[i].Item.Sections, r.Item.Sections)
 		}
 	}
 	latest := slices.DeleteFunc(slices.Clone(list), func(a cloudRecord) bool {
@@ -481,7 +486,7 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 			// Text kept by an older version is completed like that version's record, before clocks compare.
 			mine.V, agreed.V = day.V, day.V
 		}
-		if known && !bytes.Equal(content(mine), content(agreed)) || !known && (date == "" || !mine.Entry.blank()) {
+		if known && !bytes.Equal(content(mine), content(agreed)) || !known && (date == "" || !mine.Entry.empty()) {
 			if day.VV != nil {
 				day.Base = bases(day.Base, []cloudVersion{{day.VV, agreed}})
 			}

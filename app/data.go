@@ -86,6 +86,8 @@ type Prefs struct {
 	// Folded holds the projects whose lower ones are out of sight. Sizes are the widths of the columns that were dragged.
 	Folded map[string]bool `json:"folded,omitempty"`
 	Sizes  map[string]int  `json:"sizes,omitempty"`
+	// QuoteTo is the item that takes quotes from papers, or empty for the one written in last.
+	QuoteTo string `json:"quoteTo,omitempty"`
 }
 type Store struct {
 	sync.Mutex

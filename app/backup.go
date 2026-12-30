@@ -49,6 +49,9 @@ func (db *Store) writeArchive(w io.Writer) ([]string, error) {
 	paths := zipNames(s)
 	written := map[string]bool{}
 	for d, n := range s.Entries {
+		if n.blank() {
+			continue
+		}
 		md, e := z.Create("days/" + d + "/journal.md")
 		if e != nil {
 			return nil, e

@@ -368,7 +368,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		e = a.projects(v.Projects)
 	case "sections":
 		// A removed item that some day still uses is kept, so a list can have grown beyond the limit.
-		if len(v.Sections) > max(maxSections, len(a.s.Sections)) {
+		if len(itemsOf(v.Sections)) > max(maxSections, len(itemsOf(a.s.Sections))) {
 			return nil, errors.New("항목은 20개까지 만들 수 있습니다")
 		}
 		e = a.sections(mergeSections(v.KnownSections, v.Sections, a.s.Sections))
