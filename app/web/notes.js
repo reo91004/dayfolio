@@ -37,6 +37,8 @@ function readNote(day, p) {
   return { ...place, id: p.id, day, sha: p.id.split('-')[1], cut: p.id.startsWith('cut-'), label: p.title || '주석', head: head.trimEnd(), comment: comment.replace(/^\n+/, '') };
 }
 const notesIn = (day, v) => (v?.parts || []).filter(onPaper).map((p) => readNote(day, p));
+// A passage that is only hidden is not wanted in the day or in reports either.
+const toldNotes = (day, v) => notesIn(day, v).filter((n) => !n.cut || n.comment.trim());
 // Word keeps no pages in its files, so a quote from one names none.
 const pageOf = (n) => / (\d+쪽)$/.exec(n.where)?.[1] || '';
 function byPaper(notes) {
@@ -51,7 +53,7 @@ function noteRow(n, place = pageOf(n)) {
 // The notes of the open day, below its items.
 function drawDayNotes() {
   const box = $('#dayNotes'),
-    notes = notesIn(selected, draft);
+    notes = toldNotes(selected, draft);
   if (!box) return;
   box.hidden = !notes.length;
   box.innerHTML = `<div class="fieldTitle">논문 주석 · ${notes.length}</div>${byPaper(notes)
@@ -67,8 +69,7 @@ document.addEventListener('click', (e) => {
 });
 // The same as text, for reports. The place is named in words, as the link leads nowhere outside the app.
 function notesText(day, v, mark, text) {
-  // What was hidden is not wanted there either.
-  return byPaper(notesIn(day, v).filter((n) => !n.cut || n.comment.trim()))
+  return byPaper(toldNotes(day, v))
     .map(([name, list]) => `${mark}# ${name}\n\n` + list.map((n) => [`**${n.label}**${pageOf(n) && ' · ' + pageOf(n)}`, n.head.split('\n').filter((l) => !l.includes('](#pdf-')).join('\n'), n.comment.trim() && text(n.comment)].filter(Boolean).join('\n\n')).join('\n\n'))
     .join('\n\n');
 }
