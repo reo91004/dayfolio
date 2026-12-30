@@ -1,4 +1,4 @@
-"""Sign up, sign in on a second computer, share a journal between computers and recover a password through
+"""Sign up with the administrator's approval, sign in on a second computer, share a journal between computers and recover a password through
 the published server. Needs Go."""
 import functools, http.server, json, os, subprocess, tempfile, threading, urllib.request
 from pathlib import Path
@@ -56,7 +56,14 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         body = json.dumps({"op": "signups", "mode": "on"}).encode()
         urllib.request.urlopen(urllib.request.Request(local, body, {"X-Dayfolio": "1"}), timeout=10).close()
 
-        # A new member signs up and makes a space on the published server without any code.
+        # The administrator's own computer.
+        c = desktop("c")
+        click(c, "joinBox")
+        c.fill("#inviteCode", admin("pair").splitlines()[-1])
+        click(c, "joinHub")
+        c.locator('[data-a="newSpace"]').first.wait_for()
+
+        # A newcomer asks to join the published server without any code, and waits.
         click(a, "view", "home")
         click(a, "view", "spaces")
         shot(a, "login")
@@ -66,7 +73,51 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         click(a, "signup")
         a.get_by_text("비밀번호를 입력하세요").wait_for()
         a.fill("#signPass", "correct horse")
-        a.press("#signPass", "Enter")
+        a.fill("#signPassAgain", "correct house")
+        click(a, "signup")
+        a.get_by_text("비밀번호 확인이 다릅니다").wait_for()
+        assert "지수" not in (tmp / "server/hub/hub.json").read_text()
+        a.fill("#signPassAgain", "correct horse")
+        a.press("#signPassAgain", "Enter")
+        a.get_by_role("heading", name="가입을 신청했습니다").wait_for()
+        shot(a, "waiting")
+        click(a, "refreshSpace")
+        a.get_by_role("heading", name="가입을 신청했습니다").wait_for()
+
+        # Signing up from the sync settings waits the same way, and nothing starts before the approval.
+        f = desktop("f")
+        click(f, "view", "backup")
+        click(f, "syncOn")
+        f.fill("#syncName", "연우")
+        click(f, "syncSignup")
+        f.fill("#signPass", "long enough")
+        f.fill("#signPassAgain", "long enough")
+        click(f, "syncEnter", "signup")
+        f.get_by_role("heading", name="가입을 신청했습니다").wait_for()
+        shot(f, "sync-waiting")
+        click(f, "close")
+        click(f, "syncOn")
+        click(f, "syncJoin")
+        f.get_by_text("관리자가 가입을 승인하면").wait_for()
+        click(f, "close")
+        assert f.evaluate("!app.sync.on")
+        assert not (tmp / "server/hub/journals").exists()
+
+        # The administrator sees both requests, approves one and refuses the other.
+        click(c, "refreshSpace")
+        assert c.locator("#side .badge", has_text="2").is_visible()
+        click(c, "spaceTab", "friends")
+        shot(c, "requests")
+        c.locator(".requests .rosterRow", has_text="지수").get_by_role("button", name="승인").click()
+        c.locator(".requests h3", has_text="가입 신청 1").wait_for()
+        c.locator(".requests .rosterRow", has_text="연우").get_by_role("button", name="거절").click()
+        shot(c, "refuse")
+        click(c, "refuse")
+        c.locator(".requests").wait_for(state="detached")
+        assert "연우" not in (tmp / "server/hub/hub.json").read_text()
+
+        # Coming back to the window is enough to learn of the approval.
+        a.evaluate("dispatchEvent(new Event('focus'))")
         a.locator('[data-a="newSpace"]').first.wait_for()
         click(a, "newSpace")
         a.fill("#roomTitle", "랩 프로젝트")
@@ -171,14 +222,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert not path.is_file() or "연구실에서".encode() not in path.read_bytes(), path
 
         # The administrator sets a password, closes sign-up and lets a member back in.
-        c = desktop("c")
-        click(c, "joinBox")
-        c.fill("#inviteCode", admin("pair").splitlines()[-1])
-        click(c, "joinHub")
+        click(c, "view", "spaces")
+        click(c, "refreshSpace")
         click(c, "serverSettings")
         shot(c, "settings")
         click(c, "passwordBox")
         c.fill("#newPass", "짧음")
+        c.fill("#newPassAgain", "짧음")
         click(c, "savePassword")
         click(c, "serverSettings")
         click(c, "signups")
@@ -191,6 +241,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         click(d, "signupBox")
         d.fill("#signName", "외부인")
         d.fill("#signPass", "long enough")
+        d.fill("#signPassAgain", "long enough")
         click(d, "signup")
         d.get_by_text("지금은 새로 가입할 수 없습니다").wait_for()
         click(d, "close")
@@ -205,6 +256,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             click(page, "serverSettings")
             click(page, "passwordBox")
             page.fill("#newPass", text)
+            page.fill("#newPassAgain", text)
             click(page, "savePassword")
 
         new_password(d, "new password")

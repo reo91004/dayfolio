@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,9 +41,13 @@ func TestPasswordAccounts(t *testing.T) {
 	}
 	_, e = do(adminToken, HubRequest{Op: "signups", Mode: "on"})
 	check(t, e)
-	out, e := do("", signing("correct horse", HubRequest{Op: "signup", Nick: "Jisu", Secret: token}))
+	out, e := do("", signing("correct horse", HubRequest{Op: "signup", Nick: "Jisu", Secret: token, Waits: true}))
 	check(t, e)
 	me := out["me"].(string)
+	_, e = do(adminToken, HubRequest{Op: "approve", Peer: me})
+	check(t, e)
+	out, e = do(token, HubRequest{Op: "get"})
+	check(t, e)
 	for _, q := range []HubRequest{
 		signing("another one", HubRequest{Op: "signup", Nick: "JISU", Secret: id() + id()}),
 		signing("", HubRequest{Op: "signup", Nick: "Empty", Secret: id() + id()}),
@@ -191,5 +197,145 @@ func TestStalledUploadGivesItsPlaceBack(t *testing.T) {
 	}
 	if len(h.slots) != 0 {
 		t.Fatal("place not given back")
+	}
+}
+
+type unread struct{ t *testing.T }
+
+func (u unread) Read([]byte) (int, error) {
+	u.t.Error("the body of a waiting account was read")
+	return 0, io.EOF
+}
+
+func TestSignupApproval(t *testing.T) {
+	root, adminToken := t.TempDir(), id()+id()
+	h, e := openHub(root, "Admin", adminToken)
+	check(t, e)
+	do := func(token string, q HubRequest) (Obj, error) {
+		out, _, e := h.apply(q, token, strings.NewReader(""))
+		return out, e
+	}
+	ask := func(nick string) (string, string) {
+		token := id() + id()
+		out, e := do("", signing("pw", HubRequest{Op: "signup", Nick: nick, Secret: token, Waits: true}))
+		check(t, e)
+		return token, out["me"].(string)
+	}
+	// A server saved as open before approval existed asks for it after the update.
+	h.db.Open = true
+	check(t, h.persist(h.db, maxHubJSON))
+	h, e = openHub(root, "Admin", adminToken)
+	check(t, e)
+	made, e := do(adminToken, HubRequest{Op: "create", Name: "Room", Mode: "study"})
+	check(t, e)
+	admin, room := made["me"].(string), made["opened"].(string)
+	invite, e := do(adminToken, HubRequest{Op: "invite"})
+	check(t, e)
+	member := id() + id()
+	joined, e := do("", HubRequest{Op: "join", Nick: "Invited", Secret: member, Invite: invite["invite"].(string)})
+	check(t, e)
+	if joined["waiting"] != nil {
+		t.Fatal("an invitation waits for approval")
+	}
+
+	token, me := ask("Newcomer")
+	for _, op := range []string{"journal", "journal-put", "journal-file", "journal-file-put", "journal-drop", "journal-clear", "publish", "download", "password", "signups", "approve", "refuse", "revoke", "nickname", "invite", "pair", "recover", "cancel-invites", "friend", "unfriend", "days", "create", "add", "kick", "leave", "remove", "probe", "anything"} {
+		q := signing("pw", HubRequest{Op: op, Room: room, Peer: me, Date: sample, Text: "x", Name: "n", Mode: "study", Nick: "Other", Files: []File{{Name: "a.txt", Kind: "note", Size: 1, SHA: digest("a")}}})
+		if _, _, e := h.apply(q, token, unread{t}); e != errWaiting {
+			t.Fatal(op, e)
+		}
+	}
+	if _, e := os.Stat(filepath.Join(root, "journals")); !os.IsNotExist(e) {
+		t.Fatal("a file was written")
+	}
+	own, e := do(token, HubRequest{Op: "get"})
+	check(t, e)
+	for k := range own {
+		if !slices.Contains([]string{"me", "waiting", "nick", "external", "address"}, k) {
+			t.Fatal("a waiting account sees", k)
+		}
+	}
+	for _, q := range []HubRequest{{Op: "friend", Peer: me}, {Op: "add", Room: room, Peer: me}, {Op: "recover", Peer: me}, {Op: "revoke", Peer: me}, {Op: "create", Name: "n", Mode: "study", Peer: me}} {
+		if _, e := do(adminToken, q); e == nil {
+			t.Fatal("treated as a member", q.Op)
+		}
+	}
+	seen := func(token string) (string, []Member) {
+		out, e := do(token, HubRequest{Op: "get"})
+		check(t, e)
+		b, _ := json.Marshal(out)
+		requests, _ := out["requests"].([]Member)
+		return string(b), requests
+	}
+	if b, _ := seen(member); strings.Contains(b, me) || strings.Contains(b, "Newcomer") {
+		t.Fatal("a member sees the request", b)
+	}
+	if _, requests := seen(adminToken); len(requests) != 1 || requests[0].ID != me || requests[0].Waiting == 0 {
+		t.Fatal(requests)
+	}
+	if _, e := do(member, HubRequest{Op: "approve", Peer: me}); e != errAccess {
+		t.Fatal("a member approved", e)
+	}
+	if _, e := do("", signing("pw", HubRequest{Op: "signup", Nick: "newcomer", Secret: id() + id(), Waits: true})); e != errName {
+		t.Fatal("the nickname is not reserved", e)
+	}
+	// An app from before the approval gets the reason as its error and no token.
+	old := id() + id()
+	if _, e := do("", signing("pw", HubRequest{Op: "signup", Nick: "Old", Secret: old})); e != errAsked {
+		t.Fatal(e)
+	}
+	if _, e := do("", signing("pw", HubRequest{Op: "login", Nick: "Old", Secret: old})); e != errWaiting {
+		t.Fatal(e)
+	}
+	if h.db.Tokens[digest(old)] != "" {
+		t.Fatal("an old app holds a token of a waiting account")
+	}
+	again := id() + id()
+	out, e := do("", signing("pw", HubRequest{Op: "login", Nick: "Newcomer", Secret: again, Waits: true}))
+	check(t, e)
+	if out["waiting"] != true || out["key"] == nil {
+		t.Fatal(out)
+	}
+
+	_, e = do(adminToken, HubRequest{Op: "approve", Peer: me})
+	check(t, e)
+	for _, tk := range []string{token, again} {
+		out, e = do(tk, HubRequest{Op: "get"})
+		check(t, e)
+		if out["waiting"] != nil || out["people"].(map[string]Member)[admin].ID == "" {
+			t.Fatal("approval did not open the server", out)
+		}
+	}
+	_, e = do(token, HubRequest{Op: "journal"})
+	check(t, e)
+
+	withdrawn, gone := ask("Leaver")
+	_, e = do(withdrawn, HubRequest{Op: "signout"})
+	check(t, e)
+	refused, no := ask("Refused")
+	_, e = do(adminToken, HubRequest{Op: "refuse", Peer: no})
+	check(t, e)
+	for k, tk := range map[string]string{gone: withdrawn, no: refused} {
+		if h.db.People[k].ID != "" || len(h.db.Passwords[k].Key) != 0 || h.db.Tokens[digest(tk)] != "" {
+			t.Fatal("the account stayed")
+		}
+	}
+
+	// At most fifty wait. Old requests vanish when something is saved.
+	_, late := ask("Late")
+	p := h.db.People[late]
+	p.Waiting -= requestAge + 1
+	h.db.People[late] = p
+	for i := 0; !h.db.full(); i++ {
+		k := fmt.Sprint("w", i)
+		h.db.People[k] = Member{ID: k, Nick: k, Waiting: time.Now().Unix()}
+	}
+	if _, e := do("", signing("pw", HubRequest{Op: "signup", Nick: "Overflow", Secret: id() + id(), Waits: true})); e != errFull {
+		t.Fatal(e)
+	}
+	_, e = do(adminToken, HubRequest{Op: "signups", Mode: "off"})
+	check(t, e)
+	if h.db.People[late].ID != "" || h.db.Passwords[late].Rounds != 0 || h.db.People[me].ID == "" {
+		t.Fatal("expiry")
 	}
 }

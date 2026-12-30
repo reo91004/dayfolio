@@ -450,7 +450,7 @@ func (db *Store) joinHub(ctx context.Context, v Request) (Obj, error) {
 	if db.sharing.Client.Token != "" {
 		return nil, errors.New("현재 서버 연결을 먼저 해제하세요")
 	}
-	q := HubRequest{Op: v.Op, Secret: id() + id(), Nick: v.Nick}
+	q := HubRequest{Op: v.Op, Secret: id() + id(), Nick: v.Nick, Waits: true}
 	var ep Endpoint
 	var key journalKey
 	var e error

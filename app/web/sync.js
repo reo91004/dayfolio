@@ -78,7 +78,7 @@ function syncLogin(server) {
     `<div class="col"><p class="detail">로그인한 컴퓨터끼리 같은 일지를 씁니다. 공동 공간에서 쓰는 계정과 같습니다.</p>
  ${input('syncName', '닉네임', '', '서버 사용자에게 보이는 이름')}${input('syncPass', '비밀번호', '', '', 'password')}
  <p class="hint">${esc(server)} 서버에 연결합니다. 비밀번호는 일지를 여는 열쇠이기도 합니다. 서버로 보내지 않으니 잊지 않게 적어 두세요.</p></div>`,
-    btn('취소', 'close') + btn('새로 가입', 'syncEnter', '', '', 'signup') + btn('로그인', 'syncEnter', '', 'primary', 'login'),
+    btn('취소', 'close') + btn('새로 가입', 'syncSignup') + btn('로그인', 'syncEnter', '', 'primary', 'login'),
   );
   $('#syncName').focus();
 }
@@ -136,10 +136,21 @@ async function syncActions(a, v) {
     case 'syncUnlock':
       await syncStart({ account: askedFor, password: $('#syncPass').value.normalize('NFC') });
       break;
+    case 'syncSignup':
+      signupBox(value('#syncName'), btn('가입', 'syncEnter', '', 'primary', 'signup'));
+      break;
     case 'syncEnter': {
-      const password = $('#syncPass').value.normalize('NFC');
-      setTeam(await space(v, { nick: value('#syncName').normalize('NFC'), password }));
-      await syncStart();
+      const signUp = v === 'signup';
+      const password = signUp ? typedTwice('#signPass') : $('#syncPass').value.normalize('NFC');
+      setTeam(await space(v, { nick: value(signUp ? '#signName' : '#syncName').normalize('NFC'), password }));
+      if (!asked) await syncStart();
+      else
+        modal(
+          '가입을 신청했습니다',
+          '<p class="detail">서버 관리자가 승인하면 동기화를 시작할 수 있습니다. 승인받은 뒤 ‘공동 공간 서버’의 ‘켜기’를 누르세요. 그때까지 일지는 이 컴퓨터에만 있습니다.</p>',
+          btn('확인', 'close', '', 'primary'),
+          'compact',
+        );
       break;
     }
     case 'syncNow':

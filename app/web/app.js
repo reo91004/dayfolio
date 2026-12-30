@@ -585,7 +585,7 @@ function drawSide() {
   const badge = (n, t, cls = '') => `<span class="push badge ${cls}" title="${t}" aria-label="${t}">${ic(n, 14)}</span>`;
   $('#side').innerHTML =
     `<div class="sideTop">${native && app.os === 'darwin' ? '<span></span>' : '<button data-a="today" class="brand"><img src="logo.svg" alt="">Dayfolio</button>'}${icon('panel-left', 'sidebar', '사이드바 가리기')}</div>
- <nav>${['home', 'assistant', 'archive', 'stats', 'reports', 'spaces'].map((v) => nav(v)).join('')}</nav>
+ <nav>${['home', 'assistant', 'archive', 'stats', 'reports'].map((v) => nav(v)).join('') + nav('spaces', team?.requests?.length ? `<span class="push badge warn" title="가입 신청 ${team.requests.length}건">${team.requests.length}</span>` : '')}</nav>
  ${
    view === 'spaces' && team
      ? roomNavigation()
@@ -1441,7 +1441,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     addTask();
   }
-  if (e.key === 'Enter' && e.target.matches('#pname,#jump,#signPass,#newPass')) {
+  if (e.key === 'Enter' && e.target.matches('#pname,#jump,#signPassAgain,#newPassAgain')) {
     $('.modalFoot .primary')?.click();
   }
   if (e.key === 'Enter' && e.target.matches('#loginName,#loginPass')) $('[data-a="login"]').click();

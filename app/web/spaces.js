@@ -7,7 +7,8 @@ let hostInfo = {},
   postDate = '',
   actor = '',
   filesOnly = false,
-  lastFetched = 0;
+  lastFetched = 0,
+  asked = null; // this account's sign-up while the administrator has not approved it
 const space = (op, params = {}) => api('space', { op, ...params });
 const person = (id) => team?.people[id]?.nick || '이전 멤버';
 const roomNow = () => team?.rooms?.[spaceID];
@@ -18,8 +19,10 @@ const friends = (id) => follows(team.me, id) && follows(id, team.me);
 const incoming = () =>
   Object.keys(team.people).filter((id) => follows(id, team.me) && !follows(team.me, id)).length;
 const setTeam = (t) => {
-  team = t;
   syncError = '';
+  asked = t.waiting ? t : null;
+  team = asked ? null : t;
+  if (asked) return;
   lastFetched = Date.now();
   if (t.opened) spaceID = t.opened;
   if (actor && !roomNow()?.people.includes(actor)) actor = '';
@@ -40,6 +43,7 @@ async function fetchTeam() {
   hostInfo = await api('host');
   syncError = '';
   team = null;
+  asked = null;
   if (hostInfo.ip && (!hostInfo.host || hostInfo.running)) {
     try {
       setTeam(await space('get'));
@@ -70,6 +74,7 @@ function loadTeam() {
   firstAnswer ||= fetchTeam().finally(() => {
     firstAnswer = null;
     if (view === 'spaces') spacesView();
+    else drawSide();
   });
 }
 function visitSpaces() {
@@ -105,6 +110,12 @@ function relayBox() {
 }
 function onboarding() {
   const h = hostInfo;
+  if (asked)
+    return (
+      heading('함께 연구하고 공부한 기록을 공유합니다. 개인 일지와는 따로 저장됩니다.') +
+      `<section class="card pad col loginCard"><h2>가입을 신청했습니다</h2><p>서버 관리자가 <b>${esc(asked.nick)}</b> 님의 가입을 승인하면 공동 공간이 열립니다. 승인받았는지는 ‘다시 확인’으로 봅니다.</p><p class="hint">30일 안에 승인되지 않으면 신청이 사라집니다.</p>
+ <div class="flex wrap">${btn('다시 확인', 'refreshSpace', 'refresh-cw', 'primary')}${btn('신청 취소', 'askWithdraw')}</div></section>${netNote()}`
+    );
   if (h.ip) {
     return (
       heading(
@@ -133,29 +144,33 @@ function onboarding() {
  <section class="card pad col"><div><h2>이 컴퓨터를 서버로 쓰기</h2><p>항상 켜 두는 컴퓨터가 있을 때 한 대에서만 설정합니다.</p></div>${btn('서버 설정', 'hostBox')}</section></div>${netNote()}`
   );
 }
-function signupBox() {
+// Every new password is typed twice.
+const passwordTwice = (id, label) =>
+  input(id, label, '', '', 'password') + input(id + 'Again', label + ' 확인', '', '', 'password');
+function typedTwice(id) {
+  const password = $(id).value.normalize('NFC');
+  if (password !== $(id + 'Again').value.normalize('NFC'))
+    throw Error('비밀번호 확인이 다릅니다. 두 칸에 같은 비밀번호를 입력하세요.');
+  return password;
+}
+function signupBox(nick = value('#loginName'), submit = btn('가입', 'signup', '', 'primary')) {
   modal(
     '새로 가입',
-    `<div class="col">${input('signName', '닉네임', value('#loginName'), '서버 사용자에게 보이는 이름')}${input('signPass', '비밀번호', '', '', 'password')}<p class="hint">다른 컴퓨터에서도 이 닉네임과 비밀번호로 로그인합니다. 다른 곳에서 쓰는 비밀번호는 쓰지 마세요.</p></div>`,
-    btn('취소', 'close') + btn('가입', 'signup', '', 'primary'),
+    `<div class="col">${input('signName', '닉네임', nick, '서버 사용자에게 보이는 이름')}${passwordTwice('signPass', '비밀번호')}<p class="hint">서버 관리자가 승인하면 쓸 수 있습니다. 다른 컴퓨터에서도 이 닉네임과 비밀번호로 로그인합니다. 비밀번호는 동기화한 일지를 여는 열쇠이기도 합니다. 다른 곳에서 쓰는 비밀번호는 쓰지 마세요.</p></div>`,
+    btn('취소', 'close') + submit,
   );
   $('#signName').focus();
 }
 function passwordBox() {
   modal(
     team.password ? '비밀번호 변경' : '비밀번호 설정',
-    `<div class="col">${input('newPass', '새 비밀번호', '', '', 'password')}<p class="hint">이 비밀번호로 동기화한 일지를 엽니다. 서버가 앱에 공개되어 있으면 다른 컴퓨터에서 닉네임 <b>${esc(myAccount().nick)}</b>과(와) 함께 로그인할 때도 씁니다. 이미 로그인한 기기는 계속 연결됩니다.</p></div>`,
+    `<div class="col">${passwordTwice('newPass', '새 비밀번호')}<p class="hint">이 비밀번호로 동기화한 일지를 엽니다. 서버가 앱에 공개되어 있으면 다른 컴퓨터에서 닉네임 <b>${esc(myAccount().nick)}</b>과(와) 함께 로그인할 때도 씁니다. 이미 로그인한 기기는 계속 연결됩니다.</p></div>`,
     btn('취소', 'close') + btn('저장', 'savePassword', '', 'primary', team.me),
   );
   $('#newPass').focus();
 }
 async function enter(op, nick, password) {
-  setTeam(
-    await space(op, {
-      nick: $(nick).value.normalize('NFC'),
-      password: $(password).value.normalize('NFC'),
-    }),
-  );
+  setTeam(await space(op, { nick: $(nick).value.normalize('NFC'), password }));
   hostInfo = await api('host');
   closeModal();
   spacesView();
@@ -190,7 +205,7 @@ async function serverSettings() {
     '서버 연결',
     `<div class="col"><div class="flex"><div><b>${esc(hostInfo.ip)} · TCP ${esc(hostInfo.port)}</b><p class="hint">${esc(myAccount().nick)} · ${admin ? '관리자' : '멤버'} · 연결됨</p></div></div>
  ${guestPanel()}<div>${info('user-round', '닉네임 변경', signIn ? '로그인할 때도 바꾼 닉네임을 씁니다' : '이 서버에서 사용할 이름', 'setNickBox')}${info('lock', team.password ? '비밀번호 변경' : '비밀번호 설정', signIn ? '다른 컴퓨터에서 닉네임과 비밀번호로 로그인' : '내 기기끼리 동기화한 일지를 여는 비밀번호', 'passwordBox')}${info('laptop', '내 다른 기기 연결', '같은 계정으로 접속할 수 있는 10분짜리 코드', 'askPair')}
- ${admin ? info('users', team.open ? '코드 없는 가입 막기' : '코드 없는 가입 받기', team.open ? '지금은 이 서버에 접속할 수 있는 누구나 가입할 수 있습니다' : '지금은 초대 코드로만 가입할 수 있습니다', 'signups') + info('user-plus', '서버에 새 사용자 초대', '친구의 첫 기기에서 한 번 사용 · 24시간 유효', 'inviteUser') + info('ban', '사용 전인 코드 모두 만료', '공간 초대와 내 기기 연결 코드 포함', 'cancelCodes') : ''}
+ ${admin ? info('users', team.open ? '가입 신청 막기' : '가입 신청 받기', team.open ? '지금은 누구나 가입을 신청할 수 있고, 관리자가 하나씩 승인합니다' : '지금은 초대 코드로만 가입할 수 있습니다', 'signups') + info('user-plus', '서버에 새 사용자 초대', '친구의 첫 기기에서 한 번 사용 · 24시간 유효', 'inviteUser') + info('ban', '사용 전인 코드 모두 만료', '공간 초대와 내 기기 연결 코드 포함', 'cancelCodes') : ''}
  ${hostInfo.host ? info('power', '서버 중지', '모든 사람의 연결이 끊깁니다. 저장한 내용은 유지됩니다.', 'stopHub') : info('log-out', '이 기기 로그아웃', '개인 일지와 공동 공간은 유지됩니다. 동기화는 꺼집니다.', 'signOut')}</div>${netNote()}</div>`,
   );
 }
@@ -248,7 +263,7 @@ function roomNavigation() {
 }
 function roomHeading() {
   const r = roomNow(),
-    requests = incoming();
+    requests = incoming() + (team.requests?.length || 0);
   const title = spaceTab === 'friends' ? '친구' : r?.name || '공동 공간';
   const symbol = spaceTab === 'friends' ? 'users' : r?.mode === 'study' ? 'graduation-cap' : 'folder';
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}
@@ -419,7 +434,22 @@ function friendView() {
       return `<div class="row rosterRow wrap"><div class="flex">${personBubble(k)}<div><b>${esc(person(k))}</b><p class="hint">${friends(k) ? '친구' : sent ? '요청 보냄' : got ? '친구 요청이 왔습니다' : '같은 서버'}</p></div></div><div class="flex">${friends(k) ? '' : sent ? btn('요청 취소', 'unfriend', '', 'tiny', k) : (got ? btn('거절', 'unfriend', '', 'tiny', k) : '') + btn(got ? '수락' : '친구 신청', 'friend', 'user-plus', 'soft', k)}${icon('ellipsis', 'friendDetails', '사용자 관리', k)}</div></div>`;
     })
     .join('');
-  return `<div class="friendGrid"><div class="col"><div><h2>기록한 날</h2><p class="muted sm">서로 친구인 사람에게만 공개로 고른 날짜가 보입니다.</p></div>${[team.me, ...active].map(summaryCard).join('')}</div><section class="card pad"><div class="row wrap"><h3>서버 사용자 ${ids.length + 1}명</h3>${me.admin ? btn('새 사용자 초대', 'inviteUser', 'user-plus', 'tiny') : ''}</div>${list || empty('아직 다른 사용자가 없습니다', '초대 코드를 만들어 보내세요.')}</section></div>`;
+  return `<div class="friendGrid"><div class="col"><div><h2>기록한 날</h2><p class="muted sm">서로 친구인 사람에게만 공개로 고른 날짜가 보입니다.</p></div>${[team.me, ...active].map(summaryCard).join('')}</div><div class="col">${requestCard()}<section class="card pad"><div class="row wrap"><h3>서버 사용자 ${ids.length + 1}명</h3>${me.admin ? btn('새 사용자 초대', 'inviteUser', 'user-plus', 'tiny') : ''}</div>${list || empty('아직 다른 사용자가 없습니다', '초대 코드를 만들어 보내세요.')}</section></div></div>`;
+}
+// Only administrators are sent the waiting sign-ups.
+function requestCard() {
+  const list = team.requests || [];
+  if (!list.length) return '';
+  const when = (t) =>
+    short(iso(new Date(t * 1000))) +
+    ' ' +
+    new Date(t * 1000).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+  return `<section class="card pad requests"><h3>가입 신청 ${list.length}</h3>${list
+    .map(
+      (p) =>
+        `<div class="row rosterRow wrap"><div class="grow"><b>${esc(p.nick)}</b><p class="hint">${esc(when(p.waiting))}에 신청</p></div><div class="flex">${btn('거절', 'askRefuse', '', 'tiny', p.id)}${btn('승인', 'approve', '', 'primary tiny', p.id)}</div></div>`,
+    )
+    .join('')}</section>`;
 }
 function friendDetails(k) {
   const days = team.people[k]?.days || [];
@@ -723,14 +753,15 @@ async function spaceActions(a, v, el) {
       spacesView();
       break;
     case 'login':
-      await enter('login', '#loginName', '#loginPass');
+      await enter('login', '#loginName', $('#loginPass').value.normalize('NFC'));
       break;
     case 'signupBox':
       signupBox();
       break;
     case 'signup':
-      await enter('signup', '#signName', '#signPass');
-      toast('가입했습니다.');
+      await enter('signup', '#signName', typedTwice('#signPass'));
+      // A server from before the approval lets the new member in at once.
+      if (!asked) toast('가입했습니다.');
       break;
     case 'passwordBox':
       passwordBox();
@@ -738,7 +769,7 @@ async function spaceActions(a, v, el) {
     case 'savePassword':
       await teamChange(
         'password',
-        { peer: v, password: $('#newPass').value.normalize('NFC') },
+        { peer: v, password: typedTwice('#newPass') },
         '비밀번호를 저장했습니다.',
       );
       break;
@@ -747,8 +778,31 @@ async function spaceActions(a, v, el) {
         'signups',
         { mode: team.open ? 'off' : 'on' },
         team.open
-          ? '코드 없는 가입을 막았습니다. 초대 코드는 계속 쓸 수 있습니다.'
-          : '코드 없이 가입할 수 있습니다.',
+          ? '가입 신청을 막았습니다. 초대 코드는 계속 쓸 수 있습니다.'
+          : '가입 신청을 받습니다. 신청은 ‘친구’ 탭에서 승인합니다.',
+      );
+      break;
+    case 'approve':
+      await teamChange('approve', { peer: v }, '가입을 승인했습니다.');
+      break;
+    case 'askRefuse':
+      confirmBox(
+        '가입 신청 거절',
+        (team.requests.find((p) => p.id === v)?.nick || '') + ' 님의 신청과 계정을 지웁니다.',
+        'refuse',
+        '거절',
+        v,
+      );
+      break;
+    case 'refuse':
+      await teamChange('refuse', { peer: v }, '가입 신청을 거절했습니다.');
+      break;
+    case 'askWithdraw':
+      confirmBox(
+        '가입 신청을 취소할까요?',
+        '신청한 계정을 서버에서 지웁니다. 개인 일지는 그대로입니다.',
+        'confirmOut',
+        '신청 취소',
       );
       break;
     case 'resetLogin':
@@ -1097,6 +1151,10 @@ async function spaceActions(a, v, el) {
   }
   return true;
 }
+// A waiting applicant learns of the approval on coming back to the window.
+window.addEventListener('focus', () => {
+  if (asked && view === 'spaces' && !$('#overlay .modal')) loadTeam();
+});
 // Refresh only while a connected space is visible. Never replace a form while composing.
 let roomTimer;
 function watchRoom(wait = 15000) {
