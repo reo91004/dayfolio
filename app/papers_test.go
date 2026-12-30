@@ -258,6 +258,8 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	}
 	// The page gets them back, the last one first, with one that cannot be read named and kept.
 	put(t, db.chatFile("papers/"+paperSHA+"/chat-bad"), "{")
+	later := time.Now().Add(time.Second) // files written at once can have the same time
+	os.Chtimes(db.chatFile("papers/"+paperSHA+"/chat-bad"), later, later)
 	b, _ := json.Marshal(do(Request{})["chats"])
 	var chats []struct {
 		ID, Broken string
