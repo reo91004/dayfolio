@@ -97,6 +97,13 @@ cd packaging/pdf && npm ci --ignore-scripts && npm run build
 
 [pdf.js](../app/web/pdf.js)가 미리보기 카드와 읽기 화면을 그리며, PDF를 처음 볼 때 `pdfjs`를 불러옵니다. 창을 닫으면 그 문서의 워커도 끝납니다. WebAssembly는 `pdfjs/worker.js`와 `documents/hwp.js`의 CSP만 허용합니다.
 
+[notes.js](../app/web/notes.js)의 주석은 쓴 날의 `parts`에 들어가므로 저장, 합치기, 동기화, 백업이 다른 항목과 같습니다.
+
+- `id`는 `note-<파일 SHA-256의 앞 12자리>-<임의의 12자리>`, `title`은 라벨, `text`는 `> 문장`, `> [이름.pdf 3쪽](#pdf-<SHA>-3)`, 빈 줄, 메모입니다. 어느 파일의 주석인지는 `id`로 정합니다.
+- 한 쪽에 같은 문장이 여러 번 나오면 링크 끝에 `-2`처럼 몇 번째인지 붙입니다. 좌표는 저장하지 않고 쪽의 글자에서 다시 찾습니다.
+- 항목이 아니므로 `sections.go`의 `layout()`과 `app.js`의 `dayLayout()`이 뺍니다. 항목을 읽는 새 코드는 두 함수를 거치세요. 주석까지 필요하면 `Entry.notes()`와 `notesIn()`을 씁니다.
+- 본문을 숨기거나 바꿔 쓰는 기능에 쓸 `cut-`, `own-`도 같은 정규식이 항목에서 뺍니다.
+
 ### Word와 한글 문서 보기
 
 [app/web/documents](../app/web/documents)는 [docx-preview](https://github.com/VolodymyrBaydalka/docxjs)와 [rhwp](https://github.com/edwardkim/rhwp)를 [packaging/documents](../packaging/documents)에서 묶은 것이며 저장소에 함께 둡니다. 라이선스 파일 [documents.txt](../app/licenses/documents.txt)도 같은 명령이 만듭니다.
@@ -163,7 +170,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 | --- | --- |
 | [workflow.py](../tests/workflow.py) | 일지, 첨부, 보고서, 백업 등 개인 일지의 흐름 |
 | [editor.py](../tests/editor.py) | Markdown 글 상자, 보고서로 옮긴 글, 화면 크기 버튼 |
-| [pdf.py](../tests/pdf.py) | PDF 미리보기, 읽기 화면, 인용. `BROWSER_ENGINE=webkit`이면 WebKit으로 확인합니다. |
+| [pdf.py](../tests/pdf.py) | PDF 미리보기, 읽기 화면, 인용, 주석. `BROWSER_ENGINE=webkit`이면 WebKit으로 확인합니다. |
 | [documents.py](../tests/documents.py) | Word와 한글 문서의 읽기 화면, 인용, 악성 문서와 손상된 문서. WebKit은 위와 같이 확인합니다. |
 | [teams.py](../tests/teams.py) | 두 사용자와 서버 하나로 공동 공간 사용 |
 | [headless.py](../tests/headless.py) | 화면 없는 서버의 실행, 관리자 기기 연결, 재시작. `HUB_IP`에 이 컴퓨터의 NetBird 주소를 넣으면 실제 망을 시험합니다. |
@@ -299,6 +306,7 @@ Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날
 | [sync.js](../app/web/sync.js) | 동기화 설정과 로그인 창 |
 | [assistant.js](../app/web/assistant.js) | 연구 도우미의 대화 화면 |
 | [pdf.js](../app/web/pdf.js) | PDF 미리보기와 읽기 화면 |
+| [notes.js](../app/web/notes.js) | 논문 주석의 카드와 목록, 그날의 ‘논문 주석’ |
 | [draw.js](../app/web/draw.js) | 그림판 |
 | [documents.js](../app/web/documents.js) | Word와 한글 문서의 쪽 |
 

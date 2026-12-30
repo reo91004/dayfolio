@@ -138,7 +138,13 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.click('#work .cm-content');p.evaluate(choose,['무작위','구했다.']);p.locator('.pdfSel').wait_for();shot('docx-select')
     p.locator('.pdfSel .quote').click();until('saved===version');sha=hashlib.sha256(report).hexdigest()[:12]
     assert p.evaluate("$('#work').value")==f'> 무작위 시드를 고정하고 다섯 번 반복해 평균을 구했다.\n> [report.docx](#pdf-{sha}-1)\n',p.evaluate("$('#work').value")
-    p.locator('.pdfMarks i').first.wait_for();close();p.locator('#work .mdA').click();p.locator('.pdfMarks i.hot').first.wait_for();close()
+    p.locator('.pdfMarks i').first.wait_for()
+    # Notes are written on these documents as on papers.
+    noted="(async()=>(await api('status')).state.entries[selected].parts.filter(onPaper).map(x=>x.text))()"
+    p.evaluate(choose,['무작위','구했다.']);p.locator('.pdfSel .note').click();p.keyboard.type('메모');until('saved===version');p.keyboard.press('Escape')
+    assert p.evaluate(noted)==[f'> 무작위 시드를 고정하고 다섯 번 반복해 평균을 구했다.\n> [report.docx](#pdf-{sha}-1)\n\n메모'],p.evaluate(noted)
+    close();p.locator('#dayNotes .noteRow').click();p.locator('.pdfMarks [data-note].on').first.wait_for();assert '자리를' not in p.locator('.noteCard').inner_text();p.keyboard.press('Escape')
+    close();p.locator('#work .mdA').click();p.locator('.pdfMarks i.hot').first.wait_for();close()
 
     # Hangul: read in a worker, the page as a picture with its text over it.
     line('sample.hwp').click();words.first.wait_for();until("$('.pdfCount').textContent==='/ 2'");assert workers(1)
@@ -155,6 +161,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     want=f'> 문장이 한 줄보다 길면 다음 줄로 넘어가고, 복사할 때는 다시 한 문장으로 이어집니다.\n> [sample.hwp 1쪽](#pdf-{sha}-1)\n';assert p.evaluate("$('#learn').value")==want,p.evaluate("$('#learn').value")
     p.locator('.pdfMarks i').first.wait_for();assert p.evaluate(choose+";",['연구 노트','견본']) is None and p.evaluate('pdfSelected().text')=='연구 노트 견본'
     p.evaluate(choose,['정확도','0.93']);assert p.evaluate('pdfSelected().text')=='정확도 0.93'
+    p.locator('.pdfSel .mark').click();until('saved===version');assert p.evaluate(noted)[-1]==f'> 정확도 0.93\n> [sample.hwp 1쪽](#pdf-{sha}-1)',p.evaluate(noted)
+    p.locator('.pdfMarks [data-note]').first.wait_for()
     reader.locator('.pdfPage').fill('2');reader.locator('.pdfPage').press('Enter');until("[...document.querySelectorAll('.docPage')][1].textContent.includes('둘째 쪽의 내용')")
     close();assert workers(0);until(f"prefs.pdfPages?.['{sha}']===2");line('sample.hwp').click();until("$('.pdfPage').value==='2'");close()
     line('note.hwpx').click();words.first.wait_for();inside=words.first.text_content();assert all(t in inside for t in ('새 형식의 한글 문서','조건','다섯 번')),inside
