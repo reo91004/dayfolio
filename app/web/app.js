@@ -518,7 +518,8 @@ async function api(key, body = {}, bin = null, qs = {}) {
     method: 'POST',
     headers: {
       'X-Dayfolio': '1',
-      'Content-Type': bin ? 'application/octet-stream' : 'application/json',
+      // A form sets its own type and boundary.
+      ...(bin instanceof FormData ? {} : { 'Content-Type': bin ? 'application/octet-stream' : 'application/json' }),
     },
     body: bin || JSON.stringify(body),
   });

@@ -2286,6 +2286,269 @@ details[open] > summary {
   word-break: break-all;
 }
 
+/* Writing in a shared space, threads, pictures and the drawing board */
+.composer {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: white;
+}
+.composer:focus-within {
+  border-color: var(--accent);
+}
+.composer .write {
+  display: block;
+  margin: 0;
+  min-height: 46px;
+  border: 0;
+  padding: 0;
+  outline: 0;
+  background: none;
+}
+.composer > .hint {
+  margin: 6px 0 0;
+}
+.composeBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-top: 6px;
+}
+.composeBar .link,
+.postDialog .control .link {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.postDialog .control .link {
+  justify-self: start;
+}
+.composeBar .push {
+  gap: 6px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chips:not(:empty) {
+  margin-top: 8px;
+}
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 3px 3px 8px;
+  border-radius: 8px;
+  background: var(--grey);
+  font-size: 12.5px;
+}
+.chip img {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  object-fit: cover;
+  background: white;
+}
+.chip .truncate {
+  max-width: 180px;
+}
+.post[data-open] {
+  cursor: pointer;
+}
+.replyLink {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.shot {
+  margin: 10px 0 0;
+  max-width: 420px;
+}
+.shotView {
+  display: block;
+  width: 100%;
+  height: 190px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--grey);
+  cursor: zoom-in;
+}
+.shotView img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  color: var(--muted);
+  font-size: 12px;
+}
+.shot figcaption {
+  gap: 6px;
+  margin-top: 6px;
+}
+.shot figcaption .btn {
+  padding: 0 7px;
+  font-size: 12px;
+}
+.modal.imageBox {
+  width: min(1100px, 100%);
+}
+.bigImage {
+  display: block;
+  max-width: 100%;
+  max-height: 68vh;
+  margin: 0 auto;
+}
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(760px, 100%);
+  min-height: calc(100vh - var(--bar) - 40px);
+  margin: 0 auto;
+}
+.threadBar {
+  gap: 12px;
+}
+.threadPosts {
+  flex: none;
+  padding-bottom: 6px;
+}
+.sharedBody.threadPosts .post {
+  border: 0;
+  padding: 14px 0;
+}
+.sharedBody.threadPosts .post:first-child {
+  padding-top: 20px;
+}
+.sharedBody.threadPosts .post:first-child > .postText {
+  font-size: 16px;
+}
+.threadPosts .shot {
+  max-width: 520px;
+}
+.threadPosts .shotView {
+  height: 260px;
+}
+.replyCount {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+.replyCount::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+.threadFoot {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin-top: auto;
+  padding: 6px 0 12px;
+  background: white;
+}
+.drawVeil {
+  padding: 0;
+}
+.modal.drawModal {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+  outline: 0;
+  background: #e9eceb;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.drawBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px 8px max(12px, var(--lights));
+  border-bottom: 1px solid var(--line);
+  background: white;
+}
+.drawTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.drawGap {
+  width: 1px;
+  height: 20px;
+  margin: 0 8px;
+  background: var(--line);
+}
+.drawTool {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.drawTool:hover {
+  background: var(--press);
+}
+.drawTool[aria-pressed='true'] {
+  background: var(--pale);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.drawTool:disabled {
+  opacity: 0.35;
+}
+.drawTool.swatch i,
+.drawTool.thick i {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+.drawTool.thick i {
+  background: var(--ink);
+}
+.drawArea {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  touch-action: none;
+}
+.drawPaper {
+  position: relative;
+  background: white;
+  box-shadow: 0 2px 14px rgb(16 45 41 / 14%);
+}
+.drawPaper canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.drawPaper canvas + canvas {
+  cursor: crosshair;
+}
+.drawAsk {
+  position: absolute;
+}
+@media (max-width: 760px) {
+  .drawTools {
+    order: 3;
+    width: 100%;
+  }
+}
+
 /* Shared and personal journals use the same responsive board and date banner. */
 .spaceTitle,
 .spaceTitle button,
@@ -2357,15 +2620,11 @@ details[open] > summary {
   text-align-last: left;
 }
 .sharedCompose {
-  padding: 15px 0 17px;
+  padding: 8px 0 17px;
 }
-.sharedCompose .write {
-  min-height: 55px;
-  margin-bottom: 8px;
-  line-height: 1.62;
-}
-.sharedCompose .link {
-  font-size: 13px;
+.sharedCompose > .hint:not(:empty) {
+  display: block;
+  margin-top: 6px;
 }
 .sharedBody .post {
   min-width: 0;

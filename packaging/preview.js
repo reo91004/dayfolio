@@ -84,6 +84,8 @@ let demoItems = [
 fileURL = (d, f) => demoBlobs.get(f.id);
 api = async function (key, b = {}, bin = null, q = {}) {
   const db = demoState;
+  // A post with files from this computer comes as a form.
+  if (key === 'space' && bin instanceof FormData) b = { ...JSON.parse(bin.get('meta')), uploads: bin.getAll('file') };
   if (key === 'privacy') return { localOnly: b.write };
   if (key === 'host') return { ip: '예시', ips: [], port: '47831', host: false };
   if (key === 'space') return demoSpace(b);
@@ -265,8 +267,53 @@ function demoPosts(study) {
     lectures: i % 5 === 1 && study ? demoState.entries[selected].lectures.slice() : [],
   }));
 }
+// Pictures of posts are in memory, so nothing is fetched.
+sharedImage = async (room, post, f) => demoBlobs.get(f.id);
+function demoDrawing() {
+  const c = Object.assign(document.createElement('canvas'), { width: 640, height: 360 }),
+    g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, 640, 360);
+  g.lineWidth = 4;
+  g.lineCap = 'round';
+  const arrow = (color, x, y) => {
+    g.strokeStyle = color;
+    g.beginPath();
+    g.moveTo(120, 290);
+    g.lineTo(x, y);
+    g.stroke();
+  };
+  arrow('#1f2d33', 560, 290);
+  arrow('#1f2d33', 120, 40);
+  arrow('#2f6fd6', 430, 190);
+  arrow('#d64541', 250, 80);
+  const id = uid(),
+    url = c.toDataURL('image/png');
+  demoBlobs.set(id, url);
+  return { id, name: '기저 그림.png', kind: 'other', size: url.length, sha256: id };
+}
+function demoReplies(post) {
+  const rows = [
+    ['jo', '기저를 바꿔도 벡터는 그대로이고 좌표만 달라진다고 이해했어요.'],
+    ['me', '맞아요. 그림으로 그려 보면 이렇습니다.', [demoDrawing()]],
+    ['da', '빨간 쪽 기저에서 좌표를 다시 계산해 볼게요.\n\n- 전이 행렬부터 구하기\n- 예제 3번에 적용'],
+  ];
+  return rows.map(([author, text, files = []], i) => ({
+    id: uid(),
+    parent: post.id,
+    author,
+    date: post.date,
+    created: new Date(Date.parse(post.created) + (i + 1) * 420000).toISOString(),
+    text,
+    ask: '',
+    next: '',
+    files,
+    lectures: [],
+  }));
+}
 let demoTeam = {
   me: 'me',
+  threads: true,
   people: demoPeople,
   edges: [
     { From: 'me', To: 'jo' },
@@ -294,6 +341,10 @@ let demoTeam = {
     },
   },
 };
+{
+  const posts = demoTeam.rooms.study.posts;
+  posts.push(...demoReplies(posts[1]));
+}
 demoLink(
   (demoState.entries[offset(selected, -1)] ||= normalize()),
   demoState.entries[selected].files[0],
@@ -336,17 +387,23 @@ function demoSpace(b) {
       if (!r.people.includes(b.peer)) r.people.push(b.peer);
       break;
     case 'remove':
-      r.posts = r.posts.filter((p) => p.id !== b.post);
+      r.posts = r.posts.filter((p) => p.id !== b.post && p.parent !== b.post);
       break;
     case 'publish': {
       const orig = r.posts.find((p) => p.id === b.post),
         local = normalize(demoState.entries[b.date]);
-      const files = [...(orig?.files || []), ...local.files.filter((f) => b.files.includes(f.id))];
+      const added = (b.uploads || []).map((u) => {
+        const f = exampleFile(u.name, 'other', u);
+        return { ...f, sha256: f.id };
+      });
+      const files = [...(orig?.files || []), ...local.files.filter((f) => b.files.includes(f.id)), ...added];
+      const parent = orig ? orig.parent : b.parent;
       if (!b.text && !b.ask && !b.next && !files.length && !b.lectures.length)
         throw Error('기록 또는 자료를 추가하세요.');
       const post = {
         id: orig?.id || uid(),
-        date: b.date,
+        date: parent ? r.posts.find((p) => p.id === parent).date : b.date,
+        parent,
         author: 'me',
         created: new Date().toISOString(),
         text: b.text,
