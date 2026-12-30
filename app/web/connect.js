@@ -332,13 +332,81 @@ async function folderBox(id) {
     id ? '연구 폴더 고치기' : '연구 폴더 추가',
     `<div class="col">${input('folderName', '이름', f.name, '비우면 폴더 이름')}
  ${input('folderHost', 'SSH 서버 (이 컴퓨터의 폴더면 비움)', f.host, '예) lab-server')}
- <datalist id="hosts">${hosts.map((h) => `<option value="${esc(h)}"></option>`).join('')}</datalist>
  ${input('folderPath', '폴더 경로', f.path, app.os === 'windows' ? 'C:\\Users\\Researcher\\repo' : '~/projects/research')}
  <label class="control">프로젝트<select id="folderProject" class="txt"><option value="">정하지 않음</option>${projectOptions(f.project)}</select></label>
  <p class="hint">서버는 Linux와 macOS만 지원합니다. 서버에 설치할 것은 없습니다.</p></div>`,
     btn('취소', 'close') + btn('저장', 'folderSave', '', 'primary', id),
   );
-  $('#folderHost').setAttribute('list', 'hosts');
+  if (app.demo) return;
+  const host = $('#folderHost'),
+    path = $('#folderPath');
+  suggest(host, (typed) => {
+    const part = typed ? host.value.trim().toLowerCase() : '';
+    showSuggestions(
+      host,
+      hosts
+        .filter((h) => h.toLowerCase().includes(part))
+        .map((h) => ({
+          icon: 'server',
+          text: h,
+          pick: () => {
+            host.value = h;
+            path.focus();
+          },
+        })),
+    );
+  });
+  suggestFolders(path, () => host.value.trim());
+}
+// The folders under what is typed in a path field, on the server host() names or on this computer.
+function suggestFolders(field, host) {
+  const seen = new Map(); // answers last as long as the dialog
+  // A Mac can give a Hangul name in separate letters, which typed syllables would not match.
+  const plain = (s) => s.normalize('NFC').toLowerCase();
+  const draw = (typed) => {
+    const server = host(),
+      value = field.value === '~' ? '~/' : field.value,
+      windows = !server && app.os === 'windows',
+      end = Math.max(value.lastIndexOf('/'), windows ? value.lastIndexOf('\\') : -1) + 1,
+      base = value.slice(0, end),
+      part = typed ? plain(value.slice(end)) : '',
+      key = server + '\n' + base;
+    let answer = seen.get(key);
+    // A failure is asked again when the field is entered anew.
+    if (!answer || (answer.error && picker?.list !== field)) {
+      seen.set(key, (answer = {}));
+      api('folders', { host: server, path: base })
+        .then(
+          (r) => (answer.data = r),
+          (e) => (answer.error = e.message),
+        )
+        // Only a list that is still open is filled, with what the field says by now.
+        .then(() => picker?.list === field && draw(typed || field.value !== value));
+    }
+    const { data, error } = answer;
+    if (error) return showSuggestions(field, [], esc(error));
+    if (!data) {
+      const what = (server ? server + '의 ' : '') + '폴더를 불러오는 중';
+      return showSuggestions(field, [], `<span class="waiting">${ic('loader-circle', 15)}${esc(what)}</span>`);
+    }
+    const go = (to) => {
+      field.value = to;
+      draw(false);
+    };
+    const { sep, path } = data,
+      inside = path.endsWith(sep) ? path : path + sep,
+      names = data.folders.filter((n) => plain(n).startsWith(part) && (part.startsWith('.') || !n.startsWith('.'))),
+      rows = names.map((n) => ({ icon: 'folder', text: n, pick: () => go((base || inside) + n + sep) }));
+    // Up keeps the way the path was written, as long as that names the folder above.
+    const written = base.replace(windows ? /[\\/]+$/ : /\/+$/, ''),
+      last = written.split(windows ? /[\\/]/ : '/').at(-1),
+      above = !['', '~', '.', '..'].includes(last) && written.slice(0, -last.length),
+      parent = above || path.slice(0, path.lastIndexOf(sep) + 1);
+    if (!part && !/^([A-Za-z]:)?[\\/]$/.test(inside)) rows.unshift({ icon: 'chevron-left', text: '상위 폴더', pick: () => go(parent) });
+    const note = !names.length ? (part ? '맞는 폴더가 없습니다' : '하위 폴더가 없습니다') : data.more ? '폴더가 많아 일부만 보입니다' : '';
+    showSuggestions(field, rows, note);
+  };
+  suggest(field, draw);
 }
 async function saveFolders(folders) {
   await savePrefs({ folders });
@@ -801,7 +869,8 @@ async function connectActions(a, v, el) {
       await folderBox(v);
       break;
     case 'folderSave': {
-      const path = value('#folderPath'),
+      // The slash a chosen folder ends with is not saved; "/", "~/" and "C:\" stay.
+      const path = value('#folderPath').replace(/(?<=[^\\/~:])[\\/]+$/, ''),
         f = {
           id: v || uid().replaceAll('-', ''),
           name: value('#folderName') || path.split(/[\\/]/).filter(Boolean).at(-1) || '',

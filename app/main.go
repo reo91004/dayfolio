@@ -190,6 +190,8 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return a.assistant(r.Context(), v)
 	case "ssh-hosts":
 		return Obj{"hosts": sshHosts()}, nil
+	case "folders":
+		return subFolders(r.Context(), v.Host, v.Path)
 	case "open":
 		return a.openOutside(v)
 	case "download":
