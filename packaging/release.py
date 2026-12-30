@@ -1,6 +1,6 @@
 """Dayfolio release builds. Run on macOS with Go. Prints every file it makes in dist/."""
 from pathlib import Path
-import os, plistlib, re, shutil, struct, subprocess, sys, tempfile
+import os, plistlib, re, shutil, struct, subprocess, sys, tempfile, time
 
 root=Path(__file__).resolve().parent.parent
 os.chdir(root)
@@ -83,7 +83,11 @@ if __name__=="__main__":
         subprocess.run(["ditto","-c","-k","--keepParent",str(d/"Dayfolio.app"),str(out/"Dayfolio-mac.zip")],check=True)
         (d/"Applications").symlink_to("/Applications")
         shutil.copy("packaging/first-run.txt",d/"처음 실행 안내.txt")
-        subprocess.run(["hdiutil","create","-quiet","-ov","-format","UDZO","-volname","Dayfolio","-srcfolder",str(d),str(out/"Dayfolio-mac.dmg")],check=True)
+        # hdiutil fills a mounted volume. When something on the Mac still looks into it at the end, it gives up.
+        for left in (2,1,0):
+            if subprocess.run(["hdiutil","create","-ov","-format","UDZO","-volname","Dayfolio","-srcfolder",str(d),str(out/"Dayfolio-mac.dmg")],check=not left).returncode==0:
+                break
+            time.sleep(5)
     build("windows","amd64",out/"Dayfolio-windows.exe")
     for arch in ["amd64","arm64"]:
         build("linux",arch,out/("Dayfolio-linux-"+arch),"window" if linux_window else "")
