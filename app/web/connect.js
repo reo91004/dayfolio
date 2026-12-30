@@ -208,7 +208,7 @@ function notionPanel() {
     ) +
       linkNote(l) +
       mirrorRows(l) +
-      `<div class="line"><details ${l.method === 'token' ? 'open' : ''}><summary class="sm">직접 토큰 입력</summary><div class="col"><p class="hint">Notion에서 <a target="_blank" rel="noopener" href="https://www.notion.so/my-integrations">내부 연결</a>을 만들고 사용할 페이지에 연결을 추가하세요. 토큰으로는 가져오기와 새 페이지 내보내기만 됩니다. 일지 맞추기는 ‘Notion 연결’이 필요합니다.</p>
+      `<div class="line"><details ${l.method === 'token' ? 'open' : ''}><summary class="sm">직접 토큰 입력</summary><div class="col"><p class="hint">Notion에서 <a target="_blank" rel="noopener" href="https://www.notion.so/my-integrations">내부 연결</a>을 만들고 사용할 페이지에 연결을 추가하세요. 토큰으로는 가져오기와 새 페이지 내보내기만 됩니다. 일지 동기화는 ‘Notion 연결’이 필요합니다.</p>
  ${notionInputs()}<div class="flex wrap">${btn('설정 저장', 'saveNotion', '', 'tiny')}${btn('연결 확인', 'testNotion', '', 'tiny')}</div></div></details></div>`,
   );
 }
