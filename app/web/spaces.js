@@ -1649,7 +1649,7 @@ async function lookAtRoom() {
       team !== previous ||
       $('#overlay .modal') ||
       // A thread is updated around the box being typed in, a page is drawn anew.
-      (!threadID && typing())
+      (!threadID && inUse())
     )
       return;
     if (JSON.stringify(fresh) !== JSON.stringify(team)) {
@@ -1658,7 +1658,7 @@ async function lookAtRoom() {
       if (threadID && postByID(threadID) && spaceTab === 'log' && fresh.me === previous.me && fresh.threads === previous.threads) {
         roomHeading();
         updateThread();
-      } else spacesView();
+      } else keepList(spacesView);
     } else if ($('#syncTime')) $('#syncTime').textContent = '최신 기록 확인됨';
   } catch (e) {
     // The server answered that this account is gone. What is on the page is no longer ours to show.

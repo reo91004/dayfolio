@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,6 +85,16 @@ func TestSaveCopyKeepsExistingFiles(t *testing.T) {
 		t.Fatal(p)
 	}
 	a := &App{Store: fixture(t)}
+	// A PDF that the window made comes as it is.
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	r := httptest.NewRequest("POST", "/api/download?name="+url.QueryEscape("논문 (내 주석).pdf"), strings.NewReader("%PDF-\x00\xff"))
+	r.Header.Set("Content-Type", "application/octet-stream")
+	_, e = a.execute("download", r)
+	check(t, e)
+	if b, _ := os.ReadFile(filepath.Join(dir, "Downloads", "논문 (내 주석).pdf")); string(b) != "%PDF-\x00\xff" {
+		t.Fatalf("%q", b)
+	}
 	if _, e := a.openOutside(Request{Link: "file:///etc/passwd"}); e == nil {
 		t.Fatal("opened a local address")
 	}

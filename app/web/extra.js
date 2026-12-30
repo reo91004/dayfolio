@@ -169,7 +169,7 @@ async function loadChannels(again = false) {
   for (const [id, v] of form) {
     const el = $('#' + id);
     if (el?.type === 'checkbox') el.checked = v;
-    else if (el && v) el.value = v;
+    else if (el) el.value = v;
   }
 }
 let notionVerified = '',

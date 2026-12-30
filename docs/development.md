@@ -102,7 +102,8 @@ cd packaging/pdf && npm ci --ignore-scripts && npm run build
 - `id`는 `note-<파일 SHA-256의 앞 12자리>-<임의의 12자리>`, `title`은 라벨, `text`는 `> 문장`, `> [이름.pdf 3쪽](#pdf-<SHA>-3)`, 빈 줄, 메모입니다. 기억한 답변에는 `> 문장`이 없고 링크만 있습니다. 어느 파일의 주석인지는 `id`로 정합니다.
 - 한 쪽에 같은 문장이 여러 번 나오면 링크 끝에 `-2`처럼 몇 번째인지 붙입니다. 좌표는 저장하지 않고 쪽의 글자에서 다시 찾습니다.
 - 항목이 아니므로 `sections.go`의 `layout()`과 `app.js`의 `dayLayout()`이 뺍니다. 항목을 읽는 새 코드는 두 함수를 거치세요. 주석까지 필요하면 `Entry.notes()`와 `notesIn()`을 씁니다.
-- 본문을 숨기거나 바꿔 쓰는 기능에 쓸 `cut-`, `own-`도 같은 정규식이 항목에서 뺍니다.
+- 가린 부분은 `id`가 `cut-`으로 시작하고 나머지 형식은 같습니다. `title`은 ‘가림’ 또는 ‘내 말’이고, 메모 자리에 있는 글이 원문 대신 보입니다. `own-`도 같은 정규식이 항목에서 빼지만 쓰지 않습니다.
+- [cuts.js](../app/web/cuts.js)는 가린 자리를 화면에 그리고, 같은 그림으로 PDF 사본을 만듭니다. 사본은 PDF.js 편집기가 `annotationStorage`에 두는 형식(형광펜 9, 그림 13)을 직접 채워 `saveDocument()`로 저장합니다. 공개된 API가 아니므로 PDF.js 버전을 올리면 `tests/pdf.py`의 사본 확인을 꼭 돌리세요. macOS 미리보기는 그림의 비율을 지키고 형광펜의 불투명도를 무시하므로, 그림을 자리와 같은 크기로 만들고 색을 엷게 넣습니다.
 
 ### Word와 한글 문서 보기
 
@@ -193,7 +194,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 2. 같은 번호의 태그를 올립니다.
 
    ```sh
-   git tag v1.16.0 && git push origin v1.16.0
+   git tag v1.17.0 && git push origin v1.17.0
    ```
 
 [release.yml](../.github/workflows/release.yml)이 태그와 `version`이 같은지 확인하고, 테스트한 뒤 모든 설치 파일을 만들어 릴리스로 게시합니다. 설치된 앱은 최신 릴리스를 확인하고, GitHub가 기록한 SHA-256과 맞는 파일만 설치합니다.
@@ -310,6 +311,7 @@ Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날
 | [assistant.js](../app/web/assistant.js) | 연구 도우미의 대화 화면. 대화를 그리고 답변을 받는 함수는 `chats.js`도 씁니다. |
 | [pdf.js](../app/web/pdf.js) | PDF 미리보기와 읽기 화면 |
 | [notes.js](../app/web/notes.js) | 논문 주석의 카드와 목록, 그날의 ‘논문 주석’ |
+| [cuts.js](../app/web/cuts.js) | 논문에서 가린 부분과 내 말, 주석을 넣은 PDF 사본 |
 | [chats.js](../app/web/chats.js) | 논문 옆의 대화들 |
 | [draw.js](../app/web/draw.js) | 그림판 |
 | [documents.js](../app/web/documents.js) | Word와 한글 문서의 쪽 |

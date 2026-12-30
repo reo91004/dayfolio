@@ -55,14 +55,37 @@ func itemsOf(list []Section) []Section {
 
 // A part of a paper is named after it, with the start of its sha256: note-<12 of it>-<12 random>. The title is the
 // label. The text is a quote of the passage with a link to its place, #pdf-<12 of it>-<page>[-<which one on the
-// page>], and below it the comment. cut- and own- are kept for passages that the reader hides or rewords.
+// page>], and below it the comment. The passage of a cut- is hidden, and its comment stands in the place. own- is not used.
 var paperPart = regexp.MustCompile(`^(note|cut|own)-[0-9a-f]{12}-`)
 
 func (p Part) onPaper() bool { return paperPart.MatchString(p.ID) }
 
 // notes are the parts that belong to papers. They are no items of the day, so what goes to others never has them.
 func (v Entry) notes() []Part {
-	return slices.DeleteFunc(slices.Clone(v.Parts), func(p Part) bool { return !p.onPaper() })
+	notes := slices.DeleteFunc(slices.Clone(v.Parts), func(p Part) bool { return !p.onPaper() })
+	for i, p := range notes {
+		// Whether there are own words tells it, also after a change in an older app or on two computers.
+		if strings.HasPrefix(p.ID, "cut-") {
+			notes[i].Title = "가림"
+			if _, _, comment := p.passage(); comment != "" {
+				notes[i].Title = "내 말"
+			}
+		}
+	}
+	return notes
+}
+
+// passage takes a note apart: what it quotes, the page of that, and the comment.
+func (p Part) passage() (passage, page, comment string) {
+	lines, n := strings.Split(p.Text, "\n"), 0
+	for ; n < len(lines) && page == "" && strings.HasPrefix(lines[n], ">"); n++ {
+		if m := paperLink.FindStringSubmatch(lines[n]); m == nil {
+			passage += " " + strings.TrimSpace(lines[n][1:])
+		} else {
+			page = m[1] // the link ends the quote
+		}
+	}
+	return strings.TrimSpace(passage), page, strings.TrimSpace(strings.Join(lines[n:], "\n"))
 }
 
 func (p Part) choice() bool { return isTemplate(p.ID) && p.Text == "" }

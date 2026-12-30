@@ -14,7 +14,8 @@ func TestPaperNotesAreNoItems(t *testing.T) {
 	db := fixture(t)
 	write(t, db, sample, func(v *Entry) {
 		v.Work = "한 일"
-		v.Parts = []Part{{ID: "memo", Title: "메모", Text: "글"}, {ID: aNote, Title: "배경지식", Text: aPassage + "\n\n댓글"}, {ID: "cut-0123456789ab-abcdefabcdef", Text: "> 가린 문장"}}
+		v.Parts = []Part{{ID: "memo", Title: "메모", Text: "글"}, {ID: aNote, Title: "배경지식", Text: aPassage + "\n\n댓글"}, {ID: "cut-0123456789ab-abcdefabcdef", Text: "> 가린 문장"},
+			{ID: "cut-0123456789ab-abcdefabcde0", Title: "가림", Text: aPassage + "\n\n내 문장"}} // as two computers can leave it
 	})
 	db.Lock()
 	defer db.Unlock()
@@ -38,7 +39,7 @@ func TestPaperNotesAreNoItems(t *testing.T) {
 		Notes    []struct{ Label, Text string } `json:"paper_notes"`
 	}
 	check(t, json.Unmarshal([]byte(text), &days))
-	if got := days[sample]; len(got.Sections) != 1 || len(got.Notes) != 2 || got.Notes[0].Label != "배경지식" || !strings.HasSuffix(got.Notes[0].Text, "댓글") {
+	if got := days[sample]; len(got.Sections) != 1 || len(got.Notes) != 3 || got.Notes[1].Label != "가림" || got.Notes[2].Label != "내 말" || got.Notes[0].Label != "배경지식" || !strings.HasSuffix(got.Notes[0].Text, "댓글") {
 		t.Fatal(text)
 	}
 }

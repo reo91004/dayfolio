@@ -47,16 +47,16 @@ async function vanish(el, to, ms = 120) {
   ]);
   el.remove();
 }
-function toast(t, err = false) {
+function toast(t, err = false, more = '') {
   if (!err) $$('.toast:not(.err)').forEach((t) => t.remove());
   let el = document.createElement('div');
   el.className = 'toast' + (err ? ' err' : '');
-  el.innerHTML = (err ? ic('circle-alert') : '') + `<span>${esc(t)}</span>`;
+  el.innerHTML = (err ? ic('circle-alert') : '') + `<span>${esc(t)}</span>` + more;
   const out = () => vanish(el, { opacity: 0, transform: 'translateY(-10px)' }, 160);
   el.onclick = out;
   $('#toasts').append(el);
   appear(el, { opacity: 0, transform: 'translateY(-14px)' }, 450, lively);
-  setTimeout(out, err ? 10000 : 3300);
+  setTimeout(out, err ? 10000 : more ? 8000 : 3300);
 }
 let opener = null;
 function closeModal(replaced = false) {
@@ -240,7 +240,7 @@ document.addEventListener(
       e.preventDefault();
       return openPicker(e.target);
     }
-    e.stopPropagation(); // Escape closes this menu and not the dialog under it
+    e.stopImmediatePropagation(); // Escape closes this menu and not the dialog or the sheet under it
     if (e.key === 'Tab') return closePicker();
     e.preventDefault();
     const last = picker.list.length - 1;
@@ -521,6 +521,8 @@ function dayDraft(d, read = entry(d)) {
   return others.get(d).now;
 }
 const typing = () => document.activeElement?.matches('input,textarea,select,[contenteditable]');
+// What is typed, selected or open on the page would be lost if it was drawn anew.
+const inUse = () => typing() || picker || (!getSelection().isCollapsed && $('#main').contains(getSelection().anchorNode));
 function resetDraft() {
   clearTimeout(timer);
   draft = normalize(entry(selected));
@@ -847,7 +849,7 @@ function landscape() {
   // Layered, deterministic ridgelines in a single scalable drawing.
   let seed = 13443;
   const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-  let svg = `<svg viewBox="0 0 480 140" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="sky" x2=".1" y2="1"><stop stop-color="#c5e5df"/><stop offset=".72" stop-color="#f4f1d7"/><stop offset="1" stop-color="#d1e6ce"/></linearGradient><radialGradient id="glow"><stop stop-color="#ffe6af"/><stop offset="1" stop-color="#fff3ca" stop-opacity="0"/></radialGradient></defs><path fill="url(#sky)" d="M0 0H480V140H0z"/><ellipse fill="url(#glow)" cx="365" cy="57" rx="98" ry="81"/><circle fill="#fffcdf" cx="362" cy="50" r="21"/>`;
+  let svg = `<svg viewBox="0 0 480 140" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="sky" x2=".1" y2="1"><stop stop-color="#c5e5df"/><stop offset=".72" stop-color="#f4f1d7"/><stop offset="1" stop-color="#d1e6ce"/></linearGradient><radialGradient id="glow"><stop stop-color="#ffe6af"/><stop offset="1" stop-color="#fff3ca" stop-opacity="0"/></radialGradient></defs><path fill="url(#sky)" d="M0 0H480V140H0z"/><ellipse fill="url(#glow)" cx="365" cy="57" rx="98" ry="81"/>`;
   const lines = [
     [95, 94, 97, 91, 96, 94, 80, 88, 73, 64, 74, 83, 72, 83, 61, 49, 64],
     [94, 97, 100, 100, 110, 102, 99, 93, 83, 97, 92, 83, 78, 70, 77, 72, 62],
@@ -1428,12 +1430,10 @@ async function copyText(s) {
     $('#copybox').select();
   }
 }
-function download(name, text) {
-  if (native) {
-    saveToDownloads({ title: name, text });
-    return;
-  }
-  let u = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+// data is text, or the bytes of a PDF.
+function download(name, data) {
+  if (native) return saveToDownloads(...(typeof data === 'string' ? [{ title: name, text: data }] : [null, data, { name }]));
+  let u = URL.createObjectURL(new Blob([data], { type: typeof data === 'string' ? 'text/markdown;charset=utf-8' : 'application/pdf' }));
   let a = document.createElement('a');
   a.href = u;
   a.download = name;
@@ -2231,8 +2231,14 @@ const copying = new Set();
 function copyJob(work) {
   const job = work.catch((e) => toast(e.message, true)).finally(() => copying.delete(job));
   copying.add(job);
+  return job;
 }
-const saveToDownloads = (body) => copyJob(api('download', body).then((r) => toast('저장했습니다. ' + r.path)));
+const saveToDownloads = (...what) =>
+  copyJob(
+    api('download', ...what).then((r) =>
+      toast('다운로드 폴더에 저장했습니다. ' + r.path.split(/[\\/]/).at(-1), false, `<button data-a="showdownloads">${showFolder[app.os] || '폴더 열기'}</button>`),
+    ),
+  );
 document.addEventListener('click', (e) => {
   // A link in a text box is not one of the page.
   const written = e.target.closest?.('.mdA')?.dataset.href;
@@ -2298,7 +2304,7 @@ async function loadChanges() {
         locked ||
         saved !== version ||
         $('#overlay .modal') ||
-        typing() ||
+        inUse() ||
         ['reports', 'connect', 'backup'].includes(view);
       if (!busy()) {
         const now = await api('status');
@@ -2309,7 +2315,7 @@ async function loadChanges() {
           prefs = now.settings;
           if (!project(filter)) filter = '';
           resetDraft();
-          render();
+          keepList(render);
           toast('다른 곳에서 바꾼 내용을 불러왔습니다.');
           staleWarned = false;
         }
@@ -2320,7 +2326,7 @@ async function loadChanges() {
     }
     // Something here kept the newer journal from being shown. Look again soon.
     clearTimeout(staleTimer);
-    staleTimer = newer() ? setTimeout(refresh, 5000) : 0;
+    staleTimer = newer() || syncHeld?.arrived || syncHeld?.turned ? setTimeout(refresh, 5000) : 0;
   } catch {
     // The open connection reports a lost app.
   }

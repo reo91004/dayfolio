@@ -192,6 +192,8 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	if key == "upload" || key == "restore" {
 		v.Rev = q.Get("rev")
 		v.Date = q.Get("date")
+	} else if key == "download" && r.Header.Get("Content-Type") == "application/octet-stream" {
+		return toDownloads(q.Get("name"), http.MaxBytesReader(nil, r.Body, maxFile)) // made in the window
 	} else if key == "space" && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 		// A post with files from this computer. The server removes the temporary copies after the answer.
 		r.Body = http.MaxBytesReader(nil, r.Body, postLimit+1<<20)
@@ -309,8 +311,11 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return Obj{"settings": a.p, "hasToken": a.hasNotion()}, nil
 	case "show":
 		folder := a.root
-		if v.Where == "backup" {
+		switch v.Where {
+		case "backup":
 			folder = expandHome(a.p.Backup)
+		case "downloads":
+			folder, _ = downloads()
 		}
 		if info, e := os.Stat(folder); !filepath.IsAbs(folder) || e != nil || !info.IsDir() {
 			return nil, errors.New("저장 폴더가 아직 없습니다")

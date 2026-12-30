@@ -227,14 +227,22 @@ func mergeList[T comparable](base, local, remote []T, key func(T) string) []T {
 
 // mergeFiles lets a removal win, because the other side may only know the name of a file it never
 // received. The same contents attached again are a new file with another ID.
-func mergeFiles(base, local, remote []File) []File {
+func mergeFiles(base, local, remote Entry) []File {
 	in := func(list []File, f File) bool {
 		return slices.ContainsFunc(list, func(x File) bool { return x.ID == f.ID })
 	}
-	left := func(side, other []File) []File {
-		return slices.DeleteFunc(slices.Clone(side), func(f File) bool { return in(base, f) && !in(other, f) })
+	// A paper that one side wrote a note on meanwhile counts as new there, as the note would lose its paper.
+	wrote := func(side, other Entry, f File) bool {
+		return in(side.Files, f) && !in(other.Files, f) && slices.ContainsFunc(side.Parts, func(p Part) bool {
+			i := partIn(base.Parts, p.ID)
+			return p.onPaper() && strings.Contains(p.ID, "-"+f.SHA[:min(12, len(f.SHA))]+"-") && (i < 0 || base.Parts[i] != p)
+		})
 	}
-	return mergeList(base, left(local, remote), left(remote, local), func(f File) string { return f.SHA })
+	was := slices.DeleteFunc(slices.Clone(base.Files), func(f File) bool { return wrote(local, remote, f) || wrote(remote, local, f) })
+	left := func(side, other []File) []File {
+		return slices.DeleteFunc(slices.Clone(side), func(f File) bool { return in(was, f) && !in(other, f) })
+	}
+	return mergeList(was, left(local.Files, remote.Files), left(remote.Files, local.Files), func(f File) string { return f.SHA })
 }
 
 func mergeEntry(base, local, remote Entry) Entry {
@@ -246,7 +254,7 @@ func mergeEntry(base, local, remote Entry) Entry {
 		// Notes on a lecture changed on both sides stay as two lectures.
 		Lectures: mergeList(base.Lectures, local.Lectures, remote.Lectures, func(l Lecture) string { return l.URL + "\x00" + l.Title + "\x00" + l.Progress }),
 		Projects: mergeList(base.Projects, local.Projects, remote.Projects, func(p string) string { return p }),
-		Files:    mergeFiles(base.Files, local.Files, remote.Files),
+		Files:    mergeFiles(base, local, remote),
 		Updated:  later(local.Updated, remote.Updated),
 	}
 }

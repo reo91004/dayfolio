@@ -257,6 +257,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   if (reader?.paper.sha === paper.sha) {
     pdfAway(false);
     reader.quoted = quoted;
+    reader.target = '';
     if (note) openNote(note, true);
     else if (page) pdfGo(page, true);
     return;
@@ -296,6 +297,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   <div class="pdfSel" role="toolbar" aria-label="고른 문장" hidden>${[
     ['mark', 'highlighter', '표시'],
     ['note', 'sticky-note', '주석'],
+    ['hide', 'eye-off', '가리기'],
     ['ask', 'messages-square', '질문'],
     ['korean', 'languages', '번역'],
     ['quote', 'notebook-pen', '인용'],
@@ -684,7 +686,10 @@ function pdfKeys(e) {
     else if (R.card) closeCard();
     else if (R.note) closeNote();
     else if (!R.el.querySelector('.pdfFind').hidden) pdfFindClose();
-    else closePdf();
+    else if (R.el.matches('.cover.listed:not(.away)')) {
+      R.el.querySelector('.noteShut').click();
+      R.box.focus({ preventScroll: true });
+    } else closePdf();
   } else return;
   e.preventDefault();
   e.stopPropagation();
@@ -801,8 +806,14 @@ function pdfLink(url) {
   if (native) api('open', { link: url }).catch((e) => toast(e.message, true));
   else window.open(url, '_blank', 'noopener,noreferrer');
 }
+// The open paper as an attachment that is still there: it can have been taken off the day from which it was opened.
+function paperHere() {
+  const p = reader.paper;
+  if (p.shared || journalDays().some(([d, v]) => d === p.date && v.files?.some((f) => f.id === p.id))) return p;
+  return paperBySha(p.sha) || p;
+}
 function pdfOutside() {
-  const { date, id, url } = reader.paper;
+  const { date, id, url } = paperHere();
   if (native) api('open', { date, id, view: '1' }).catch((e) => toast(e.message, true));
   else window.open(url, '_blank', 'noopener');
 }
@@ -811,12 +822,14 @@ function pdfKeep() {
   takeItem(post + ':' + file.id);
 }
 function pdfMore(button) {
-  const { paper } = reader,
+  const paper = paperHere(),
     row = (a, name, label) => `<button class="menuitem" data-pdf="${a}">${ic(name, 16)}${label}</button>`;
   menu(
     button,
     paper.name,
-    paper.shared ? row('keep', 'download', '내 일지에 저장') : row('outside', 'arrow-up-right', '다른 앱으로 열기') + row('save', 'download', '저장'),
+    paper.shared
+      ? row('keep', 'download', '내 일지에 저장')
+      : row('outside', 'arrow-up-right', '다른 앱으로 열기') + row('save', 'download', isPdf(paper.name) ? '원본 저장' : '저장') + (isPdf(paper.name) ? row('copy', 'notebook-pen', '내 주석을 넣은 사본 만들기…') : ''),
   );
   $('#overlay .modal').onclick = (e) => {
     const a = e.target.closest('[data-pdf]')?.dataset.pdf;
@@ -824,6 +837,7 @@ function pdfMore(button) {
     closeModal();
     if (a === 'keep') pdfKeep();
     if (a === 'outside') pdfOutside();
+    if (a === 'copy') copyDialog();
     if (a === 'save') {
       if (native) saveToDownloads({ date: paper.date, id: paper.id });
       else Object.assign(document.createElement('a'), { href: paper.url.replace('&view=1', ''), download: paper.name }).click();
@@ -867,14 +881,18 @@ function pdfSelection() {
   if (bar.hidden) return;
   bar.querySelectorAll('.quote, .quoteTo').forEach((b) => (b.hidden = reader.view !== 'home' || !!reader.paper.shared));
   bar.querySelectorAll('.mark, .note').forEach((b) => (b.hidden = !paperBySha(reader.paper.sha)));
-  bar.querySelectorAll('.ask, .korean').forEach((b) => (b.hidden = !isPdf(reader.paper.name) || !paperBySha(reader.paper.sha)));
+  bar.querySelectorAll('.hide, .ask, .korean').forEach((b) => (b.hidden = !isPdf(reader.paper.name) || !paperBySha(reader.paper.sha)));
   bar.style.setProperty('--tone', noteColor(lastLabel()));
+  bar.querySelector('.hide').title = '이 자리를 비우거나 내 말로 바꿉니다';
   bar.querySelector('.mark').title = `‘${lastLabel()}’ 라벨로 표시합니다`;
   bar.querySelector('.quote').title = `‘${quoteBox()?.getAttribute('aria-label') || '일지'}’에 넣습니다`;
   const rect = last,
     at = reader.el.getBoundingClientRect();
+  bar.classList.toggle('bare', at.width < 510);
   bar.style.left = Math.max(8, Math.min(rect.right - at.left - bar.offsetWidth / 2, at.width - bar.offsetWidth - 8)) + 'px';
-  bar.style.top = (rect.bottom + bar.offsetHeight + 8 < innerHeight ? rect.bottom + 6 : found.rects[0].top - bar.offsetHeight - 6) - at.top + 'px';
+  // Below the paper there can be its notes.
+  const high = bar.offsetHeight;
+  bar.style.top = between(rect.bottom + high + 8 < shown.bottom ? rect.bottom + 6 : found.rects[0].top - high - 6, shown.top, shown.bottom - high) - at.top + 'px';
 }
 // Where the cursor was last written, for the next quote.
 let pdfField = null,
@@ -966,8 +984,8 @@ function pdfMark(n) {
   const page = reader?.box.querySelector(`.page[data-page-number="${n}"]`),
     layer = page?.querySelector('.textLayer, .docText');
   if (!layer) return;
-  page.querySelectorAll('.pdfMarks, .noteSign').forEach((x) => x.remove());
-  const quotes = [...(paperMarks().pages.get(n) || []), ...askedOn(n)];
+  page.querySelectorAll('.pdfMarks, .cut, .noteSign').forEach((x) => x.remove());
+  const quotes = [...(paperMarks().pages.get(n) || []), ...askedOn(n)].sort((a, b) => !!a.cut - !!b.cut);
   if (!quotes.length) return;
   const { text, places } = pageLetters(layer),
     marks = document.createElement('div'),
@@ -975,19 +993,22 @@ function pdfMark(n) {
     hint = pdfLetters(reader.quoted || ''),
     known = reader.places.size;
   marks.className = 'pdfMarks';
+  page.append(marks); // what is covered lies over it
   let jump;
   for (const q of quotes) {
     const want = pdfLetters(q.text),
       at = placeIn(text, q),
-      hot = reader.seek === n && !q.id && !reader.target && (hint ? want.includes(hint) || hint.includes(want) : !q.talk);
+      hot = reader.seek === n && !q.id && (reader.target ? q.asked === reader.target : hint ? want.includes(hint) || hint.includes(want) : !q.talk);
     if (q.id) reader.places.set(q.head, at);
     if (at < 0) continue;
-    const range = document.createRange(),
-      [end, , after] = places[at + want.length - 1];
-    range.setStart(...places[at].slice(0, 2));
-    range.setEnd(end, after);
-    const rects = [...range.getClientRects()].filter((r) => r.width >= 1 && r.width <= base.width * 0.98);
-    if ((q.comment?.trim() || q.question) && rects.length) page.append(noteSign(q, rects[0], base, page));
+    const { rects, others } = passagePieces(layer, places, at, q.text);
+    if (!rects.length) continue;
+    if (q.cut) {
+      const drawn = drawCut(q, rects, others(), page, base);
+      if (reader.seek === n && q.id === reader.target) jump ||= drawn;
+      continue;
+    }
+    if (q.comment?.trim() || q.question) page.append(noteSign(q, rects[0], base, page));
     if (q.talk && q.talk !== reader.card && !hot) continue;
     for (const r of rects) {
       const m = document.createElement('i');
@@ -1003,7 +1024,6 @@ function pdfMark(n) {
       marks.append(m);
     }
   }
-  page.append(marks);
   if (jump) {
     reader.seek = 0;
     reader.target = '';

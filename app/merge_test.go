@@ -78,6 +78,21 @@ func TestMergeKeepsBothSides(t *testing.T) {
 	if m := mergeEntry(Entry{Files: []File{f}}, Entry{Files: []File{g}}, Entry{Files: []File{f}}); !slices.Equal(m.Files, []File{g}) {
 		t.Fatal(m.Files)
 	}
+	// A note that was written meanwhile keeps its paper, whichever side removed it. One that was there does not.
+	note := []Part{{ID: "note-aaaaaaaaaaaa-000000000001", Title: "핵심", Text: "> 문장"}}
+	with, was, gone := Entry{Files: []File{f}, Parts: note}, Entry{Files: []File{f}}, Entry{}
+	for _, m := range []Entry{mergeEntry(was, gone, with), mergeEntry(was, with, gone)} {
+		if !slices.Equal(m.Files, []File{f}) || !slices.Equal(m.Parts, note) {
+			t.Fatal(m)
+		}
+	}
+	if m := mergeEntry(with, Entry{Parts: note}, with); len(m.Files) != 0 {
+		t.Fatal(m.Files)
+	}
+	other := File{ID: "four", Name: "c.pdf", Kind: "paper", Size: 1, SHA: strings.Repeat("c", 64)}
+	if m := mergeEntry(Entry{Files: []File{f, other}}, gone, Entry{Files: []File{f, other}, Parts: note}); !slices.Equal(m.Files, []File{f}) {
+		t.Fatal(m.Files)
+	}
 }
 
 // Any two edits of the same text: nothing that either side added is missing, and an edit that only one

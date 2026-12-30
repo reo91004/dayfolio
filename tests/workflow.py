@@ -322,6 +322,11 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    else:raise AssertionError('the tool was not stopped')
    p.reload();p.locator('#side [data-a=view][data-v=assistant]').click();p.locator('#aiFolder').wait_for()
    p.select_option('#aiFolder',label='실험 폴더');exists('결과를 알려 줘');assert p.input_value('#aiEffort')=='high'
+   # A question that did not get out comes back above what was typed meanwhile.
+   p.evaluate("()=>{window.realAsk=askTool;askTool=async()=>{ai.input='다음 질문';throw Object.assign(Error('끊김'),{unsent:true})}}")
+   p.fill('#aiText','첫 질문');p.press('#aiText','Enter');p.locator('.toast.err',has_text='끊김').click();assert p.input_value('#aiText')=='첫 질문\n다음 질문';p.evaluate("()=>{askTool=realAsk}")
+   # The same when the journal could not be stored before it.
+   p.evaluate("()=>{window.realSave=saveNow;saveNow=async()=>{throw Error('저장 실패')}}");p.fill('#aiText','둘째 질문');p.press('#aiText','Enter');p.locator('.toast.err',has_text='저장 실패').click();assert p.input_value('#aiText')=='둘째 질문';p.evaluate("()=>{saveNow=realSave}");p.fill('#aiText','')
    p.locator('[data-ai=new]').click();p.locator('.msg').first.wait_for(state='detached')
    # A folder that takes the place of a removed one has its own effort.
    assert p.evaluate("async()=>{ai.folder='gone';ai.effort='max';await loadAI();return ai.effort}")!='max'
@@ -354,6 +359,12 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   # The usual shortcut opens the settings, also from the text, and leaves an open page of them alone.
   p.locator('#work .cm-content').focus();p.keyboard.press('Control+,');assert p.locator('.barTitle').inner_text()=='설정'
   click('view','backup','.settings ');p.fill('#localBackup','x');p.keyboard.press('Control+,');assert p.input_value('#localBackup')=='x'
+  # News of the synchronization leaves alone what is not saved yet.
+  p.evaluate("document.activeElement.blur();applySync({...app.sync,last:'2026-01-01T00:00:00Z'})");assert p.input_value('#localBackup')=='x'
+  # A page on which something is selected is not drawn anew by what comes from elsewhere.
+  assert p.evaluate("()=>{const s=getSelection();s.selectAllChildren($('#main'));const on=inUse();s.removeAllRanges();return !!on&&!inUse()}")
+  # It is drawn when nothing is selected any more.
+  assert p.evaluate("()=>{goView('archive');const s=getSelection(),row=$('#main').firstElementChild;s.selectAllChildren($('#main'));applySync({...app.sync,missing:['x']});const kept=$('#main').firstElementChild===row;s.removeAllRanges();applySync(app.sync);const drawn=$('#main').firstElementChild!==row&&!syncHeld;applySync({...app.sync,missing:[]});goView('backup');return kept&&drawn}")
   p.evaluate("editProject()");p.keyboard.press('Control+,');assert p.locator('#pname').count()==1
   p.keyboard.press('Escape');p.evaluate("goView('home')")
   # Text selected in a dialog may end beside it. A click beside it closes it.

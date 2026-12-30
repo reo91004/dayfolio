@@ -258,25 +258,18 @@ func (s State) memos(sha string) []memo {
 	days := slices.Sorted(maps.Keys(s.Entries))
 	for _, d := range slices.Backward(days) {
 		for _, p := range slices.Backward(s.Entries[d].notes()) {
-			if !strings.HasPrefix(p.ID, "note-"+sha+"-") {
+			cut := strings.HasPrefix(p.ID, "cut-"+sha+"-")
+			if !cut && !strings.HasPrefix(p.ID, "note-"+sha+"-") {
 				continue
 			}
-			lines, n, passage, page := strings.Split(p.Text, "\n"), 0, "", ""
-			for ; n < len(lines) && strings.HasPrefix(lines[n], ">"); n++ {
-				if m := paperLink.FindStringSubmatch(lines[n]); m == nil {
-					passage += " " + strings.TrimSpace(lines[n][1:])
-				} else if page == "" {
-					page = m[1]
-				}
-			}
-			comment := strings.TrimSpace(strings.Join(lines[n:], "\n"))
+			passage, page, comment := p.passage()
 			switch {
 			case passage == "" && comment != "":
 				kinds[0] = append(kinds[0], memo{p.ID, fmt.Sprintf("[%s] %s", p.Title, comment)})
 			case comment != "":
-				kinds[1] = append(kinds[1], memo{p.ID, fmt.Sprintf("[%s] p. %s, on “%s”: %s", p.Title, page, passage[1:], comment)})
-			case passage != "":
-				kinds[2] = append(kinds[2], memo{p.ID, fmt.Sprintf("[%s] p. %s: “%s”", p.Title, page, passage[1:])})
+				kinds[1] = append(kinds[1], memo{p.ID, fmt.Sprintf("[%s] p. %s, on “%s”: %s", p.Title, page, passage, comment)})
+			case passage != "" && !cut: // one that is hidden is not wanted
+				kinds[2] = append(kinds[2], memo{p.ID, fmt.Sprintf("[%s] p. %s: “%s”", p.Title, page, passage)})
 			}
 		}
 	}

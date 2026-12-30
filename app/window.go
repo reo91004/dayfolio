@@ -147,10 +147,6 @@ func (a *App) openOutside(v Request) (Obj, error) {
 
 // download saves an attachment, or text made in the window, in the Downloads folder.
 func (a *App) download(v Request) (Obj, error) {
-	home, e := os.UserHomeDir()
-	if e != nil {
-		return nil, e
-	}
 	name, src := v.Title, io.Reader(strings.NewReader(v.Text))
 	if v.ID != "" {
 		n, f, e := a.attachment(v)
@@ -160,7 +156,19 @@ func (a *App) download(v Request) (Obj, error) {
 		defer f.Close()
 		name, src = n, f
 	}
-	dir := filepath.Join(home, "Downloads")
+	return toDownloads(name, src)
+}
+
+func downloads() (string, error) {
+	home, e := os.UserHomeDir()
+	return filepath.Join(home, "Downloads"), e
+}
+
+func toDownloads(name string, src io.Reader) (Obj, error) {
+	dir, e := downloads()
+	if e != nil {
+		return nil, e
+	}
 	if e = os.MkdirAll(dir, 0755); e != nil {
 		return nil, e
 	}

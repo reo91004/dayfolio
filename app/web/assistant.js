@@ -103,11 +103,21 @@ function fitForm(form) {
 const newTalkButton = (c) => (c.messages?.length || c.broken ? `<button class="quiet" data-ai="new" ${c.off ? 'disabled' : ''}>${ic('square-pen', 15)}새 대화</button>` : '');
 // A conversation: c.name starts the ids of its parts, c.live is the answer on its way in it, and c.off tells that
 // another one holds up the next question.
+// Gives a box new children and leaves those that are as before, so that words selected in them and an open list stay.
+function renew(box, { childNodes }) {
+  const next = [...childNodes];
+  next.forEach((n, i) => {
+    const old = box.childNodes[i];
+    if (!old) box.append(n);
+    else if (!old.isEqualNode(n)) old.replaceWith(n);
+  });
+  while (box.childNodes.length > next.length) box.lastChild.remove();
+}
 function drawTalk(box, c) {
   const next = document.createElement('div'),
     old = box.querySelector('.aiLog'),
-    // Who reads further up stays there when the answer ends.
-    at = old && !c.live && box.talk === c.id && !atEnd(old) ? old.scrollTop : c.messages.length ? 1e9 : 0,
+    // Who reads further up stays there until the next question is sent.
+    at = old && box.talk === c.id && !atEnd(old) && (!c.live || $(`#${c.name}Answer`)) ? old.scrollTop : c.messages.length ? 1e9 : 0,
     off = c.live || c.off ? 'disabled' : '',
     ready = c.tools.length && c.consent && !c.broken,
     start =
@@ -131,7 +141,7 @@ function drawTalk(box, c) {
   // The box for typing stays where it is. A new one would move the cursor and break off a Hangul syllable.
   const text = box.querySelector('textarea');
   if (text && next.querySelector('textarea')) {
-    for (const part of ['.aiHead', '.aiLog', '.aiAbove', '.aiBar']) box.querySelector(part).replaceWith(next.querySelector(part));
+    for (const part of ['.aiHead', '.aiLog', '.aiAbove', '.aiBar']) renew(box.querySelector(part), next.querySelector(part));
     if (text.value !== c.input) text.value = c.input;
     text.placeholder = c.ask;
   } else box.replaceChildren(...next.childNodes);
@@ -246,12 +256,14 @@ async function sendAI(text) {
   ai.input = '';
   drawAI();
   const add = (m) => folder === ai.folder && ai.info?.messages.push(m);
+  let sent = false;
   try {
     await saveNow(); // the tool reads the journal as it is stored
+    sent = true;
     add(await askTool({ folder, tool: ai.tool, effort: ai.effort, text }, live, () => folder === ai.folder && drawAnswer('ai', live)));
   } catch (e) {
-    if (e.unsent) {
-      ai.input = text;
+    if (!sent || e.unsent) {
+      ai.input = [text, ai.input].filter(Boolean).join('\n'); // the next question can be begun meanwhile
       if (folder === ai.folder) ai.info.messages = before;
     }
     if (e.name !== 'AbortError') toast(e.message, true);
