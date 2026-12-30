@@ -83,6 +83,9 @@ type Prefs struct {
 	Zoom float64 `json:"zoom,omitempty"`
 	// PDFPages is the page at which each PDF was left, by the start of its sha256.
 	PDFPages map[string]int `json:"pdfPages,omitempty"`
+	// Folded holds the projects whose lower ones are out of sight. Sizes are the widths of the columns that were dragged.
+	Folded map[string]bool `json:"folded,omitempty"`
+	Sizes  map[string]int  `json:"sizes,omitempty"`
 }
 type Store struct {
 	sync.Mutex

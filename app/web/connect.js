@@ -333,7 +333,7 @@ async function folderBox(id) {
     `<div class="col">${input('folderName', '이름', f.name, '비우면 폴더 이름')}
  ${input('folderHost', 'SSH 서버 (이 컴퓨터의 폴더면 비움)', f.host, '예) lab-server')}
  ${input('folderPath', '폴더 경로', f.path, app.os === 'windows' ? 'C:\\Users\\Researcher\\repo' : '~/projects/research')}
- <label class="control">프로젝트<select id="folderProject" class="txt"><option value="">정하지 않음</option>${projectOptions(f.project)}</select></label>
+ <label class="control">프로젝트<select id="folderProject" class="txt"><option value="">정하지 않음</option>${projectOptions(f.project, taggable())}</select></label>
  <p class="hint">서버는 Linux와 macOS만 지원합니다. 서버에 설치할 것은 없습니다.</p></div>`,
     btn('취소', 'close') + btn('저장', 'folderSave', '', 'primary', id),
   );
@@ -505,12 +505,12 @@ function preview(p) {
   }
   proposal = p;
   let d = p.date || selected,
-    match = state.projects.find((z) => z.name.toLowerCase() === p.project?.toLowerCase());
+    match = taggable().find((z) => z.name.toLowerCase() === p.project?.toLowerCase());
   modal(
     '일지에 추가할 내용 확인',
     `<div class="col"><div class="row wrap"><span class="tag">${esc(p.source)}</span><span class="muted sm">기존 기록 아래에 추가됩니다.</span></div>
  ${p.truncated ? '<p class="danger sm">긴 페이지의 일부만 표시됩니다.</p>' : ''}
- <div class="flex gap12 wrap">${input('dest', '기록 날짜', d, '', 'date')}<label class="control grow">프로젝트<select id="destProject" class="txt"><option value="">기존 분류 유지</option>${projectOptions(match?.id || filter)}</select></label></div>
+ <div class="flex gap12 wrap">${input('dest', '기록 날짜', d, '', 'date')}<label class="control grow">프로젝트<select id="destProject" class="txt"><option value="">기존 분류 유지</option>${projectOptions(match?.id || filterTag(), taggable())}</select></label></div>
  <label class="control">${esc(titleFor('work'))}<textarea class="txt preview" id="addText">${esc(p.text)}</textarea></label>
  <label class="control">${esc(titleFor('learn'))}<textarea rows="2" class="txt" id="addLearn">${esc(p.learn)}</textarea></label>
  <label class="control">다음 할 일<textarea rows="2" class="txt" id="addTasks" placeholder="한 줄에 하나씩 입력">${esc((p.next || []).join('\n'))}</textarea></label></div>`,

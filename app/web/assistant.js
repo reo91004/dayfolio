@@ -90,7 +90,7 @@ async function loadAI() {
   }
 }
 function assistantView() {
-  $('#main').innerHTML = '<div class="home aiHome"><section class="ai card" id="ai"></section><section id="book" class="book card"></section></div>';
+  $('#main').innerHTML = `<div class="home aiHome"><section class="ai card" id="ai"></section>${grip}<section id="book" class="book card"></section></div>`;
   drawBook();
   drawAI();
   loadAI();

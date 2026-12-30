@@ -92,8 +92,32 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   click('search');p.fill('#search','실험 결과 비교');click('day',D,'#found ')
   click('rmfile');click('unbind')
   assert len(state()['entries'][D]['files'])==3
-  click('projectadd');p.fill('#pname','새 연구');click('projectsave')
+  click('projectmenu','');click('projectadd');p.fill('#pname','새 연구');click('projectsave')
   assert len(state()['projects'])==5
+  # A group: made with a right click in the free room, filled by dragging, folded, and never put on a day.
+  row=lambda n:p.locator('.prjRow',has=p.locator(f'.projnav[title="{n}"]'))
+  held=lambda n:next(x for x in state()['projects'] if x['name']==n)
+  free=lambda:{'x':80,'y':p.locator('.prjArea').bounding_box()['height']-12}
+  def drop(n,to,**at):row(n).drag_to(to,**at);p.locator('.lock').wait_for(state='detached')
+  p.locator('.prjArea').click(button='right',position=free());click('groupadd');p.fill('#pname','묶음');click('groupsave')
+  group=held('묶음')['id'];assert group.startswith('group-')
+  drop('새 연구',row('묶음'));assert held('새 연구')['parent']==group
+  drop('묶음',row('새 연구'));assert 'parent' not in held('묶음')
+  p.locator('[data-fold]').click();assert row('새 연구').is_hidden()
+  p.reload();p.locator('#work').wait_for();assert row('새 연구').is_hidden()
+  click('filter',group);p.locator('.outside [data-a=pickprojects]').click();assert p.locator('[data-choose]').count()==5 and not p.locator(f'[data-choose="{group}"]').count()
+  p.keyboard.press('Escape');click('view','home','#side ')
+  p.locator('[data-fold]').click();drop('새 연구',p.locator('.prjArea'),target_position=free());assert 'parent' not in held('새 연구')
+  row('묶음').click(button='right');click('projectdelete');click('projectremove');assert len(state()['projects'])==5
+  # A dragged column keeps its width, and a double click gives the usual one back.
+  width=lambda:p.evaluate("$('#book').offsetWidth")
+  usual=width();g=p.locator('.home > .grip').bounding_box();x=g['x']+g['width']/2
+  p.mouse.move(x,400);p.mouse.down();p.mouse.move(x-90,400,steps=5);p.mouse.up();assert abs(width()-usual-90)<3
+  p.reload();p.locator('#work').wait_for();assert abs(width()-usual-90)<3
+  p.locator('.home > .grip').dblclick();assert width()==usual
+  for keys,want in [('l',"document.body.matches('.noSide')"),('l',"!document.body.matches('.noSide')"),('3',"view==='archive'"),('1',"view==='home'"),('Alt+ArrowLeft',"selected<dayNow()"),('t',"selected===dayNow()"),('/',"!!$('.keyList')")]:
+   p.keyboard.press('Control+'+keys);p.locator('.lock').wait_for(state='detached');assert p.evaluate(want),keys
+  p.keyboard.press('Escape')
   click('view','archive')
   p.fill('#aq','example');assert p.locator('.fileline').count()==1
   click('view','stats');exists('연간 기록');shot('stats')

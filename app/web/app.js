@@ -341,6 +341,17 @@ function tree(parent = '', depth = 0) {
     .filter((p) => (p.parent || '') === parent)
     .flatMap((p) => [{ ...p, depth }, ...tree(p.id, depth + 1)]);
 }
+// A group only holds projects together and is never put on a day. Its id tells it apart, so versions before
+// 1.10 keep it as it is.
+const isGroup = (id) => id.startsWith('group-');
+// The projects that a day can have, with their depth below each other.
+function taggable(parent = '', depth = 0) {
+  return state.projects
+    .filter((p) => (p.parent || '') === parent)
+    .flatMap((p) => (isGroup(p.id) ? taggable(p.id, depth) : [{ ...p, depth }, ...taggable(p.id, depth + 1)]));
+}
+// The project that a new day gets while the calendar shows only this one.
+const filterTag = () => (isGroup(filter) ? '' : filter);
 // Tells whether a day belongs to the project or to one below it.
 function within(id) {
   const ids = new Set([id, ...tree(id).map((p) => p.id)]);
@@ -356,7 +367,7 @@ const tag = (p) =>
     ? `<span class="tag" style="--tone:color-mix(in srgb,${p.color} ${share(p.color)}%,#142724);--bg:${p.color}16"><i class="dot" style="--color:${p.color}"></i><span class="truncate">${esc(p.name)}</span></span>`
     : '';
 const dot = (p) =>
-  p ? `<span class="dot" title="${esc(p.name)}" style="--color:${p.color}"></span>` : '';
+  p && isGroup(p.id) ? ic('folder', 15) : p ? `<span class="dot" title="${esc(p.name)}" style="--color:${p.color}"></span>` : '';
 const entry = (d) => state.entries[d];
 // The list that all days follow, while nobody changed it.
 const standardSections = [
@@ -502,7 +513,7 @@ async function saveNow() {
       x = clean(draft);
     if (
       !entry(d) &&
-      filter &&
+      filterTag() &&
       !x.projects.length &&
       (x.work || x.learn || x.parts.some((p) => p.text) || x.tasks.length || x.lectures.length)
     ) {
@@ -628,8 +639,9 @@ function projectBranch(parent = '') {
     .filter((p) => (p.parent || '') === parent)
     .map((p) => {
       const count = Object.values(state.entries).filter(within(p.id)).length,
-        below = projectBranch(p.id);
-      return `<div class="prjNode"><div class="prjRow"><button class="nav projnav ${filter === p.id ? 'sel' : ''}" title="${esc(p.name)}" ${view === 'home' && filter === p.id ? 'aria-current="page"' : ''} ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${count}</span></button><span class="prjTools">${icon('plus', 'projectchild', '하위 프로젝트 추가', p.id, 'small', 15)}${icon('ellipsis', 'projectedit', '프로젝트 편집', p.id, 'small', 15)}</span></div>${below && `<div class="prjSub">${below}</div>`}</div>`;
+        below = projectBranch(p.id),
+        folded = !!prefs.folded?.[p.id];
+      return `<div class="prjNode"><div class="prjRow" draggable="true" data-project="${p.id}">${below && `<button class="fold" data-fold="${p.id}" aria-expanded="${!folded}" aria-label="${esc(p.name)} 아래 보기">${ic('chevron-right', 13)}</button>`}<button class="nav projnav ${filter === p.id ? 'sel' : ''}" title="${esc(p.name)}" ${view === 'home' && filter === p.id ? 'aria-current="page"' : ''} ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${count}</span></button><span class="prjTools">${icon('plus', 'projectchild', '아래에 새 프로젝트', p.id, 'small', 15)}${icon('ellipsis', 'projectmenu', '프로젝트 메뉴', p.id, 'small', 15)}</span></div>${below && `<div class="prjSub" ${folded ? 'hidden' : ''}>${below}</div>`}</div>`;
     })
     .join('');
 }
@@ -646,8 +658,7 @@ function drawSide() {
  ${
    view === 'spaces' && team
      ? roomNavigation()
-     : `<div class="prjs"><div class="row">프로젝트${icon('plus', 'projectadd', '프로젝트 추가', '', 'small', 15)}</div></div>
- <div>${projectBranch()}</div>`
+     : `<div class="prjArea"><div class="prjs"><div class="row">프로젝트${icon('plus', 'projectmenu', '프로젝트나 분류 추가', '', 'small', 15)}</div></div>${projectBranch()}</div>`
  }
  <div class="sideBottom">${nav('connect', app.localOnly ? badge('lock', '잠김') : app.mirror?.on && app.mirror.error ? badge('circle-alert', 'Notion 동기화를 확인하세요', 'warn') : '')}${nav('backup', app.sync?.error ? badge('circle-alert', '동기화를 확인하세요', 'warn') : '')}</div>`;
 }
@@ -684,7 +695,7 @@ function render() {
   header();
   if (view === 'home') {
     $('#main').innerHTML =
-      '<div class="home"><section class="board" id="board"></section><section id="book" class="book card"></section></div>';
+      `<div class="home"><section class="board" id="board"></section>${grip}<section id="book" class="book card"></section></div>`;
     refreshCalendar();
     drawBook();
   } else
@@ -824,7 +835,7 @@ function drawBook() {
   book.dataset.day = selected;
   book.innerHTML = `${dateBanner(selected, icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19))}
  <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '추가' : '프로젝트 선택'}</button></div>
- ${outside ? `<p class="hint outside">‘${esc(project(filter).name)}’에 없는 날의 기록입니다 <button class="link" data-a="tagfilter">이 프로젝트에 추가</button></p>` : ''}
+ ${outside ? `<p class="hint outside">‘${esc(project(filter).name)}’에 없는 날의 기록입니다 ${isGroup(filter) ? '<button class="link" data-a="pickprojects">프로젝트 고르기</button>' : '<button class="link" data-a="tagfilter">이 프로젝트에 추가</button>'}</p>` : ''}
  ${dayLayout(draft).map(sectionField).join('')}
  <div class="field"><button class="addTag flex" data-a="addsection">${ic('plus', 14)}항목 추가</button></div></div>
  <div class="row editorFooter"><span id="saved"></span><button class="link push" data-a="shareDay">${ic('users', 15)}공유</button><button class="link" data-a="dayreport">${ic('notebook-text', 15)}보고서로 보기</button></div>`;
@@ -1024,7 +1035,7 @@ function addTask() {
 function pickProjects() {
   modal(
     '프로젝트 선택',
-    `<div class="stack">${tree().map((p) => `<label class="choice" style="--depth:${p.depth}"><input type="checkbox" data-choose="${p.id}" ${draft.projects.includes(p.id) ? 'checked' : ''}>${dot(p)}<span class="grow">${esc(p.name)}</span></label>`).join('')}<button class="menuitem accent" ${attrs('projectadd', 'pick')}>${ic('plus')}새 프로젝트</button></div>`,
+    `<div class="stack">${tree().map((p) => isGroup(p.id) ? `<div class="choice groupName" style="--depth:${p.depth}">${dot(p)}<span class="truncate">${esc(p.name)}</span></div>` : `<label class="choice" style="--depth:${p.depth}"><input type="checkbox" data-choose="${p.id}" ${draft.projects.includes(p.id) ? 'checked' : ''}>${dot(p)}<span class="grow">${esc(p.name)}</span></label>`).join('')}<button class="menuitem accent" ${attrs('projectadd', 'pick')}>${ic('plus')}새 프로젝트</button></div>`,
     btn('취소', 'close') + btn('적용', 'picksave', '', 'primary'),
     'compact',
   );
@@ -1046,21 +1057,23 @@ const colors = [
   '#b455b0',
   '#96684a',
 ];
-function editProject(id = '', select = false, parent = '') {
+function editProject(id = '', select = false, parent = '', group = isGroup(id)) {
   const p = project(id),
+    kind = group ? '분류' : '프로젝트',
     color = p?.color || colors[state.projects.length % colors.length],
     custom = !colors.includes(color),
     below = new Set(id ? [id, ...tree(id).map((x) => x.id)] : []);
   modal(
-    p ? '프로젝트 편집' : '새 프로젝트',
-    `<div class="col"><label>프로젝트 이름<input class="txt" id="pname" autofocus maxlength="44" value="${esc(p?.name)}" placeholder="예) 논문 스터디"></label><label>상위 프로젝트<select class="txt" id="pparent"><option value="">없음</option>${projectOptions(p?.parent || parent, tree().filter((x) => !below.has(x.id)))}</select></label><div>표시 색상<div class="flex wrap palette">${colors.map((c) => `<label style="--color:${c}"><input type="radio" value="${c}" name="color" aria-label="색상 ${colors.indexOf(c) + 1}" ${color === c ? 'checked' : ''}><span>${ic('check', 16)}</span></label>`).join('')}<label class="own" style="--color:${color}" title="직접 고르기"><input type="radio" value="${color}" name="color" aria-label="직접 고른 색상" ${custom ? 'checked' : ''}><span>${ic('check', 16)}</span><input type="color" id="pown" value="${color}" aria-label="색상 직접 고르기"></label></div></div></div>`,
+    p ? kind + ' 편집' : '새 ' + kind,
+    `<div class="col"><label>${kind} 이름<input class="txt" id="pname" autofocus maxlength="44" value="${esc(p?.name)}" placeholder="${group ? '예) 논문' : '예) 논문 스터디'}"></label>${group ? '<p class="hint">프로젝트를 묶어 두는 폴더입니다. 날짜에는 붙지 않습니다.</p>' : ''}<label>상위 항목<select class="txt" id="pparent"><option value="">없음</option>${projectOptions(p?.parent || parent, tree().filter((x) => !below.has(x.id)))}</select></label>${group ? '' : `<div>표시 색상<div class="flex wrap palette">${colors.map((c) => `<label style="--color:${c}"><input type="radio" value="${c}" name="color" aria-label="색상 ${colors.indexOf(c) + 1}" ${color === c ? 'checked' : ''}><span>${ic('check', 16)}</span></label>`).join('')}<label class="own" style="--color:${color}" title="직접 고르기"><input type="radio" value="${color}" name="color" aria-label="직접 고른 색상" ${custom ? 'checked' : ''}><span>${ic('check', 16)}</span><input type="color" id="pown" value="${color}" aria-label="색상 직접 고르기"></label></div></div>`}</div>`,
     (p
-      ? `<button class="link danger" style="margin-right:auto" ${attrs('projectdelete', id)}>프로젝트 삭제</button>`
+      ? `<button class="link danger" style="margin-right:auto" ${attrs('projectdelete', id)}>${kind} 삭제</button>`
       : '') +
       btn('취소', 'close') +
-      btn('저장', select ? 'projectselect' : 'projectsave', '', 'primary', id),
+      btn('저장', select ? 'projectselect' : group ? 'groupsave' : 'projectsave', '', 'primary', id),
     'compact',
   );
+  if (group) return;
   const own = $('#pown'),
     radio = $('.palette .own [type=radio]');
   own.onclick = own.oninput = () => {
@@ -1069,7 +1082,38 @@ function editProject(id = '', select = false, parent = '') {
     own.parentElement.style.setProperty('--color', own.value);
   };
 }
-async function projectSave(v, del, pick) {
+// The menu of a project, or of the free room below them. at is a button or the place of a right click.
+function projectMenu(at, id = '') {
+  const p = project(id),
+    item = (n, t, a, red = '') => `<button class="menuitem ${red}" ${attrs(a, id)}>${ic(n, 17)}${t}</button>`;
+  menu(
+    at,
+    p?.name || '프로젝트',
+    p
+      ? item('plus', '아래에 새 프로젝트', 'projectchild') +
+          item('pencil', '편집', 'projectedit') +
+          (p.parent ? item('corner-left-up', '맨 위로 꺼내기', 'projecttop') : '') +
+          item('trash-2', '삭제', 'projectdelete', 'danger')
+      : item('plus', '새 프로젝트', 'projectadd') + item('folder-plus', '새 분류', 'groupadd'),
+  );
+}
+async function saveProjects(ps) {
+  state = (await api('projects', { projects: ps, known: state.projects })).state;
+  resetDraft();
+  reportCustom = '';
+}
+async function moveProject(id, parent) {
+  await saveProjects(state.projects.map((p) => (p.id === id ? { ...p, parent: parent || undefined } : p)));
+  if (parent) fold(parent, false);
+  closeModal();
+  render();
+}
+function fold(id, on) {
+  if (!!prefs.folded?.[id] === on) return;
+  (prefs.folded ||= {})[id] = on;
+  savePrefs({ folded: { [id]: on } }).catch((e) => toast(e.message, true));
+}
+async function projectSave(v, del, pick, group) {
   let ps = state.projects.slice(),
     p;
   if (del) {
@@ -1079,21 +1123,20 @@ async function projectSave(v, del, pick) {
   } else {
     const name = $('#pname').value.trim();
     if (!name || ps.some((p) => p.id !== v && p.name === name))
-      throw Error('중복되지 않는 프로젝트 이름을 입력하세요.');
-    p = { id: v || 'p' + uid(), name, color: $('input[name=color]:checked')?.value || colors[0] };
+      throw Error('중복되지 않는 이름을 입력하세요.');
+    p = { id: v || (group ? 'group-' : 'p') + uid(), name, color: $('input[name=color]:checked')?.value || '#78838c' };
     if ($('#pparent').value) p.parent = $('#pparent').value;
     if (v) ps = ps.map((x) => (x.id === v ? p : x));
     else ps.push(p);
   }
-  state = (await api('projects', { projects: ps, known: state.projects })).state;
-  resetDraft();
+  await saveProjects(ps);
+  if (p?.parent) fold(p.parent, false);
   closeModal();
   if (pick) {
     draft.projects.push(p.id);
     version++;
     await saveNow();
   }
-  reportCustom = '';
   render();
 }
 function openSearch() {
@@ -1170,7 +1213,7 @@ async function uploads(fs, deck = false) {
           } else {
             dupes++;
           }
-          if (fresh && filter) {
+          if (fresh && filterTag()) {
             const v = normalize(entry(d));
             v.projects.push(filter);
             state = (await api('save', { date: d, entry: v, base: entry(d) })).state;
@@ -1338,6 +1381,12 @@ async function action(a, v, el) {
     case 'day':
       goDate(v, el?.closest('#board'));
       break;
+    case 'dayby':
+      if (view === 'home' || view === 'assistant') goDate(offset(selected, +v), true);
+      break;
+    case 'shortcuts':
+      showShortcuts();
+      break;
     case 'today':
       goDate(dayNow(), el?.closest('#board'));
       break;
@@ -1420,12 +1469,22 @@ async function action(a, v, el) {
     case 'projectchild':
       editProject('', false, v);
       break;
+    case 'groupadd':
+      editProject('', false, '', true);
+      break;
+    case 'projectmenu':
+      projectMenu(el, v);
+      break;
+    case 'projecttop':
+      await moveProject(v, '');
+      break;
     case 'projectdelete':
       confirmBox(
-        '프로젝트 삭제',
-        project(v).name +
-          ' 태그를 모든 날짜에서 제거합니다. 일지 내용과 첨부파일은 유지됩니다.' +
-          (tree(v).length ? ' 하위 프로젝트는 한 단계 위로 옮깁니다.' : ''),
+        isGroup(v) ? '분류 삭제' : '프로젝트 삭제',
+        (isGroup(v)
+          ? project(v).name + ' 분류를 삭제합니다. 일지는 바뀌지 않습니다.'
+          : project(v).name + ' 태그를 모든 날짜에서 제거합니다. 일지 내용과 첨부파일은 유지됩니다.') +
+          (tree(v).length ? ' 그 아래 프로젝트는 한 단계 위로 옮깁니다.' : ''),
         'projectremove',
         '삭제',
         v,
@@ -1434,7 +1493,8 @@ async function action(a, v, el) {
     case 'projectsave':
     case 'projectremove':
     case 'projectselect':
-      await projectSave(v, a === 'projectremove', a === 'projectselect');
+    case 'groupsave':
+      await projectSave(v, a === 'projectremove', a === 'projectselect', a === 'groupsave');
       break;
 
     case 'rmfile':
@@ -1499,6 +1559,94 @@ document.addEventListener(
   },
   { passive: false },
 );
+// The menu bar of the macOS window has the same ones, see Dayfolio.swift. The last ones have code of their own.
+const shortcuts = [
+  ['사이드바 접고 펼치기', 'mod L', 'sidebar'],
+  ['연구 일지', 'mod 1', 'view:home'],
+  ['연구 도우미', 'mod 2', 'view:assistant'],
+  ['자료 보관함', 'mod 3', 'view:archive'],
+  ['연구 통계', 'mod 4', 'view:stats'],
+  ['보고서', 'mod 5', 'view:reports'],
+  ['공동 공간', 'mod 6', 'view:spaces'],
+  ['오늘', 'mod T', 'today'],
+  ['전날', 'mod alt ArrowLeft', 'dayby:-1'],
+  ['다음 날', 'mod alt ArrowRight', 'dayby:1'],
+  ['남은 할 일', 'mod shift T', 'todos'],
+  ['새 프로젝트', 'mod shift N', 'projectadd'],
+  ['단축키 보기', 'mod /', 'shortcuts'],
+  ['검색', 'mod K'],
+  ['바로 저장', 'mod S'],
+  ['설정', 'mod ,'],
+  ['화면 크게, 작게, 원래대로', 'mod + − 0'],
+];
+function pressed(e, keys) {
+  const all = keys.split(' '),
+    key = all.at(-1);
+  // By the key's place, since Hangul and Shift change the letter.
+  return (
+    (e.metaKey || e.ctrlKey) === all.includes('mod') &&
+    e.altKey === all.includes('alt') &&
+    e.shiftKey === all.includes('shift') &&
+    (e.code === key || e.code === 'Key' + key || e.code === 'Digit' + key || (key === '/' && e.code === 'Slash'))
+  );
+}
+function keyNames(keys) {
+  const mac = app.os === 'darwin',
+    names = mac ? { mod: '⌘', alt: '⌥', shift: '⇧' } : { mod: 'Ctrl', alt: 'Alt', shift: 'Shift' };
+  return (mac ? keys.replace(/^mod (alt|shift)/, '$1 mod') : keys)
+    .split(' ')
+    .map((k) => `<kbd>${names[k] || { ArrowLeft: '←', ArrowRight: '→' }[k] || k}</kbd>`)
+    .join('');
+}
+const showShortcuts = () =>
+  modal('단축키', `<div class="keyList">${shortcuts.map(([name, keys]) => `<div class="row"><span>${name}</span><span class="flex">${keyNames(keys)}</span></div>`).join('')}</div>`, '', 'compact');
+
+// The edges between columns. A drag or the arrow keys move them, a double click gives the usual width back.
+const grip = '<div class="grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label="너비 조절"></div>';
+function edge(el) {
+  const desk = $('#desk').clientWidth;
+  if (el.id === 'sideGrip') return { key: 'side', column: $('#side'), way: 1, least: 180, most: 400 };
+  if (el.closest('#pdfReader')) return { key: 'notes', column: $('#main'), way: -1, least: 320, most: desk - 380 };
+  const home = el.parentElement;
+  return desk >= 900
+    ? { key: 'book', column: home.lastElementChild, way: -1, least: 340, most: desk - 480 }
+    : { key: home.matches('.aiHome') ? 'ai' : 'board', column: home.firstElementChild, way: 1, least: 220, most: desk - 390 };
+}
+function setSize(key, width) {
+  (prefs.sizes ||= {})[key] = width;
+  document.body.style.setProperty('--' + key, width ? width + 'px' : '');
+  if (key === 'notes') pdfPlace();
+  fitBoard();
+}
+const saveSize = (key) => savePrefs({ sizes: { [key]: prefs.sizes[key] } }).catch((e) => toast(e.message, true));
+const between = (x, least, most) => Math.round(Math.max(least, Math.min(x, most)));
+document.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.grip');
+  if (!el || e.button) return;
+  e.preventDefault();
+  const { key, column, way, least, most } = edge(el),
+    from = e.clientX,
+    width = column.offsetWidth;
+  let moved = false;
+  el.setPointerCapture(e.pointerId);
+  document.body.classList.add('resizing');
+  el.onpointermove = (e) => {
+    moved ||= Math.abs(e.clientX - from) > 2;
+    if (moved) setSize(key, between(width + way * (e.clientX - from), least, most));
+  };
+  el.onlostpointercapture = () => {
+    el.onpointermove = el.onlostpointercapture = null;
+    document.body.classList.remove('resizing');
+    if (moved) saveSize(key);
+  };
+});
+document.addEventListener('dblclick', (e) => {
+  const el = e.target.closest('.grip');
+  if (!el) return;
+  const { key } = edge(el);
+  setSize(key, 0);
+  saveSize(key);
+});
 // The menu bar of the macOS window calls this.
 window.menuAction = (a) => {
   if (a in zoomSteps) return zoomBy(zoomSteps[a]);
@@ -1506,7 +1654,10 @@ window.menuAction = (a) => {
   // Typing goes on when the sidebar beside the page comes or goes.
   if (a === 'sidebar') toggleSide();
   else if (a === 'search') search();
-  else run(() => action(a, ''));
+  else {
+    const [name, v = ''] = a.split(':');
+    run(() => action(name, v, $(`#bar [data-a=${name}]`)));
+  }
 };
 // A dialog closes when a click begins beside it, and not when text selected in it ends there. On macOS
 // the top of the window is its title bar, also over a dialog.
@@ -1516,8 +1667,16 @@ document.addEventListener('mousedown', (e) => {
   beside = e.target.classList.contains('veil') && !onBar;
 });
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-a]');
+  const b = e.target.closest('[data-a]'),
+    arrow = e.target.closest('[data-fold]');
   if (locked) return;
+  if (arrow) {
+    const open = arrow.getAttribute('aria-expanded') === 'false';
+    arrow.setAttribute('aria-expanded', open);
+    arrow.closest('.prjNode').querySelector('.prjSub').hidden = !open;
+    fold(arrow.dataset.fold, !open);
+    return;
+  }
   if (!e.target.closest('#side, [data-a=sidebar]')) document.body.classList.remove('sideOpen');
   if ((beside && e.target.classList.contains('veil') && !$('#postText')) || b?.dataset.a === 'close') {
     closeModal();
@@ -1567,7 +1726,7 @@ document.addEventListener('input', (e) => {
   let t = e.target;
   if (t.matches(textBoxes)) {
     setText(draft, boxKey(t), t.value);
-    if (filter && !entry(selected) && !draft.projects.length) {
+    if (filterTag() && !entry(selected) && !draft.projects.length) {
       draft.projects = [filter];
       $('#book .projectLine').insertAdjacentHTML(
         'afterbegin',
@@ -1662,8 +1821,16 @@ document.addEventListener('change', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => {
+  if (e.target.matches?.('.grip') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.metaKey && !e.ctrlKey) {
+    e.preventDefault();
+    const { key, column, way, least, most } = edge(e.target);
+    setSize(key, between(column.offsetWidth + way * (e.key === 'ArrowLeft' ? -16 : 16), least, most));
+    saveSize(key);
+    return;
+  }
   // Safari reports the Enter that ends Hangul composition only through keyCode 229.
-  if (e.isComposing || e.keyCode === 229 || locked) return;
+  // Both keys together belong to the menu bar of macOS.
+  if (e.isComposing || e.keyCode === 229 || locked || (e.metaKey && e.ctrlKey)) return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
     if (view === 'spaces') {
@@ -1696,6 +1863,12 @@ document.addEventListener('keydown', (e) => {
     menuAction('settings');
     return;
   }
+  const cut = !(native && app.os === 'darwin') && shortcuts.find(([, keys, act]) => act && pressed(e, keys));
+  if (cut) {
+    e.preventDefault();
+    menuAction(cut[2]);
+    return;
+  }
   if (e.key === 'Escape') {
     // A post being written is closed only with its own button, as with a click outside.
     if ($('#postText')) return;
@@ -1711,8 +1884,32 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Enter' && e.target.matches('#loginName,#loginPass')) $('[data-a="login"]').click();
 });
+// A project dragged onto another one goes below it, and into the free room to the top.
+let dragged = '';
+function dropPlace(e) {
+  const area = e.target.closest('.prjArea'),
+    row = area && e.target.closest('.prjNode')?.firstElementChild,
+    to = row?.dataset.project || '';
+  if (!area || to === dragged || to === (project(dragged)?.parent || '') || tree(dragged).some((p) => p.id === to)) return;
+  return { el: row || area, to };
+}
+const dropMark = (el) => {
+  $$('.dropInto').forEach((x) => x !== el && x.classList.remove('dropInto'));
+  el?.classList.add('dropInto');
+};
+document.addEventListener('dragstart', (e) => {
+  dragged = e.target.closest?.('.prjRow')?.dataset.project || '';
+  if (!dragged) return;
+  e.dataTransfer.setData('application/x-dayfolio-project', dragged);
+  e.dataTransfer.effectAllowed = 'move';
+});
+document.addEventListener('dragend', () => (dropMark(), (dragged = '')));
 document.addEventListener('dragover', (e) => {
-  if (e.dataTransfer.types.includes('Files')) {
+  if (dragged) {
+    const place = dropPlace(e);
+    if (place) e.preventDefault();
+    dropMark(place?.el);
+  } else if (e.dataTransfer.types.includes('Files')) {
     e.preventDefault();
     if (!$('#overlay .modal')) $('#book')?.classList.add('drag');
   }
@@ -1722,6 +1919,12 @@ document.addEventListener('dragleave', (e) => {
 });
 document.addEventListener('drop', (e) => {
   e.preventDefault();
+  if (dragged) {
+    const place = dropPlace(e),
+      id = dragged;
+    if (place) run(() => moveProject(id, place.to));
+    return;
+  }
   $('#book')?.classList.remove('drag');
   if (view === 'home' && !$('#overlay .modal')) {
     uploadKind = '';
@@ -1745,6 +1948,13 @@ window.readyToClose = async () => {
 };
 // A web page's own menu, with "Reload", has no place in an app. Text keeps the system's menu.
 document.addEventListener('contextmenu', (e) => {
+  const area = !locked && e.target.closest('.prjArea');
+  if (area) {
+    e.preventDefault();
+    const at = new DOMRect(e.clientX, e.clientY - 5, 0, 0);
+    projectMenu({ isConnected: true, getBoundingClientRect: () => at }, e.target.closest('.prjNode')?.firstElementChild.dataset.project);
+    return;
+  }
   if (native && !e.target.closest('input,textarea,a,[contenteditable]') && getSelection().isCollapsed) e.preventDefault();
 });
 // Copies on their way to the Downloads folder. Closing the window waits for them.
@@ -1852,6 +2062,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   try {
     await reloadData();
     if (scaleWindow && prefs.zoom) scaleWindow(prefs.zoom);
+    for (const [key, width] of Object.entries(prefs.sizes || {})) if (width) document.body.style.setProperty('--' + key, width + 'px');
     render();
     if (!app.demo) listen();
     // A member's first answer can take seconds, so it is asked for before the page is opened.

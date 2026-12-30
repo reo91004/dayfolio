@@ -320,6 +320,7 @@ func menuBar(_ app: App) -> NSMenu {
     item("Dayfolio 종료", #selector(NSApplication.terminate(_:)), "q"),
   ])
   _ = menu("파일", [
+    page("새 프로젝트…", "projectadd", "n", [.command, .shift]), .separator(),
     page("가져오기…", "import", "i"), .separator(), page("Finder에서 일지 폴더 보기", "showroot"),
   ])
   _ = menu("편집", [
@@ -329,8 +330,20 @@ func menuBar(_ app: App) -> NSMenu {
     item("붙여넣기", #selector(NSText.paste(_:)), "v"), item("전체 선택", #selector(NSText.selectAll(_:)), "a"),
     .separator(), page("일지와 자료 검색…", "search", "f"),
   ])
+  // The usual key of the system for the sidebar works as well.
+  let side = page("사이드바", "sidebar", "s", [.command, .control])
+  side.isHidden = true
+  side.allowsKeyEquivalentWhenHidden = true
+  let views = [
+    ("연구 일지", "home"), ("연구 도우미", "assistant"), ("자료 보관함", "archive"), ("연구 통계", "stats"), ("보고서", "reports"),
+    ("공동 공간", "spaces"),
+  ]
   _ = menu("보기", [
-    page("오늘", "today", "t"), page("사이드바 보기/가리기", "sidebar", "s", [.command, .control]), .separator(),
+    page("오늘", "today", "t"), page("전날", "dayby:-1", "\u{F702}", [.command, .option]),
+    page("다음 날", "dayby:1", "\u{F703}", [.command, .option]), page("남은 할 일", "todos", "t", [.command, .shift]),
+    .separator(),
+  ] + views.enumerated().map { page($1.0, "view:" + $1.1, String($0 + 1)) } + [
+    .separator(), page("사이드바 보기/가리기", "sidebar", "l"), side, .separator(),
     page("실제 크기", "zoomReset", "0"), page("확대", "zoomIn", "+"), page("축소", "zoomOut", "-"), .separator(),
     item("전체 화면 시작", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
   ])
@@ -338,6 +351,7 @@ func menuBar(_ app: App) -> NSMenu {
     item("닫기", #selector(NSWindow.performClose(_:)), "w"),
     item("최소화", #selector(NSWindow.performMiniaturize(_:)), "m"), item("확대/축소", #selector(NSWindow.performZoom(_:))),
   ])
+  NSApp.helpMenu = menu("도움말", [page("단축키", "shortcuts", "/")])
   return bar
 }
 

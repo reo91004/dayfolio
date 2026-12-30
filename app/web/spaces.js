@@ -563,7 +563,7 @@ function teamJournal() {
   const activity = `<section class="card activity"><div class="row"><div class="flex activityTitle">${study ? '스터디 활동' : '프로젝트 활동'}</div><button data-a="roomActivity" class="link">멤버별 보기</button></div><div id="miniGrass"></div></section>`;
   const label = r.goal || '이 공간의 멤버와 서버 운영자가 볼 수 있습니다.';
   return `<div class="home sharedHome">
-  <section class="board" data-mode="${roomDisplay}">${calendarTools(shown, roomDisplay, true)}${calendarGrid(shown, d, roomData)}${roomList(roomData)}${activity}</section>
+  <section class="board" data-mode="${roomDisplay}">${calendarTools(shown, roomDisplay, true)}${calendarGrid(shown, d, roomData)}${roomList(roomData)}${activity}</section>${grip}
   <section id="sharedBook" class="book card" aria-label="${esc(r.name)} · ${d}">
    ${dateBanner(d, icon('calendar-days', 'roomJump', '날짜로 이동', '', '', 18))}
    <div class="sharedBody">

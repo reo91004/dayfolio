@@ -4,8 +4,9 @@ const demoState = {
   version: 2,
   rev: 'demo',
   projects: [
-    { id: 'study', name: '기초 공부', color: '#4782ea' },
-    { id: 'reading', name: '논문 읽기', color: '#9166d8', parent: 'study' },
+    { id: 'group-study', name: '공부', color: '#78838c' },
+    { id: 'study', name: '기초 공부', color: '#4782ea', parent: 'group-study' },
+    { id: 'reading', name: '논문 읽기', color: '#9166d8', parent: 'group-study' },
     { id: 'experiment', name: '실험', color: '#e89a43' },
     { id: 'meeting', name: '랩 미팅', color: '#17a48a' },
   ],

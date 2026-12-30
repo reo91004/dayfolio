@@ -277,7 +277,7 @@ async function extraActions(a, v) {
           id: v,
           date: selected,
           where: row.date,
-          project: !entry(selected) ? filter : '',
+          project: !entry(selected) ? filterTag() : '',
         })
       ).state;
       resetDraft();

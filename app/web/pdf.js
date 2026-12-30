@@ -266,6 +266,7 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
    <nav class="pdfSide" hidden><div class="segment pdfTabs"><button data-tab="thumbs" class="current"><span>쪽</span></button><button data-tab="outline" disabled><span>목차</span></button></div><div class="pdfThumbs"></div><div class="pdfOutline" hidden></div></nav>
    <div class="pdfWrap"><div class="pdfScroll" tabindex="0"><div class="pdfViewer"></div></div><div class="pdfState"><span class="waiting">${ic('loader-circle', 22)}</span><span class="hint"></span></div></div>
   </div>
+  ${grip}
   <div class="pdfSel" hidden>${btn('일지에 인용', '', 'notebook-pen', 'tiny quote')}${btn('복사', '', 'copy', 'tiny copy')}</div>`;
   const back = document.createElement('button');
   back.id = 'pdfBack';
@@ -464,7 +465,9 @@ function pdfPlace() {
   if (!R) return;
   const desk = $('#desk').getBoundingClientRect(),
     split = view === 'home' && desk.width >= 900,
-    notes = Math.round(Math.max(380, Math.min(desk.width * 0.4, 540)));
+    notes = prefs.sizes?.notes
+      ? between(prefs.sizes.notes, 320, desk.width - 380)
+      : between(desk.width * 0.4, 380, 540);
   document.body.classList.toggle('pdfSplit', split);
   R.el.classList.toggle('cover', !split);
   R.el.classList.toggle('notesBelow', view === 'home' && !split);
