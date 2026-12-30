@@ -5,6 +5,7 @@ package main
 // parts of a page that belong to a day and changes only the lines that differ.
 
 import (
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,9 +27,9 @@ type dayText [len(noteHeads)][]string
 // Markdown that stays Markdown. Everything else that Notion could read as formatting is escaped, so
 // the page shows the characters that were typed.
 var (
-	mdVerbatim = regexp.MustCompile("^(\\$`[^`]+`\\$|`[^`]+`|</?(span|br|b|i|s|u|quote|date|h[3-6]|mention(-[a-z-]+)?)(\\s+[a-zA-Z-]+=\"[^\"<>\\\\`]*\")*\\s*/?>)")
+	mdVerbatim = regexp.MustCompile("^(\\$`[^`]+`\\$|`[^`]+`|</?(span|br|b|i|s|u|date|h[3-6]|mention(-[a-z-]+)?)(\\s+[a-zA-Z-]+=\"[^\"<>\\\\`]*\")*\\s*/?>)")
 	mdEntity   = regexp.MustCompile(`^&(lt|gt|amp);`)
-	mdPair     = regexp.MustCompile(`^(\*\*|~~)([^*~]+)(\*\*|~~)`)
+	mdPair     = regexp.MustCompile(`^(\*\*|~~)([^*~\s](?:[^*~]*[^*~\s])?)(\*\*|~~)`)
 	mdLink     = regexp.MustCompile("^\\[([^][]*)\\](\\(https?://[^\\s()<>\\\\`]*\\))")
 	mdNumber   = regexp.MustCompile(`^[0-9]+[.)]( |$)`)
 	mdKept     = regexp.MustCompile(`^(#{3,6} |> )`)
@@ -44,7 +45,9 @@ func encodeInline(s string) string {
 			b.WriteString(m)
 			i += len(m)
 		} else if m := mdPair.FindStringSubmatch(rest); m != nil && m[1] == m[3] {
-			b.WriteString(m[1] + encodeInline(m[2]) + m[1])
+			// As a tag, since "**(1)**은" is not bold in Markdown.
+			tag := map[string]string{"**": "b", "~~": "s"}[m[1]]
+			b.WriteString("<" + tag + ">" + encodeInline(m[2]) + "</" + tag + ">")
 			i += len(m[0])
 		} else if m := mdLink.FindStringSubmatch(rest); m != nil {
 			b.WriteString("[" + encodeInline(m[1]) + "]" + m[2])
@@ -61,16 +64,110 @@ func encodeInline(s string) string {
 	return b.String()
 }
 
+// Notion gives formatting back as tags, cut where the formatting inside changes, and makes links of
+// addresses and of file names: [train.py](http://train.py). What follows takes both back.
+var (
+	mdTags    = [][2]string{{"b", "**"}, {"s", "~~"}, {"code", "`"}}
+	mdAddress = regexp.MustCompile(`\[((?:[^\]\[\\]|\\.)+)\]\((<[^<>\s]*>|[^\s()<>]*)\)`)
+	mdStyle   = regexp.MustCompile("</?(?:b|i|s|u|code|span)(?:\\s[^<>]*)?>|\\*\\*([^*~]+)\\*\\*|~~([^*~]+)~~|`([^`]+)`")
+)
+
+var lastBreak = regexp.MustCompile(`(\S)(?:\s*<br>)+\s*$`)
+
+// breaks writes line breaks as Dayfolio does. One at the end shows nothing: Notion leaves it where
+// the last line of a block was removed.
+func breaks(s string) string {
+	return lastBreak.ReplaceAllString(strings.ReplaceAll(s, "<br />", "<br>"), "$1")
+}
+
+// tagged returns what is in the tag that s starts with, together with neighbours of the same tag.
+func tagged(s, tag string) (inner string, size int) {
+	open, end := "<"+tag+">", "</"+tag+">"
+	for strings.HasPrefix(s[size:], open) {
+		n := strings.Index(s[size:], end)
+		if n < 0 {
+			break
+		}
+		inner, size = inner+s[size+len(open):size+n], size+n+len(end)
+	}
+	return inner, size
+}
+
+func unstyled(s string) string {
+	for {
+		t := mdStyle.ReplaceAllString(s, "$1$2$3")
+		if t == s {
+			return s
+		}
+		s = t
+	}
+}
+
+// selfLink reports that a link only repeats its own words as the address.
+func selfLink(words, address string) bool {
+	plain := func(s string) string {
+		if t, e := url.PathUnescape(s); e == nil {
+			s = t
+		}
+		return strings.TrimSuffix(s, "/")
+	}
+	words, address = plain(unstyled(words)), plain(strings.Trim(address, "<>"))
+	return slices.Contains([]string{words, "http://" + words, "https://" + words, "mailto:" + words}, address)
+}
+
+// lineKeys gives what each line says without how it is written, to know a line again that Notion
+// rewrote. Code counts to the letter, except for the language, which Notion renames.
+func lineKeys(text []string) []string {
+	code, out := fenced(text), make([]string, len(text))
+	inside := false
+	for i, l := range text {
+		t := strings.TrimSpace(l)
+		switch {
+		case code[i] && !inside:
+			inside, out[i] = true, t[:min(3, len(t))]+"\n"+text[i+1]
+		case code[i]:
+			inside = t != "```" && t != "$$"
+			out[i] = "\n" + l
+		default:
+			l = mdAddress.ReplaceAllStringFunc(l, func(link string) string {
+				if m := mdAddress.FindStringSubmatch(link); selfLink(m[1], m[2]) {
+					return m[1]
+				}
+				return link
+			})
+			out[i] = strings.Join(strings.Fields(unstyled(breaks(l))), " ")
+		}
+	}
+	return out
+}
+
+// reword gives the lines of got that say the same as a line of mine the words of mine.
+func reword(got, mine []string) []string {
+	words, out := map[string][]string{}, slices.Clone(got)
+	for i, k := range lineKeys(mine) {
+		words[k] = append(words[k], mine[i])
+	}
+	for i, k := range lineKeys(got) {
+		if w := words[k]; len(w) > 0 {
+			out[i] = w[0]
+			words[k] = w[min(1, len(w)-1):]
+		}
+	}
+	return out
+}
+
 func asciiPunct(c byte) bool {
 	return c > ' ' && c < 127 && !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z')
 }
 
 func decodeInline(s string) string {
+	s = breaks(s)
 	// An odd backslash at the end is Notion's line break.
 	if (len(s)-len(strings.TrimRight(s, `\`)))%2 == 1 {
 		s = s[:len(s)-1]
 	}
 	var b strings.Builder
+next:
 	for i := 0; i < len(s); {
 		if s[i] == '\\' && i+1 < len(s) && asciiPunct(s[i+1]) {
 			b.WriteByte(s[i+1])
@@ -86,6 +183,34 @@ func decodeInline(s string) string {
 			if end := strings.IndexByte(s[i+1:], '`'); end > 0 {
 				b.WriteString(s[i : i+end+2])
 				i += end + 2
+				continue
+			}
+		}
+		if s[i] == '<' {
+			for _, t := range mdTags {
+				inner, size := tagged(s[i:], t[0])
+				if size == 0 {
+					continue
+				}
+				if t[0] != "code" {
+					inner = decodeInline(inner)
+				}
+				md := t[1] + inner + t[1]
+				if t[0] == "code" && strings.Contains(inner, "`") {
+					break
+				}
+				if t[0] != "code" && mdPair.FindString(md) != md {
+					md = "<" + t[0] + ">" + inner + "</" + t[0] + ">"
+				}
+				b.WriteString(md)
+				i += size
+				continue next
+			}
+		}
+		if at := mdAddress.FindStringSubmatchIndex(s[i:]); s[i] == '[' && at != nil && at[0] == 0 {
+			if words := decodeInline(s[i+at[2] : i+at[3]]); selfLink(words, s[i+at[4]:i+at[5]]) {
+				b.WriteString(words)
+				i += at[1]
 				continue
 			}
 		}
@@ -125,9 +250,15 @@ func fenced(lines []string) []bool {
 func encodeLines(text []string) []string {
 	code := fenced(text)
 	out := make([]string, len(text))
+	inside := false
 	for i, line := range text {
 		if code[i] {
 			out[i] = line
+			t := strings.TrimSpace(line)
+			if !inside && t == "```" {
+				out[i] = strings.Replace(line, t, "```txt", 1) // or Notion takes it for JavaScript
+			}
+			inside = !inside || t != "```" && t != "$$"
 			continue
 		}
 		rest := strings.TrimLeft(line, " \t")
@@ -156,7 +287,33 @@ func encodeLines(text []string) []string {
 var emptyBlock = []string{"<p />", "<p/>", "<empty-block/>", "<empty-block />"}
 
 // Blocks that stay in Notion. Their addresses would also change on every read.
-var foreignLine = regexp.MustCompile(`^\s*(<(page|database|unknown|image|file|video|audio|pdf)\b|!\[)`)
+var foreignLine = regexp.MustCompile(`^\s*(<(page|database|unknown|image|file|video|audio|pdf|bookmark|embed|folder|mail|meeting-notes|external_object_instance|custom-block)\b|!\[)`)
+
+// A line that only opens or closes a block, such as <callout icon="x"> or </callout>. What was typed
+// in Dayfolio never looks like this, because its "<" is escaped.
+var blockTag = regexp.MustCompile(`^\s*<(/?)([a-z][a-z0-9_-]*)(?:\s[^<>]*[^<>/]|\s*)>\s*$`)
+
+// pageLines splits a page into lines, but keeps together what Notion spreads over several and what
+// is read or replaced as one: blocks that stay in Notion, headings and to-dos with a colour.
+func pageLines(content string) []string {
+	in, out := lines(content), []string{}
+	code := fenced(in)
+	for i := 0; i < len(in); i++ {
+		m := blockTag.FindStringSubmatch(in[i])
+		if m == nil || code[i] || m[1] != "" {
+			out = append(out, in[i])
+			continue
+		}
+		n := slices.IndexFunc(in[i:], func(l string) bool { return strings.TrimSpace(l) == "</"+m[2]+">" })
+		if n > 0 && (foreignLine.MatchString(in[i]) || n == 2 && slices.Contains([]string{"h1", "h2", "todo"}, m[2])) {
+			out = append(out, strings.Join(in[i:i+n+1], "\n"))
+			i += n
+		} else {
+			out = append(out, in[i])
+		}
+	}
+	return out
+}
 
 var taskLine = regexp.MustCompile(`^\s*[-*+] \[([ xX])\] (.*)$`)
 
@@ -208,9 +365,9 @@ type section struct {
 
 // A heading as Markdown or as a tag, possibly coloured or styled.
 var (
-	noteHeading = regexp.MustCompile(`^(?:(##?) (.*?)(?:\s*\{[^{}]*\})?|<h([12])(?:\s[^<>]*)?>(.*)</h[12]>)\s*$`)
+	noteHeading = regexp.MustCompile(`(?s)^(?:(##?) (.*?)(?:\s*\{[^{}]*\})?|<h([12])(?:\s[^<>]*)?>\s*(.*?)\s*</h[12]>)\s*$`)
 	headStyle   = regexp.MustCompile(`</?(span|b|i|s|u)(\s[^<>]*)?>|\*\*`)
-	todoTag     = regexp.MustCompile(`^\s*<todo(\s[^<>]*)?>(.*)</todo>\s*$`)
+	todoTag     = regexp.MustCompile(`(?s)^\s*<todo(\s[^<>]*)?>\s*(.*?)\s*</todo>\s*$`)
 )
 
 // heading returns the level and the words of a top heading.
@@ -246,8 +403,10 @@ func parsePage(page []string) (out [len(noteHeads)]section) {
 		var plain string
 		switch trimmed := strings.TrimSpace(line); {
 		case code[n]:
-			plain = line
-		case trimmed == "" || foreignLine.MatchString(line):
+			if plain = line; trimmed == "```txt" {
+				plain = strings.Replace(line, trimmed, "```", 1)
+			}
+		case trimmed == "" || foreignLine.MatchString(line) || blockTag.MatchString(line):
 			continue
 		case in == noteTasks:
 			if t := todoTag.FindStringSubmatch(line); t != nil {

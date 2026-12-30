@@ -143,7 +143,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 2. 같은 번호의 태그를 올립니다.
 
    ```sh
-   git tag v1.8.0 && git push origin v1.8.0
+   git tag v1.8.1 && git push origin v1.8.1
    ```
 
 [release.yml](../.github/workflows/release.yml)이 태그와 `version`이 같은지 확인하고, 테스트한 뒤 모든 설치 파일을 만들어 릴리스로 게시합니다. 설치된 앱은 최신 릴리스를 확인하고, GitHub가 기록한 SHA-256과 맞는 파일만 설치합니다.
@@ -241,7 +241,7 @@ go build -ldflags "-X main.googleClientID=ID -X main.googleClientSecret=SECRET" 
 
 릴리스는 저장소의 Actions 비밀 값 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`을 사용합니다.
 
-Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날마다 Notion이 돌려준 본문과, 그 본문이 담고 있는 Dayfolio의 글을 `notion-sync.json`에 함께 기억합니다. 양쪽 모두 자기 기억과 다를 때만 바뀐 것으로 보므로 서로 고쳐 쓰기를 반복하지 않습니다. 쓸 때는 달라진 줄만 정확한 문자열 치환으로 바꿔, Notion에서 넣은 서식과 블록을 남깁니다. 시험은 [notionsync_test.go](../app/notionsync_test.go)의 모의 Notion을 쓰며, 실제 Notion의 답 형식이 모의와 다를 수 있습니다.
+Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날마다 Notion이 돌려준 본문과, 그 본문이 담고 있는 Dayfolio의 글을 `notion-sync.json`에 함께 기억합니다. 양쪽 모두 자기 기억과 다를 때만 바뀐 것으로 보므로 서로 고쳐 쓰기를 반복하지 않습니다. 쓸 때는 달라진 줄만 정확한 문자열 치환으로 바꿔, Notion에서 넣은 서식과 블록을 남깁니다. Notion은 굵은 글씨를 `<b>`로, 파일명과 주소를 링크로, 코드 언어를 다른 이름으로 돌려주므로 `lineKeys`가 표기를 뺀 내용으로 같은 줄을 알아봅니다. 줄 목록은 전용 보기로 읽습니다. 유료 요금제가 아니면 Notion이 다른 방식의 조회를 한 시간에 열 번쯤만 받고, 사용자의 보기에는 날을 가리는 필터가 걸릴 수 있기 때문입니다. 시험은 [notionsync_test.go](../app/notionsync_test.go)의 모의 Notion을 쓰며, 모의의 표기와 `TestNotionRealAnswers`는 2026-12-30에 실제 Notion이 준 답을 따릅니다.
 
 ### 화면
 

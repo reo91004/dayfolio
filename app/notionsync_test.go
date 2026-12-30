@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"math/rand/v2"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +20,8 @@ import (
 var awkward = []string{"a_b_c", "2*3*4", "**굵게**", "`x_*<y>`", "<tag>", "a < b > c", "$5 and $10", "# 제목 아님", "## 다음 할 일",
 	"### 소제목", "#태그", "3. 세 번째", "10) 열", "1.5 mg", "- 항목", "* 별", "+ 더하기", "- [ ] 상자", "> 인용", "---", "___", "===",
 	`\`, `a\*b`, "```", "``", "`", "~~취소~~", "~", "[링크](https://example.test/a_b)", "[1] 문헌", "{값}", "a|b", "x^2", "<p />",
-	"<empty-block/>", `<span color="red">빨강</span>`, "$$", "![그림](x)", "<page url=x>", "끝\\", " 가운데 ", "한글"}
+	"<empty-block/>", `<span color="red">빨강</span>`, "$$", "![그림](x)", "<page url=x>", "끝\\", " 가운데 ", "한글",
+	"https://example.test/a_b", "train.py", "**굵게 `c` 안**", "**(1)**은", "```python"}
 
 func randomLine(r *rand.Rand) string {
 	if r.IntN(8) == 0 {
@@ -31,11 +34,19 @@ func randomLine(r *rand.Rand) string {
 	return line
 }
 
-// normalized rewrites Markdown the way Notion may: it drops empty lines, spacing at the ends and
-// indentation outside lists, renames empty blocks and drops escapes that are not needed.
+var (
+	fakeLinks  = regexp.MustCompile("\\\\.|`[^`]+`|<code>.*?</code>|<span[^>]*>|\\[(?:[^\\]\\[\\\\]|\\\\.)*\\]\\([^()]*\\)|https?://(?:\\\\[_~*^$]|[^\\s<>()\\[\\]`\\\\])+|\\b[a-z]+\\.py\\b")
+	fakeCut    = regexp.MustCompile(`<b>([^<]*)<code>([^<]*)</code>([^<]*)</b>`)
+	fakeFences = map[string]string{"```python": "```py", "```": "```javascript"}
+)
+
+// normalized rewrites Markdown the way Notion does or may: it writes formatting as tags, makes links
+// of addresses and file names, renames languages and empty blocks, and drops empty lines, spacing at
+// the ends, indentation outside lists and escapes that are not needed.
 func normalized(content string) string {
 	in := strings.Split(content, "\n")
 	code, out := fenced(in), []string{}
+	inside := false
 	drop := strings.NewReplacer(`\\`, `\\`, `\_`, "_", `\(`, "(", `\)`, ")")
 	for i, l := range in {
 		if !code[i] {
@@ -52,6 +63,25 @@ func normalized(content string) string {
 			if !strings.Contains(l, "`") {
 				l = drop.Replace(l)
 			}
+			l = fakeLinks.ReplaceAllStringFunc(l, func(m string) string {
+				switch {
+				case m[0] == '`':
+					return "<code>" + m[1:len(m)-1] + "</code>"
+				case strings.IndexByte(`\<[`, m[0]) >= 0:
+					return m
+				case strings.HasPrefix(m, "http"):
+					return "[" + m + "](" + strings.ReplaceAll(m, `\`, "") + ")"
+				}
+				return "[" + m + "](http://" + m + ")"
+			})
+			l = strings.ReplaceAll(l, "<br>", "<br />")
+			l = strings.ReplaceAll(fakeCut.ReplaceAllString(l, "<b>$1</b><b><code>$2</code></b><b>$3</b>"), "<b></b>", "")
+		} else {
+			t := strings.TrimSpace(l)
+			if name := fakeFences[t]; !inside && name != "" {
+				l = name
+			}
+			inside = !inside || t != "```" && t != "$$"
 		}
 		out = append(out, l)
 	}
@@ -75,18 +105,139 @@ func TestNotionMarkdownRoundTrip(t *testing.T) {
 		page := append([]string{"## " + noteHeads[0]}, encodeLines(text)...)
 		page = append(page, "## "+noteHeads[1], "뒤")
 		got := parsePage(page)
-		if !slices.Equal(got[0].plain, want) && !(len(got[0].plain)+len(want) == 0) {
+		// Notion joins neighbours that are formatted alike.
+		alike := slices.ContainsFunc(text, func(l string) bool { return strings.Contains(l, "~~~~") || strings.Contains(l, "****") })
+		if !slices.Equal(got[0].plain, want) && !(alike && slices.Equal(lineKeys(got[0].plain), lineKeys(want))) && !(len(got[0].plain)+len(want) == 0) {
 			t.Fatalf("%d: %q\nsent %q\ngot %q", n, text, page, got[0].plain)
 		}
 		back := parsePage(strings.Split(normalized(strings.Join(page, "\n")), "\n"))
-		if !sameLines(back[0].plain, want) || !slices.Equal(back[1].plain, []string{"뒤"}) {
+		if !sameLines(lineKeys(back[0].plain), lineKeys(want)) || !slices.Equal(back[1].plain, []string{"뒤"}) {
 			t.Fatalf("%d after Notion: %q\ngot %q", n, text, back[0].plain)
 		}
 		task := Task{strings.TrimSpace(randomLine(r)) + " 일", r.IntN(2) == 0}
 		lines := parsePage(append([]string{"## " + noteHeads[2]}, encodeSection(noteTasks, []string{taskText(task)})...))[noteTasks].plain
-		if back := textTasks(lines); len(back) != 1 || back[0] != task && !strings.Contains(task.Text, "<br>") {
+		if back := textTasks(lines); len(back) != 1 || back[0] != task && !strings.Contains(task.Text, "<br>") && lineKeys([]string{back[0].Text})[0] != lineKeys([]string{task.Text})[0] {
 			t.Fatalf("%d task %q %+v", n, task.Text, back)
 		}
+	}
+}
+
+// What Notion gave back on 2026-12-30 for lines that Dayfolio wrote.
+func TestNotionRealAnswers(t *testing.T) {
+	for _, x := range [][3]string{ // typed, given back, and read as (when not as typed)
+		{"**굵게** 뒤", "<b>굵게</b> 뒤", ""},
+		{"앞 **굵게 `코드` 안** 뒤", "앞 <b>굵게 </b><b><code>코드</code></b><b> 안</b> 뒤", ""},
+		{"~~취소~~ 뒤", "<s>취소</s> 뒤", ""},
+		{"`a<b> & c` 코드", "<code>a<b> & c</code> 코드", ""},
+		{"**`코드만`**", "<b><code>코드만</code></b>", ""},
+		{"``두 겹``", "\\`<code>두 겹</code>\\`", ""},
+		{"[**굵은 링크**](https://example.com)", "[<b>굵은 링크</b>](https://example.com)", ""},
+		{"https://example.com/plain_url_x 주소", "[https://example.com/plain\\_url\\_x](https://example.com/plain_url_x) 주소", ""},
+		{"https://ko.wikipedia.org/wiki/한국어 보기", "[https://ko.wikipedia.org/wiki/한국어](https://ko.wikipedia.org/wiki/%ED%95%9C%EA%B5%AD%EC%96%B4) 보기", ""},
+		{"https://en.wikipedia.org/wiki/Go_(game) 보기", "[https://en.wikipedia.org/wiki/Go\\_(game)](<https://en.wikipedia.org/wiki/Go_(game)>) 보기", ""},
+		{"https://example.com/a%20b~c?q=*x*#frag.", "[https://example.com/a%20b\\~c?q=\\*x\\*#frag](https://example.com/a%20b~c?q=*x*#frag).", ""},
+		{"train.py 와 notes.md", "[train.py](http://train.py) 와 [notes.md](http://notes.md)", ""},
+		{"ssh user@server.example.com:/data/run_1", "ssh [user@server.example.com](mailto:user@server.example.com):/data/run\\_1", ""},
+		{"**https://example.com/bold**", "[<b>https://example.com/bold</b>](https://example.com/bold)", ""},
+		{"**굵게 [링크](https://example.com) 안**", "<b>굵게 </b>[<b>링크</b>](https://example.com)<b> 안</b>", "<b>굵게 </b>[**링크**](https://example.com)<b> 안</b>"},
+		{"<b>태그 굵게</b>", "<b>태그 굵게</b>", "**태그 굵게**"},
+		{"<code>태그 코드</code>", "\\<code>태그 코드\\</code>", ""},
+		{"**결과(1)**는 좋다", "<b>결과(1)</b>는 좋다", ""},
+		{"@이름 #태그 :smile:", "@이름 #태그 \\:smile\\:", ""},
+		{"  들여 쓴 글 ", "들여 쓴 글", "들여 쓴 글"},
+		{"두  칸 띄움", "두  칸 띄움", ""},
+		{"토글 제목", "토글 제목<br />", ""},
+		{"앞<br>뒤", "앞<br />뒤", ""},
+		{"a_b.py", "a\\_[b.py](http://b.py)", ""},
+		{"x**2 + y**2", "x\\*\\*2 + y\\*\\*2", ""},
+		{"[비디오](https://example.com/v?id=a_b) 3강", "[비디오](https://example.com/v?id=a_b) 3강", ""},
+	} {
+		want := cmp.Or(x[2], x[0])
+		if got := decodeInline(x[1]); got != want {
+			t.Errorf("%q reads as %q", x[1], got)
+		} else if a, b := lineKeys([]string{x[0]}), lineKeys([]string{got}); a[0] != b[0] {
+			t.Errorf("%q is not known again as %q: %q %q", x[0], got, a, b)
+		} else if back := decodeInline(encodeInline(got)); back != got {
+			t.Errorf("%q written again reads as %q", got, back)
+		}
+	}
+	typed := []string{"```python", "x**2", "```", "```", "``", "```", "뒤"}
+	got := []string{"```py", "x**2", "```", "```txt", "``", "```", "뒤"}
+	if out := reword(got, typed); !slices.Equal(out, typed) {
+		t.Error(out)
+	}
+	if a, b := lineKeys([]string{"```", "x**2**3", "```"}), lineKeys([]string{"```", "x23", "```"}); slices.Equal(a, b) {
+		t.Error("code must count to the letter")
+	}
+}
+
+// A day written in Notion, as Notion gave it back on 2026-12-30.
+func TestNotionBlocks(t *testing.T) {
+	content := `제목 위에 쓴 메모
+
+<h2 color="blue">
+오늘 한 일
+</h2>
+
+Notion에서 쓴 <b>굵은</b> 줄과 <code>eval.py</code>
+
+1. 첫째
+   - 안쪽 목록
+
+<callout icon="💡" color="yellow_bg">
+콜아웃 글
+</callout>
+
+<toggle>
+토글 제목
+
+토글 안의 글
+</toggle>
+
+| 조건 | 값 |
+| --- | --- |
+| a | 0.91 |
+
+![그림 설명](https://example.test/logo.png)
+
+<bookmark source="https://example.com">
+북마크
+</bookmark>
+
+<page url="https://app.notion.com/p/1">
+하위 페이지
+</page>
+
+## <span color="blue">배운 점과 질문</span>
+
+직접 배운 것
+
+## 다음 할 일
+
+<todo checked="true" color="red">
+색 할 일
+</todo>
+
+- [ ] 설명 있는 할 일
+  <p>
+  할 일 아래 글
+  </p>
+
+## 내 자유 메모
+
+그대로 둘 글`
+	page := pageLines(content)
+	is := parsePage(page)
+	if strings.Join(page, "\n") != content ||
+		!slices.Equal(is[noteWork].plain, []string{"Notion에서 쓴 **굵은** 줄과 `eval.py`", "1. 첫째", "   - 안쪽 목록", "콜아웃 글", "토글 제목", "토글 안의 글", "| 조건 | 값 |", "| --- | --- |", "| a | 0.91 |"}) ||
+		!slices.Equal(is[noteLearn].plain, []string{"직접 배운 것"}) || !slices.Equal(is[noteTasks].plain, []string{"- [x] 색 할 일", "- [ ] 설명 있는 할 일"}) {
+		t.Fatalf("%q", is)
+	}
+	now := patchPage(page, noteTasks, is[noteTasks], []string{"- [ ] 색 할 일", "- [ ] 설명 있는 할 일"})
+	now = patchPage(now, noteWork, parsePage(now)[noteWork], append(slices.Clone(is[noteWork].plain[:3]), "고친 콜아웃", "토글 제목", "토글 안의 글", "| 조건 | 값 |", "| --- | --- |", "| a | 0.91 |"))
+	want := strings.Replace(content, "<todo checked=\"true\" color=\"red\">\n색 할 일\n</todo>", "- [ ] 색 할 일", 1)
+	if want = strings.Replace(want, "콜아웃 글", "고친 콜아웃", 1); strings.ReplaceAll(strings.Join(now, "\n"), "\n\n", "\n") != strings.ReplaceAll(want, "\n\n", "\n") {
+		t.Fatalf("%s", strings.Join(now, "\n"))
 	}
 }
 
@@ -134,11 +285,14 @@ type fakeNotion struct {
 	parent             string
 	rows               map[string]*fakePage
 	databases, clock   int
+	views              map[string]string // the names of the database's views, by address
+	trashed            string            // " deleted" while the database is in the trash
 	writes             []string
 	loseCreate, noRead bool
 	// paragraphs makes the fake read Markdown as CommonMark does: lines without an empty line between
 	// them are one paragraph, and what comes back has empty lines between the blocks.
 	paragraphs bool
+	options    []string
 	noTags     bool // refuses the multi-select column and its values
 	// lose makes a change happen without its answer. typed is added to a page right after a write.
 	lose, typed string
@@ -183,9 +337,27 @@ func (n *fakeNotion) add(date, content string, projects ...string) string {
 		id = fmt.Sprintf("%032x", n.clock+1000)
 	}
 	p := &fakePage{content: content, date: date, projects: projects}
+	for _, s := range projects {
+		if !slices.Contains(n.options, s) {
+			n.options = append(n.options, s)
+		}
+	}
 	n.touch(p)
 	n.rows[id] = p
 	return id
+}
+
+func (n *fakeNotion) state() string {
+	list := []Obj{}
+	for _, s := range n.options {
+		list = append(list, Obj{"name": s})
+	}
+	kind := "multi_select"
+	if n.noTags {
+		kind = ""
+	}
+	b, _ := json.Marshal(Obj{"name": notionDB, "schema": Obj{"프로젝트": Obj{"name": "프로젝트", "type": kind, "options": list}}})
+	return string(b)
 }
 
 func (n *fakeNotion) call(name string, args Obj) (string, error) {
@@ -210,9 +382,13 @@ func (n *fakeNotion) call(name string, args Obj) (string, error) {
 		case id == fakeParent:
 			return page(n.parent, nil)
 		case id == fakeSource:
-			return answer(Obj{"metadata": Obj{"type": "data_source"}, "text": "<data-source url=\"" + fakeSource + "\" database-url=\"https://app.notion.com/p/" + fakeDB + "\">"})
+			return answer(Obj{"metadata": Obj{"type": "data_source"}, "text": "<data-source url=\"" + fakeSource + "\" database-url=\"https://app.notion.com/p/" + fakeDB + "\">\n<data-source-state>\n" + n.state() + "\n</data-source-state>"})
 		case strings.HasSuffix(id, fakeDB):
-			return answer(Obj{"text": "<database><data-sources><data-source url=\"" + fakeSource + "\"></data-source></data-sources></database>"})
+			views := ""
+			for u, name := range n.views {
+				views += "<view url=\"" + u + "\">\n{\"dataSourceUrl\":\"" + fakeSource + "\",\"name\":\"" + name + "\",\"type\":\"table\"}\n</view>\n"
+			}
+			return answer(Obj{"text": "<database url=\"https://app.notion.com/p/" + fakeDB + "\" inline=\"false\"" + n.trashed + "><data-sources><data-source url=\"" + fakeSource + "\"></data-source></data-sources>\n<views>\n" + views + "</views></database>"})
 		case n.noRead:
 			return "", errors.New("rate limited")
 		case n.hang != nil:
@@ -227,8 +403,34 @@ func (n *fakeNotion) call(name string, args Obj) (string, error) {
 		}
 		n.databases++
 		n.writes = append(n.writes, "database")
-		n.parent += "\n<database icon=\"x\" data-source-url=\"" + fakeSource + "\" inline=\"false\" url=\"https://app.notion.com/p/" + fakeDB + "\">" + notionDB + "</database>"
-		return "Created database.\n<data-source url=\"" + fakeSource + "\">", nil
+		n.parent += "\n<database icon=\"x\" data-source-url=\"" + fakeSource + "\" inline=\"false\" url=\"https://app.notion.com/p/" + fakeDB + "\">\n" + notionDB + "\n</database>"
+		n.views = map[string]string{"view://default": "Default view"}
+		return `{"result":` + strconv.Quote("Created database: <database url=\"https://app.notion.com/p/"+fakeDB+"\" inline=\"false\">\n<data-source url=\""+fakeSource+"\">") + "}", nil
+	case "notion-create-view":
+		if !strings.HasSuffix(text("database_id"), fakeDB) || text("data_source_id") != fakeSource || text("type") != "table" {
+			return "", errors.New("no such database")
+		}
+		u := fmt.Sprintf("view://own-%d", len(n.writes))
+		n.writes = append(n.writes, "view")
+		n.views[u] = text("name")
+		return answer(Obj{"result": "Created view \"" + text("name") + "\" (table) — " + u + "\n\n<view url=\"" + u + "\">\n{}\n</view>"})
+	case "notion-update-data-source":
+		if n.noTags || text("data_source_id") != fakeSource {
+			return "", errors.New("no such column")
+		}
+		list, ok := strings.CutPrefix(text("statements"), `ALTER COLUMN "프로젝트" SET MULTI_SELECT(`)
+		if !ok {
+			return "", errors.New("unknown statement")
+		}
+		n.writes = append(n.writes, "options")
+		n.options = nil
+		for _, m := range regexp.MustCompile(`'((?:[^']|'')*)'`).FindAllStringSubmatch(list, -1) {
+			n.options = append(n.options, strings.ReplaceAll(m[1], "''", "'"))
+		}
+		for _, p := range n.rows { // an option left out is gone from the pages too
+			p.projects = slices.DeleteFunc(p.projects, func(s string) bool { return !slices.Contains(n.options, s) })
+		}
+		return "Updated", nil
 	case "notion-create-pages":
 		out := []Obj{}
 		for _, x := range args["pages"].([]any) {
@@ -244,7 +446,9 @@ func (n *fakeNotion) call(name string, args Obj) (string, error) {
 				return "", errors.New("unknown option")
 			}
 			for _, s := range tags {
-				names = append(names, s.(string))
+				if names = append(names, s.(string)); !slices.Contains(n.options, s.(string)) {
+					return "", errors.New("Invalid multi_select value")
+				}
 			}
 			n.writes = append(n.writes, "create "+props["date:날짜:start"].(string))
 			id := n.add(props["date:날짜:start"].(string), n.rewrite(v["content"].(string)), names...)
@@ -259,36 +463,38 @@ func (n *fakeNotion) call(name string, args Obj) (string, error) {
 			return "", n.queryFails
 		}
 		data := args["data"].(map[string]any)
-		if data["data_source_url"] != fakeSource || n.databases == 0 {
-			return "", errors.New("no such data source")
+		if data["mode"] != "view" {
+			return "", errors.New("Your workspace has used up its Query Data Source allowance for SQL and rows-mode queries.")
 		}
-		// As the real one: rows mode says that there is more but gives no cursor.
-		where := data["filter"].(map[string]any)["filters"].([]any)[0].(map[string]any)
-		after := ""
-		if where["operator"] == "date_is_on_or_after" {
-			after = where["value"].(map[string]any)["value"].(string)
-		} else if where["operator"] != "is_not_empty" {
-			return "", errors.New("unknown filter")
+		if n.views[data["view_url"].(string)] != notionViewName {
+			return "", errors.New("Database view not found: " + data["view_url"].(string))
 		}
-		order := data["sort"].([]any)[0].(map[string]any)
-		if order["property"] != "날짜" || order["direction"] != "ascending" || data["start_cursor"] != nil {
-			return "", errors.New("unexpected query")
+		// As the real one: in the order they were made, and rows without a date too.
+		ids := slices.Sorted(maps.Keys(n.rows))
+		start := 0
+		if c, ok := data["start_cursor"].(string); ok {
+			start = slices.Index(ids, strings.TrimPrefix(c, "s:"))
 		}
-		ids := slices.DeleteFunc(slices.Sorted(maps.Keys(n.rows)), func(id string) bool { d := n.rows[id].date; return d == "" || d < after })
-		slices.SortStableFunc(ids, func(a, b string) int { return strings.Compare(n.rows[a].date, n.rows[b].date) })
-		limit := int(data["limit"].(float64))
+		end := min(len(ids), start+int(data["page_size"].(float64)))
 		rows := []Obj{}
-		for _, id := range ids[:min(len(ids), limit)] {
+		for _, id := range ids[start:end] {
 			p := n.rows[id]
-			row := Obj{"url": "https://app.notion.com/p/" + id, "date:날짜:start": p.date, "date:날짜:is_datetime": 0,
+			row := Obj{"url": "https://app.notion.com/p/" + id, "date:날짜:is_datetime": 0,
 				"수정 시각": time.Date(2026, 1, 1, 0, p.edited, 0, 0, time.UTC).Format(time.RFC3339)}
+			if p.date != "" {
+				row["date:날짜:start"] = p.date
+			}
 			if len(p.projects) > 0 {
 				names, _ := json.Marshal(p.projects)
 				row["프로젝트"] = string(names)
 			}
 			rows = append(rows, row)
 		}
-		return answer(Obj{"results": rows, "has_more": len(ids) > limit})
+		r := Obj{"results": rows, "has_more": end < len(ids)}
+		if end < len(ids) {
+			r["next_cursor"] = "s:" + ids[end]
+		}
+		return answer(r)
 	case "notion-update-page":
 		p := n.rows[text("page_id")]
 		if p == nil || args["allow_deleting_content"] != nil {
@@ -304,6 +510,9 @@ func (n *fakeNotion) call(name string, args Obj) (string, error) {
 		case "update_properties":
 			p.projects = nil
 			for _, s := range args["properties"].(map[string]any)["프로젝트"].([]any) {
+				if !slices.Contains(n.options, s.(string)) {
+					return "", errors.New("Invalid multi_select value")
+				}
 				p.projects = append(p.projects, s.(string))
 			}
 		case "update_content":
@@ -447,7 +656,7 @@ func TestNotionSync(t *testing.T) {
 
 	// The user adds blocks, formats a line and checks a task in Notion.
 	n.edit(id, "배운 것", "배운 것\n**굵은** <span color=\"red\">빨강</span>")
-	n.edit(id, "- [ ] 할 일", "- [x] 할 일\n직접 쓴 메모\n<page url=\"https://www.notion.so/x\">자식</page>")
+	n.edit(id, "- [ ] 할 일", "- [x] 할 일\n직접 쓴 메모\n<page url=\"https://www.notion.so/x\">\n자식\n</page>")
 	n.edit(id, "## 오늘 한 일", "<callout>\n\t머리말\n</callout>\n## 오늘 한 일")
 	n.rows[id].content += "\n## 내 메모\n건드리지 마세요"
 	n.settle(db)
@@ -474,7 +683,7 @@ func TestNotionSync(t *testing.T) {
 	// An edited line that was formatted in Notion stays formatted.
 	jot(t, db, sample, func(v *Entry) { v.Learn = strings.Replace(v.Learn, "굵은", "더 굵은", 1) })
 	n.settle(db)
-	if !strings.Contains(row.content, `**더 굵은** <span color="red">빨강</span>`) {
+	if !strings.Contains(row.content, `<b>더 굵은</b> <span color="red">빨강</span>`) {
 		t.Fatal(row.content)
 	}
 
@@ -496,7 +705,7 @@ func TestNotionSync(t *testing.T) {
 
 	// A project of the row that Dayfolio does not have stays.
 	n.f.Lock()
-	row.projects = append(row.projects, "Notion 전용")
+	row.projects, n.options = append(row.projects, "Notion 전용"), append(n.options, "Notion 전용")
 	n.touch(row)
 	n.f.Unlock()
 	n.settle(db)
@@ -765,18 +974,14 @@ func TestNotionReadsManyRows(t *testing.T) {
 	day := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 	for i := range 230 {
 		d := day.AddDate(0, 0, i)
-		// Several rows share the dates where one request ends and the next begins.
-		if i >= 97 && i < 103 {
-			d = day.AddDate(0, 0, 97)
-		}
-		if i >= 195 && i < 201 {
-			d = day.AddDate(0, 0, 195)
-		}
 		n.f.Lock()
 		n.add(d.Format("2006-01-02"), fmt.Sprintf("## 오늘 한 일\n행%d끝", i))
 		n.f.Unlock()
 	}
-	rows, e := db.notionRows(context.Background(), fakeSource)
+	n.f.Lock()
+	n.add("", "날짜 없는 행")
+	n.f.Unlock()
+	rows, e := db.notionRows(context.Background(), db.mirror)
 	check(t, e)
 	if len(rows) != 230 {
 		t.Fatal(len(rows))
@@ -791,14 +996,30 @@ func TestNotionReadsManyRows(t *testing.T) {
 			t.Fatal("row not read", i)
 		}
 	}
-	// More rows on one date than a request holds cannot be paged over, and says so.
+	// A view removed in Notion is made again, once.
 	n.f.Lock()
-	for range 101 {
-		n.add("2025-01-01", "")
-	}
+	n.views = map[string]string{"view://default": "Default view"}
+	n.writes = nil
 	n.f.Unlock()
-	if _, e = db.notionRows(context.Background(), fakeSource); e == nil {
-		t.Fatal("rows were skipped silently")
+	n.round(db)
+	n.round(db)
+	if !slices.Equal(n.writes, []string{"view"}) {
+		t.Fatal(n.writes)
+	}
+}
+
+func TestNotionTrashedDatabase(t *testing.T) {
+	n, db, _, _ := synced(t, Entry{Work: "글"})
+	n.trashed, n.parent, n.writes = " deleted", "빈 페이지", nil
+	jot(t, db, sample, func(v *Entry) { v.Work = "고친 글" })
+	if e := db.notionNow(context.Background()); !errors.Is(e, errTrashed) || len(n.writes) > 0 {
+		t.Fatal(e, n.writes)
+	}
+	notionStop(db)
+	check(t, db.notionOff())
+	check(t, db.notionOn(context.Background()))
+	if n.databases != 2 || !db.mirror.On {
+		t.Fatal("turning it on again makes a new database", n.databases)
 	}
 }
 
@@ -810,7 +1031,7 @@ func TestNotionParagraphsAndTags(t *testing.T) {
 	check(t, db.notionOn(context.Background()))
 	n.settle(db)
 	id, row := n.only(sample)
-	if db.mirror.Database != "https://app.notion.com/p/"+fakeDB || !strings.Contains(row.content, "첫 줄\n\n둘째 줄") || !strings.Contains(row.content, "```\na\nb\n```") {
+	if db.mirror.Database != "https://app.notion.com/p/"+fakeDB || !strings.Contains(row.content, "첫 줄\n\n둘째 줄") || !strings.Contains(row.content, "```txt\na\nb\n```") {
 		t.Fatalf("%q %q", db.mirror.Database, row.content)
 	}
 	// What Notion may return: coloured and tag headings, tags around text, hard breaks, entities.
@@ -837,6 +1058,53 @@ func TestNotionParagraphsAndTags(t *testing.T) {
 	n.settle(db)
 	if !strings.Contains(row.content, "<u>새 밑줄</u>") || strings.Count(row.content, "배운 점과 질문") != 1 {
 		t.Fatalf("%q", row.content)
+	}
+}
+
+// The journal keeps its words although Notion gives them back in its own.
+func TestNotionKeepsWording(t *testing.T) {
+	work := "train.py 와 https://example.test/a_b\n**굵게 `c` 안** 뒤\n  들여 쓴 줄\n```python\nx = 1\n```\n```\n그냥\n```"
+	n, db, id, row := synced(t, Entry{Work: work, Learn: "`코드`", Tasks: []Task{{"**급함** run.py\n둘째 줄", false}}, Projects: []string{"study"}})
+	if !slices.Equal(row.projects, []string{"기초 공부"}) || !strings.Contains(row.content, "[train.py](http://train.py)") {
+		t.Fatal(row.projects, row.content)
+	}
+	same := func(db *Store, work string) {
+		t.Helper()
+		if v := db.s.Entries[sample]; v.Work != work || v.Learn != "`코드`" || len(v.Tasks) != 1 || v.Tasks[0].Text != "**급함** run.py\n둘째 줄" {
+			t.Fatalf("%+v", v)
+		}
+	}
+	same(db, work)
+	// A change here writes that line only, and a change there brings that line only.
+	jot(t, db, sample, func(v *Entry) { v.Work = strings.Replace(v.Work, "뒤", "**(1)**은", 1) })
+	n.settle(db)
+	work = strings.Replace(work, "뒤", "**(1)**은", 1)
+	same(db, work)
+	n.edit(id, "그냥\n", "그냥 test.py\n")
+	n.settle(db)
+	work = strings.Replace(work, "그냥\n", "그냥 test.py\n", 1)
+	same(db, work)
+	// Bold set here alone is a change, too.
+	jot(t, db, sample, func(v *Entry) { v.Work = strings.Replace(v.Work, "들여 쓴", "**들여** 쓴", 1) })
+	n.settle(db)
+	work = strings.Replace(work, "들여 쓴", "**들여** 쓴", 1)
+	if same(db, work); !strings.Contains(row.content, "<b>들여</b> 쓴") {
+		t.Fatal(row.content)
+	}
+	// Another computer with the same journal adds nothing twice.
+	other := another(t, db)
+	jot(t, other, sample, func(v *Entry) { *v = db.s.Entries[sample] })
+	before := row.content
+	check(t, other.notionOn(context.Background()))
+	n.settle(other)
+	if same(other, work); row.content != before {
+		t.Fatal(row.content)
+	}
+	// A new project joins the options, and those already there stay.
+	jot(t, db, sample, func(v *Entry) { v.Projects = append(v.Projects, "reading") })
+	n.settle(db)
+	if !slices.Equal(row.projects, []string{"기초 공부", "논문 읽기"}) || !slices.Equal(n.options, row.projects) || db.noting.note != "" {
+		t.Fatal(row.projects, n.options, db.noting.note)
 	}
 }
 
