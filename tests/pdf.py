@@ -358,6 +358,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # A cell beside a shorter line of a passage stays free, and without one the lines are covered as one block.
     cells="other=>coversOf([[0,0,90,10],[0,12,40,22],[0,24,90,34]].map(([left,top,right,bottom])=>({left,top,right,bottom})),other).covers.map(c=>[c.top,c.right,c.bottom])"
     assert p.evaluate(cells,[dict(left=60,top=12,right=90,bottom=22)])==[[0,90,12],[12,40,24],[24,90,34]] and p.evaluate(cells,[])==[[0,90,34]]
+    assert p.evaluate(cells,[dict(left=41,top=8,right=46,bottom=15)])==[[0,90,12],[12,40,24],[24,90,34]]
+    # The hyphen of a list goes with its words, also when it is a piece of its own, and a line may fill the page.
+    assert p.evaluate('''()=>{const l=document.createElement('div');l.style.cssText='position:fixed;width:max-content';l.innerHTML='<span>before</span><br><span>-</span><span> </span><span>1.23 is the mean</span>';document.body.append(l);
+      const {text,places}=pageLetters(l),{rects}=passagePieces(l,places,placeIn(text,{text:'- 1.23 is the mean'}),'- 1.23 is the mean'),[a,,b]=[...l.querySelectorAll('span')].slice(1).map(e=>e.getBoundingClientRect()),c=linesOf(rects);l.remove();return c.length===1&&Math.abs(c[0].left-a.left)<1&&Math.abs(c[0].right-b.right)<1}''')
     # The copy has the marks for other programs, and pictures over what is covered. The file itself is as before.
     reader.locator('.pdfMore').click();p.locator('[data-pdf=copy]').click();p.locator('.modal',has_text='표시와 메모 3개, 가린 부분 1개, 내 말 1개').wait_for();shot('copy')
     with p.expect_download() as d:p.locator('.modal .btn.primary').click()

@@ -26,10 +26,14 @@ function coversOf(rects, others) {
     if (last && l.top > last.top && l.top - last.bottom < (last.bottom - last.top) * 1.5 && l.left < last.right && l.right > last.left) blocks.at(-1).push(l);
     else blocks.push([l]);
   }
-  const free = (l, left, right) => {
-    const third = (l.bottom - l.top) / 3;
-    return !others.some((o) => o.left < right - 1 && o.right > left + 1 && o.top < l.bottom - third && o.bottom > l.top + third);
-  };
+  // Lines reach a little into each other. The number of a footnote is smaller than its line.
+  const free = (l, left, right) =>
+    !others.some(
+      (o) =>
+        o.left < right - 1 &&
+        o.right > left + 1 &&
+        Math.min(o.bottom, l.bottom) - Math.max(o.top, l.top) > Math.min(o.bottom - o.top, l.bottom - l.top) / 3,
+    );
   for (const b of blocks) {
     const left = Math.min(...b.map((l) => l.left)),
       right = Math.max(...b.map((l) => l.right));
@@ -49,24 +53,30 @@ function coversOf(rects, others) {
     heights = blocks.flat().map((l) => l.bottom - l.top).sort((a, b) => a - b);
   return { covers, room: covers.reduce((a, b) => (size(b) > size(a) ? b : a)), line: heights[heights.length >> 1] };
 }
-// The pieces of a page's text between two places in it
-function piecesOf(from, to) {
-  const range = document.createRange();
-  range.setStart(...from);
-  range.setEnd(...to);
-  return [...range.getClientRects()].filter((r) => r.width >= 1);
-}
-// The pieces of a passage that begins at that place, without what is as wide as the page and no text, and those of what
-// stands before and after it.
+// The pieces of a passage that begins at that place, and those of what stands before and after it
 function passagePieces(layer, places, at, passage) {
-  const from = places[at].slice(0, 2),
+  const hyphen = /[\u2010-\u2012-]/,
     [end, , after] = places[at + pdfLetters(passage).length - 1],
-    width = layer.getBoundingClientRect().width * 0.98;
-  // The hyphen before a number is none of the letters that are looked for.
-  if (/^[\u2010-\u2012-]/.test(passage) && /[\u2010-\u2012-]/.test(from[0].data[from[1] - 1])) from[1]--;
+    // pdf.js puts it among the text that is selected, as wide as the page and with no height or that of the page.
+    none = layer.querySelector('.endOfContent')?.getBoundingClientRect(),
+    pieces = (from, to) => {
+      const range = document.createRange();
+      range.setStart(...from);
+      range.setEnd(...to);
+      return [...range.getClientRects()].filter((r) => r.width >= 1 && !(none && Math.abs(r.height - none.height) < 1));
+    };
+  let from = places[at].slice(0, 2);
+  // The hyphen before a number or in a list is none of the letters that are looked for.
+  if (hyphen.test(passage.trim()[0])) {
+    const walk = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+    let [node, n] = from;
+    walk.currentNode = node;
+    while (node && !(n = node.data.slice(0, n).trimEnd().length)) n = (node = walk.previousNode())?.length;
+    if (node && hyphen.test(node.data[n - 1])) from = [node, n - 1];
+  }
   return {
-    rects: piecesOf(from, [end, after]).filter((r) => r.width <= width),
-    others: () => [...piecesOf([layer, 0], from), ...piecesOf([end, after], [layer, layer.childNodes.length])],
+    rects: pieces(from, [end, after]),
+    others: () => [...pieces([layer, 0], from), ...pieces([end, after], [layer, layer.childNodes.length])],
   };
 }
 function wrapWords(g, text, width) {
@@ -254,11 +264,11 @@ function copyDialog() {
     copyJob(
       paperCopy(paper, notes)
         .then(async ({ bytes, lost }) => {
-          if (!b.isConnected) return; // cancelled
+          if (!b.closest('#overlay')) return; // cancelled
           await download(paper.name.replace(/\.pdf$/i, '') + ' (내 주석).pdf', bytes);
           if (lost) toast(`${lost}개는 문서에서 자리를 찾지 못해 넣지 않았습니다.`, true);
         })
-        .finally(() => b.isConnected && closeModal()),
+        .finally(() => b.closest('#overlay') && closeModal()),
     );
   };
 }

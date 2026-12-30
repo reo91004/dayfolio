@@ -4279,7 +4279,7 @@ body.pdfSplit #main {
 /* The words are no longer to be read on the page. */
 .ofCut .notePassage {
   display: block;
-  max-height: 9em;
+  max-height: 8.25em; /* half a line tells that there is more */
   overflow: auto;
 }
 .noteList .noteCard {
