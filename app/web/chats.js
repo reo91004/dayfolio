@@ -3,7 +3,7 @@
 // typed, its own tool and its own answer on its way. They belong to the window, so an answer goes on while another
 // conversation, tab or paper is open. The engine is that of the research assistant (assistant.js, papers.go).
 const paperTalks = new Map(); // by paper: what is known about it, its conversations, and the open one
-const newTalk = (tool = '') => ({ id: uid(), tool, messages: [], input: '', about: null, live: null });
+const newTalk = ({ tool = '', effort = '' } = {}) => ({ id: uid(), tool, effort, messages: [], input: '', about: null, live: null });
 const blankTalk = (c) => !c.messages.length && !c.input && !c.about && !c.broken;
 const paperStarters = [
   ['요약', '이 논문이 푸는 문제, 방법, 결과를 처음 읽는 사람도 알 수 있게 요약해 줘.', 'file-text'],
@@ -20,7 +20,7 @@ function talksOf(sha) {
       const { about } = P.open,
         tool = [info.chats.find((c) => c.tool)?.tool, 'claude', 'codex'].find((t) => info.tools[t]);
       P.chats = info.chats.map((c) => ({ ...newTalk(), ...c, tool: info.tools[c.tool] ? c.tool : tool, messages: c.messages || [] }));
-      if (!P.chats.length) P.chats = [newTalk(tool)];
+      if (!P.chats.length) P.chats = [newTalk({ tool })];
       P.open = P.chats[0];
       P.open.about = about;
       P.info = info;
@@ -54,7 +54,7 @@ function drawAsk() {
     tools,
     consent: info.consent,
     head: `<button class="quiet" data-ai="talks" aria-haspopup="dialog" title="이 논문의 대화"><b class="truncate">${esc(talkName(c))}</b>${ic('chevron-down', 13)}</button>${newTalkButton(c)}`,
-    pick: aiTools('askTool', tools, c.tool, c.live),
+    pick: aiTools('askTool', tools, c.tool, c.live) + aiEffort('askEffort', tools, c.effort, c.live),
     title: '이 논문에 대해 물어보세요',
     ask: '이 논문에 대해 질문하기',
     hint: '답변에 붙는 쪽 번호를 누르면 논문이 그 쪽으로 넘어갑니다. 내 주석과 기억한 답변도 참고합니다.',
@@ -102,7 +102,7 @@ async function sendAsk(text) {
       await saveNow(); // the notes on the paper are read as they are stored
       sent = true;
       c.messages.push(
-        await askTool({ paper: paper.sha, chat: c.id, name: paper.name, tool: c.tool, text, ...about }, live, () => {
+        await askTool({ paper: paper.sha, chat: c.id, name: paper.name, tool: c.tool, effort: c.effort, text, ...about }, live, () => {
           if (shown()) drawAnswer('ask', live, reader.doc?.numPages || Infinity);
         }),
       );
@@ -140,7 +140,7 @@ function openTalk(P, c) {
 }
 function addTalk(P) {
   let c = P.chats.find(blankTalk);
-  if (!c) P.chats.unshift((c = newTalk(P.open.tool)));
+  if (!c) P.chats.unshift((c = newTalk(P.open)));
   openTalk(P, c);
 }
 function talkMenu(button, P) {
@@ -175,7 +175,7 @@ async function dropTalk(id) {
   P.chats = P.chats.filter((c) => c.id !== id);
   if (P.open.id !== id) return;
   if (P.chats[0]) P.open = P.chats[0];
-  else P.chats = [(P.open = newTalk(P.open.tool))];
+  else P.chats = [(P.open = newTalk(P.open))];
   drawAsk();
 }
 // An answer becomes a note without a passage. Every conversation about the paper is told the notes on it.
@@ -228,5 +228,6 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'askText') talksOf(reader.paper.sha).open.input = e.target.value;
 });
 document.addEventListener('change', (e) => {
-  if (e.target.id === 'askTool') talksOf(reader.paper.sha).open.tool = e.target.value;
+  const kept = { askTool: 'tool', askEffort: 'effort' }[e.target.id];
+  if (kept) talksOf(reader.paper.sha).open[kept] = e.target.value;
 });

@@ -24,6 +24,9 @@ import (
 
 var toolNames = map[string]string{"claude": "Claude Code", "codex": "Codex"}
 
+// How long a tool may think. Both know these words, and the empty one leaves it to the tool.
+var efforts = []string{"", "low", "medium", "high", "xhigh", "max"}
+
 type message struct {
 	Role    string   `json:"role"` // you or ai
 	Text    string   `json:"text"`
@@ -36,6 +39,7 @@ type message struct {
 
 type chat struct {
 	Tool     string            `json:"tool"`
+	Effort   string            `json:"effort,omitempty"`
 	Session  string            `json:"session"`
 	Messages []message         `json:"messages"`
 	Told     map[string]string `json:"told,omitempty"` // the notes on its paper that the session knows
@@ -108,7 +112,7 @@ func (a *App) assistant(ctx context.Context, v Request) (Obj, error) {
 		}
 	}
 	_, e := os.Stat(a.path("assistant", "consent"))
-	return Obj{"tools": foundTools(), "consent": e == nil, "busy": busy, "broken": broken, "tool": c.Tool, "messages": c.Messages}, nil
+	return Obj{"tools": foundTools(), "consent": e == nil, "busy": busy, "broken": broken, "tool": c.Tool, "effort": c.Effort, "messages": c.Messages}, nil
 }
 
 func foundTools() Obj {
@@ -178,7 +182,7 @@ func toml(s string) string {
 // toolArgs builds the command for one message. The message itself goes to standard input, so no text of
 // the user is ever on a command line. Built-in tools are switched off where the tool allows it. subject
 // says what this program's MCP server shows, and config names its file for Claude Code.
-func (db *Store) toolArgs(ctx context.Context, tool, path, config string, subject []string, session string) ([]string, error) {
+func (db *Store) toolArgs(ctx context.Context, tool, path, config string, subject []string, session, effort string) ([]string, error) {
 	exe, e := engineExecutable()
 	if e != nil {
 		return nil, e
@@ -199,6 +203,9 @@ func (db *Store) toolArgs(ctx context.Context, tool, path, config string, subjec
 		args := []string{"-p", "--tools", "", "--strict-mcp-config", "--mcp-config", config, "--allowedTools", "mcp__dayfolio", "--setting-sources", "", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
 		if session != "" {
 			args = append(args, "--resume", session)
+		}
+		if effort != "" {
+			args = append(args, "--effort", effort)
 		}
 		return args, nil
 	}
@@ -225,6 +232,9 @@ func (db *Store) toolArgs(ctx context.Context, tool, path, config string, subjec
 		"mcp_servers.dayfolio.default_tools_approval_mode='approve'",
 	} {
 		args = append(args, "-c", c)
+	}
+	if effort != "" {
+		args = append(args, "-c", "model_reasoning_effort="+toml(effort))
 	}
 	// This one opens any picture on the computer. A version of Codex without the switch would stop at its name.
 	if known, e := runTool(ctx, path, "features", "list"); e != nil || strings.Contains(known, "view_image ") {
@@ -410,12 +420,12 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(Obj{"error": e.Error()})
 	}
 	var v struct {
-		Folder, Paper, Chat, Name, Tool, Text, Date, Passage string
-		Page                                                 int
+		Folder, Paper, Chat, Name, Tool, Effort, Text, Date, Passage string
+		Page                                                         int
 	}
 	// The whole body is read: only then does the server notice that the window gave up, which is how 중지 works.
 	body, e := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if e != nil || json.Unmarshal(body, &v) != nil || strings.TrimSpace(v.Text) == "" || toolNames[v.Tool] == "" || !validDate(v.Date) ||
+	if e != nil || json.Unmarshal(body, &v) != nil || strings.TrimSpace(v.Text) == "" || toolNames[v.Tool] == "" || !slices.Contains(efforts, v.Effort) || !validDate(v.Date) ||
 		v.Paper == "" && !ident.MatchString(v.Folder) || v.Paper != "" && (!paperID.MatchString(v.Paper) || !ident.MatchString(v.Chat)) {
 		fail(errors.New("요청 내용을 확인해 주세요"))
 		return
@@ -508,7 +518,8 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	if c.Tool != v.Tool {
 		c.Tool, c.Session = v.Tool, "" // a session belongs to its tool
 	}
-	args, e := a.toolArgs(ctx, v.Tool, path, config, subject, c.Session)
+	c.Effort = v.Effort
+	args, e := a.toolArgs(ctx, v.Tool, path, config, subject, c.Session, v.Effort)
 	if e != nil {
 		fail(e)
 		return
@@ -553,7 +564,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	restarted := false
 	if e != nil && c.Session != "" && out.session == "" && ctx.Err() == nil {
 		c.Session, restarted = "", true
-		if args, e = a.toolArgs(ctx, v.Tool, path, config, subject, ""); e == nil {
+		if args, e = a.toolArgs(ctx, v.Tool, path, config, subject, "", v.Effort); e == nil {
 			out, e = attempt(args)
 		}
 	}

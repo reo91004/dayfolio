@@ -1239,7 +1239,8 @@ div.task input[type='checkbox'] {
   border-radius: 9px;
   padding: 8px;
 }
-.dropzone:hover {
+.dropzone:hover,
+.dropzone.over {
   border-color: #11a88d;
   background: #eef9f6;
 }
@@ -1247,9 +1248,17 @@ div.task input[type='checkbox'] {
   font-weight: 590;
   color: var(--accent);
 }
+.dropzone.over {
+  border: 2px solid var(--accent);
+  padding: 7px;
+}
 .book.drag {
-  outline: 2px dashed var(--accent);
-  outline-offset: 4px;
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+#dropNote {
+  justify-self: center;
+  pointer-events: none;
 }
 .fileline {
   display: flex;
@@ -1451,6 +1460,20 @@ div.task input[type='checkbox'] {
 }
 .choice {
   padding-left: calc(10px + var(--depth, 0) * 20px);
+}
+.withDays {
+  align-items: flex-start;
+  margin-top: 14px;
+  background: var(--grey);
+}
+.withDays input {
+  margin-top: 2px !important;
+}
+.withDays small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--muted);
 }
 .groupName,
 .groupName:hover {
@@ -3615,7 +3638,9 @@ body.pdfSplit #main {
   margin-right: 6px;
 }
 .pdfScale {
+  justify-content: center;
   min-width: 44px;
+  padding: 0 4px;
   font-size: 12.5px;
   color: var(--muted);
 }
@@ -3649,6 +3674,12 @@ body.pdfSplit #main {
   inset: 0;
   overflow: auto;
   overscroll-behavior: contain;
+}
+.pdfScroll.textFit {
+  overflow-x: hidden;
+}
+.textFit .noteSign {
+  padding: 0;
 }
 .pdfScroll:focus-visible {
   outline: 0;
@@ -3894,14 +3925,20 @@ body.pdfSplit #main {
   gap: 8px;
 }
 .talk .menuitem {
-  gap: 8px;
   background: none;
 }
-.talk .menuitem .ic {
+/* The present choice of a list has its check mark in a column of its own. */
+:is(.talk, .ticks) .menuitem {
+  gap: 8px;
+}
+:is(.talk, .ticks) .menuitem .ic {
   color: var(--accent);
 }
-.talk .menuitem:not([aria-current]) .ic {
+:is(.talk, .ticks) .menuitem:not([aria-current]) .ic {
   visibility: hidden;
+}
+.menu .modalFoot:has(> .ticks) {
+  padding: 5px 0 0;
 }
 .modal.menu .waiting {
   padding: 6px;

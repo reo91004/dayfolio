@@ -119,7 +119,7 @@ func TestCloudSharesTextAndFiles(t *testing.T) {
 	work(t, a.Store, sample, "실험 기록")
 	a.Lock()
 	check(t, a.attach(sample, "paper", "paper.pdf", strings.NewReader("private bytes"), 50))
-	check(t, a.projects(append(slices.Clone(a.s.Projects[1:]), Project{"new", "새 주제", "#123456", ""})))
+	check(t, a.projects(append(slices.Clone(a.s.Projects[1:]), Project{"new", "새 주제", "#123456", ""}), nil))
 	a.Unlock()
 	write(t, a.Store, sample, func(v *Entry) { v.Projects = []string{"new"} })
 	work(t, b.Store, "2026-07-02", "다른 기기의 글")

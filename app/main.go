@@ -180,8 +180,9 @@ type Request struct {
 	Entry                                                              Entry
 	Projects                                                           []Project
 	Sections, KnownSections                                            []Section
-	Base                                                               *Entry    // the day an edit started from
-	Known                                                              []Project // the projects an edit started from
+	Base                                                               *Entry           // the day an edit started from
+	Left                                                               map[string]Entry // what is left of the days deleted with a project
+	Known                                                              []Project        // the projects an edit started from
 	Prefs                                                              json.RawMessage
 }
 
@@ -359,9 +360,9 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	// A day and the project list join what changed elsewhere since the window read them. Attaching
 	// only adds. Everything else needs the journal that the window shows.
 	merges := key == "save" && v.Base != nil || key == "projects" && v.Known != nil || key == "sections" || key == "upload" || key == "reuse" || key == "remote-file"
-	if a.s.Rev != v.Rev && key == "restore" {
+	if a.s.Rev != v.Rev && (key == "restore" || v.Left != nil) {
 		// The page sends the revision it showed when the dialog opened.
-		return nil, errors.New("확인하는 동안 일지가 바뀌었습니다. 내용을 다시 확인한 뒤 복원하세요")
+		return nil, errors.New("확인하는 동안 일지가 바뀌었습니다. 창을 닫고 내용을 다시 확인하세요")
 	}
 	if a.s.Rev != v.Rev && !merges {
 		return nil, errors.New("다른 창에서 일지를 바꿨습니다. 현재 내용을 복사한 뒤 앱을 다시 실행하세요")
@@ -384,7 +385,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		if v.Known != nil {
 			v.Projects = mergeProjects(v.Known, v.Projects, a.s.Projects)
 		}
-		e = a.projects(v.Projects)
+		e = a.projects(v.Projects, v.Left)
 	case "sections":
 		// A removed item that some day still uses is kept, so a list can have grown beyond the limit.
 		if len(itemsOf(v.Sections)) > max(maxSections, len(itemsOf(a.s.Sections))) {

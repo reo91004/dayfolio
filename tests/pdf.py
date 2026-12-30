@@ -4,7 +4,7 @@ import hashlib,json,os,random,subprocess,sys,tempfile,time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-def pdf(pages,outline=(),link=None,pad=0,locked=False):
+def pdf(pages,outline=(),link=None,pad=0,locked=False,starts=(60,),extra=(),sizes={}):
     """A PDF of the given pages, each a list of lines. Korean lines need one of pdf.js's own CMaps,
     and the rest one of its standard fonts, as no font is embedded."""
     objs=[None,None]
@@ -20,13 +20,14 @@ def pdf(pages,outline=(),link=None,pad=0,locked=False):
         ops=b''
         for j,line in enumerate(lines):
             font,s=('F1',b'('+line.encode()+b')') if line.isascii() else ('F2',b'<'+line.encode('utf-16-be').hex().encode()+b'>')
-            ops+=b'BT /%s 14 Tf 60 %d Td %s Tj ET\n'%(font.encode(),760-j*24,s)
+            ops+=b'BT /%s 14 Tf %d %d Td %s Tj ET\n'%(font.encode(),starts[i%len(starts)],760-j*(24 if len(lines)<29 else 16),s)
+        if i<len(extra):ops+=extra[i]
         ops+=b'%'+bytes(rand.choices(range(97,123),k=pad))+b'\n'
         content=add(stream(ops));annots=''
         if link and i==0:
             a=add(f'<< /Type /Annot /Subtype /Link /Rect [60 600 300 630] /Border [0 0 0] /Dest [{kids[link-1]} 0 R /Fit] >>')
             annots=f'/Annots [{a} 0 R]'
-        objs[kids[i]-1]=f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 {latin} 0 R /F2 {korean} 0 R >> >> /Contents {content} 0 R {annots} >>'.encode()
+        objs[kids[i]-1]=f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {sizes.get(i+1,"595 842")}] /Resources << /Font << /F1 {latin} 0 R /F2 {korean} 0 R >> >> /Contents {content} 0 R {annots} >>'.encode()
     root='<< /Type /Catalog /Pages 2 0 R'
     if outline:
         top=add('');items=[add('') for _ in outline]
@@ -57,6 +58,12 @@ def expected(m):return any(w in m.location.get('url','') for w in ('api/update',
 paper=pdf([['A study of efficient ma-','chine learning','[3 쪽으로]'],['연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.','Results were reproduced on two machines.'],
     ['3 쪽의 실험 결과']]+[[f'page {n}','연구 노트'] for n in range(4,9)],outline=[('서론',1),('실험',3),('부록',7)],link=3)
 twice=pdf([['We align the traces.','Results were stable.','We align the traces.','A *star* and a_b.','The last line of the page.'],['The first line of the next page.','We align the traces.','도식이 간단하다.']])
+# Odd and even pages with margins of their own. The fifth, which is among those measured, has a stamp up the side,
+# as arXiv writes one, and a mark far out.
+margins=pdf([[f'{n}.{k} The quick brown fox jumps over the lazy dog and runs away' for k in range(44)] for n in range(1,9)],starts=(80,120),
+  extra=[b'']*4+[b'BT /F1 14 Tf 0 1 -1 0 30 200 Tm (arXiv:0000.00000v1 1 Jan 2000) Tj ET\nBT /F1 14 Tf 8 40 Td (x) Tj ET\n'])
+# Far from its start this one has a wider text, and then a page on its side.
+mixed=pdf([[f'{n}.{k} The quick brown fox jumps over the lazy dog and runs' for k in range(29)] for n in range(1,9)]+[['9.0 '+'A table that is wider than the text around it '*2],['']*12+['10.0 A page on its side']],starts=(100,)*8+(20,100),sizes={10:'842 595'})
 big=pdf([[f'Section {n}','연구 결과를 정리한 쪽'] for n in range(1,301)],pad=40000)
 
 # A stand-in for Claude Code. It keeps what it was sent, reads through the server that Dayfolio gives it, and waits when
@@ -83,7 +90,7 @@ out({'type':'result','subtype':'success','is_error':False,'result':''})
 '''
 
 with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
-  tmp=Path(tmp);files={'paper.pdf':paper,'big.pdf':big,'twice.pdf':twice,'broken.pdf':b'%PDF-1.7\nnot a paper',
+  tmp=Path(tmp);files={'paper.pdf':paper,'big.pdf':big,'twice.pdf':twice,'margins.pdf':margins,'mixed.pdf':mixed,'broken.pdf':b'%PDF-1.7\nnot a paper',
   'hollow.pdf':b'%PDF-1.7\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','scan.pdf':pdf([[],[]]),'locked.pdf':pdf([['secret']],locked=True)}
   for name,data in files.items():(tmp/name).write_bytes(data)
   bin=tmp/'bin';bin.mkdir();(bin/'claude').write_text('#!'+sys.executable+claude);(bin/'claude').chmod(0o700)
@@ -107,7 +114,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       raise AssertionError((js,arg))
     # A worker ends once it has answered what it was asked, which takes a slow computer seconds after a leap through many pages.
     workers=lambda n:(until('true'),[p.wait_for_timeout(100) for _ in range(200) if len(p.workers)!=n],len(p.workers)==n)[-1]
-    p.set_input_files('#files',[str(tmp/n) for n in files]);until('draft.files.length===7&&saved===version');p.locator('.lock').wait_for(state='detached')
+    p.set_input_files('#files',[str(tmp/n) for n in files]);until('draft.files.length===9&&saved===version');p.locator('.lock').wait_for(state='detached')
     line=lambda name:p.locator('#book .fileline a.grow',has_text=name)
     reader=p.locator('#pdfReader');card=p.locator('#pdfPeek')
     assert not any('pdfjs' in u for u in requests),'pdf.js loads with the first PDF only'
@@ -145,11 +152,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     field=reader.locator('.pdfPage');number=lambda n:until("n=>$('.pdfPage').value===String(n)",n)
     field.fill('5');field.press('Enter');number(5);p.locator('.page[data-page-number="5"] canvas').first.wait_for()
     scale=lambda:int(reader.locator('.pdfScale').inner_text()[:-1])
+    def choose_scale(name):reader.locator('.pdfScale').click();p.locator('.modal.menu [data-scale]',has_text=name).click()
     # Saving the page leaves a zoom that waits to be saved alone.
     assert p.evaluate("async()=>{prefs.zoom=1.3;pdfRemember();await new Promise(r=>setTimeout(r,500));const z=prefs.zoom;delete prefs.zoom;return z}")==1.3
-    fit=scale();reader.locator('.pdfZoom .in').click();until("s=>parseInt($('.pdfScale').textContent)>s",fit);reader.locator('.pdfScale').click();until("s=>parseInt($('.pdfScale').textContent)===s",fit)
+    fit=scale();reader.locator('.pdfZoom .in').click();until("s=>parseInt($('.pdfScale').textContent)>s",fit);choose_scale('창 너비에 맞추기');until("s=>parseInt($('.pdfScale').textContent)===s",fit)
     p.locator('.pdfScroll').focus();p.keyboard.press('ControlOrMeta+=');until("s=>parseInt($('.pdfScale').textContent)>s",fit);p.keyboard.press('ControlOrMeta+0');until("s=>parseInt($('.pdfScale').textContent)===s",fit)
-    p.evaluate("$('.pdfScroll').dispatchEvent(new WheelEvent('wheel',{ctrlKey:true,deltaY:-60,bubbles:true,cancelable:true,clientX:300,clientY:400}))");until("s=>parseInt($('.pdfScale').textContent)>s",fit);reader.locator('.pdfScale').click()
+    p.evaluate("$('.pdfScroll').dispatchEvent(new WheelEvent('wheel',{ctrlKey:true,deltaY:-60,bubbles:true,cancelable:true,clientX:300,clientY:400}))");until("s=>parseInt($('.pdfScale').textContent)>s",fit);choose_scale('창 너비에 맞추기')
     assert not p.evaluate('prefs.zoom'),'the app keeps its own size'
     # Outline, thumbnails, and a link inside the paper.
     reader.locator('.pdfSideBtn').click();p.locator('.pdfThumb canvas').first.wait_for();shot('thumbs')
@@ -399,6 +407,83 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     for n in range(1,31):field.fill(str(n*10));field.press('Enter');p.wait_for_timeout(60)
     assert p.locator('.pdfScroll canvas').count()<=24,p.locator('.pdfScroll canvas').count()
     reader.locator('.pdfClose').click();assert workers(0)
+    # Closing it while parts of the file are on their way ends the worker as well.
+    p.evaluate("()=>{window.quick=fetch;window.fetch=async(u,o)=>{if(new Headers(o?.headers).has('Range'))await new Promise(r=>setTimeout(r,400));return quick(u,o)}}")
+    line('big.pdf').click();until("$('.pdfCount')?.textContent==='/ 300'")
+    for n in range(1,11):field.fill(str(n*25));field.press('Enter');p.wait_for_timeout(60)
+    reader.locator('.pdfClose').click();assert workers(0),'the worker stayed';p.evaluate('()=>{window.fetch=quick}')
+
+    # The text fills the window, whatever margins odd and even pages have, and stays there.
+    p.evaluate("prefs.paperTab='';savePrefs({paperTab:''})")
+    gaps='''()=>{const box=$('.pdfScroll'),b=box.getBoundingClientRect(),spans=[...box.querySelectorAll('.textLayer span')].filter(s=>/^\\d\\./.test(s.textContent)).map(s=>s.getBoundingClientRect()).filter(r=>r.bottom>b.top&&r.top<b.bottom);
+      return spans.length?[Math.min(...spans.map(r=>r.left))-b.left,b.left+box.clientWidth-Math.max(...spans.map(r=>r.right)),getComputedStyle(box).overflowX]:null}'''
+    # One page has the text 40 points further left than the next, which is 30 to 60 pixels of room on one side.
+    def filled():
+      until("$('.pdfScroll').classList.contains('textFit')");p.wait_for_timeout(500)
+      seen=[]
+      for n in (3,4):
+        field.fill(str(n));field.press('Enter');number(n);p.locator(f'.page[data-page-number="{n}"] .textLayer span').first.wait_for();p.wait_for_timeout(400)
+        p.evaluate("n=>$('.pdfScroll').scrollTop=$(`.page[data-page-number=\"${n}\"]`).offsetTop",n);p.wait_for_timeout(400)
+        p.evaluate("n=>$('.pdfScroll').scrollTop=$(`.page[data-page-number=\"${n}\"]`).offsetTop+40",n);p.wait_for_timeout(300)
+        visible=p.evaluate(gaps.replace('.textLayer span',f'.page[data-page-number="{n}"] .textLayer span'));assert visible and visible[2]=='hidden',visible;seen.append(visible[:2])
+      (a,b),(c,d)=seen
+      assert abs(min(a,c)-14)<4 and abs(min(b,d)-14)<4,seen
+    present=lambda:p.evaluate("$('.modal.menu [aria-current]').textContent")
+    line('margins.pdf').click();p.locator('#pdfReader .textLayer span').first.wait_for();width=scale()
+    reader.locator('.pdfScale').click();assert present()=='창 너비에 맞추기' and p.locator('.modal.menu [data-scale]').count()==8;shot('fitmenu');p.keyboard.press('Escape')
+    field.fill('5');field.press('Enter');number(5);p.wait_for_timeout(300)
+    place=lambda:p.evaluate("(()=>{const b=$('.pdfScroll'),g=$('.page[data-page-number=\"5\"]');return (b.scrollTop-g.offsetTop)/g.offsetHeight})()")
+    p.evaluate("$('.pdfScroll').scrollTop+=300");p.wait_for_timeout(300);was=place()
+    choose_scale('본문에 맞추기');until("s=>parseInt($('.pdfScale').textContent)>s",width);p.wait_for_timeout(300);assert p.input_value('.pdfPage')=='5' and abs(place()-was)<.02,(was,place())
+    filled();shot('fittext1280');until("prefs.paperFit==='text'")
+    # Sideways, a wheel does nothing.
+    at=p.evaluate("$('.pdfScroll').scrollLeft");p.locator('.pdfScroll').hover();p.mouse.wheel(300,0);p.wait_for_timeout(300);assert p.evaluate("$('.pdfScroll').scrollLeft")==at and at>0,at
+    # Another size of window, and a search.
+    p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for();filled();shot('fittext750')
+    p.keyboard.press('ControlOrMeta+f');reader.locator('.pdfFind input').fill('7.30');p.locator('.textLayer .highlight').first.wait_for();number(7);p.wait_for_timeout(600)
+    got=p.evaluate(gaps.replace('^\\d\\.','^7'));assert got[0]>9 and got[1]>9,got
+    reader.locator('.pdfFind input').press('Escape')
+    # The selection bar and the sign of a note are in what is seen.
+    field.fill('3');field.press('Enter');number(3);p.locator('.page[data-page-number="3"] .textLayer span').first.wait_for();p.wait_for_timeout(300)
+    p.evaluate(pick,[3,0,'3.4 ']);bar.wait_for()
+    inside=lambda s:p.evaluate("s=>{const r=$(s).getBoundingClientRect(),b=$('.pdfScroll').getBoundingClientRect();return r.left>=b.left-.5&&r.right<=b.right+.5}",s)
+    assert inside('.pdfSel'),'selection bar';bar.locator('.note').click();note.wait_for();p.keyboard.type('여백');p.locator('.noteSign').wait_for()
+    assert inside('.noteSign') and inside('.noteCard'),'note';shot('fitnote');p.keyboard.press('Escape')
+    # The sign of a second note on the line stands below the first, not on the text.
+    p.evaluate(pick,[3,0,'3.4 ',3,'3.5 ']);bar.wait_for();bar.locator('.note').click();note.wait_for();p.keyboard.type('둘째');until("$$('.noteSign').length===2")
+    signs=p.evaluate("[...$$('.noteSign')].map(s=>s.getBoundingClientRect()).map(r=>[r.left,r.top,r.bottom,r.right])");signs.sort(key=lambda r:r[1]);text=p.evaluate("[...$$('.page[data-page-number=\"3\"] .textLayer span')].find(s=>s.textContent.startsWith('3.4 ')).getBoundingClientRect().left")
+    assert signs[0][0]==signs[1][0] and signs[1][1]>=signs[0][2] and signs[1][3]<=text+6,(signs,text);shot('fitsigns')
+    for _ in range(2):
+      if note.count()==0:p.locator('.noteSign').first.click();note.wait_for()
+      note.locator('.drop').click();p.locator('.modal .btn.warn').click();p.locator('.modal').wait_for(state='detached')
+    # The next opening keeps the fit, and sizing by hand ends it for this paper only.
+    reader.locator('.pdfClose').click();p.set_viewport_size(dict(width=1280,height=860));line('margins.pdf').click();p.locator('#pdfReader .textLayer span').first.wait_for();filled()
+    for button in ('.in','.out'):
+      choose_scale('본문에 맞추기');until("$('.pdfScroll').classList.contains('textFit')");reader.locator('.pdfZoom '+button).click();until("!$('.pdfScroll').classList.contains('textFit')")
+    assert p.evaluate("getComputedStyle($('.pdfScroll')).overflowX==='auto'&&prefs.paperFit==='text'")
+    was=scale();p.set_viewport_size(dict(width=1100,height=860));p.wait_for_timeout(500);assert scale()==was
+    choose_scale('150%');until("$('.pdfScale').textContent==='150%'");reader.locator('.pdfScale').click();assert present()=='150%';p.keyboard.press('Escape')
+    choose_scale('한 쪽 전체 보기');p.wait_for_timeout(300);assert p.evaluate("$('.page[data-page-number=\"'+$('.pdfPage').value+'\"]').offsetHeight<=$('.pdfScroll').clientHeight")
+    assert p.evaluate("(()=>{const b=$('.pdfScroll').getBoundingClientRect(),q=$('.page[data-page-number=\"'+$('.pdfPage').value+'\"]').getBoundingClientRect();return q.top>=b.top-1&&q.bottom<=b.bottom+1})()"),'the whole page'
+    reader.locator('.pdfClose').click();p.set_viewport_size(dict(width=1280,height=860))
+    # A wider text further on widens the fit for good, and a page on its side can be scrolled.
+    p.evaluate("prefs.paperFit='text'");line('mixed.pdf').click();until("$('.pdfScroll').classList.contains('textFit')");was=scale();go=lambda n:(field.fill(str(n)),field.press('Enter'),number(n),p.locator(f'.page[data-page-number="{n}"] .textLayer span').first.wait_for(),p.wait_for_timeout(500))
+    go(9);until("s=>parseInt($('.pdfScale').textContent)<s",was);p.wait_for_timeout(300);got=p.evaluate(gaps);assert got[0]>9 and got[1]>9,got;now=scale()
+    go(10);assert not p.evaluate("$('.pdfScroll').classList.contains('textFit')") and p.evaluate("$('.pdfScroll').scrollWidth>$('.pdfScroll').clientWidth");go(2);assert scale()==now and p.evaluate("$('.pdfScroll').classList.contains('textFit')")
+    # The whole page, of every size, and the one that was being read.
+    whole="(()=>{const b=$('.pdfScroll').getBoundingClientRect(),n=$('.pdfPage').value,q=$(`.page[data-page-number=\"${n}\"]`).getBoundingClientRect();return [+n,q.top>=b.top-1&&q.bottom<=b.bottom+1]})()"
+    choose_scale('200%');go(3);p.evaluate("(()=>{const q=$('.page[data-page-number=\"3\"]');$('.pdfScroll').scrollTop=q.offsetTop+q.offsetHeight*.65})()");p.wait_for_timeout(300);assert p.input_value('.pdfPage')=='3'
+    choose_scale('한 쪽 전체 보기');p.wait_for_timeout(400);assert p.evaluate(whole)==[3,True],p.evaluate(whole)
+    for n in (10,9,1):go(n);assert p.evaluate(whole)==[n,True],p.evaluate(whole)
+    # Also when the page was not read before, which then has the size of the first.
+    reader.locator('.pdfClose').click();line('mixed.pdf').click();p.locator('#pdfReader .textLayer span').first.wait_for();go(10);assert p.evaluate(whole)==[10,True],p.evaluate(whole)
+    choose_scale('본문에 맞추기');go(1);reader.locator('.pdfClose').click();line('mixed.pdf').click();p.locator('#pdfReader .textLayer span').first.wait_for();go(10);assert not p.evaluate("$('.pdfScroll').classList.contains('textFit')")
+    # A link that names a page too many leads to the last.
+    reader.locator('.pdfClose').click();p.evaluate("sha=>openPdf(paperBySha(sha),{page:99})",hashlib.sha256(mixed).hexdigest()[:12]);number(10);reader.locator('.pdfClose').click()
+    # A scan takes the width, and a newer version's choice is no trouble.
+    p.evaluate("prefs.paperFit='text'");line('scan.pdf').click();until("reader.viewer?.currentScaleValue==='page-width'");reader.locator('.pdfClose').click()
+    p.evaluate("prefs.paperFit='spreads'");line('margins.pdf').click();until("reader.viewer?.currentScaleValue==='page-width'");reader.locator('.pdfClose').click()
+    p.evaluate("prefs.paperFit='page-width';savePrefs({paperFit:'page-width'})");assert workers(0)
 
     # A shared post's file opens without joining the journal, its bytes checked against its sha256.
     p.route('**/api/peek',lambda r:r.fulfill(body=paper,content_type='application/octet-stream'))

@@ -125,6 +125,34 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   row(tail).click(button='right');click('projectdown');assert order()[:2]==[head,tail]
   drop(tail,p.locator('.prjArea'),target_position=free());assert order()==was,order()
   row('묶음').click(button='right');click('projectdelete');click('projectremove');assert len(state()['projects'])==5
+  # A project can take its journals along. A day of another project and a note on a paper stay.
+  click('projectmenu','');click('projectadd');p.fill('#pname','지울 연구');click('projectsave')
+  p.evaluate("""async()=>{const id=state.projects.find(x=>x.name==='지울 연구').id,other=state.projects[0].id;
+   const put=async(date,e)=>state=(await api('save',{date,entry:normalize(e),base:entry(date)||normalize({})})).state;
+   await put('2020-03-01',{work:'혼자',projects:[id]});await put('2020-03-02',{work:'함께',projects:[id,other]});
+   await put('2020-03-03',{work:'주석',projects:[id],parts:[{id:'note-0123456789ab-a',title:'p',text:'남는 주석'}]});resetDraft();render()}""")
+  row('지울 연구').click(button='right');click('projectdelete');assert '일지 2일도 함께 삭제' in p.locator('.withDays').inner_text() and '붙은 1일' in p.locator('.withDays').inner_text()
+  p.locator('#withDays').check();shot('project-delete');assert p.locator('#overlay .warn').inner_text()=='일지 2일과 함께 삭제'
+  # What another window wrote since the question came is not deleted with them. The question comes again.
+  p.evaluate("async()=>api('save',{date:'2020-03-01',entry:normalize({...entry('2020-03-01'),learn:'그 사이'}),base:entry('2020-03-01')})")
+  p.locator('#overlay [data-a=projectremove]').click();p.locator('.toast',has_text='일지가 바뀌었습니다').wait_for();s=state();assert len(s['projects'])==6 and s['entries']['2020-03-01']['learn']=='그 사이'
+  p.keyboard.press('Escape');p.evaluate("async()=>{await reloadData();render()}");row('지울 연구').click(button='right');click('projectdelete');p.locator('#withDays').check();click('projectremove')
+  s=state();assert len(s['projects'])==5 and [d for d in s['entries'] if d[:7]=='2020-03']==['2020-03-02','2020-03-03'],s['entries'].keys()
+  assert s['entries']['2020-03-02']['work']=='함께' and not s['entries']['2020-03-03'].get('work') and s['entries']['2020-03-03']['parts'][0]['text']=='남는 주석'
+  # The last copy of a paper stays with a note on it, on whatever day that is. A group never takes days along.
+  assert p.evaluate("""()=>{const was=state.entries,sha='0123456789ab'.padEnd(64,'0'),paper=[{id:'f',name:'p.pdf',kind:'file',size:1,sha256:sha}],note=[{id:'note-0123456789ab-a',title:'p',text:'x'}];
+   const left=(more)=>{state.entries={'2020-04-01':{files:paper,projects:['group-x']},'2020-04-02':{parts:note},...more};return emptied(['2020-04-01','2020-04-04'],Object.entries(state.entries))['2020-04-01'].files.length};
+   try{return [left({}),left({'2020-04-03':{files:paper}}),left({'2020-04-04':{files:paper,parts:note}}),onlyIn('group-x').length]}finally{state.entries=was}}""")==[1,0,0,0]
+  # Files over the window mark the day that takes them until they leave or are let go.
+  over=lambda kind,sel:p.evaluate("""([kind,sel])=>{const t=new DataTransfer();t.items.add(new File(['a,b\\n3,4,5'],'drop.csv',{type:'text/csv'}));
+   $(sel).dispatchEvent(new DragEvent(kind,{bubbles:true,cancelable:true,dataTransfer:t}))}""",[kind,sel])
+  marked=lambda:p.evaluate("[!!$('#book.drag'),!!$('[data-a=upload].over'),!!$('[data-a=deck].over'),$('#dropNote')?.textContent||'']")
+  over('dragenter','.board');over('dragover','.board');assert marked()[:3]==[True,True,False] and '첨부합니다' in marked()[3],marked()
+  over('dragenter','#book [data-a=deck]');over('dragleave','.board');over('dragover','#book [data-a=deck]');assert marked()[1:3]==[False,True] and '발표 PPT' in marked()[3],marked()
+  over('dragleave','#book [data-a=deck]');assert marked()==[False,False,False,''],marked()
+  p.locator('#book .cm-content').first.click();had=p.evaluate("draft.work");over('dragover','#book .cm-content');over('drop','#book .cm-content');exists('drop.csv');saved()
+  assert marked()==[False,False,False,''] and p.evaluate("draft.work")==had
+  p.locator('.fileline',has_text='drop.csv').locator('[data-a=rmfile]').click();click('unbind')
   # A dragged column keeps its width, and a double click gives the usual one back.
   width=lambda:p.evaluate("$('#book').offsetWidth")
   usual=width();g=p.locator('.home > .grip').bounding_box();x=g['x']+g['width']/2
@@ -261,6 +289,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    p.locator('[data-ai=consent]').click();p.locator('#aiText').wait_for()
    work=p.locator('#work').evaluate('e=>e.value')
    # Shift+Enter and the Enter that ends Hangul composition do not send.
+   p.select_option('#aiEffort','high');assert p.locator('.aiBar .pop').all_inner_texts()[-1].startswith('추론 높음')
    p.fill('#aiText','결과를 알려 줘');p.press('#aiText','Shift+Enter')
    p.evaluate("$('#aiText').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true}))")
    assert p.locator('.msg').count()==0
@@ -292,8 +321,10 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
     p.wait_for_timeout(100)
    else:raise AssertionError('the tool was not stopped')
    p.reload();p.locator('#side [data-a=view][data-v=assistant]').click();p.locator('#aiFolder').wait_for()
-   p.select_option('#aiFolder',label='실험 폴더');exists('결과를 알려 줘')
+   p.select_option('#aiFolder',label='실험 폴더');exists('결과를 알려 줘');assert p.input_value('#aiEffort')=='high'
    p.locator('[data-ai=new]').click();p.locator('.msg').first.wait_for(state='detached')
+   # A folder that takes the place of a removed one has its own effort.
+   assert p.evaluate("async()=>{ai.folder='gone';ai.effort='max';await loadAI();return ai.effort}")!='max'
    print('Research assistant OK')
   # A narrow window, half of a small screen, half of a large one, and a whole one.
   p.keyboard.press('Escape');click('view','home','#side ');p.fill('#work .cm-content','좁은 화면에서도 끝까지 보여야 하는 글입니다. '*4);saved()

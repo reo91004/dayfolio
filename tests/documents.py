@@ -130,7 +130,13 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     reader.locator('.pdfZoom .in').click();assert scale()>fit;p.locator('.pdfScroll').focus();p.keyboard.press('ControlOrMeta+-');p.keyboard.press('ControlOrMeta+-');assert scale()<fit
     p.keyboard.press('ControlOrMeta+0');assert scale()==fit
     p.evaluate("$('.pdfScroll').dispatchEvent(new WheelEvent('wheel',{ctrlKey:true,deltaY:-60,bubbles:true,cancelable:true,clientX:500,clientY:400}))");assert scale()>fit and not p.evaluate('prefs.zoom')
-    reader.locator('.pdfScale').click();assert scale()==fit
+    # A document has no body to fit, and takes the other choices of the scale.
+    reader.locator('.pdfScale').click();assert p.locator('.modal.menu [data-scale]').count()==7 and p.locator('.modal.menu [data-scale="text"]').count()==0;p.locator('.modal.menu [data-scale="1.5"]').click();assert scale()==150
+    reader.locator('.pdfScale').click();p.locator('.modal.menu [data-scale="page-width"]').click();assert scale()==fit
+    # The whole page, also the first one with the notice above it.
+    p.evaluate("$('.pdfScroll').scrollTop=400");reader.locator('.pdfScale').click();p.locator('.modal.menu [data-scale="page-fit"]').click();p.wait_for_timeout(200)
+    seen=p.evaluate("(()=>{const b=$('.pdfScroll').getBoundingClientRect(),q=$('.docPage').getBoundingClientRect();return [q.top-b.top,b.bottom-q.bottom]})()");assert min(seen)>=0,seen
+    reader.locator('.pdfScale').click();p.locator('.modal.menu [data-scale="page-width"]').click();assert scale()==fit;p.evaluate("$('.pdfScroll').scrollTop=0")
     # A link inside the document, and the page number that follows.
     p.locator('.docText a',has_text='부록으로').click();until("$('.pdfPage').value==='2'");assert len(p.context.pages)==1
     reader.locator('.pdfPage').fill('1');reader.locator('.pdfPage').press('Enter');until("$('.pdfScroll').scrollTop<60")
@@ -154,7 +160,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # The text lies where the picture has it, at every size: the table's last cell, against the ink around it.
     where="(s=>{const a=[...document.querySelectorAll('.docText span')].find(e=>e.textContent===s).getBoundingClientRect(),b=document.querySelector('.docPage').getBoundingClientRect();return [(a.left-b.left)/b.width,(a.width)/b.width]})"
     left,wide=p.evaluate(where+"('0.93')");assert .5<left<.52 and .02<wide<.05,(left,wide)
-    reader.locator('.pdfZoom .in').click();assert all(abs(a-b)<.002 for a,b in zip(p.evaluate(where+"('0.93')"),(left,wide)));reader.locator('.pdfScale').click()
+    reader.locator('.pdfZoom .in').click();assert all(abs(a-b)<.002 for a,b in zip(p.evaluate(where+"('0.93')"),(left,wide)));reader.locator('.pdfScale').click();p.locator('.modal.menu [data-scale="page-width"]').click()
     # A sentence over two lines is one again.
     p.click('#learn .cm-content');p.evaluate(choose,['문장이','이어집니다.']);p.locator('.pdfSel').wait_for();p.wait_for_timeout(300);shot('hwp-select')
     p.locator('.pdfSel .quote').click();until('saved===version');sha=hashlib.sha256(sample).hexdigest()[:12]

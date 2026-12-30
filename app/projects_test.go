@@ -45,7 +45,7 @@ func setParent(t *testing.T, d *Store, id, parent string) {
 	defer d.Unlock()
 	ps := slices.Clone(d.s.Projects)
 	ps[slices.IndexFunc(ps, func(p Project) bool { return p.ID == id })].Parent = parent
-	check(t, d.projects(ps))
+	check(t, d.projects(ps, nil))
 }
 
 func TestCloudProjectsMovedIntoEachOther(t *testing.T) {
@@ -65,7 +65,7 @@ func TestCloudProjectsMovedIntoEachOther(t *testing.T) {
 	// One deletes the parent while the other puts a project under it.
 	setParent(t, a.Store, "experiment", "meeting")
 	b.Lock()
-	check(t, b.projects(slices.DeleteFunc(slices.Clone(b.s.Projects), func(p Project) bool { return p.ID == "meeting" })))
+	check(t, b.projects(slices.DeleteFunc(slices.Clone(b.s.Projects), func(p Project) bool { return p.ID == "meeting" }), nil))
 	b.Unlock()
 	settle(t, a, b)
 	if !slices.Equal(parents(a.s.Projects), []string{"experiment<", "reading<", "study<"}) {

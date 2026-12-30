@@ -63,6 +63,8 @@ function aiSelect(id, label, options, value, off) {
   return `<span class="quiet pop"><span class="truncate">${esc(options.find(([v]) => v === value)?.[1] || label)}</span>${ic('chevrons-up-down', 12)}<select id="${id}" aria-label="${label}" ${off ? 'disabled' : ''}>${options.map(([v, t]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></span>`;
 }
 const aiTools = (id, tools, value, off) => (tools.length ? aiSelect(id, '도구', tools.map((t) => [t, toolLabel[t]]), value, off) : '');
+const aiEfforts = Object.entries({ '': '기본', low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음', max: '최대' }).map(([v, t]) => [v, '추론 ' + t]);
+const aiEffort = (id, tools, value, off) => (tools.length ? aiSelect(id, '추론 강도', aiEfforts, value, off) : '');
 const toolsIn = (info) => Object.keys(toolLabel).filter((t) => info.tools[t]);
 const atEnd = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 40;
 // The box is as tall as what is written in it, up to eight lines, and only words can be sent.
@@ -181,7 +183,7 @@ function drawAI() {
     live: ai.live?.folder === ai.folder && ai.live,
     off: ai.live,
     head: aiSelect('aiFolder', '연구 폴더', prefs.folders.map((f) => [f.id, f.name]), ai.folder, ai.live) + newTalkButton({ ...info, off: ai.live }),
-    pick: aiTools('aiTool', tools, ai.tool, ai.live),
+    pick: aiTools('aiTool', tools, ai.tool, ai.live) + aiEffort('aiEffort', tools, ai.effort, ai.live),
     title: '이 폴더에 대해 물어보세요',
     ask: '이 폴더에 대해 질문하기',
     hint: '폴더를 읽고 설명하거나 일지 쓰기를 돕습니다. 파일을 고치거나 실행하지 않습니다.',
@@ -191,8 +193,10 @@ function drawAI() {
 }
 async function loadAI() {
   if (app.demo || app.localOnly || !prefs.folders?.length) return;
-  if (!prefs.folders.some((f) => f.id === ai.folder))
+  if (!prefs.folders.some((f) => f.id === ai.folder)) {
     ai.folder = (prefs.folders.find((f) => draft.projects.includes(f.project)) || prefs.folders[0]).id;
+    ai.tool = ai.effort = undefined;
+  }
   const folder = ai.folder;
   try {
     const info = await api('assistant', { id: folder });
@@ -200,6 +204,7 @@ async function loadAI() {
     ai.info = info;
     // While an answer is on its way, the stored conversation already ends with the question.
     ai.tool = [ai.tool, info.tool, 'claude', 'codex'].find((t) => info.tools[t]) || '';
+    ai.effort ??= info.effort;
     drawAI();
   } catch (e) {
     toast(e.message, true);
@@ -223,7 +228,7 @@ async function sendAI(text) {
   const add = (m) => folder === ai.folder && ai.info?.messages.push(m);
   try {
     await saveNow(); // the tool reads the journal as it is stored
-    add(await askTool({ folder, tool: ai.tool, text }, live, () => folder === ai.folder && drawAnswer('ai', live)));
+    add(await askTool({ folder, tool: ai.tool, effort: ai.effort, text }, live, () => folder === ai.folder && drawAnswer('ai', live)));
   } catch (e) {
     if (e.unsent) {
       ai.input = text;
@@ -272,9 +277,11 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('change', (e) => {
   if (e.target.matches('.pop select')) e.target.parentNode.firstChild.textContent = e.target.selectedOptions[0].text;
   if (e.target.id === 'aiTool') ai.tool = e.target.value;
+  if (e.target.id === 'aiEffort') ai.effort = e.target.value;
   if (e.target.id === 'aiFolder') {
     ai.folder = e.target.value;
-    ai.tool = ''; // the one its conversation was held with
+    ai.tool = ''; // the one its conversation was held with, and as hard
+    ai.effort = null;
     ai.info = null;
     drawAI();
     loadAI();
