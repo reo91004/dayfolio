@@ -84,7 +84,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     assert not any('pdfjs' in u for u in requests),'pdf.js loads with the first PDF only'
 
     # A pointer that only passes over shows nothing.
-    line('paper.pdf').hover();p.wait_for_timeout(100);p.mouse.move(5,5);p.wait_for_timeout(500);assert card.count()==0 and not p.workers
+    line('paper.pdf').scroll_into_view_if_needed();at=line('paper.pdf').bounding_box()
+    for _ in range(5):
+      t=time.time();p.mouse.move(at['x']+20,at['y']+8);p.mouse.move(5,5);quick=time.time()-t<.3;p.wait_for_timeout(600)
+      if quick:break # a slow computer can take so long to move away that the card is right to come
+    assert card.count()==0 and workers(0)
     line('paper.pdf').hover();card.locator('canvas').wait_for();assert '8쪽' in card.inner_text() and '1 / 8' in card.inner_text()
     card.locator('.on').click();until("$('.pdfPeekAt').textContent==='2 / 8'");card.locator('canvas').hover();p.mouse.wheel(0,120);until("$('.pdfPeekAt').textContent==='3 / 8'")
     shot('hover');p.mouse.move(5,5);card.wait_for(state='detached');assert workers(0),p.workers
