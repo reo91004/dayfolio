@@ -932,7 +932,7 @@ function sectionsBox(focus) {
       .map((x, i) => {
         const name = x.title || '새 항목',
           own = !standardSections.some((s) => s.id === x.id);
-        return `<div class="flex sectionRow"><input class="txt grow" data-section="${i}" aria-label="항목 이름 ${i + 1}" maxlength="40" value="${esc(x.title)}">${icon('chevron-up', 'sectionup', name + ' 위로', i, 'small', 15)}${icon('chevron-down', 'sectiondown', name + ' 아래로', i, 'small', 15)}<input type="checkbox" class="switch" data-shown="${i}" aria-label="${esc(name)} 보이기" ${x.off ? '' : 'checked'}>${own ? icon('x', 'sectiondrop', name + ' 삭제', i, 'small', 15) : '<span class="dropGap"></span>'}</div>`;
+        return `<div class="flex sectionRow"><input class="txt grow" data-section="${i}" aria-label="항목 이름 ${i + 1}" placeholder="항목 이름" maxlength="40" value="${esc(x.title)}">${icon('chevron-up', 'sectionup', name + ' 위로', i, 'small', 15)}${icon('chevron-down', 'sectiondown', name + ' 아래로', i, 'small', 15)}<input type="checkbox" class="switch" data-shown="${i}" aria-label="${esc(name)} 보이기" ${x.off ? '' : 'checked'}>${own ? icon('x', 'sectiondrop', name + ' 삭제', i, 'small', 15) : '<span class="dropGap"></span>'}</div>`;
       })
       .join('')}</div><div class="row"><button class="link" data-a="sectionadd">${ic('plus', 14)}항목 추가</button><button class="link" data-a="sectionreset">기본값으로</button></div>`,
     btn('취소', 'close') + btn('저장', 'sectionssave', '', 'primary'),
