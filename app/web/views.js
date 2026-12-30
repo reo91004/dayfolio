@@ -366,21 +366,29 @@ function todoMenu(button) {
 }
 async function checkTodo(i, done) {
   const { d, k, at, text } = listed[i];
+  // An earlier save can have brought what another window wrote and moved the places, so the nearest one
+  // that says the same is meant. Tells whether there is one.
   const change = (x) => {
-    if (k === 'tasks') x.tasks[at].done = done;
-    else setText(x, k, textOf(x, k).slice(0, at) + (done ? 'x' : ' ') + textOf(x, k).slice(at + 1));
+    const near = (list, place) => list.sort((a, b) => Math.abs(place(a) - at) - Math.abs(place(b) - at))[0];
+    if (k === 'tasks') {
+      const t = near(x.tasks.filter((t) => t.text === text && !!t.done !== done), (t) => x.tasks.indexOf(t));
+      if (t) t.done = done;
+      return !!t;
+    }
+    const all = textOf(x, k),
+      m = near([...all.matchAll(/\[(.)\](.*)/g)].filter((m) => m[2].trim() === text && (m[1] === ' ') === done), (m) => m.index + 1);
+    if (m) setText(x, k, all.slice(0, m.index + 1) + (done ? 'x' : ' ') + all.slice(m.index + 2));
+    return !!m;
   };
   if (d === selected) {
-    change(draft);
+    if (!change(draft)) return countTodos();
     if ($('#book')) drawBook();
     mark();
     return saveNow();
   }
   await queue(async () => {
     const x = normalize(entry(d));
-    // An earlier save can have brought what another window wrote, and the place now holds something else.
-    if (k === 'tasks' ? x.tasks[at]?.text !== text : textOf(x, k)[at - 1] !== '[' || !textOf(x, k).slice(at + 2).trimStart().startsWith(text)) return;
-    change(x);
+    if (!change(x)) return;
     state = (await api('save', { date: d, entry: x, base: normalize(entry(d)) })).state;
   });
   countTodos();

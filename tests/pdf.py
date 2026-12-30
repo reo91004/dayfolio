@@ -75,7 +75,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         if p.evaluate(js,arg):return
         p.wait_for_timeout(100)
       raise AssertionError((js,arg))
-    workers=lambda n:(until('true'),[p.wait_for_timeout(100) for _ in range(30) if len(p.workers)!=n],len(p.workers)==n)[-1]
+    # A worker ends once it has answered what it was asked, which takes a slow computer seconds after a leap through many pages.
+    workers=lambda n:(until('true'),[p.wait_for_timeout(100) for _ in range(200) if len(p.workers)!=n],len(p.workers)==n)[-1]
     p.set_input_files('#files',[str(tmp/n) for n in files]);until('draft.files.length===5&&saved===version');p.locator('.lock').wait_for(state='detached')
     line=lambda name:p.locator('#book .fileline a.grow',has_text=name)
     reader=p.locator('#pdfReader');card=p.locator('#pdfPeek')
@@ -163,6 +164,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       p.evaluate("t=>{const e=$('#work');e.value=t;e.view.dispatch({selection:{anchor:t.indexOf('\\n')+1}});e.dispatchEvent(new Event('input',{bubbles:true}));e.focus()}",block)
       p.evaluate(choose,[2,'연구','반복한다']);p.locator('.pdfSel .quote').click()
       assert p.evaluate("$('#work').value").startswith(block+'\n\n> 연구 방법'),p.evaluate("[$('#work').value,$('#learn').value,pdfField&&pdfField.id]")
+    # The page drawn anew, as after choosing projects or a change from elsewhere, keeps the box.
+    p.evaluate("()=>{const e=$('#work');e.value='처음';e.dispatchEvent(new Event('input',{bubbles:true}));e.focus();drawBook()}")
+    for drawn in ('','draft.work+=" 그리고";'):
+      p.evaluate("()=>{"+drawn+"drawBook()}");p.evaluate(choose,[2,'연구','반복한다']);p.locator('.pdfSel .quote').click()
+      assert p.evaluate("$('#work').value").count('> 연구 방법')==(2 if drawn else 1),p.evaluate("[$('#work').value,$('#learn').value]")
     today=p.evaluate('selected');p.evaluate('d=>goDate(d)',p.evaluate('offset(selected,-1)'));p.locator('#work .cm-content').wait_for()
     p.evaluate("()=>{for(const [id,v] of [['#work','첫째\\n둘째'],['#learn','배움']]){const e=$(id);e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))}}")
     p.evaluate(choose,[2,'연구','반복한다']);p.locator('.pdfSel .quote').click()

@@ -818,13 +818,21 @@ function sectionField(x) {
   return `<div class="field ${x.id === 'work' ? 'mainText' : ''}"><div class="row">${textTitle(x)}${x.id !== 'work' || view === 'assistant' ? '' : '<button class="link" data-a="view" data-v="assistant">연구 도우미</button>'}</div><md-text class="write" id="${x.id === 'work' || x.id === 'learn' ? x.id : 'part-' + x.id}" aria-label="${esc(x.title)}" placeholder="${standard ? hints[x.id] : ''}" value="${esc(textOf(draft, x.id))}"></md-text></div>`;
 }
 function drawBook() {
-  const outside = filter && entry(selected) && !within(filter)(draft);
-  $('#book').innerHTML = `${dateBanner(selected, icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19))}
+  const outside = filter && entry(selected) && !within(filter)(draft),
+    book = $('#book'),
+    old = book.dataset.day === selected ? $$('#book md-text') : [];
+  book.dataset.day = selected;
+  book.innerHTML = `${dateBanner(selected, icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19))}
  <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '추가' : '프로젝트 선택'}</button></div>
  ${outside ? `<p class="hint outside">‘${esc(project(filter).name)}’에 없는 날의 기록입니다 <button class="link" data-a="tagfilter">이 프로젝트에 추가</button></p>` : ''}
  ${dayLayout(draft).map(sectionField).join('')}
  <div class="field"><button class="addTag flex" data-a="addsection">${ic('plus', 14)}항목 추가</button></div></div>
  <div class="row editorFooter"><span id="saved"></span><button class="link push" data-a="shareDay">${ic('users', 15)}공유</button><button class="link" data-a="dayreport">${ic('notebook-text', 15)}보고서로 보기</button></div>`;
+  // A box that still says the same stays, with its cursor and what can be undone.
+  for (const was of old) {
+    const box = document.getElementById(was.id);
+    if (box?.value === was.value && box.getAttribute('aria-label') === was.getAttribute('aria-label')) box.replaceWith(was);
+  }
   drawTasks();
   showStatus();
 }
@@ -967,6 +975,8 @@ async function sectionsAction(a, v) {
     if (editing.some((x) => !x.title)) throw Error('항목 이름을 입력해 주세요.');
     await saveSections(editing);
     closeModal();
+    // The answer can bring what another window wrote on this day.
+    if (!sameDay(entry(selected), draftBase)) resetDraft();
     if ($('#book')) drawBook();
     refreshCalendar();
     countTodos();

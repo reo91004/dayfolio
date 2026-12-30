@@ -681,16 +681,17 @@ function pdfSelection() {
   bar.style.top = (rect.bottom + bar.offsetHeight + 8 < innerHeight ? rect.bottom + 6 : found.rects[0].top - bar.offsetHeight - 6) - at.top + 'px';
 }
 // Where the cursor was last written, for the next quote.
-let pdfField = null;
+let pdfField = null,
+  pdfDay = '';
 document.addEventListener('focusin', (e) => {
   const box = e.target.closest?.(textBoxes);
-  if (box) pdfField = box;
+  if (box) [pdfField, pdfDay] = [box, selected];
 });
 function pdfQuote() {
   const found = pdfSelected(),
-    // A box of another day is gone from the page.
+    // A box of another day is gone from the page. One whose text came from elsewhere was drawn anew.
     field = pdfField?.isConnected ? pdfField : null,
-    box = field || boxOf('learn') || $(textBoxes);
+    box = field || (pdfDay === selected && document.getElementById(pdfField.id)) || boxOf('learn') || $(textBoxes);
   if (!found) return;
   if (!box) return toast('이 날짜에는 글을 쓰는 항목이 없습니다.', true);
   const { paper } = reader,
