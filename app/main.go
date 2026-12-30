@@ -345,6 +345,9 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	case "reuse":
 		e = a.reuse(v)
 	case "projects":
+		if !slices.Equal(fixParents(v.Projects), v.Projects) {
+			return nil, errors.New("상위 프로젝트를 확인하세요")
+		}
 		if v.Known != nil {
 			v.Projects = mergeProjects(v.Known, v.Projects, a.s.Projects)
 		}

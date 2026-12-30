@@ -20,16 +20,17 @@ import (
 	"unicode/utf8"
 )
 
-var firstProjects = []Project{{"study", "기초 공부", "#4782ea"}, {"reading", "논문 읽기", "#9166d8"}, {"experiment", "실험", "#e89a43"}, {"meeting", "랩 미팅", "#17a48a"}}
+var firstProjects = []Project{{"study", "기초 공부", "#4782ea", ""}, {"reading", "논문 읽기", "#9166d8", ""}, {"experiment", "실험", "#e89a43", ""}, {"meeting", "랩 미팅", "#17a48a", ""}}
 
 const maxFile = 2 << 30
 const maxState = 128 << 20
 const maxBackup int64 = 1 << 40
 
 type Project struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Color string `json:"color"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Color  string `json:"color"`
+	Parent string `json:"parent,omitempty"`
 }
 type Task struct {
 	Text string `json:"text"`
@@ -228,6 +229,7 @@ func openStore(root string) (*Store, error) {
 	} else if e == nil {
 		e = json.Unmarshal(b, &db.s)
 		if e == nil {
+			db.s.Projects = fixParents(db.s.Projects)
 			e = db.s.validate()
 		}
 	}

@@ -145,7 +145,15 @@ func containsAll[T comparable](all, part []T) bool {
 // covers reports that nothing in b is missing from a, apart from the order.
 func covers(a, b journalItem) bool {
 	x, y := a.Entry, b.Entry
-	return containsAll(a.Projects, b.Projects) && containsAll(lines(x.Work), lines(y.Work)) && containsAll(lines(x.Learn), lines(y.Learn)) &&
+	// Up to 1.8.2 a computer writes the list back without parents under the same clock.
+	projects := slices.Clone(a.Projects)
+	for _, p := range a.Projects {
+		if p.Parent != "" {
+			p.Parent = ""
+			projects = append(projects, p)
+		}
+	}
+	return containsAll(projects, b.Projects) && containsAll(lines(x.Work), lines(y.Work)) && containsAll(lines(x.Learn), lines(y.Learn)) &&
 		containsAll(x.Tasks, y.Tasks) && containsAll(x.Lectures, y.Lectures) && containsAll(x.Projects, y.Projects) && containsAll(x.Files, y.Files)
 }
 

@@ -147,7 +147,7 @@ func TestHubSyncsOnePersonsDevices(t *testing.T) {
 
 	// Projects: a new one arrives with its day, a deleted one leaves every day.
 	a.Lock()
-	check(t, a.projects(append(slices.Clone(a.s.Projects[1:]), Project{"new", "새 주제", "#123456"})))
+	check(t, a.projects(append(slices.Clone(a.s.Projects[1:]), Project{"new", "새 주제", "#123456", ""})))
 	a.Unlock()
 	write(t, a, sample, func(v *Entry) { v.Projects = []string{"new"} })
 	write(t, b, "2026-07-03", func(v *Entry) { v.Work = "x"; v.Projects = []string{"study"} })
