@@ -1,6 +1,6 @@
 """Papers inside the app: the card under the pointer, the reader, quotes from a paper in the journal, notes on it, and
 the conversations beside it."""
-import hashlib,json,os,random,subprocess,sys,tempfile,time
+import base64,hashlib,json,os,random,subprocess,sys,tempfile,time,unicodedata
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -281,7 +281,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     written=lambda d=day:(until('saved===version'),p.evaluate("async d=>((await api('status')).state.entries[d]?.parts||[]).filter(onPaper).map(p=>[p.title,p.text])",d))[1]
     spot=lambda t,page=1:f'> {t}\n> [twice.pdf {page}쪽](#pdf-{sha}-{page}'
     # The second of the same words on the page is marked at once, and the day gets the paper.
-    p.evaluate(pick,[1,1,'We align']);assert bar.locator('button:visible').all_inner_texts()==['표시','주석','질문','번역','인용','','복사'];bar.locator('.mark').click()
+    p.evaluate(pick,[1,1,'We align']);assert bar.locator('button:visible').all_inner_texts()==['표시','주석','가리기','질문','번역','인용','','복사'];bar.locator('.mark').click()
     assert written()==[['핵심',spot('We align the traces.')+'-2)']],written()
     where=p.evaluate("['.pdfMarks [data-note]'].concat([0,2].map(i=>`.page[data-page-number='1'] .textLayer span:nth-of-type(${i+1})`)).map(s=>$(s).getBoundingClientRect().top)");assert where[0]-where[1]>20,where
     # It is as wide as its words, whatever fonts stand for those of the paper.
@@ -343,7 +343,31 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.click('#work .cm-content');p.keyboard.type('지울 글');p.evaluate("dayMenu($('#book .banner .icon'))");p.locator('[data-a=daydelete]').click();p.locator('.modal',has_text='주석 3개와 그 논문은 남깁니다').wait_for();p.locator('.modal .btn.warn').click()
     p.locator('.modal').wait_for(state='detached');assert len(written())==3 and p.evaluate("[entry(selected).work,entry(selected).files.length]")==['',1]
     p.locator('#book [data-a=rmfile]').click();p.locator('.modal',has_text='주석 3개는 일지에 남습니다').wait_for();p.keyboard.press('Escape')
-    p.evaluate("prefs.paperTab='';savePrefs({paperTab:''})");p.evaluate('d=>goDate(d)',today);p.set_viewport_size(dict(width=1280,height=860))
+    p.evaluate("prefs.paperTab='';savePrefs({paperTab:''})");p.set_viewport_size(dict(width=1280,height=860))
+    # What is not needed is covered, or stands there in own words. The day and its report leave out what is only covered.
+    line('twice.pdf').click();p.locator('.page[data-page-number="1"] .textLayer span').first.wait_for()
+    p.evaluate(pick,[1,0,'Results']);bar.locator('.hide').click();note.wait_for();shot('hidden');p.keyboard.press('Escape');note.wait_for(state='detached')
+    p.evaluate(pick,[2,0,'We align']);bar.locator('.hide').click();note.wait_for();p.wait_for_timeout(200);p.keyboard.type('파형을 **맞춘다**.',delay=20)
+    own=p.locator('canvas.cut');own.wait_for();until("$('canvas.cut')?.getAttribute('aria-label')==='내 말 · 파형을 맞춘다.'");shot('own');p.keyboard.press('Escape');note.wait_for(state='detached')
+    assert written()[3:]==[['가림',spot('Results were stable.')+')'],['내 말',spot('We align the traces.',2)+')\n\n파형을 **맞춘다**.']],written()
+    over="([page,t,c])=>{const r=e=>e.getBoundingClientRect(),[s,u]=[[...document.querySelectorAll(`.page[data-page-number='${page}'] .textLayer span`)].find(e=>e.textContent===t),$(c)].map(r);return u.left<=s.left+1&&u.right>=s.right-1&&u.top<=s.top+1&&u.bottom>=s.bottom-1}"
+    assert p.evaluate(over,[1,'Results were stable.','.cut.bare']) and p.evaluate(over,[2,'We align the traces.','canvas.cut'])
+    full=p.evaluate('d=>dailyText(d)',day);assert '**내 말** · 2쪽' in full and '파형을 **맞춘다**.' in full and 'Results were' not in full and p.locator('#dayNotes .fieldTitle').inner_text()=='논문 주석 · 4',full
+    # The copy has the marks for other programs, and pictures over what is covered. The file itself is as before.
+    reader.locator('.pdfMore').click();p.locator('[data-pdf=copy]').click();p.locator('.modal',has_text='표시와 메모 3개, 가린 부분 1개, 내 말 1개').wait_for();shot('copy')
+    with p.expect_download() as d:p.locator('.modal .btn.primary').click()
+    assert unicodedata.normalize('NFC',d.value.suggested_filename)=='twice (내 주석).pdf',d.value.suggested_filename;p.locator('.modal').wait_for(state='detached')
+    marks,ink=p.evaluate('''async b=>{const task=pdfLoad(await pdfLib(),{data:Uint8Array.from(atob(b),c=>c.charCodeAt(0))}),doc=await task.promise,marks=[],ink={};
+      for(const n of [1,2]){const page=await doc.getPage(n),viewport=page.getViewport({scale:2}),canvas=Object.assign(document.createElement('canvas'),{width:viewport.width,height:viewport.height}),g=canvas.getContext('2d',{willReadFrequently:true});
+        marks.push((await page.getAnnotations()).filter(a=>a.subtype!=='Popup').map(a=>[a.subtype,a.contentsObj?.str||'']).sort());await page.render({canvas,canvasContext:g,viewport}).promise;
+        for(const i of (await page.getTextContent()).items)if(i.str){const [x,y]=viewport.convertToViewportPoint(i.transform[4],i.transform[5]),px=g.getImageData(x,y-20,i.width*2,26).data;let dark=0,green=0;for(let k=0;k<px.length;k+=4){dark+=px[k]<90&&px[k+1]<60;green+=px[k]<60&&px[k+1]>75&&px[k+1]<130}ink[n+i.str]=[dark>20,green>20]}}
+      task.destroy();return [marks,ink]}''',base64.b64encode(Path(d.value.path()).read_bytes()).decode())
+    assert [m[0] for m in marks[0]]==['Highlight']*3+['Stamp'] and any(m[1].startswith('[질문] 첫 줄') for m in marks[0]) and marks[1][-1]==['Stamp','파형을 맞춘다.'],marks
+    assert [t for t,(dark,_) in ink.items() if not dark and t[1:].strip()]==['1Results were stable.','2We align the traces.'] and ink['2We align the traces.'][1] and not ink['1Results were stable.'][1],ink
+    # Taken back at once, or after a question when own words go with it.
+    p.evaluate("$('.pdfScroll').scrollTop=0");hit=p.locator('.cut.bare').bounding_box();p.mouse.click(hit['x']+30,hit['y']+6);note.wait_for();note.locator('.drop').click();assert p.locator('.cut.bare').count()==0
+    own.scroll_into_view_if_needed();hit=own.bounding_box();p.mouse.click(hit['x']+30,hit['y']+6);note.wait_for();note.locator('.drop').click();p.locator('.modal',has_text='내 말은 삭제합니다').wait_for();p.locator('.modal .btn.warn').click();p.locator('.modal').wait_for(state='detached')
+    assert len(written())==3 and p.locator('.cut').count()==0;p.evaluate('d=>goDate(d)',today)
 
     # Questions about a paper: closed by the lock of outside connections, they begin with the terms, and with the passage that was chosen.
     if os.name!='nt':

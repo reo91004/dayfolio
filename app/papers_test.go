@@ -97,20 +97,22 @@ func TestPaperMemory(t *testing.T) {
 	other.ID = "note-ffffffffffff-000000000009"
 	cut := paperNote(8, "", quote("hidden", 1))
 	cut.ID = "cut-" + paperSHA + "-000000000008"
+	own := paperNote(7, "내 말", quote("long part", 5)+"\n\nin short")
+	own.ID = "cut-" + paperSHA + "-000000000007"
 	s := State{Entries: map[string]Entry{
 		"2026-12-28": {Parts: []Part{paperNote(1, "핵심", quote("old mark", 2)), paperNote(2, "답변", answer+"saved\n\n> with a quote")}},
-		"2026-12-30": {Parts: []Part{paperNote(3, "질문", quote("new", 3)+"\n\nwhy?"), paperNote(4, "핵심", quote("new mark", 4)), other, cut, paperNote(5, "답변", answer)}},
+		"2026-12-30": {Parts: []Part{paperNote(3, "질문", quote("new", 3)+"\n\nwhy?"), paperNote(4, "핵심", quote("new mark", 4)), other, cut, own, paperNote(5, "답변", answer)}},
 	}}
 	got := []string{}
 	for _, m := range s.memos(paperSHA) {
 		got = append(got, m.text)
 	}
-	if want := []string{"[답변] saved\n\n> with a quote", "[질문] p. 3, on “new”: why?", "[핵심] p. 4: “new mark”", "[핵심] p. 2: “old mark”"}; strings.Join(got, "|") != strings.Join(want, "|") {
+	if want := []string{"[답변] saved\n\n> with a quote", "[내 말] p. 5, on “long part”: in short", "[질문] p. 3, on “new”: why?", "[핵심] p. 4: “new mark”", "[핵심] p. 2: “old mark”"}; strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("%q", got)
 	}
 	// Only what is new or changed is told again.
 	_, told := recall(s.memos(paperSHA), nil)
-	if out, _ := recall(s.memos(paperSHA), told); out != "" || len(told) != 4 {
+	if out, _ := recall(s.memos(paperSHA), told); out != "" || len(told) != 5 {
 		t.Fatal("told twice")
 	}
 	s.Entries["2026-12-30"].Parts[0].Text = quote("new", 3) + "\n\nbecause"
