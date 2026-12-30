@@ -34,6 +34,8 @@ function coversOf(rects, others) {
         o.right > left + 1 &&
         Math.min(o.bottom, l.bottom) - Math.max(o.top, l.top) > Math.min(o.bottom - o.top, l.bottom - l.top) / 3,
     );
+  // Between two lines there can be the top of a raised number.
+  const gap = (l, next) => !others.some((o) => o.left < l.right - 1 && o.right > l.left + 1 && o.top < next.top - 1 && o.bottom > l.bottom + 1);
   for (const b of blocks) {
     const left = Math.min(...b.map((l) => l.left)),
       right = Math.max(...b.map((l) => l.right));
@@ -43,9 +45,11 @@ function coversOf(rects, others) {
         left: free(l, left, l.left) ? left : l.left,
         top: l.top,
         right: free(l, l.right, right) ? right : l.right,
-        bottom: Math.max(l.bottom, b[i + 1]?.top || 0),
+        bottom: l.bottom,
       };
-      if (above?.left === c.left && above.right === c.right) above.bottom = c.bottom;
+      const next = b[i + 1];
+      if (next?.top > l.bottom && gap(c, next)) c.bottom = next.top;
+      if (above?.left === c.left && above.right === c.right && above.bottom >= c.top) above.bottom = c.bottom;
       else covers.push((above = c));
     });
   }
@@ -151,7 +155,7 @@ function drawCut(n, rects, others, page, base) {
 }
 
 // The copy: the file as it is, with the marks as those of PDF programs, and pictures over what is covered.
-async function paperCopy(paper, notes) {
+async function paperCopy(paper, notes, typed) {
   const task = pdfLoad(await pdfLib(), await pdfSource(paper)),
     { TextLayer } = globalThis.pdfjsLib, // which pdf.js leaves there for its viewer
     host = document.createElement('div');
@@ -165,6 +169,7 @@ async function paperCopy(paper, notes) {
         let n = 0;
         return (v) => doc.annotationStorage.setValue('pdfjs_internal_editor_' + n++, { rotation: 0, user: '', ...v });
       })();
+    for (const [id, value] of typed || []) doc.annotationStorage.setValue(id, value);
     let lost = 0,
       pictures = 0;
     for (const n of new Set(notes.map((x) => x.page))) {
@@ -242,7 +247,8 @@ async function paperCopy(paper, notes) {
   }
 }
 function copyDialog() {
-  const { paper } = reader,
+  const paper = paperHere(),
+    typed = reader.doc?.annotationStorage, // into the form of the paper
     notes = paperMarks().notes.filter((n) => n.text),
     own = notes.filter((n) => n.cut && n.comment.trim()).length,
     cuts = notes.filter((n) => n.cut).length,
@@ -250,8 +256,8 @@ function copyDialog() {
   if (!notes.length) return toast('이 논문에 표시하거나 가린 곳이 없습니다.', true);
   modal(
     '사본 PDF 만들기',
-    `<p class="detail">${count.join(', ')}를 넣은 사본을 만듭니다. 원본은 바뀌지 않습니다.</p>${
-      cuts ? '<p class="detail">가린 글은 흰 상자로 덮을 뿐 파일에 남아 있어서, 사본을 받은 사람이 꺼내 볼 수 있습니다. 비밀을 지우는 데에는 쓰지 마세요.</p>' : ''
+    `<p class="detail">${count.join(', ')}를 넣은 사본을 ${native ? '다운로드 폴더에 ' : ''}만듭니다. 원본은 바뀌지 않습니다.</p>${
+      cuts ? '<p class="detail"><b>가린 글은 사본에 남습니다.</b> 흰 상자로 덮기만 하므로 사본을 받은 사람이 꺼내 볼 수 있습니다. 비밀을 지우는 데 쓰지 마세요.</p>' : ''
     }`,
     btn('취소', 'close') + btn('만들기', '', 'download', 'primary'),
     'compact',
@@ -262,7 +268,7 @@ function copyDialog() {
     b.disabled = true;
     b.textContent = '만드는 중…';
     copyJob(
-      paperCopy(paper, notes)
+      paperCopy(paper, notes, typed)
         .then(async ({ bytes, lost }) => {
           if (!b.closest('#overlay')) return; // cancelled
           await download(paper.name.replace(/\.pdf$/i, '') + ' (내 주석).pdf', bytes);

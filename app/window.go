@@ -159,12 +159,16 @@ func (a *App) download(v Request) (Obj, error) {
 	return toDownloads(name, src)
 }
 
-func toDownloads(name string, src io.Reader) (Obj, error) {
+func downloads() (string, error) {
 	home, e := os.UserHomeDir()
+	return filepath.Join(home, "Downloads"), e
+}
+
+func toDownloads(name string, src io.Reader) (Obj, error) {
+	dir, e := downloads()
 	if e != nil {
 		return nil, e
 	}
-	dir := filepath.Join(home, "Downloads")
 	if e = os.MkdirAll(dir, 0755); e != nil {
 		return nil, e
 	}

@@ -108,7 +108,7 @@ function drawCard() {
   }
   const not = askNot(),
     { page } = c.messages[0] || c.about || {},
-    head = `<span class="xs muted truncate">임시 질문${page ? ` · ${page}쪽` : ''}</span><span class="flex">${not || c.live || c.broken ? '' : `<button class="quiet" data-ai="keepTalk" title="‘질문’의 대화 목록으로 옮깁니다">${ic('messages-square', 14)}대화로 옮기기</button>`}${icon('x', '', '닫기', '', 'small', 15).replace('data-a=""', 'data-ai="shutCard"')}</span>`;
+    head = `<span class="xs muted truncate">임시 질문${page ? ` · ${page}쪽` : ''} · 7일 보관</span><span class="flex">${not || c.live || c.broken ? '' : `<button class="quiet" data-ai="keepTalk" title="‘질문’의 대화 목록으로 옮깁니다">${ic('messages-square', 14)}대화로 옮기기</button>`}${icon('x', '', '닫기', '', 'small', 15).replace('data-a=""', 'data-ai="shutCard"')}</span>`;
   if (not) box.innerHTML = `<div class="aiHead">${head}</div>${not}`;
   else
     drawTalk(box, {
@@ -292,24 +292,26 @@ function addTalk(P) {
   if (!c) P.chats.unshift((c = newTalk()));
   openTalk(P, c);
 }
-// Opens a conversation, at its end or at one of its questions, with the paper at the passage that this is about.
-function showTalk(P, c, at) {
-  const { page, passage } = c.messages[at || 0] || c.about || {};
-  if (page && +reader.el.querySelector('.pdfPage').value !== page) {
-    reader.quoted = passage;
-    pdfGo(page);
+// Opens a conversation, at its end or at one of its questions, with the paper at the passage that this is about. Who
+// comes from a sign in the margin (still) has that in sight.
+function showTalk(P, c, at, still) {
+  const asked = c.messages[c.temp ? 0 : at || 0] || c.about || {}; // a card has one passage
+  if (asked.page && !(still && +reader.el.querySelector('.pdfPage').value === asked.page)) {
+    reader.quoted = '';
+    reader.target = asked;
+    pdfGo(asked.page);
   }
   if (c.temp) openCard(c);
   else openTalk(P, c);
   const log = $(c.temp ? '#cardLog' : '#askLog'),
-    asked = log?.children[at];
-  if (asked) log.scrollTop += asked.getBoundingClientRect().top - log.getBoundingClientRect().top - 8;
+    row = log?.children[at];
+  if (row) log.scrollTop += row.getBoundingClientRect().top - log.getBoundingClientRect().top - 8;
 }
 // The passages of a page that were asked about: each has a sign in the margin, and the one of the card is marked.
 function askedOn(n) {
   const P = paperTalks.get(reader.paper.sha);
   return (P?.chats || []).flatMap((c) =>
-    (c.messages.length ? c.messages : c === reader.card && c.about ? [c.about] : []).flatMap((m, at) => (m.passage && m.page === n ? [{ text: m.passage, nth: m.nth, talk: c, at, question: m.text }] : [])),
+    (c.messages.length ? c.messages : c === reader.card && c.about ? [c.about] : []).flatMap((m, at) => (m.passage && m.page === n ? [{ text: m.passage, nth: m.nth, talk: c, at, asked: m, question: m.text }] : [])),
   );
 }
 // The same words can be asked about many passages, so the lists name them.
@@ -396,7 +398,7 @@ function drawTranslation() {
     live
       ? `<div class="aiLog" id="translationLog"><div id="translationAnswer">${aiLive(live)}</div></div>`
       : done
-        ? `<div class="aiLog">${aiMessage(done)}</div>`
+        ? `<div class="aiLog">${aiMessage(done)}${n < R.doc?.numPages ? turnTo(n + 1, '다음 쪽') : ''}</div>`
         : !tools.length || !info.consent
           ? `<div class="aiLog"></div>${aiBefore(tools, paperTerms)}`
           : `<div class="aiEmpty"><b>${n}쪽을 한국어로 옮깁니다</b><p class="hint">한 번 번역한 쪽은 이 컴퓨터에 저장해 다시 보여 줍니다.</p><div class="flex">${aiTools('translationTool', tools, translator.tool)}${aiEffort('translationEffort', tools, translator.effort)}</div><button class="btn primary" data-ai="translate">${n}쪽 번역하기</button></div>`

@@ -257,6 +257,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   if (reader?.paper.sha === paper.sha) {
     pdfAway(false);
     reader.quoted = quoted;
+    reader.target = '';
     if (note) openNote(note, true);
     else if (page) pdfGo(page, true);
     return;
@@ -685,7 +686,10 @@ function pdfKeys(e) {
     else if (R.card) closeCard();
     else if (R.note) closeNote();
     else if (!R.el.querySelector('.pdfFind').hidden) pdfFindClose();
-    else closePdf();
+    else if (R.el.matches('.cover.listed:not(.away)')) {
+      R.el.querySelector('.noteShut').click();
+      R.box.focus({ preventScroll: true });
+    } else closePdf();
   } else return;
   e.preventDefault();
   e.stopPropagation();
@@ -802,8 +806,14 @@ function pdfLink(url) {
   if (native) api('open', { link: url }).catch((e) => toast(e.message, true));
   else window.open(url, '_blank', 'noopener,noreferrer');
 }
+// The open paper as an attachment that is still there: it can have been taken off the day from which it was opened.
+function paperHere() {
+  const p = reader.paper;
+  if (p.shared || journalDays().some(([d, v]) => d === p.date && v.files?.some((f) => f.id === p.id))) return p;
+  return paperBySha(p.sha) || p;
+}
 function pdfOutside() {
-  const { date, id, url } = reader.paper;
+  const { date, id, url } = paperHere();
   if (native) api('open', { date, id, view: '1' }).catch((e) => toast(e.message, true));
   else window.open(url, '_blank', 'noopener');
 }
@@ -812,14 +822,14 @@ function pdfKeep() {
   takeItem(post + ':' + file.id);
 }
 function pdfMore(button) {
-  const { paper } = reader,
+  const paper = paperHere(),
     row = (a, name, label) => `<button class="menuitem" data-pdf="${a}">${ic(name, 16)}${label}</button>`;
   menu(
     button,
     paper.name,
     paper.shared
       ? row('keep', 'download', '내 일지에 저장')
-      : row('outside', 'arrow-up-right', '다른 앱으로 열기') + row('save', 'download', '저장') + (isPdf(paper.name) ? row('copy', 'notebook-pen', '내 주석을 넣은 사본 만들기…') : ''),
+      : row('outside', 'arrow-up-right', '다른 앱으로 열기') + row('save', 'download', isPdf(paper.name) ? '원본 저장' : '저장') + (isPdf(paper.name) ? row('copy', 'notebook-pen', '내 주석을 넣은 사본 만들기…') : ''),
   );
   $('#overlay .modal').onclick = (e) => {
     const a = e.target.closest('[data-pdf]')?.dataset.pdf;
@@ -880,7 +890,9 @@ function pdfSelection() {
     at = reader.el.getBoundingClientRect();
   bar.classList.toggle('bare', at.width < 510);
   bar.style.left = Math.max(8, Math.min(rect.right - at.left - bar.offsetWidth / 2, at.width - bar.offsetWidth - 8)) + 'px';
-  bar.style.top = (rect.bottom + bar.offsetHeight + 8 < innerHeight ? rect.bottom + 6 : found.rects[0].top - bar.offsetHeight - 6) - at.top + 'px';
+  // Below the paper there can be its notes.
+  const high = bar.offsetHeight;
+  bar.style.top = between(rect.bottom + high + 8 < shown.bottom ? rect.bottom + 6 : found.rects[0].top - high - 6, shown.top, shown.bottom - high) - at.top + 'px';
 }
 // Where the cursor was last written, for the next quote.
 let pdfField = null,
@@ -986,7 +998,7 @@ function pdfMark(n) {
   for (const q of quotes) {
     const want = pdfLetters(q.text),
       at = placeIn(text, q),
-      hot = reader.seek === n && !q.id && !reader.target && (hint ? want.includes(hint) || hint.includes(want) : !q.talk);
+      hot = reader.seek === n && !q.id && (reader.target ? q.asked === reader.target : hint ? want.includes(hint) || hint.includes(want) : !q.talk);
     if (q.id) reader.places.set(q.head, at);
     if (at < 0) continue;
     const { rects, others } = passagePieces(layer, places, at, q.text);

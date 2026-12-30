@@ -23,8 +23,8 @@ function importMenu(button) {
     button,
     '가져오기 · ' + short(selected),
     `<div class="stack">
- ${info('inbox', '받은 초안', 'Codex와 Claude Code가 보낸 작업 요약', 'inbox', '', items.length ? `<span class="tag">${items.length}</span>` : '')}
- ${info('server', '서버에 쌓인 초안', '원격 서버의 Codex와 Claude Code가 남긴 요약', 'pullbox')}
+ ${info('inbox', '받은 초안', 'Codex·Claude Code의 작업 요약', 'inbox', '', items.length ? `<span class="tag">${items.length}</span>` : '')}
+ ${info('server', '서버에 쌓인 초안', '원격 서버에 남긴 작업 요약', 'pullbox')}
  ${info('file-text', 'Notion 페이지', '페이지 본문에서 필요한 부분만 추가', 'notion')}
  ${info('git-branch', 'Git 커밋', '이날의 커밋 제목', 'git')}
  ${info('terminal', 'SSH 파일', '서버의 파일을 첨부하거나 내용만 가져오기', 'ssh')}
@@ -218,6 +218,7 @@ function pagePicker() {
 function redraw(service) {
   const card = $('#' + service + 'Card');
   if (!card) return;
+  if (card.contains(picker?.list)) closePicker(); // what is chosen in it would be lost
   card.outerHTML = { notion: notionPanel, slack: slackPanel, google: syncPanel }[service]();
   lockCards();
 }
@@ -665,7 +666,8 @@ async function connectActions(a, v, el) {
     }
     case 'showroot':
     case 'showbackup':
-      await api('show', { where: a === 'showroot' ? 'root' : 'backup' });
+    case 'showdownloads':
+      await api('show', { where: a.slice(4) });
       break;
     case 'inbox':
       items = (await api('inbox')).items;

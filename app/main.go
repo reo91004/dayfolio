@@ -311,8 +311,11 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return Obj{"settings": a.p, "hasToken": a.hasNotion()}, nil
 	case "show":
 		folder := a.root
-		if v.Where == "backup" {
+		switch v.Where {
+		case "backup":
 			folder = expandHome(a.p.Backup)
+		case "downloads":
+			folder, _ = downloads()
 		}
 		if info, e := os.Stat(folder); !filepath.IsAbs(folder) || e != nil || !info.IsDir() {
 			return nil, errors.New("저장 폴더가 아직 없습니다")

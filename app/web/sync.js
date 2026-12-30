@@ -65,13 +65,18 @@ function syncPanel() {
     'googleCard',
   );
 }
+// What came while something was in use on the page, and is shown when it is free again.
+let syncHeld = null;
 function applySync(s) {
-  if (!s || JSON.stringify(s) === JSON.stringify(app.sync)) return;
-  const arrived = s.missing.join() !== app.sync.missing.join();
+  if (!s || (!syncHeld && JSON.stringify(s) === JSON.stringify(app.sync))) return;
+  const arrived = syncHeld?.arrived || s.missing.join() !== app.sync.missing.join(),
+    turned = syncHeld?.turned || s.on !== app.sync.on;
   app.sync = s;
   drawSide();
-  if (typing() || $('#overlay .modal')) return;
-  if (view === 'backup' || (arrived && view === 'archive')) render();
+  syncHeld = inUse() || $('#overlay .modal') ? { arrived, turned } : null;
+  if (syncHeld) return;
+  if (view === 'backup' && !turned) redraw('google'); // the folders for backups can be typed and not saved yet
+  else if (view === 'backup' || (arrived && view === 'archive')) render();
   if (arrived && view === 'home' && saved === version) drawBook();
 }
 // The server that the sign-in and sign-up forms showed.

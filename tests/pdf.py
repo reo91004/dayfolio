@@ -297,7 +297,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     for _ in range(2):p.evaluate(pick,[1,0,'The last',2,'The first']);bar.locator('.mark').click()
     assert [x[1] for x in written()[2:]]==[spot('The last line of the page.')+')'],written();p.keyboard.press('Escape')
     # A click on a mark opens its note, and one beside it closes it.
-    p.evaluate("$('.pdfScroll').scrollTop=0");hit=p.locator('.pdfMarks [data-note]').first.bounding_box();p.mouse.click(hit['x']+30,hit['y']+6);note.wait_for();assert note.locator('[aria-pressed=true]').inner_text()=='핵심'
+    p.evaluate("$('.pdfScroll').scrollTop=0");hit=p.locator('.pdfMarks [data-note]').first.bounding_box();p.mouse.click(hit['x']+30,hit['y']+6);note.wait_for();assert note.locator('[aria-pressed=true]').inner_text()=='핵심' and p.evaluate("$('.noteCard md-text').contains(document.activeElement)")
     p.mouse.click(hit['x']+30,hit['y']+400);note.wait_for(state='detached')
     # What is shown of the notes, and what they stay out of.
     p.click('#book .banner .icon');assert p.locator('.modal.menu').count()==1;p.keyboard.press('Escape')
@@ -322,7 +322,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # A label of one's own, the filter, and a jump to another page.
     rows.nth(3).click();until("$('.pdfPage').value==='2'");p.locator('.page[data-page-number="2"] .pdfMarks i.on').first.wait_for()
     note.locator('.newLabel').click();p.fill('#labelName','도식');p.keyboard.press('Enter');until("$('.noteCard [aria-pressed=true]')?.textContent==='도식'");p.keyboard.press('Escape');assert reader.count()==1
-    p.locator('.noteFilter [data-label="도식"]').click();assert rows.count()==1;shot('filter');p.locator('.noteFilter [data-label=""]').click();assert rows.count()==4
+    # An open note that the filter leaves out is closed.
+    rows.first.click();note.wait_for();p.locator('.noteFilter [data-label="도식"]').click();assert rows.count()==1 and note.count()==0;shot('filter');p.locator('.noteFilter [data-label=""]').click();assert rows.count()==4
     # One whose passage is not in the paper is told of, and stays.
     p.evaluate("s=>{Object.assign(addPart(draft,`note-${s}-000000000000`),{title:'핵심',text:`> 없는 문장\n> [twice.pdf 2쪽](#pdf-${s}-2)`});mark();notesChanged()}",sha)
     p.locator('.noteList > .hint',has_text='1개는 문서에서 자리를 찾지 못했습니다').wait_for();lost=rows.filter(has_text='자리를 찾지 못함');assert lost.count()==1
@@ -338,7 +339,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     reader.locator('.noteToggle').click();assert rows.count()==3;tall=lambda:p.evaluate("$('.paperNotes').offsetHeight");was=tall()
     p.locator('.grip.low').focus();p.keyboard.press('ArrowUp');assert tall()==was+16 and p.evaluate("$('#pdfReader').offsetWidth>=735");until("prefs.sizes?.sheet>0")
     grip=p.locator('.grip.low').bounding_box();p.mouse.move(300,grip['y']+5);p.mouse.down();p.mouse.move(300,grip['y']+65,steps=4);p.mouse.up();assert abs(tall()-was-16+60)<=2,(tall(),was);shot('sheet')
-    rows.nth(1).click();note.wait_for();assert p.evaluate("!!$('.noteCard').closest('.noteList')");p.keyboard.press('Escape');reader.locator('.noteShut').click();reader.locator('.pdfClose').click()
+    rows.nth(1).click();note.wait_for();assert p.evaluate("!!$('.noteCard').closest('.noteList')");p.keyboard.press('Escape')
+    # The bar over what is selected stays off the sheet, and Escape closes the sheet before the paper.
+    p.evaluate("()=>{const b=reader.box,s=[...b.querySelectorAll('.textLayer span')].find(e=>e.textContent.startsWith('Results'));b.scrollTop+=s.getBoundingClientRect().bottom-b.getBoundingClientRect().bottom+4}");p.evaluate(pick,[1,0,'Results']);bar.wait_for()
+    assert p.evaluate("$('.pdfSel').getBoundingClientRect().bottom<=reader.box.getBoundingClientRect().bottom+1");p.keyboard.press('Escape');bar.wait_for(state='hidden')
+    p.keyboard.press('Escape');assert reader.count()==1 and not p.locator('.noteList').is_visible();reader.locator('.pdfClose').click()
     # Clearing the day and taking the paper off it say what becomes of the notes.
     p.click('#work .cm-content');p.keyboard.type('지울 글');p.evaluate("dayMenu($('#book .banner .icon'))");p.locator('[data-a=daydelete]').click();p.locator('.modal',has_text='주석 3개와 그 논문은 남깁니다').wait_for();p.locator('.modal .btn.warn').click()
     p.locator('.modal').wait_for(state='detached');assert len(written())==3 and p.evaluate("[entry(selected).work,entry(selected).files.length]")==['',1]
@@ -358,12 +363,16 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # A cell beside a shorter line of a passage stays free, and without one the lines are covered as one block.
     cells="other=>coversOf([[0,0,90,10],[0,12,40,22],[0,24,90,34]].map(([left,top,right,bottom])=>({left,top,right,bottom})),other).covers.map(c=>[c.top,c.right,c.bottom])"
     assert p.evaluate(cells,[dict(left=60,top=12,right=90,bottom=22)])==[[0,90,12],[12,40,24],[24,90,34]] and p.evaluate(cells,[])==[[0,90,34]]
-    assert p.evaluate(cells,[dict(left=41,top=8,right=46,bottom=15)])==[[0,90,12],[12,40,24],[24,90,34]]
+    # So does the raised number of a footnote, of which the top is between the lines.
+    assert p.evaluate(cells,[dict(left=41,top=8,right=46,bottom=15)])==[[0,90,10],[12,40,24],[24,90,34]]
     # The hyphen of a list goes with its words, also when it is a piece of its own, and a line may fill the page.
     assert p.evaluate('''()=>{const l=document.createElement('div');l.style.cssText='position:fixed;width:max-content';l.innerHTML='<span>before</span><br><span>-</span><span> </span><span>1.23 is the mean</span>';document.body.append(l);
       const {text,places}=pageLetters(l),{rects}=passagePieces(l,places,placeIn(text,{text:'- 1.23 is the mean'}),'- 1.23 is the mean'),[a,,b]=[...l.querySelectorAll('span')].slice(1).map(e=>e.getBoundingClientRect()),c=linesOf(rects);l.remove();return c.length===1&&Math.abs(c[0].left-a.left)<1&&Math.abs(c[0].right-b.right)<1}''')
+    # The name of an attachment that is there stays, though another day has the same file under another name.
+    assert p.evaluate("()=>{const was=reader.paper,day=draft.files.find(f=>f.id===was.id),f={...day,id:'other',name:'다른 이름.pdf'};state.entries['2020-01-01']={files:[f]};reader.paper=journalPaper('2020-01-01',f);const n=[paperHere().name];reader.paper={...reader.paper,id:'gone'};n.push(paperHere().name);delete state.entries['2020-01-01'];reader.paper=was;return n}")==['다른 이름.pdf','twice.pdf']
     # The copy has the marks for other programs, and pictures over what is covered. The file itself is as before.
-    reader.locator('.pdfMore').click();p.locator('[data-pdf=copy]').click();p.locator('.modal',has_text='표시와 메모 3개, 가린 부분 1개, 내 말 1개').wait_for();shot('copy')
+    # It is made from an attachment that is there, also when the one that was opened is gone.
+    p.evaluate("()=>{Object.assign(reader.paper,{id:'gone',url:'gone'})}");reader.locator('.pdfMore').click();p.locator('[data-pdf=copy]').click();p.locator('.modal',has_text='표시와 메모 3개, 가린 부분 1개, 내 말 1개').wait_for();shot('copy')
     with p.expect_download() as d:p.locator('.modal .btn.primary').click()
     assert unicodedata.normalize('NFC',d.value.suggested_filename)=='twice (내 주석).pdf',d.value.suggested_filename;p.locator('.modal').wait_for(state='detached')
     marks,ink=p.evaluate('''async b=>{const task=pdfLoad(await pdfLib(),{data:Uint8Array.from(atob(b),c=>c.charCodeAt(0))}),doc=await task.promise,marks=[],ink={};
@@ -411,6 +420,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       p.evaluate('getSelection().removeAllRanges()');answers.locator('[data-ai=keep]').click();assert '도구: read_pages' in p.input_value('#addText');p.keyboard.press('Escape')
       send('다음 질문');until("$$('.paperAsk .msg.reply').length===2&&!$('.paperAsk [data-ai=stop]')");assert '[답변] 연구 방법' in told()[1] and '비공개' not in told()[1] and 'You answer questions' not in told()[1],told()[1]
       send('또 질문');until("$$('.paperAsk .msg.reply').length===3&&!$('.paperAsk [data-ai=stop]')");assert '[답변]' not in told()[2]
+      # What is selected in an answer stays selected while the conversation goes on.
+      assert p.evaluate("()=>{const {messages}=talksOf(reader.paper.sha).open,s=getSelection();s.selectAllChildren($('.msg.reply .md b'));const was=s.toString();messages.push({role:'you',text:'x'});drawAsk();const now=s.toString();messages.pop();drawAsk();s.removeAllRanges();return was&&was===now&&$$('.paperAsk .msg').length===messages.length}")
       p.locator('.besideTabs [data-beside=notes]').click();assert rows.count()==1 and '자리를 찾지' not in rows.inner_text() and p.locator('.noteList .hint').count()==0;rows.click();note.wait_for();assert note.locator('.notePassage').count()==0 and p.input_value('.pdfPage')=='8';p.keyboard.press('Escape')
       # Several at once: one waits, another is answered, two more wait and are stopped, and a fourth is not taken. What was typed stays with its own.
       p.locator('.besideTabs [data-beside=ask]').click();p.locator('.paperAsk [data-ai=new]').click();send('기다려 하나');p.locator('#askAnswer',has_text='기다리는 중').wait_for();ask.fill('쓰던 말')
@@ -427,6 +438,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       p.wait_for_timeout(300);reader.locator('.pdfClose').click();line('paper.pdf').click();until("$('.paperAsk .msg.reply')?.innerText.includes('기다리는 중 끝')");assert ask.input_value()=='쓰던 말'
       # Below 900 px it is in the sheet, and it is all there after a restart.
       p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for();reader.locator('.noteToggle').click();ask.wait_for();assert p.locator('.besideTabs button:visible').all_inner_texts()==['주석','질문','번역'];shot('ask750')
+      # Escape closes the open choice, and not the sheet as well.
+      p.locator('.paperAsk .aiBar select').first.click();p.locator('#picker').wait_for();p.keyboard.press('Escape');assert p.locator('#picker').count()==0 and p.locator('#pdfReader.cover.listed').count()==1
       # However low the sheet and long the question, the button to send it stays in sight.
       p.evaluate("$('#pdfReader').style.setProperty('--sheet','150px')");ask.fill('줄\n'*12);low=p.locator('.paperAsk [data-ai=send]').bounding_box();assert low['y']+low['height']<=860 and ask.bounding_box()['height']>=20,low
       ask.fill('  ');assert p.locator('.paperAsk [data-ai=send]').is_disabled();ask.fill('쓰던 말');assert p.locator('.paperAsk [data-ai=send]').is_enabled();p.evaluate("$('#pdfReader').style.removeProperty('--sheet')")
@@ -483,13 +496,15 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       # Moved before it is asked, it takes the place of nothing that is being written.
       ask.fill('다른 말');asked.locator('[data-ai=keepTalk]').click();until("$('#askText').value==='쓰던 카드'");assert '새 대화' in p.locator('[data-ai=talks]').inner_text() and p.locator('.aiAbout').count()==1
       chats();talks.filter(has_text='기다려 카드').locator('[data-ai=goto]').click();assert ask.input_value()=='다른 말'
+      # Of the same word asked about in two places, the list leads to the one that was asked about.
+      assert p.evaluate("()=>{const P=talksOf(reader.paper.sha),c=newTalk();c.messages=[1,2].map(nth=>({role:'you',text:'어디',page:2,passage:'연구',nth}));P.chats.push(c);const y=[0,1].map(at=>{reader.target=c.messages[at];pdfGo(2);return $$('.pdfMarks .hot').length+' '+$('.pdfMarks .hot').getBoundingClientRect().top});P.chats.pop();return y[0][0]+y[1][0]+(y[0]!==y[1])}")=='11true'
 
       # A page in Korean: on demand, once, and there again after a restart. It follows the page.
       turned=p.locator('.paperTranslation');p.locator('.besideTabs [data-beside=translation]').click();turned.filter(has_text='2쪽을 한국어로').wait_for();shot('translate');had=len(told());turned.locator('[data-ai=translate]').click()
       turned.locator('.md b',has_text='옮김').wait_for();until("!$('[data-ai=translateStop]')");assert '연구 방법' in turned.inner_text() and len(told())==had+1 and '3 쪽의 실험 결과' in told()[-1].split('--- after the page')[1] and 'You answer questions' not in told()[-1];shot('translated')
       # The original of a term stands back, an index stands low, and a footnote is no italics. Citations and code stay.
       assert turned.locator('.term').all_inner_texts()==['[alignment]','[note]'] and turned.locator('sub').text_content()=='_{ℤ,x^{2}}' and turned.locator('sub sup').count()==1 and turned.locator('.aside').inner_text()=='¹ 각주[note]의 p값' and turned.locator('.md :not(.aside) > i').count()==0 and '[12]와 등[18]을' in turned.inner_text() and turned.locator('code').inner_text()=='a[b]'
-      field.fill('3');field.press('Enter');turned.filter(has_text='3쪽을 한국어로').wait_for();field.fill('2');field.press('Enter');turned.filter(has_text='옮김').wait_for()
+      turned.locator('[data-turn]',has_text='다음 쪽').click();turned.filter(has_text='3쪽을 한국어로').wait_for();field.fill('2');field.press('Enter');turned.filter(has_text='옮김').wait_for()
       p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();turned.filter(has_text='옮김').wait_for();assert len(told())==had+1
       turned.locator('[data-ai=translate]').click();until("!$('[data-ai=translateStop]')");assert len(told())==had+2
       # It is made with what was chosen when it was asked for. What cannot be stored, or was stopped, is still shown.

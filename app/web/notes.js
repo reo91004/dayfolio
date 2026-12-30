@@ -9,8 +9,9 @@ const journalDays = () => [[selected, draft], ...Object.entries(state.entries).f
 const noteColors = new Map([['배경지식', '#4782ea'], ['핵심', '#e0a100'], ['방법', '#17a48a'], ['결과', '#9166d8'], ['질문', '#db668f']]),
   furtherColors = ['#35a3cc', '#e57153', '#5c9e3a', '#b455b0', '#96684a', '#4968b2', '#80905e'];
 // A passage that is hidden, or stands there in own words (cuts.js), has one of these in place of a label.
-const cutTitles = ['가림', '내 말'];
-const noteColor = (label) => (cutTitles.includes(label) ? '#7c8b88' : noteColors.get(label)) || furtherColors[[...label].reduce((n, c) => (n * 31 + c.codePointAt()) % 9973, 7) % furtherColors.length];
+const cutColors = new Map([['가림', '#7c8b88'], ['내 말', '#0b5c50']]), // own words have the colour that they have on the page
+  cutTitles = [...cutColors.keys()];
+const noteColor = (label) => cutColors.get(label) || noteColors.get(label) || furtherColors[[...label].reduce((n, c) => (n * 31 + c.codePointAt()) % 9973, 7) % furtherColors.length];
 const noteTag = (label) => tag({ name: label, color: noteColor(label) });
 
 // The quotes from papers in a text: the quoted lines above each link to a place. nth tells which of the same
@@ -218,12 +219,19 @@ function openNote(id, go = false) {
   R.target = id;
   pdfGo(n.page);
 }
+// Who chooses a note on the page can write on at its end.
+function editNote(id) {
+  openNote(id);
+  const field = reader.el.querySelector('.noteCard md-text');
+  field?.focus();
+  field?.view.dispatch({ selection: { anchor: field.view.state.doc.length } });
+}
 function noteCard(n) {
   if (n.cut)
     return `<section class="noteCard ofCut" data-note="${n.id}" data-day="${n.day}" style="--tone:${noteColor(n.label)}" aria-label="가린 부분">
-   <div class="flex"><span class="xs muted grow">${placeOf(n)}</span><button class="quiet drop">${ic('undo-2', 14)}되돌리기</button>${icon('x', '', '닫기', '', 'small shut', 15)}</div>
+   <div class="flex"><span class="xs muted grow">${placeOf(n)}</span><button class="quiet drop">${ic('undo-2', 14)}가림 해제</button>${icon('x', '', '닫기', '', 'small shut', 15)}</div>
    <p class="notePassage">${esc(n.text)}</p>
-   <md-text class="txt" aria-label="내 말" placeholder="여기에 쓰면 이 자리에 내 말로 보입니다" value="${esc(n.comment)}"></md-text></section>`;
+   <md-text class="txt" aria-label="내 말" placeholder="가린 자리에 보일 내 말을 쓰세요" value="${esc(n.comment)}"></md-text></section>`;
   return `<section class="noteCard" data-note="${n.id}" data-day="${n.day}" style="--tone:${noteColor(n.label)}" aria-label="주석">
    <div class="flex"><span class="xs muted grow">${placeOf(n)}</span>${icon('trash-2', '', '주석 삭제', '', 'small drop', 15)}${icon('x', '', '닫기', '', 'small shut', 15)}</div>
    ${n.text && `<p class="notePassage">${esc(n.text)}</p>`}
@@ -320,10 +328,13 @@ function noteEvents(R, on) {
     const talk = at('.noteSign[data-talk]');
     if (talk) {
       const P = talksOf(R.paper.sha);
-      showTalk(P, P.chats.find((c) => c.id === talk.dataset.talk), +talk.dataset.at);
-    } else if (at('.noteFilter') && label !== undefined) (R.label = label), drawNotes(true);
-    else if (at('.noteRow')) openNote(id, true);
-    else if (at('.noteSign')) openNote(id);
+      showTalk(P, P.chats.find((c) => c.id === talk.dataset.talk), +talk.dataset.at, true);
+    } else if (at('.noteFilter') && label !== undefined) {
+      R.label = label;
+      if (label && theNote(R.note)?.label !== label) R.note = '';
+      drawNotes(true);
+    } else if (at('.noteRow')) openNote(id, true);
+    else if (at('.noteSign')) editNote(id);
     else if (!at('.noteCard')) return;
     else if (label) labelNote(id, label);
     else if (at('.newLabel')) newLabel(at('.newLabel'), id);
@@ -331,7 +342,7 @@ function noteEvents(R, on) {
     else if (at('.drop')) {
       const n = theNote(id);
       if (!n?.comment.trim()) dropNote(id);
-      else if (n.cut) confirmBox('원문을 다시 보일까요?', '적어 둔 내 말은 삭제합니다. 이 작업은 되돌릴 수 없습니다.', 'notedrop', '되돌리기', id);
+      else if (n.cut) confirmBox('원문을 다시 보일까요?', '적어 둔 내 말은 삭제합니다. 이 작업은 되돌릴 수 없습니다.', 'notedrop', '가림 해제', id);
       else confirmBox('주석을 삭제할까요?', '적어 둔 메모도 함께 삭제합니다. 이 작업은 되돌릴 수 없습니다.', 'notedrop', '삭제', id);
     }
   });
@@ -364,7 +375,7 @@ function noteEvents(R, on) {
     // What was selected is let go of only after this.
     setTimeout(() => {
       if (reader !== R || !getSelection().isCollapsed) return;
-      if (hit) openNote(hit.dataset.note);
+      if (hit) editNote(hit.dataset.note);
       else if (R.note && !R.listed) openNote('');
     });
   });
