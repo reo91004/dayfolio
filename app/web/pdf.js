@@ -101,6 +101,7 @@ function pdfProblem(e) {
   if (e?.name === 'PasswordException') return '암호가 걸린 PDF라서 여기서는 볼 수 없습니다.';
   if (e?.name === 'InvalidPDFException') return 'PDF를 읽지 못했습니다. 파일이 손상되었을 수 있습니다.';
   if (e?.name === 'ResponseException' || e?.name === 'MissingPDFException') return '이 컴퓨터에 없는 파일입니다. 동기화가 끝나면 다시 열어 보세요.';
+  if (e?.name === 'TypeError') return '파일을 받지 못했습니다. 연결을 확인하고 다시 열어 보세요.';
   // The app's own messages are plain errors. What else pdf.js throws is about a file it cannot read.
   return e?.name === 'Error' ? e.message : 'PDF를 읽지 못했습니다. 파일이 손상되었을 수 있습니다.';
 }
