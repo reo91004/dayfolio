@@ -109,6 +109,7 @@ let picker = null;
 function closePicker() {
   picker?.box.remove();
   picker?.list.removeAttribute('aria-activedescendant');
+  if (picker?.choose) picker.list.setAttribute('aria-expanded', 'false');
   picker = null;
 }
 function openPicker(list) {
@@ -118,17 +119,46 @@ function openPicker(list) {
   box.innerHTML = `<div class="modal menu" role="listbox">${[...list.options].map((o, i) => `<div class="menuitem" role="option" id="option${i}" data-pick="${i}" aria-selected="${o.selected}">${ic('check', 14)}<span class="grow truncate">${esc(o.text)}</span></div>`).join('')}</div>`;
   document.body.append(box);
   picker = { list, box, on: -1 };
-  // It never covers the list itself, so the release of the same click picks nothing.
-  const m = box.firstChild,
-    below = innerHeight - at.bottom - 13,
-    under = m.offsetHeight <= below || below >= at.top - 13;
-  m.style.minWidth = at.width + 'px';
-  m.style.maxHeight = (under ? below : at.top - 13) + 'px';
+  box.firstChild.style.minWidth = at.width + 'px';
+  placePicker(box.firstChild, at);
+  lightPick(Math.max(0, list.selectedIndex));
+  appear(box.firstChild, { opacity: 0, transform: 'scale(.97)' }, 180);
+}
+// It never covers its field, so the release of the same click picks nothing.
+function placePicker(m, at, most = Infinity) {
+  const below = innerHeight - at.bottom - 13,
+    under = Math.min(m.offsetHeight, most) <= below || below >= at.top - 13;
+  m.style.maxHeight = Math.min(most, under ? below : at.top - 13) + 'px';
   m.style.top = (under ? at.bottom + 5 : at.top - 5 - m.offsetHeight) + 'px';
   m.style.left = Math.max(8, Math.min(at.left, innerWidth - m.offsetWidth - 8)) + 'px';
   m.style.transformOrigin = `${at.left + at.width / 2 - m.offsetLeft}px ${under ? '0' : '100%'}`;
-  lightPick(Math.max(0, list.selectedIndex));
-  appear(m, { opacity: 0, transform: 'scale(.97)' }, 180);
+}
+// A text field with suggestions under it, in the same kind of menu. draw() is called when the field is
+// entered or typed in, and shows them with showSuggestions.
+function suggest(field, draw) {
+  field.setAttribute('role', 'combobox');
+  field.setAttribute('aria-autocomplete', 'list');
+  field.setAttribute('aria-expanded', 'false');
+  field.onfocus = field.onclick = () => picker?.list !== field && draw(false);
+  field.oninput = () => draw(true);
+}
+// rows: { icon, text, pick } · note: what to say below them, as HTML.
+function showSuggestions(field, rows, note = '') {
+  const fresh = picker?.list !== field;
+  closePicker();
+  if (!rows.length && !note) return;
+  const box = document.createElement('div');
+  box.id = 'picker';
+  box.className = 'suggest';
+  box.innerHTML = `<div class="modal menu"><div role="listbox" id="suggestions" aria-label="${esc(field.labels[0]?.textContent)}">${rows.map((r, i) => `<div class="menuitem" role="option" id="option${i}" data-pick="${i}" aria-selected="false">${ic(r.icon, 15)}<span class="grow truncate">${esc(r.text)}</span></div>`).join('')}</div>${note && `<div class="note" role="status">${note}</div>`}</div>`;
+  document.body.append(box);
+  picker = { list: field, box, on: -1, rows, choose: (i) => rows[i].pick() };
+  field.setAttribute('aria-expanded', 'true');
+  field.setAttribute('aria-controls', 'suggestions');
+  const at = field.getBoundingClientRect();
+  box.firstChild.style.width = at.width + 'px';
+  placePicker(box.firstChild, at, 280);
+  if (fresh) appear(box.firstChild, { opacity: 0, transform: 'scale(.97)' }, 180);
 }
 function lightPick(i) {
   picker.box.querySelector('.on')?.classList.remove('on');
@@ -136,11 +166,16 @@ function lightPick(i) {
   if (!el) return;
   picker.on = i;
   el.classList.add('on');
+  if (picker.choose) {
+    picker.box.querySelector('[aria-selected="true"]')?.setAttribute('aria-selected', 'false');
+    el.setAttribute('aria-selected', 'true');
+  }
   el.scrollIntoView({ block: 'nearest' });
   picker.list.setAttribute('aria-activedescendant', el.id);
 }
 function pick(i) {
-  const { list } = picker;
+  const { list, choose } = picker;
+  if (choose) return choose(i); // what is chosen decides what is listed next
   closePicker();
   if (i === list.selectedIndex || !list.isConnected) return;
   list.selectedIndex = i;
@@ -149,7 +184,8 @@ function pick(i) {
 document.addEventListener(
   'mousedown',
   (e) => {
-    if (picker) {
+    // Outside its suggestions a text field behaves as always.
+    if (picker && (!picker.choose || picker.box.contains(e.target))) {
       e.preventDefault(); // the list keeps the focus
       if (e.target === picker.box) closePicker();
     } else if (e.button === 0 && e.target.matches('select:enabled')) {
@@ -171,7 +207,25 @@ document.addEventListener('mousemove', (e) => {
 document.addEventListener(
   'keydown',
   (e) => {
+    // The keys that compose Hangul belong to the input method.
+    if (picker?.choose && (e.isComposing || e.keyCode === 229)) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return closePicker();
+    if (picker?.choose) {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key],
+        count = picker.rows.length;
+      if (e.key === 'Tab' || (e.key === 'Enter' && picker.on < 0)) return closePicker();
+      if (!step && e.key !== 'Enter' && e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation(); // Escape closes the suggestions and not the dialog
+      if (step && count) lightPick(picker.on < 0 && step < 0 ? count - 1 : (picker.on + step + count) % count);
+      else if (e.key === 'Enter') pick(picker.on);
+      else if (e.key === 'Escape') closePicker();
+      return;
+    }
+    if (e.key === 'ArrowDown' && e.target.matches('[role=combobox]')) {
+      e.preventDefault();
+      return e.target.oninput();
+    }
     if (!picker) {
       if (![' ', 'Enter', 'ArrowDown', 'ArrowUp'].includes(e.key) || !e.target.matches('select')) return;
       e.preventDefault();
@@ -190,7 +244,8 @@ document.addEventListener(
 );
 document.addEventListener('focusout', closePicker);
 addEventListener('resize', closePicker);
-addEventListener('scroll', (e) => picker && !picker.box.contains(e.target) && closePicker(), true);
+// A long text scrolls inside its field while it is typed, which moves nothing.
+addEventListener('scroll', (e) => picker && e.target !== picker.list && !picker.box.contains(e.target) && closePicker(), true);
 function confirmBox(title, detail, action, label = '삭제', v = '', warn = true) {
   modal(
     title,

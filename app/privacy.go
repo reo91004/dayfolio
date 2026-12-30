@@ -23,6 +23,8 @@ func personalOutbound(key string, v Request) bool {
 		return true
 	case "git", "backup":
 		return v.Remote
+	case "folders":
+		return v.Host != ""
 	case "slack-save":
 		return !v.Forget
 	case "prefs":

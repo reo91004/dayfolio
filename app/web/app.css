@@ -1716,6 +1716,27 @@ details[open] > summary {
 #picker .menuitem:not([aria-selected='true']) .ic {
   visibility: hidden;
 }
+/* The suggestions of a text field leave the rest of the window as it is. */
+#picker.suggest {
+  pointer-events: none;
+}
+#picker.suggest .menu {
+  pointer-events: auto;
+  max-width: calc(100vw - 16px);
+}
+#picker.suggest .menuitem .ic {
+  visibility: visible;
+  color: var(--muted);
+}
+#picker .note {
+  padding: 6px 9px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+#picker .note .ic {
+  margin-right: 7px;
+}
 .menu .modalHead {
   display: none;
 }

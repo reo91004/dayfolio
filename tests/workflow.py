@@ -192,7 +192,20 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   print('ZIP backup, restore, rollback OK')
   if os.name!='nt':
    lab=home/'lab project';lab.mkdir();(lab/'results.txt').write_text('accuracy=0.91\n');(lab/'.env').write_text('TOKEN=1\n')
-   p.keyboard.press('Escape');click('view','connect');click('folderEdit',None,'#folderCard ');p.fill('#folderPath',str(lab));p.fill('#folderName','실험 폴더');click('folderSave');exists('실험 폴더');shot('folders')
+   p.keyboard.press('Escape');click('view','connect');click('folderEdit',None,'#folderCard ')
+   # The path field lists folders: typing filters, a choice shows what is inside, Escape closes only the list.
+   for d in ('lab project/runs','.cache'):(home/d).mkdir(parents=True,exist_ok=True)
+   path=p.locator('#folderPath');row=p.locator('#suggestions [role=option]')
+   path.fill(str(home)+'/');row.filter(has_text='lab project').wait_for();assert not row.filter(has_text='.cache').count() and path.get_attribute('aria-expanded')=='true'
+   path.press_sequentially('lab');assert row.all_inner_texts()==['lab project']
+   if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/suggest.png') # a full-page one resizes, which closes the list
+   path.press('ArrowDown');path.press('Enter');row.filter(has_text='runs').wait_for();assert path.input_value()==str(lab)+'/'
+   row.filter(has_text='상위 폴더').click();row.filter(has_text='lab project').click();row.filter(has_text='runs').wait_for()
+   path.press('Escape');assert not p.locator('#picker').count() and path.is_visible() and path.get_attribute('aria-expanded')=='false'
+   path.click();row.first.wait_for();p.locator('#folderName').click();assert not p.locator('#picker').count()
+   path.fill(str(home)+'/.');row.filter(has_text='.cache').wait_for()
+   path.fill(str(home)+'/nowhere/');p.get_by_text('없거나 열 수 없는 폴더입니다').wait_for()
+   p.fill('#folderPath',str(lab)+'/');p.fill('#folderName','실험 폴더');click('folderSave');exists('실험 폴더');shot('folders')
    click('view','home','#side ');p.locator('#book [data-a=view][data-v=assistant]').click();p.locator('#ai').wait_for()
    p.select_option('#aiFolder',label='실험 폴더');p.locator('[data-ai=consent]').wait_for();assert p.locator('#aiText').count()==0
    p.locator('[data-ai=consent]').click();p.locator('#aiText').wait_for()
