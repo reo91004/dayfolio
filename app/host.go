@@ -595,6 +595,37 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 	}
 	return out, e
 }
+
+// peek passes a file of a shared post on to the window, which shows it without adding it to the journal
+// and checks it against its sha256 there.
+func (a *App) peek(w http.ResponseWriter, r *http.Request) {
+	v := Request{}
+	e := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&v)
+	f := v.Shared
+	if e != nil || !hashRE.MatchString(f.SHA) || f.Size < 0 || f.Size > shareFileLimit {
+		e = errors.New("공유 자료 정보를 확인하세요")
+	}
+	var src io.ReadCloser
+	if e == nil {
+		a.shareMu.Lock()
+		ep := a.sharing.Client
+		a.shareMu.Unlock()
+		ctx, cancel := context.WithTimeout(r.Context(), transferTime(f.Size))
+		defer cancel()
+		_, src, e = ep.remote(ctx, HubRequest{Op: "download", Room: v.Room, Post: v.Post, Peer: v.Peer}, nil, 0)
+	}
+	if e != nil {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(400)
+		json.NewEncoder(w).Encode(Obj{"error": e.Error()})
+		return
+	}
+	defer src.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", strconv.FormatInt(f.Size, 10))
+	io.Copy(w, io.LimitReader(src, f.Size))
+}
+
 func (db *Store) retrieveShared(ctx context.Context, ep Endpoint, q HubRequest, v Request) (Obj, error) {
 	f := v.Shared
 	if !validDate(v.Date) || f.Name != safeName(f.Name) || !hashRE.MatchString(f.SHA) || f.Size < 0 || f.Size > shareFileLimit || !validKind(f.Kind) {

@@ -564,7 +564,7 @@ function backupView() {
          '버전 ' + esc(app.version),
          lineSwitch('updateCheck', '새 버전이 나오면 알리기', !prefs.noUpdateCheck, '앱을 열 때와 하루에 한 번 GitHub에서 확인합니다.') +
            line('새 버전 확인', btn('지금 확인', 'checkUpdate', '', 'tiny')),
-         `일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다. 오픈소스 라이선스: ${[['Pretendard.txt', 'Pretendard'], ['Lucide.txt', 'Lucide'], ['CodeMirror.txt', 'CodeMirror'], ['go-webview2.txt', 'go-webview2'], ['golang.org-x-sys.txt', 'golang.org/x/sys']].map(([f, n]) => `<a href="${f}" target="_blank">${n}</a>`).join(', ')}`,
+         `일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다. 오픈소스 라이선스: ${[['Pretendard.txt', 'Pretendard'], ['Lucide.txt', 'Lucide'], ['CodeMirror.txt', 'CodeMirror'], ['pdfjs.txt', 'PDF.js'], ['go-webview2.txt', 'go-webview2'], ['golang.org-x-sys.txt', 'golang.org/x/sys']].map(([f, n]) => `<a href="${f}" target="_blank">${n}</a>`).join(', ')}`,
        )
  }</div>`;
 }
