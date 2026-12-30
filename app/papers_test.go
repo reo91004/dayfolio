@@ -363,6 +363,10 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 		t.Fatal(x)
 	}
 
+	if no := "번역을 제공할 수 없습니다."; !declined("a short page", strings.Repeat("옮긴 글 ", 50), no) || declined(strings.Repeat("0.1 ", 100), "", "*그림 1. 정확도.*") {
+		t.Fatal("what counts as declined")
+	}
+
 	// When the file leaves the journal its words go, too, and a translation on its way does not come back.
 	do(Request{Op: "text", Pages: []string{"one", "please waitpage"}})
 	os.Remove(at("go"))

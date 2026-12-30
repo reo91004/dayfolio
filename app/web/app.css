@@ -4122,7 +4122,7 @@ body.pdfSplit #main {
   font-size: 0;
 }
 /* Captions and footnotes */
-.md .aside {
+.md > .aside {
   color: var(--muted);
   font-size: 0.87em;
   line-height: 1.7;

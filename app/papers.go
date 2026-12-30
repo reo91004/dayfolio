@@ -190,11 +190,11 @@ func translated(dir string) map[int]string {
 	return pages
 }
 
-// declined tells an answer that is a sentence about the page from a translation of it. A page with little more than
-// figures has a short one.
-func declined(page, answer string) bool {
+// declined tells an answer that is a sentence about the page from a translation of it, by the length of the page and
+// of the translation it had. A page with little more than figures has a short one.
+func declined(page, had, answer string) bool {
 	n := utf8.RuneCountInString(strings.TrimSpace(answer))
-	return n > 0 && n < 200 && utf8.RuneCountInString(page) > 1500
+	return n > 0 && n < 200 && (utf8.RuneCountInString(page) > 1500 || utf8.RuneCountInString(had) > 3*n)
 }
 
 // translate has one page of a paper translated, without any tool, and keeps what comes whole.
@@ -226,13 +226,13 @@ func (a *App) translate(ctx context.Context, paper string, n int, tool, path, ef
 	}
 	e = a.run(ctx, tool, path, args, fmt.Sprintf(translating+"\n--- before the page, not to be translated ---\n%s\n--- the page ---\n%s\n--- after the page, not to be translated ---\n%s\n", n, before, pages[n-1], after), out)
 	out.Note = ended(e)
-	if out.Note == "" && declined(pages[n-1], out.Text) {
+	dir := a.path("assistant", "papers", paper)
+	if out.Note == "" && declined(pages[n-1], translated(dir)[n], out.Text) {
 		out.Note = "쪽의 글에 비해 너무 짧아 저장하지 않았습니다. 도구가 번역을 거절했다면 다시 번역하거나 다른 도구를 고르세요"
 	}
 	if out.Note != "" || strings.TrimSpace(out.Text) == "" {
 		return nil
 	}
-	dir := a.path("assistant", "papers", paper)
 	e = a.forPaper(paper, func() error {
 		done := translated(dir)
 		done[n] = out.Text
