@@ -3682,11 +3682,8 @@ body.pdfSplit #main {
   min-width: 0;
   text-align: left;
 }
-.talkMenu {
-  width: min(340px, 100% - 16px);
-}
-.talkMenu .menuitem {
-  min-width: 0;
+.modal.menu .waiting {
+  padding: 6px;
 }
 /* A page that an answer names stands in its line. */
 [data-turn] {

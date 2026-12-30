@@ -48,11 +48,11 @@ def pdf(pages,outline=(),link=None,pad=0,locked=False):
     out+=f'trailer\n<< /Size {len(objs)+1} /Root 1 0 R {extra} >>\nstartxref\n{xref}\n%%EOF\n'.encode()
     return bytes(out)
 
-# The update check asks GitHub, which may refuse. No font of the test's Korean is installed everywhere, and pdf.js
+# The update check asks GitHub, which may refuse, and a fourth question at once is refused here. No font of the test's Korean is installed everywhere, and pdf.js
 # tells how it tries to repair the broken file and to open the locked one.
 # The last ones: pdf.js gave up a page that was scrolled past, which is drawn again when it is shown, or one that
 # was still on its way when the reader was closed.
-def expected(m):return 'api/update' in m.location.get('url','') or any(w in m.text for w in ('system font','Indexing all','password','Worker task was terminated','#injectLinkAnnotations: Error: `render` method must be called','Transport destroyed','pdfPage is not loaded'))
+def expected(m):return any(w in m.location.get('url','') for w in ('api/update','api/ask')) or any(w in m.text for w in ('system font','Indexing all','password','Worker task was terminated','#injectLinkAnnotations: Error: `render` method must be called','Transport destroyed','pdfPage is not loaded'))
 
 paper=pdf([['A study of efficient ma-','chine learning','[3 쪽으로]'],['연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.','Results were reproduced on two machines.'],
     ['3 쪽의 실험 결과']]+[[f'page {n}','연구 노트'] for n in range(4,9)],outline=[('서론',1),('실험',3),('부록',7)],link=3)
@@ -358,21 +358,24 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       send('다음 질문');until("$$('.paperAsk .msg.reply').length===2&&!$('.paperAsk [data-ai=stop]')");assert '[답변] 연구 방법' in told()[1] and '비공개' not in told()[1] and 'You answer questions' not in told()[1],told()[1]
       send('또 질문');until("$$('.paperAsk .msg.reply').length===3&&!$('.paperAsk [data-ai=stop]')");assert '[답변]' not in told()[2]
       p.locator('.besideTabs [data-beside=notes]').click();assert rows.count()==1 and '자리를 찾지' not in rows.inner_text() and p.locator('.noteList .hint').count()==0;rows.click();note.wait_for();assert note.locator('.notePassage').count()==0 and p.input_value('.pdfPage')=='8';p.keyboard.press('Escape')
-      # Several at once: one waits, another is answered and a third is stopped meanwhile. What was typed stays with its own.
+      # Several at once: one waits, another is answered, two more wait and are stopped, and a fourth is not taken. What was typed stays with its own.
       p.locator('.besideTabs [data-beside=ask]').click();p.locator('.paperAsk [data-ai=new]').click();send('기다려 하나');p.locator('#askAnswer',has_text='기다리는 중').wait_for();ask.fill('쓰던 말')
       p.locator('.paperAsk [data-ai=new]').click();assert ask.input_value()=='' and p.locator('.paperAsk .msg').count()==0;send('기억하나?');until("$$('.paperAsk .msg.reply').length===1&&!$('.paperAsk [data-ai=stop]')")
       assert '[답변] 연구 방법' in told()[4] and '기다려' not in told()[4]
-      p.locator('.paperAsk [data-ai=new]').click();send('기다려 둘');p.locator('#askAnswer',has_text='기다리는 중').wait_for();chats();assert p.locator('.modal [data-talk]').count()==5 and p.locator('.modal .waiting').count()==2;shot('askmenu');p.keyboard.press('Escape')
-      p.locator('.paperAsk [data-ai=stop]').click();p.locator('.paperAsk .aiNote',has_text='중지했습니다').wait_for();chats();assert p.locator('.modal .waiting').count()==1
+      for n in ('둘','셋'):p.locator('.paperAsk [data-ai=new]').click();send('기다려 '+n);p.locator('#askAnswer',has_text='기다리는 중').wait_for()
+      p.locator('.paperAsk [data-ai=new]').click();send('넷');p.locator('.toast.err',has_text='한 번에 세 개까지').click();assert ask.input_value()=='넷' and p.locator('.paperAsk .msg').count()==0 and len(told())==7;ask.fill('')
+      chats();assert p.locator('.modal [data-talk]').count()==7 and p.locator('.modal .waiting').count()==3;p.wait_for_timeout(300);shot('askmenu');p.keyboard.press('Escape')
+      for n in ('둘','셋'):chats();p.locator('.modal [data-talk]',has_text='기다려 '+n).click();p.locator('.paperAsk [data-ai=stop]').click();p.locator('.paperAsk .aiNote',has_text='중지했습니다').wait_for()
+      chats();assert p.locator('.modal .waiting').count()==1
       p.locator('.modal [data-talk]',has_text='기다려 하나').click();assert ask.input_value()=='쓰던 말' and p.locator('#askAnswer').inner_text().startswith('기다리는 중')
       # It goes on while its paper is closed. The words of a scan are missing, which is said before anything is sent.
-      reader.locator('.pdfClose').click();line('scan.pdf').click();p.locator('.paperAsk .aiStart .btn').first.click();p.locator('.paperAsk',has_text='글자가 없는 PDF입니다').wait_for();assert len(told())==6;(bin/'go').touch()
+      reader.locator('.pdfClose').click();line('scan.pdf').click();p.locator('.paperAsk .aiStart .btn').first.click();p.locator('.paperAsk',has_text='글자가 없는 PDF입니다').wait_for();assert len(told())==7;(bin/'go').touch()
       p.wait_for_timeout(300);reader.locator('.pdfClose').click();line('paper.pdf').click();until("$('.paperAsk .msg.reply')?.innerText.includes('기다리는 중 끝')");assert ask.input_value()=='쓰던 말'
       # Below 900 px it is in the sheet, and it is all there after a restart.
       p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for();reader.locator('.noteToggle').click();ask.wait_for();assert p.locator('.besideTabs button:visible').all_inner_texts()==['주석','질문'];shot('ask750')
       p.set_viewport_size(dict(width=1280,height=860));p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();ask.wait_for();assert '기다려 하나' in p.locator('[data-ai=talks]').inner_text() and answers.count()==1
       chats();row=p.locator('.modal .flex',has=p.locator('[data-talk]',has_text='무엇을 고정했나?'));row.locator('[data-a=talkdrop]').click();p.locator('.modal [data-a=talkdropped]').click();p.locator('.modal').wait_for(state='detached')
-      chats();assert p.locator('.modal [data-talk]').count()==4 and len(list((tmp/'data/assistant/papers'/sha).glob('chat-*.json')))==3;p.keyboard.press('Escape')
+      chats();assert p.locator('.modal [data-talk]').count()==5 and len(list((tmp/'data/assistant/papers'/sha).glob('chat-*.json')))==4;p.keyboard.press('Escape')
       p.locator('.besideTabs [data-beside=day]').click();reader.locator('.pdfClose').click();until('!prefs.paperTab')
 
     # A long paper: the first page needs only a part of the file, and far pages are dropped.

@@ -58,6 +58,9 @@ const toolsIn = (info) => Object.keys(toolLabel).filter((t) => info.tools[t]);
 // another one holds up the next question.
 function drawTalk(box, c) {
   const next = document.createElement('div'),
+    old = box.querySelector('.aiLog'),
+    // Who reads further up stays there when the answer ends.
+    at = old && !c.live && box.talk === c.id && old.scrollHeight - old.scrollTop - old.clientHeight > 40 ? old.scrollTop : 1e9,
     off = c.live || c.off ? 'disabled' : '',
     log = c.messages.map((m, i) => aiMessage(m, i, c.pages)).join('') + (c.live ? `<div id="${c.name}Answer">${aiLive(c.live, c.pages)}</div>` : '');
   next.innerHTML = `<div class="aiHead">${c.head}</div>
@@ -80,7 +83,8 @@ function drawTalk(box, c) {
     for (const part of ['.aiHead', '.aiLog', '.aiStart', '.aiForm .btn']) box.querySelector(part).replaceWith(next.querySelector(part));
     if (text.value !== c.input) text.value = c.input;
   } else box.replaceChildren(...next.childNodes);
-  box.querySelector('.aiLog').scrollTop = 1e9;
+  box.talk = c.id;
+  box.querySelector('.aiLog').scrollTop = at;
 }
 // Redraws only the answer that is arriving, so that typing and the editor stay as they are.
 function drawAnswer(name, live, pages) {
@@ -136,6 +140,7 @@ function drawAI() {
   const tools = toolsIn(info);
   drawTalk(box, {
     ...info,
+    id: ai.folder,
     name: 'ai',
     tools,
     messages: info.messages || [],

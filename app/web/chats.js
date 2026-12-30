@@ -152,7 +152,7 @@ function talkMenu(button, P) {
         })
         .join(''),
     '',
-    'talkMenu',
+    'broad',
   );
   $('#overlay .modal').onclick = (e) => {
     const i = e.target.closest('[data-talk]')?.dataset.talk;
