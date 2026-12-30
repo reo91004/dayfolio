@@ -193,7 +193,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 2. 같은 번호의 태그를 올립니다.
 
    ```sh
-   git tag v1.15.0 && git push origin v1.15.0
+   git tag v1.16.0 && git push origin v1.16.0
    ```
 
 [release.yml](../.github/workflows/release.yml)이 태그와 `version`이 같은지 확인하고, 테스트한 뒤 모든 설치 파일을 만들어 릴리스로 게시합니다. 설치된 앱은 최신 릴리스를 확인하고, GitHub가 기록한 SHA-256과 맞는 파일만 설치합니다.
@@ -255,7 +255,7 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 
 메시지마다 사용자의 `claude`나 `codex`를 한 번 실행하고, 다음 메시지는 그 도구의 세션을 이어 씁니다. 메시지는 표준 입력으로만 넘깁니다. 도구의 내장 기능은 끄고(`--tools ""`, `--disable`에 해당하는 Codex 설정), `Dayfolio mcp --folder`만 MCP 서버로 줍니다. 명령줄에는 폴더의 ID만 있고 경로와 서버 이름은 설정에서 읽습니다. 폴더 도구는 정해진 명령만 실행하며, 모든 링크를 따라간 실제 경로가 폴더 안일 때만 엽니다. SSH에서는 서버에 설치하는 것 없이 `sh` 스크립트로 같은 확인을 하고, OpenSSH의 ControlMaster로 연결 하나를 나눠 씁니다. 새 도구를 더할 때는 쓰기, 임의 명령, 네트워크 접근이 없어야 합니다.
 
-논문에 대한 대화도 같은 `ask`가 실행합니다. 대화의 열쇠는 연구 폴더의 ID이거나 `papers/<파일 SHA-256의 앞 12자리>/chat-<ID>`이고, 임시 질문은 `temp-<ID>`로 두었다가 7일이 지나면 지웁니다. 파일은 `assistant/<열쇠>.json`입니다. 논문의 글자는 첫 질문 때 화면이 pdf.js로 뽑아 `text.json`에 쪽별로 저장하며, 원본을 지울 때 함께 지웁니다. `told`에는 세션에 이미 알려 준 주석의 글이 있어, 다음 메시지에는 새로 쓰거나 고친 주석만 보냅니다. 도구는 MCP의 `read_chats`로 같은 논문의 다른 대화를 읽습니다. 쪽 번역은 도구 없이 한 번 실행하고 결과를 `translation-ko.json`에 쪽별로 저장합니다. 보내는 내용이 늘면 동의 파일(`paperConsent`)의 이름을 바꿔 다시 묻습니다.
+논문에 대한 대화도 같은 `ask`가 실행합니다. 대화의 열쇠는 연구 폴더의 ID이거나 `papers/<파일 SHA-256의 앞 12자리>/chat-<ID>`이고, 임시 질문은 `temp-<ID>`로 두었다가 7일이 지나면 지웁니다. 파일은 `assistant/<열쇠>.json`입니다. 논문의 글자는 첫 질문 때 화면이 pdf.js로 뽑아 `text.json`에 쪽별로 저장하며, 원본을 지울 때 함께 지웁니다. `told`에는 세션에 이미 알려 준 주석의 글이 있어, 다음 메시지에는 새로 쓰거나 고친 주석만 보냅니다. 도구는 MCP의 `read_chats`로 같은 논문의 다른 대화를 읽습니다. 쪽 번역은 도구 없이 한 번 실행하고 결과를 `translation-ko.json`에 쪽별로 저장합니다. 쪽에 비해 너무 짧은 답은 거절로 보고 저장하지 않습니다. 토큰을 아끼려고 Claude Code에는 짧은 시스템 프롬프트를 주지만, Codex는 기본 지시문을 바꾸면 보안 논문을 더 자주 거절해 그대로 둡니다. 보내는 내용이 늘면 동의 파일(`paperConsent`)의 이름을 바꿔 다시 묻습니다.
 
 ### 공동 공간
 

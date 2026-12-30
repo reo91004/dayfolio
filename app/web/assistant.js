@@ -36,16 +36,31 @@ const pageLinks = (html, pages) =>
       there = (t) => t.split('–').every((n) => +n && +n <= pages);
     return named.some(there) ? named.map((t) => (there(t) ? turnTo(parseInt(t), 'p. ' + t) : 'p. ' + t)).join(' ') : s;
   });
+// What a translation puts beside its words: the original of a term, as 누설[leakage], stands back behind the Korean
+// sentence, an index as D_{x} stands low, and a caption or a footnote, which comes in italics, is set apart. Hangul
+// has no italics. Works that are cited, as [Kim et al., 2023], are no terms. The marks of an index stay in its words
+// unseen, as 10^{3} would be taken into the journal as 103.
+const readable = (html) =>
+  html.replace(
+    /<(a|code)\b[^]*?<\/\1>|<p><i>((?:<i>[^<]*<\/i>|(?!<\/?[ip]>)[^])*)<\/i>\s*<\/p>|<[^>]*>|([가-힣])\[([A-Za-z][A-Za-z.-][^[\]<{_]*)\]|([_^])\{((?:[^{}<]|\{[^{}<]*\})*)\}/g,
+    (s, _, aside, letter, term, index, words) => {
+      if (aside) return `<p class="aside">${readable(aside)}</p>`;
+      if (term) return /, \d{4}|^\w+\d\d[a-z]?$/.test(term) ? s : `${letter}<wbr><span class="term">[${term}]</span>`;
+      const tag = index === '_' ? 'sub' : 'sup';
+      return index ? `<${tag}><span class="marks">${index}{</span>${readable(words)}<span class="marks">}</span></${tag}>` : s;
+    },
+  );
 // pages is how many the paper has, in a conversation about one.
 function aiMessage(m, i, pages) {
   if (m.role === 'you') return `<div class="msg you">${m.passage ? `<span class="aiPassage">${esc(m.passage)}</span>${turnTo(m.page, m.page + '쪽')}\n` : ''}${esc(m.text)}</div>`;
-  const steps = (m.steps || []).map((x) => esc(stepWords(x))),
+  const text = readable(md(m.text || '')),
+    steps = (m.steps || []).map((x) => esc(stepWords(x))),
     act = (name, n, t) => `<button class="quiet" data-ai="${name}" data-v="${i}">${ic(n, 14)}${t}</button>`,
     read =
       steps.length > 1
         ? `<details class="aiSteps"><summary>${ic('book-open', 14)}읽은 것 ${steps.length}건${ic('chevron-right', 12)}</summary>${steps.map((x) => `<div>${x}</div>`).join('')}</details>`
         : steps.length && `<p class="aiSteps">${ic('book-open', 14)}${steps[0]}</p>`;
-  return `<div class="msg reply">${read || ''}<div class="md">${pages ? pageLinks(md(m.text || ''), pages) : md(m.text || '')}</div>
+  return `<div class="msg reply">${read || ''}<div class="md">${pages ? pageLinks(text, pages) : text}</div>
  ${m.note ? `<p class="aiNote">${esc(m.note)}</p>` : ''}${(m.drafts || []).map(aiDraft).join('')}
  ${m.text && i !== undefined ? `<div class="aiActs">${act('copy', 'copy', '복사')}${pages ? act('remember', 'bookmark-plus', '기억하기') : ''}${act('keep', 'notebook-pen', '일지에 넣기')}</div>` : ''}</div>`;
 }
@@ -281,6 +296,8 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('change', (e) => {
   if (e.target.matches('.pop select')) e.target.parentNode.firstChild.textContent = e.target.selectedOptions[0].text;
+  // Who chose with the mouse goes on writing.
+  if (e.target.matches('.aiBar select.clicked')) e.target.closest('.aiForm').querySelector('textarea').focus();
   if (e.target.id === 'aiTool') ai.tool = e.target.value;
   if (e.target.id === 'aiEffort') ai.effort = e.target.value;
   if (e.target.id === 'aiFolder') {

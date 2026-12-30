@@ -80,14 +80,14 @@ if '기다려' in prompt.splitlines()[-1]:
   while not os.path.exists(here+'/go'):time.sleep(.05)
   say(' 끝')
 elif '--mcp-config' not in sys.argv:
-  say('# 번역\n\n'+prompt.split('--- the page ---\n')[1].splitlines()[0]+' **옮김**')
+  say('# 번역\n\n'+prompt.split('--- the page ---\n')[1].splitlines()[0]+' **옮김**\n\n정렬[alignment]은 [12]와 등[18]을 따라 D_{ℤ,x^{2}}로 한다. 앞선 연구[Kim et al., 2023] `a[b]`\n\n*¹ 각주[note]의 *p*값*')
 else:
   c=json.load(open(sys.argv[sys.argv.index('--mcp-config')+1]))['mcpServers']['dayfolio']
   calls=[('tools/list',{}),('tools/call',{'name':'read_pages','arguments':{'from':1,'to':2}}),('tools/call',{'name':'search_paper','arguments':{'query':'실험 결과'}})]
   got=[json.loads(x)['result'] for x in subprocess.check_output([c['command'],*c['args']],input=''.join(json.dumps({'id':i,'method':m,'params':v})+'\n' for i,(m,v) in enumerate(calls)).encode()).splitlines()]
   for _,v in calls[1:]:out({'type':'assistant','message':{'content':[{'type':'tool_use','name':'mcp__dayfolio__'+v['name'],'input':v['arguments']}]}})
   text=[x['content'][0]['text'] for x in got[1:]]
-  say('도구: '+', '.join(t['name'] for t in got[0]['tools'])+'\n\n**'+text[0].split('--- p. 2 of 8 ---\n')[1].splitlines()[0]+'** (p. 2)\n\n- '+text[1].strip()+' (p. 3, p. 8)\n- 없는 쪽 (p. 90) `(p. 1)` <img src=x onerror=alert(1)> [링크](javascript:alert(1))')
+  say('도구: '+', '.join(t['name'] for t in got[0]['tools'])+'\n\n**'+text[0].split('--- p. 2 of 8 ---\n')[1].splitlines()[0]+' 10^{3}** (p. 2)\n\n- '+text[1].strip()+' (p. 3, p. 8)\n- 없는 쪽 (p. 90) `(p. 1)` <img src=x onerror=alert(1)> [링크](javascript:alert(1))')
 out({'type':'result','subtype':'success','is_error':False,'result':''})
 '''
 
@@ -359,6 +359,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       # The Enter that ends Hangul composition does not send, and Escape leaves the box and not the paper.
       # The box grows with what is typed, and shrinks again.
       tall=ask.bounding_box()['height'];ask.fill('한 줄\n두 줄\n세 줄');assert ask.bounding_box()['height']>tall+30 and p.evaluate('unsent()');ask.fill('');assert not p.evaluate('unsent()');assert ask.bounding_box()['height']==tall
+      # Who chooses with the mouse goes on writing, and holding a key does not frame the list. The page below the paper does not scroll.
+      p.locator('#askEffort').click();p.keyboard.press('Meta');assert p.locator('#askEffort.clicked').count()==1;p.locator('#askEffort').click();p.locator('#picker .menuitem',has_text='추론 낮음').click();assert p.evaluate("document.activeElement===$('#askText')") and '추론 낮음' in p.locator('.paperAsk .aiBar').inner_text()
+      # The body is locked, as by a dialog: with the root locked too, the top bar would leave its place while a dialog is open.
+      scrolls="getComputedStyle(document.body).overflowY!=='hidden'";assert not p.evaluate(scrolls) and p.evaluate("getComputedStyle(document.documentElement).overflowY")=='visible';p.locator('.besideTabs [data-beside=day]').click();assert p.evaluate(scrolls);p.locator('.besideTabs [data-beside=ask]').click()
       ask.fill('무엇을 고정했나?');ask.evaluate("e=>e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true}))");assert p.locator('.paperAsk .msg').count()==0
       ask.press('Escape');assert reader.count()==1 and p.evaluate("document.activeElement===$('.pdfScroll')");ask.press('Enter')
       answers.first.wait_for();until("!$('.paperAsk [data-ai=stop]')");assert p.locator('.aiAbout').count()==0 and '연구 방법' in p.locator('.msg.you .aiPassage').inner_text()
@@ -367,9 +371,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       assert not dialogs and answers.locator('img, [href^=javascript]').count()==0
       # The pages it names turn to them, and those that the paper has not do nothing.
       assert answers.locator('[data-turn]').all_inner_texts()==['p. 2','p. 3','p. 8','p. 1'];answers.get_by_text('p. 8',exact=True).click();until("$('.pdfPage').value==='8'");shot('askanswer')
-      # A part of an answer becomes a note without a passage, and what is asked next brings it, also in another conversation.
+      # A part of an answer becomes a note without a passage, with the marks of a power that are not seen, and what is asked next brings it, also in another conversation.
+      assert answers.locator('.md sup').evaluate('e=>[...e.childNodes].map(n=>n.getClientRects?.()[0]?.width)')==[0,None,0]
       p.evaluate("()=>{const b=$('.msg.reply .md b');getSelection().selectAllChildren(b)}");answers.locator('[data-ai=remember]').click()
-      kept=['답변',f'> [paper.pdf](#pdf-{sha}-1)\n\n연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.'];assert written(today)==[kept],written(today)
+      kept=['답변',f'> [paper.pdf](#pdf-{sha}-1)\n\n연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다. 10^{{3}}'];assert written(today)==[kept],written(today)
       p.evaluate('getSelection().removeAllRanges()');answers.locator('[data-ai=keep]').click();assert '도구: read_pages' in p.input_value('#addText');p.keyboard.press('Escape')
       send('다음 질문');until("$$('.paperAsk .msg.reply').length===2&&!$('.paperAsk [data-ai=stop]')");assert '[답변] 연구 방법' in told()[1] and '비공개' not in told()[1] and 'You answer questions' not in told()[1],told()[1]
       send('또 질문');until("$$('.paperAsk .msg.reply').length===3&&!$('.paperAsk [data-ai=stop]')");assert '[답변]' not in told()[2]
@@ -395,7 +400,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       p.set_viewport_size(dict(width=1280,height=860));p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();ask.wait_for();assert '기다려 하나' in p.locator('[data-ai=talks]').inner_text() and answers.count()==1
       # All that was asked, by conversation or by page. A question leads to its place in the paper and in the conversation.
       chats();rows2=p.locator('.talkList .asked');assert talks.count()==5 and rows2.all_inner_texts()==['다음 질문','또 질문'],rows2.all_inner_texts()
-      p.fill('#talkTerm','또 질');assert talks.count()==1 and rows2.count()==1 and talks.locator('[data-ai=goto]').get_attribute('data-v').endswith('/0');p.fill('#talkTerm','없는 말');p.locator('.talkList',has_text='찾는 내용이 없습니다').wait_for();p.fill('#talkTerm','')
+      p.fill('#talkTerm','또 질');talks.nth(1).wait_for(state='detached');assert talks.count()==1 and rows2.count()==1 and talks.locator('[data-ai=goto]').get_attribute('data-v').endswith('/0');p.fill('#talkTerm','없는 말');p.locator('.talkList',has_text='찾는 내용이 없습니다').wait_for();p.fill('#talkTerm','')
       p.locator('[data-ai=by][data-v=page]').click();assert p.locator('.talkList h3').all_inner_texts()==['논문 전체','2쪽'],p.locator('.talkList h3').all_inner_texts();shot('askpages')
       field.fill('7');field.press('Enter');rows2.filter(has_text='무엇을 고정했나?').last.click();number(2);ask.wait_for();assert '무엇을 고정했나?' in p.locator('[data-ai=talks]').inner_text() and p.evaluate("[$('#askLog').scrollTop<12,$('#askLog').scrollHeight>$('#askLog').clientHeight+50]")==[True,True]
       chats();p.locator('[data-ai=by][data-v=talk]').click();p.evaluate('drawNotes(true)');talks.filter(has_text='무엇을 고정했나?').locator('[data-a=talkdrop]').click();p.locator('.modal [data-a=talkdropped]').click();p.locator('.modal').wait_for(state='detached')
@@ -447,6 +452,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       # A page in Korean: on demand, once, and there again after a restart. It follows the page.
       turned=p.locator('.paperTranslation');p.locator('.besideTabs [data-beside=translation]').click();turned.filter(has_text='2쪽을 한국어로').wait_for();shot('translate');had=len(told());turned.locator('[data-ai=translate]').click()
       turned.locator('.md b',has_text='옮김').wait_for();until("!$('[data-ai=translateStop]')");assert '연구 방법' in turned.inner_text() and len(told())==had+1 and '3 쪽의 실험 결과' in told()[-1].split('--- after the page')[1] and 'You answer questions' not in told()[-1];shot('translated')
+      # The original of a term stands back, an index stands low, and a footnote is no italics. Citations and code stay.
+      assert turned.locator('.term').all_inner_texts()==['[alignment]','[note]'] and turned.locator('sub').text_content()=='_{ℤ,x^{2}}' and turned.locator('sub sup').count()==1 and turned.locator('.aside').inner_text()=='¹ 각주[note]의 p값' and turned.locator('.md :not(.aside) > i').count()==0 and '[12]와 등[18]을' in turned.inner_text() and turned.locator('code').inner_text()=='a[b]'
       field.fill('3');field.press('Enter');turned.filter(has_text='3쪽을 한국어로').wait_for();field.fill('2');field.press('Enter');turned.filter(has_text='옮김').wait_for()
       p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();turned.filter(has_text='옮김').wait_for();assert len(told())==had+1
       turned.locator('[data-ai=translate]').click();until("!$('[data-ai=translateStop]')");assert len(told())==had+2

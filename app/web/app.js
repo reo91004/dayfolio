@@ -214,7 +214,8 @@ document.addEventListener('mousemove', (e) => {
 document.addEventListener(
   'keydown',
   (e) => {
-    $$('select.clicked').forEach((x) => x.classList.remove('clicked'));
+    // A key that is only held, as for a picture of the screen, does not move the focus.
+    if (!/^(Shift|Control|Alt|Meta)$/.test(e.key)) $$('select.clicked').forEach((x) => x.classList.remove('clicked'));
     // The keys that compose Hangul belong to the input method.
     if (picker?.choose && (e.isComposing || e.keyCode === 229)) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return closePicker();
