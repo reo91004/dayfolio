@@ -105,13 +105,15 @@ function statsView() {
     files = vs.flatMap((v) => v.files),
     months = Array.from({ length: 12 }, (_, i) => ds.filter((d) => +d.slice(5, 7) === i + 1).length);
   let dateTool = `<div class="flex">${icon('chevron-left', 'year', '이전 연도', -1)}<h2>${y}년</h2>${icon('chevron-right', 'year', '다음 연도', 1)}</div>`;
-  let ps = state.projects
-    .filter((p) => !filter || filter === p.id)
-    .map((p) => ({ ...p, total: vs.filter((v) => v.projects.includes(p.id)).length }));
+  const shown = filter && new Set([filter, ...tree(filter).map((p) => p.id)]);
+  let ps = tree()
+    .filter((p) => !shown || shown.has(p.id))
+    .map((p) => ({ ...p, total: vs.filter(within(p.id)).length }));
   if (!filter)
     ps.push({
       name: '미분류',
       id: '',
+      depth: 0,
       color: '#88999c',
       total: vs.filter((v) => !v.projects.length).length,
     });
@@ -127,7 +129,7 @@ function statsView() {
       ],
     ]) +
     `<div class="card pad"><div class="row"><h3>연간 기록</h3>${scale()}</div><div class="scroll"><div class="yearGrass">${grass(y + '-01-01', y + '-12-31', ds)}</div></div><p class="hint">글, 첨부, 끝낸 할 일이 많을수록 진하게 표시합니다.</p></div>
- <div class="two"><section class="card pad"><h3>월별 기록 일수</h3><div class="bars">${months.map((n, i) => `<button ${attrs('day', y + '-' + pad(i + 1) + '-01')}><b>${n}</b><i style="height:${(135 * n) / Math.max(1, ...months)}px"></i>${i + 1}월</button>`).join('')}</div></section><section class="card pad"><h3>프로젝트별 기록 일수</h3><div class="col barsList">${ps.map((p) => `<div><div class="flex sm">${dot(p)}${esc(p.name)}<b class="push">${p.total}일</b></div><div class="track"><div style="width:${(100 * p.total) / Math.max(ds.length, 1)}%;background:${p.color}"></div></div></div>`).join('')}</div><p class="hint">하루에 프로젝트가 여러 개면 각각 하루로 셉니다.</p></section></div>`;
+ <div class="two"><section class="card pad"><h3>월별 기록 일수</h3><div class="bars">${months.map((n, i) => `<button ${attrs('day', y + '-' + pad(i + 1) + '-01')}><b>${n}</b><i style="height:${(135 * n) / Math.max(1, ...months)}px"></i>${i + 1}월</button>`).join('')}</div></section><section class="card pad"><h3>프로젝트별 기록 일수</h3><div class="col barsList">${ps.map((p) => `<div><div class="flex sm">${indent(p)}${dot(p)}${esc(p.name)}<b class="push">${p.total}일</b></div><div class="track"><div style="width:${(100 * p.total) / Math.max(ds.length, 1)}%;background:${p.color}"></div></div></div>`).join('')}</div><p class="hint">하루에 프로젝트가 여러 개면 각각 하루로 셉니다.${ps.some((p) => p.depth) ? ' 상위 프로젝트에는 하위 프로젝트의 날도 들어갑니다.' : ''}</p></section></div>`;
 }
 const section = (t, s, mark = '##') => (s?.trim() ? `${mark} ${t}\n\n${s.trim()}\n\n` : '');
 function taskText(v) {
@@ -221,7 +223,7 @@ function reportsView() {
       ),
     ) +
     `<div class="card pad row wrap gap12"><div class="flex wrap"><input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="시작일" id="rangeStart" value="${reportStart}">–<input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="종료일" id="rangeEnd" value="${reportEnd}">
- <select class="txt" id="reportProject" aria-label="프로젝트"><option value="">모든 프로젝트</option>${state.projects.map((p) => `<option value="${p.id}" ${filter === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+ <select class="txt" id="reportProject" aria-label="프로젝트"><option value="">모든 프로젝트</option>${projectOptions(filter)}</select></div>
  <div class="flex">${btn('지난주', 'range', '', 'tiny', 'prev')}${btn('이번 주', 'range', '', 'tiny', 'week')}${btn('이번 달', 'range', '', 'tiny', 'month')}</div></div><div id="reportBody"></div>`;
   reportBody();
 }

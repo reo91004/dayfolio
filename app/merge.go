@@ -268,8 +268,29 @@ func (s *State) put(d string, v Entry) {
 	}
 }
 
-// dropUnknownProjects takes tags of deleted projects off the entries.
+// fixParents takes off a parent that is gone or leads in a circle. A merge can make one, and the journal must still open.
+func fixParents(ps []Project) []Project {
+	up := map[string]string{}
+	for _, p := range ps {
+		up[p.ID] = p.Parent
+	}
+	out := slices.Clone(ps)
+	for i, p := range ps {
+		at := p.Parent
+		for n := 0; n < len(ps) && at != "" && at != p.ID; n++ {
+			at = up[at]
+		}
+		// Every member of a circle loses its parent, so all computers end up alike.
+		if _, known := up[p.Parent]; !known || at == p.ID {
+			out[i].Parent = ""
+		}
+	}
+	return out
+}
+
+// dropUnknownProjects takes tags of deleted projects off the entries and parents that cannot be off the projects.
 func (s *State) dropUnknownProjects() {
+	s.Projects = fixParents(s.Projects)
 	for d, v := range s.Entries {
 		gone := func(x string) bool {
 			return !slices.ContainsFunc(s.Projects, func(p Project) bool { return p.ID == x })

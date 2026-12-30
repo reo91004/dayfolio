@@ -286,6 +286,7 @@ p {
   height: 8px;
   border-radius: 50%;
   background: var(--color, #8da09c);
+  box-shadow: inset 0 0 0 1px rgb(16 45 41 / 14%); /* a white dot on white */
   flex: none;
 }
 .projnav .dot {
@@ -294,19 +295,57 @@ p {
 .prjRow {
   position: relative;
 }
-.prjRow > .icon {
+.prjTools {
   display: none;
   position: absolute;
   right: 5px;
   top: 4px;
 }
-.prjRow:hover > .icon,
-.prjRow:focus-within > .icon {
+.prjRow:hover > .prjTools,
+.prjRow:focus-within > .prjTools {
   display: flex;
+}
+.prjRow:hover .projnav,
+.prjRow:focus-within .projnav {
+  padding-right: 58px;
 }
 .prjRow:hover .count,
 .prjRow:focus-within .count {
-  visibility: hidden;
+  display: none;
+}
+/* The lines of the tree start below the parent's dot and end at the last child. */
+.prjSub {
+  margin-left: 17px;
+}
+.prjSub > .prjNode {
+  position: relative;
+  padding-left: 9px;
+}
+.prjSub > .prjNode::before,
+.prjSub > .prjNode::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  border: 0 solid #c9d4d1;
+}
+.prjSub > .prjNode::before {
+  top: -1px;
+  bottom: 0;
+  border-left-width: 1px;
+}
+.prjSub > .prjNode:first-child::before {
+  top: -11px;
+}
+.prjSub > .prjNode:last-child::before {
+  bottom: calc(100% - 17px);
+}
+.prjSub > .prjNode::after {
+  top: 16px;
+  width: 9px;
+  border-top-width: 1px;
+}
+.prjSub .projnav {
+  padding-left: 4px;
 }
 .sideBottom {
   margin-top: auto;
@@ -1207,8 +1246,12 @@ div.task input[type='checkbox'] {
 .menuitem.on {
   background: #edf6f3;
 }
+.choice {
+  padding-left: calc(10px + var(--depth, 0) * 20px);
+}
 .palette {
   margin-top: 10px;
+  max-width: 264px; /* two rows of eight */
 }
 .palette label {
   position: relative;
@@ -1231,6 +1274,25 @@ div.task input[type='checkbox'] {
 }
 .palette input:checked + span {
   outline: 2px solid var(--color);
+  outline-offset: 2px;
+}
+.palette span > .ic {
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 55%));
+}
+.palette label > span {
+  box-shadow: inset 0 0 0 1px rgb(16 45 41 / 14%);
+}
+.palette .own input:not(:checked) + span {
+  background: conic-gradient(#e5575a, #e8b93a, #55b85a, #35a3cc, #7a6ad8, #d65fa8, #e5575a);
+}
+.palette .own input[type='color'] {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.palette .own input:focus-visible ~ span,
+.palette .own:has(input:focus-visible) > span {
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 select {

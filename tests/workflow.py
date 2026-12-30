@@ -283,6 +283,50 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   print('Notion panel OK')
   assert not errors,errors
   print('Window sizes OK')
+  # Sub-projects: a child from the row's button, a grandchild from the list, colours of one's own.
+  p.set_viewport_size({'width':1440,'height':940});p.goto(base);p.locator('#work').wait_for();p.evaluate("goView('home')")
+  def pid(name):return next(x['id'] for x in state()['projects'] if x['name']==name)
+  def count(k):return p.locator('#side [data-a=filter][data-v="'+k+'"] .count').inner_text()
+  p.locator('#side [data-a=filter][data-v=experiment]').hover();click('projectchild','experiment')
+  assert p.input_value('#pparent')=='experiment'
+  shot('project-new')
+  p.fill('#pname','아주 긴 이름을 가진 센서 보정과 잡음 측정 실험');p.fill('#pown','#f4e04d');shot('project-dialog')
+  assert p.is_checked('.palette .own [type=radio]');click('projectsave')
+  child=pid('아주 긴 이름을 가진 센서 보정과 잡음 측정 실험')
+  assert state()['projects'][-1]=={'id':child,'name':'아주 긴 이름을 가진 센서 보정과 잡음 측정 실험','color':'#f4e04d','parent':'experiment'}
+  click('projectadd');p.fill('#pname','잡음');p.select_option('#pparent',child);click('projectsave')
+  leaf=pid('잡음')
+  p.locator('#side [data-a=filter][data-v="'+child+'"]').hover();click('projectedit',child)
+  assert p.is_checked('.palette .own [type=radio]') and p.input_value('#pown')=='#f4e04d'
+  assert p.locator('#pparent option').evaluate_all('l=>l.map(o=>o.value)')==['','study','reading','experiment','meeting',pid('새 연구')]
+  click('close')
+  before=int(count('experiment'))
+  old=str(date-datetime.timedelta(days=40))
+  p.evaluate("async([d,k])=>{state=(await api('save',{rev:state.rev,date:d,base:normalize(),entry:{...normalize(),work:'손자 프로젝트의 기록',projects:[k]}})).state;resetDraft();render()}",[old,leaf])
+  assert [count(k) for k in ('experiment',child,leaf)]==[str(before+1),'1','1']
+  click('filter','experiment','#side ')
+  assert p.evaluate('d=>days().includes(d)',old) and p.evaluate('days().length')==before+1
+  p.mouse.move(700,500);shot('tree')
+  click('view','stats');assert p.locator('.barsList > div').count()==3;shot('tree-stats')
+  click('view','reports');p.fill('#rangeStart',old);p.locator('#rangeStart').blur()
+  assert '손자 프로젝트의 기록' in p.locator('#reportText').evaluate('e=>e.value')
+  p.locator('#reportProject').click();assert p.locator('#picker [role=option]').nth(4).inner_text().endswith('센서 보정과 잡음 측정 실험')
+  if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/tree-picker.png')
+  p.keyboard.press('Escape')
+  click('filter','','#bar ');click('view','home','#side ');click('today')
+  click('pickprojects');shot('tree-choose');click('close')
+  p.set_viewport_size({'width':640,'height':860});click('sidebar',None,'#bar ');p.wait_for_timeout(400);shot('tree-640')
+  p.locator('#side [data-a=filter][data-v="'+leaf+'"]').hover();shot('tree-640-hover')
+  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+  p.set_viewport_size({'width':1440,'height':940});p.goto(base);p.locator('#work').wait_for()
+  assert p.evaluate("tag({name:'x',color:'#ffffff'})").count('25%')==1
+  r=p.evaluate("api('projects',{rev:state.rev,known:state.projects,projects:state.projects.map(x=>x.id==='experiment'?{...x,parent:'"+leaf+"'}:x)}).catch(e=>e.message)")
+  assert r=='상위 프로젝트를 확인하세요',r
+  p.locator('#side [data-a=filter][data-v="'+child+'"]').hover();click('projectedit',child);click('projectdelete')
+  exists('한 단계 위로');click('projectremove')
+  assert {x['id']:x.get('parent') for x in state()['projects']}[leaf]=='experiment' and count('experiment')==str(before+1)
+  assert not errors,errors
+  print('Project tree OK')
   if sys.platform!='win32':
    # Moving the journal folder and iCloud Drive, on a computer of its own: DAYFOLIO_HOME would forbid moving.
    user=(home/'user').resolve()

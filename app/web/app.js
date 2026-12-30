@@ -271,9 +271,27 @@ const uid = () =>
     '',
   );
 const project = (k) => state.projects.find((p) => p.id === k);
+// A light colour of one's own needs more of the dark tone to stay readable.
+const share = (c) => ([0.3, 0.59, 0.11].reduce((s, w, i) => s + w * parseInt(c.substr(1 + 2 * i, 2), 16), 0) > 180 ? 25 : 55);
+// The projects in the order of their tree, each with its depth.
+function tree(parent = '', depth = 0) {
+  return state.projects
+    .filter((p) => (p.parent || '') === parent)
+    .flatMap((p) => [{ ...p, depth }, ...tree(p.id, depth + 1)]);
+}
+// Tells whether a day belongs to the project or to one below it.
+function within(id) {
+  const ids = new Set([id, ...tree(id).map((p) => p.id)]);
+  return (v) => !!v?.projects?.some((p) => ids.has(p));
+}
+const indent = (p) => '\u00a0\u00a0\u00a0'.repeat(p.depth);
+const projectOptions = (chosen, list = tree()) =>
+  list
+    .map((p) => `<option value="${p.id}" ${chosen === p.id ? 'selected' : ''}>${indent(p)}${esc(p.name)}</option>`)
+    .join('');
 const tag = (p) =>
   p
-    ? `<span class="tag" style="--tone:color-mix(in srgb,${p.color} 55%,#142724);--bg:${p.color}16"><i class="dot" style="--color:${p.color}"></i><span class="truncate">${esc(p.name)}</span></span>`
+    ? `<span class="tag" style="--tone:color-mix(in srgb,${p.color} ${share(p.color)}%,#142724);--bg:${p.color}16"><i class="dot" style="--color:${p.color}"></i><span class="truncate">${esc(p.name)}</span></span>`
     : '';
 const dot = (p) =>
   p ? `<span class="dot" title="${esc(p.name)}" style="--color:${p.color}"></span>` : '';
@@ -317,9 +335,10 @@ function resetDraft() {
   version = saved = 0;
 }
 function days() {
+  const mine = filter && within(filter);
   return Object.keys(state.entries)
     .sort()
-    .filter((d) => !filter || entry(d).projects?.includes(filter));
+    .filter((d) => !mine || mine(entry(d)));
 }
 function daysIn(m = month) {
   return days().filter((d) => d.startsWith(m));
@@ -471,7 +490,7 @@ function goDate(d) {
   selected = d;
   month = d.slice(0, 7);
   if (view !== 'assistant') view = 'home';
-  if (filter && !entry(d)?.projects?.includes(filter) && entry(d)) filter = '';
+  if (filter && entry(d) && !within(filter)(entry(d))) filter = '';
   resetDraft();
   closeModal();
   moveDay(render, '#book');
@@ -495,6 +514,16 @@ function goView(v) {
   if (other) for (const el of $('#main').children) appear(el, { opacity: 0, transform: 'translateY(6px)' }, 320);
   if (staleTimer) refresh();
 }
+function projectBranch(parent = '') {
+  return state.projects
+    .filter((p) => (p.parent || '') === parent)
+    .map((p) => {
+      const count = Object.values(state.entries).filter(within(p.id)).length,
+        below = projectBranch(p.id);
+      return `<div class="prjNode"><div class="prjRow"><button class="nav projnav ${filter === p.id ? 'sel' : ''}" title="${esc(p.name)}" ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${count}</span></button><span class="prjTools">${icon('plus', 'projectchild', '하위 프로젝트 추가', p.id, 'small', 15)}${icon('ellipsis', 'projectedit', '프로젝트 편집', p.id, 'small', 15)}</span></div>${below && `<div class="prjSub">${below}</div>`}</div>`;
+    })
+    .join('');
+}
 function drawSide() {
   const nav = (v, badge = '') =>
     `<button class="nav ${view === v ? 'sel' : ''}" ${view === v ? 'aria-current="page"' : ''} ${attrs('view', v)}>${ic(tabs[v][0], 17)}${tabs[v][1]}${badge}</button>`;
@@ -506,7 +535,7 @@ function drawSide() {
    view === 'spaces' && team
      ? roomNavigation()
      : `<div class="prjs"><div class="row">프로젝트${icon('plus', 'projectadd', '프로젝트 추가', '', 'small', 15)}</div></div>
- <div>${state.projects.map((p) => `<div class="prjRow"><button class="nav projnav ${filter === p.id ? 'sel' : ''}" ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${Object.values(state.entries).filter((v) => v.projects?.includes(p.id)).length}</span></button>${icon('ellipsis', 'projectedit', '프로젝트 편집', p.id, 'small', 15)}</div>`).join('')}</div>`
+ <div>${projectBranch()}</div>`
  }
  <div class="sideBottom">${nav('connect', app.localOnly ? badge('lock', '잠김') : app.mirror?.on && app.mirror.error ? badge('circle-alert', 'Notion 맞추기를 확인하세요', 'warn') : '')}${nav('backup', app.sync?.error ? badge('circle-alert', '동기화를 확인하세요', 'warn') : '')}</div>`;
 }
@@ -710,7 +739,7 @@ function addTask() {
 function pickProjects() {
   modal(
     '프로젝트 선택',
-    `<div class="stack">${state.projects.map((p) => `<label class="choice"><input type="checkbox" data-choose="${p.id}" ${draft.projects.includes(p.id) ? 'checked' : ''}>${dot(p)}<span class="grow">${esc(p.name)}</span></label>`).join('')}<button class="menuitem accent" ${attrs('projectadd', 'pick')}>${ic('plus')}새 프로젝트</button></div>`,
+    `<div class="stack">${tree().map((p) => `<label class="choice" style="--depth:${p.depth}"><input type="checkbox" data-choose="${p.id}" ${draft.projects.includes(p.id) ? 'checked' : ''}>${dot(p)}<span class="grow">${esc(p.name)}</span></label>`).join('')}<button class="menuitem accent" ${attrs('projectadd', 'pick')}>${ic('plus')}새 프로젝트</button></div>`,
     btn('취소', 'close') + btn('적용', 'picksave', '', 'primary'),
     'compact',
   );
@@ -725,12 +754,21 @@ const colors = [
   '#4968b2',
   '#80905e',
   '#78838c',
+  '#b83b4b',
+  '#c5a21c',
+  '#35a3cc',
+  '#5c9e3a',
+  '#b455b0',
+  '#96684a',
 ];
-function editProject(id = '', select = false) {
-  const p = project(id);
+function editProject(id = '', select = false, parent = '') {
+  const p = project(id),
+    color = p?.color || colors[state.projects.length % colors.length],
+    custom = !colors.includes(color),
+    below = new Set(id ? [id, ...tree(id).map((x) => x.id)] : []);
   modal(
     p ? '프로젝트 편집' : '새 프로젝트',
-    `<div class="col"><label>프로젝트 이름<input class="txt" id="pname" autofocus maxlength="44" value="${esc(p?.name)}" placeholder="예) 논문 스터디"></label><div>표시 색상<div class="flex wrap palette">${colors.map((c) => `<label style="--color:${c}"><input type="radio" value="${c}" name="color" aria-label="색상 ${colors.indexOf(c) + 1}" ${(p?.color || colors[state.projects.length % colors.length]) === c ? 'checked' : ''}><span>${ic('check', 16)}</span></label>`).join('')}</div></div></div>`,
+    `<div class="col"><label>프로젝트 이름<input class="txt" id="pname" autofocus maxlength="44" value="${esc(p?.name)}" placeholder="예) 논문 스터디"></label><label>상위 프로젝트<select class="txt" id="pparent"><option value="">없음</option>${projectOptions(p?.parent || parent, tree().filter((x) => !below.has(x.id)))}</select></label><div>표시 색상<div class="flex wrap palette">${colors.map((c) => `<label style="--color:${c}"><input type="radio" value="${c}" name="color" aria-label="색상 ${colors.indexOf(c) + 1}" ${color === c ? 'checked' : ''}><span>${ic('check', 16)}</span></label>`).join('')}<label class="own" style="--color:${color}" title="직접 고르기"><input type="radio" value="${color}" name="color" aria-label="직접 고른 색상" ${custom ? 'checked' : ''}><span>${ic('check', 16)}</span><input type="color" id="pown" value="${color}" aria-label="색상 직접 고르기"></label></div></div></div>`,
     (p
       ? `<button class="link danger" style="margin-right:auto" ${attrs('projectdelete', id)}>프로젝트 삭제</button>`
       : '') +
@@ -738,18 +776,27 @@ function editProject(id = '', select = false) {
       btn('저장', select ? 'projectselect' : 'projectsave', '', 'primary', id),
     'compact',
   );
+  const own = $('#pown'),
+    radio = $('.palette .own [type=radio]');
+  own.onclick = own.oninput = () => {
+    radio.checked = true;
+    radio.value = own.value;
+    own.parentElement.style.setProperty('--color', own.value);
+  };
 }
 async function projectSave(v, del, pick) {
   let ps = state.projects.slice(),
     p;
   if (del) {
-    ps = ps.filter((p) => p.id !== v);
+    const up = project(v).parent;
+    ps = ps.filter((p) => p.id !== v).map((p) => (p.parent === v ? { ...p, parent: up } : p));
     if (filter === v) filter = '';
   } else {
     const name = $('#pname').value.trim();
     if (!name || ps.some((p) => p.id !== v && p.name === name))
       throw Error('중복되지 않는 프로젝트 이름을 입력하세요.');
     p = { id: v || 'p' + uid(), name, color: $('input[name=color]:checked')?.value || colors[0] };
+    if ($('#pparent').value) p.parent = $('#pparent').value;
     if (v) ps = ps.map((x) => (x.id === v ? p : x));
     else ps.push(p);
   }
@@ -944,7 +991,7 @@ async function action(a, v, el) {
       filter = v === filter ? '' : v;
       reportCustom = '';
       if (settingsOpen() || view === 'spaces') view = 'home';
-      if (view === 'home' && filter && !draft.projects.includes(filter)) {
+      if (view === 'home' && filter && !within(filter)(draft)) {
         const match = daysIn().at(-1) || days().at(-1);
         if (match) {
           selected = match;
@@ -1050,10 +1097,15 @@ async function action(a, v, el) {
     case 'projectadd':
       editProject('', v === 'pick');
       break;
+    case 'projectchild':
+      editProject('', false, v);
+      break;
     case 'projectdelete':
       confirmBox(
         '프로젝트 삭제',
-        project(v).name + ' 태그를 모든 날짜에서 제거합니다. 일지 내용과 첨부파일은 유지됩니다.',
+        project(v).name +
+          ' 태그를 모든 날짜에서 제거합니다. 일지 내용과 첨부파일은 유지됩니다.' +
+          (tree(v).length ? ' 하위 프로젝트는 한 단계 위로 옮깁니다.' : ''),
         'projectremove',
         '삭제',
         v,
