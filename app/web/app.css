@@ -3630,10 +3630,16 @@ body:has(#pdfReader) #toasts {
 #pdfReader:not(.cover).listed .paperNotes {
   bottom: 0;
 }
-#pdfReader:not(.listed) :is(.noteHead, .noteFilter, .noteList),
-#pdfReader.cover .besideTabs,
+#pdfReader:is(:not(.listed), .asking) :is(.noteHead, .noteFilter, .noteList),
+#pdfReader:not(.asking) .paperAsk,
+#pdfReader.cover [data-beside='day'],
 #pdfReader:not(.cover) :is(.noteToggle, .noteShut, .grip.low) {
   display: none;
+}
+.noteShut {
+  position: absolute;
+  top: 9px;
+  right: 10px;
 }
 #pdfReader.cover.listed .noteToggle {
   background: var(--press);
@@ -3661,10 +3667,58 @@ body.pdfSplit #main {
 }
 .noteHead {
   flex: none;
-  padding: 8px 12px 6px 16px;
+  padding: 0 12px 6px 16px;
 }
-#pdfReader:not(.cover) .noteHead {
-  padding-top: 0;
+.paperAsk {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  padding: 0 14px 12px;
+}
+.paperAsk .aiHead select.txt {
+  flex: 0 1 138px;
+}
+.talks {
+  min-width: 0;
+  text-align: left;
+}
+.talkMenu {
+  width: min(340px, 100% - 16px);
+}
+.talkMenu .menuitem {
+  min-width: 0;
+}
+/* A page that an answer names stands in its line. */
+[data-turn] {
+  display: inline;
+  font-size: inherit;
+  color: var(--accent);
+}
+[data-turn]:hover {
+  text-decoration: underline;
+}
+.aiPassage {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  padding-left: 9px;
+  color: var(--muted);
+  border-left: 3px solid var(--edge);
+  white-space: normal;
+}
+.aiAbout {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 4px 3px 10px;
+  font-size: 12.5px;
+  background: var(--pale);
+  border-radius: 8px;
+}
+.aiStart:empty {
+  display: none;
 }
 .noteFilter {
   flex: none;

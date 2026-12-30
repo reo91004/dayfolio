@@ -1668,6 +1668,13 @@ async function action(a, v, el) {
       await saveNow();
       closeModal();
       break;
+    case 'talkdrop':
+      confirmBox('대화를 삭제할까요?', '질문과 답변을 이 컴퓨터에서 삭제합니다. 기억한 답변은 주석에 남습니다. 이 작업은 되돌릴 수 없습니다.', 'talkdropped', '삭제', v);
+      break;
+    case 'talkdropped':
+      await dropTalk(v);
+      closeModal();
+      break;
     case 'rmfile':
       confirmBox(
         '첨부를 해제할까요?',

@@ -1,5 +1,6 @@
-"""Papers inside the app: the card under the pointer, the reader, quotes from a paper in the journal, and notes on it."""
-import hashlib,os,random,subprocess,tempfile,time
+"""Papers inside the app: the card under the pointer, the reader, quotes from a paper in the journal, notes on it, and
+the conversations beside it."""
+import hashlib,json,os,random,subprocess,sys,tempfile,time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -58,18 +59,42 @@ paper=pdf([['A study of efficient ma-','chine learning','[3 쪽으로]'],['연�
 twice=pdf([['We align the traces.','Results were stable.','We align the traces.','A *star* and a_b.','The last line of the page.'],['The first line of the next page.','We align the traces.','도식이 간단하다.']])
 big=pdf([[f'Section {n}','연구 결과를 정리한 쪽'] for n in range(1,301)],pad=40000)
 
+# A stand-in for Claude Code. It keeps what it was sent, reads through the server that Dayfolio gives it, and waits when
+# it is asked to.
+claude=r'''
+import json,os,subprocess,sys,time
+here=os.path.dirname(os.path.abspath(sys.argv[0]));prompt=sys.stdin.read()
+with open(here+'/prompts','a') as f:f.write(json.dumps(prompt)+'\n')
+def out(v):print(json.dumps(v),flush=True)
+def say(t):out({'type':'stream_event','event':{'type':'content_block_delta','delta':{'type':'text_delta','text':t}}})
+out({'type':'system','subtype':'init','session_id':'fake-session'})
+if '기다려' in prompt.splitlines()[-1]:
+  say('기다리는 중')
+  while not os.path.exists(here+'/go'):time.sleep(.05)
+  say(' 끝')
+else:
+  c=json.load(open(sys.argv[sys.argv.index('--mcp-config')+1]))['mcpServers']['dayfolio']
+  calls=[('tools/list',{}),('tools/call',{'name':'read_pages','arguments':{'from':1,'to':2}}),('tools/call',{'name':'search_paper','arguments':{'query':'실험 결과'}})]
+  got=[json.loads(x)['result'] for x in subprocess.check_output([c['command'],*c['args']],input=''.join(json.dumps({'id':i,'method':m,'params':v})+'\n' for i,(m,v) in enumerate(calls)).encode()).splitlines()]
+  for _,v in calls[1:]:out({'type':'assistant','message':{'content':[{'type':'tool_use','name':'mcp__dayfolio__'+v['name'],'input':v['arguments']}]}})
+  text=[x['content'][0]['text'] for x in got[1:]]
+  say('도구: '+', '.join(t['name'] for t in got[0]['tools'])+'\n\n**'+text[0].split('--- p. 2 of 8 ---\n')[1].splitlines()[0]+'** (p. 2)\n\n- '+text[1].strip()+' (p. 3, p. 8)\n- 없는 쪽 (p. 90) `(p. 1)` <img src=x onerror=alert(1)> [링크](javascript:alert(1))')
+out({'type':'result','subtype':'success','is_error':False,'result':''})
+'''
+
 with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
   tmp=Path(tmp);files={'paper.pdf':paper,'big.pdf':big,'twice.pdf':twice,'broken.pdf':b'%PDF-1.7\nnot a paper',
-  'hollow.pdf':b'%PDF-1.7\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','locked.pdf':pdf([['secret']],locked=True)}
+  'hollow.pdf':b'%PDF-1.7\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','scan.pdf':pdf([[],[]]),'locked.pdf':pdf([['secret']],locked=True)}
   for name,data in files.items():(tmp/name).write_bytes(data)
-  app=subprocess.Popen([os.environ['DAYFOLIO_BIN'],'--no-open'],env={**os.environ,'DAYFOLIO_HOME':str(tmp/'data')},stdout=subprocess.PIPE)
+  bin=tmp/'bin';bin.mkdir();(bin/'claude').write_text('#!'+sys.executable+claude);(bin/'claude').chmod(0o700)
+  app=subprocess.Popen([os.environ['DAYFOLIO_BIN'],'--no-open'],env={**os.environ,'DAYFOLIO_HOME':str(tmp/'data'),'PATH':str(bin)+os.pathsep+os.environ['PATH']},stdout=subprocess.PIPE)
   try:
     webkit=os.environ.get('BROWSER_ENGINE')=='webkit'
     browser=api.webkit.launch() if webkit else api.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-zygote','--disable-dev-shm-usage'])
     p=browser.new_page(viewport=dict(width=1280,height=860),locale='ko-KR',device_scale_factor=2);p.set_default_timeout(16000)
     # Safari tells that it measures again in the next frame when the window gets narrow at once.
     errors=[];p.on('pageerror',lambda e:'ResizeObserver loop' in str(e) or errors.append(str(e)));p.on('console',lambda m:(m.type=='error' or 'Warning:' in m.text) and not expected(m) and errors.append(m.text))
-    requests=[];p.on('request',lambda r:requests.append(r.url))
+    requests=[];p.on('request',lambda r:requests.append(r.url));dialogs=[];p.on('dialog',lambda d:(dialogs.append(d.message),d.dismiss()))
     p.goto(app.stdout.readline().decode().strip());p.locator('#work .cm-content').wait_for()
     def shot(name):
       if os.getenv('SHOTS'):p.screenshot(path=f"{os.environ['SHOTS']}/{name}.png")
@@ -80,7 +105,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       raise AssertionError((js,arg))
     # A worker ends once it has answered what it was asked, which takes a slow computer seconds after a leap through many pages.
     workers=lambda n:(until('true'),[p.wait_for_timeout(100) for _ in range(200) if len(p.workers)!=n],len(p.workers)==n)[-1]
-    p.set_input_files('#files',[str(tmp/n) for n in files]);until('draft.files.length===6&&saved===version');p.locator('.lock').wait_for(state='detached')
+    p.set_input_files('#files',[str(tmp/n) for n in files]);until('draft.files.length===7&&saved===version');p.locator('.lock').wait_for(state='detached')
     line=lambda name:p.locator('#book .fileline a.grow',has_text=name)
     reader=p.locator('#pdfReader');card=p.locator('#pdfPeek')
     assert not any('pdfjs' in u for u in requests),'pdf.js loads with the first PDF only'
@@ -244,7 +269,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     written=lambda d=day:(until('saved===version'),p.evaluate("async d=>((await api('status')).state.entries[d]?.parts||[]).filter(onPaper).map(p=>[p.title,p.text])",d))[1]
     spot=lambda t,page=1:f'> {t}\n> [twice.pdf {page}쪽](#pdf-{sha}-{page}'
     # The second of the same words on the page is marked at once, and the day gets the paper.
-    p.evaluate(pick,[1,1,'We align']);assert bar.locator('button:visible').all_inner_texts()==['표시','주석','인용','','복사'];bar.locator('.mark').click()
+    p.evaluate(pick,[1,1,'We align']);assert bar.locator('button:visible').all_inner_texts()==['표시','주석','질문','인용','','복사'];bar.locator('.mark').click()
     assert written()==[['핵심',spot('We align the traces.')+'-2)']],written()
     where=p.evaluate("['.pdfMarks [data-note]'].concat([0,2].map(i=>`.page[data-page-number='1'] .textLayer span:nth-of-type(${i+1})`)).map(s=>$(s).getBoundingClientRect().top)");assert where[0]-where[1]>20,where
     # It is as wide as its words, whatever fonts stand for those of the paper.
@@ -306,7 +331,49 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.click('#work .cm-content');p.keyboard.type('지울 글');p.evaluate("dayMenu($('#book .banner .icon'))");p.locator('[data-a=daydelete]').click();p.locator('.modal',has_text='주석 3개와 그 논문은 남깁니다').wait_for();p.locator('.modal .btn.warn').click()
     p.locator('.modal').wait_for(state='detached');assert len(written())==3 and p.evaluate("[entry(selected).work,entry(selected).files.length]")==['',1]
     p.locator('#book [data-a=rmfile]').click();p.locator('.modal',has_text='주석 3개는 일지에 남습니다').wait_for();p.keyboard.press('Escape')
-    p.evaluate("prefs.paperNotes=false;savePrefs({paperNotes:false})");p.evaluate('d=>goDate(d)',today);p.set_viewport_size(dict(width=1280,height=860))
+    p.evaluate("prefs.paperTab='';savePrefs({paperTab:''})");p.evaluate('d=>goDate(d)',today);p.set_viewport_size(dict(width=1280,height=860))
+
+    # Questions about a paper: closed by the lock of outside connections, they begin with the terms, and with the passage that was chosen.
+    if os.name!='nt':
+      told=lambda:[json.loads(x) for x in (bin/'prompts').read_text().splitlines()]
+      ask=p.locator('#askText');answers=p.locator('.paperAsk .msg.reply');chats=lambda:p.locator('[data-ai=talks]').click()
+      def send(text):ask.fill(text);ask.press('Enter')
+      sha=hashlib.sha256(paper).hexdigest()[:12];line('paper.pdf').click();until('reader.viewer?.pagesCount');field.fill('2');field.press('Enter');p.locator('.page[data-page-number="2"] .textLayer span').first.wait_for()
+      p.evaluate(pick,[2,0,'연구',None,'반복한다']);bar.locator('.ask').click();p.locator('.paperAsk',has_text='외부 연동이 잠겨 있습니다').wait_for()
+      p.evaluate("api('privacy',{write:false}).then(r=>{app.localOnly=r.localOnly;drawAsk()})");p.locator('.paperAsk',has_text='비공개로 심사하는 원고').wait_for();assert ask.count()==0;shot('askterms')
+      p.locator('.paperAsk [data-ai=consent]').click();ask.wait_for();assert p.locator('.aiStart .btn').count()==3 and p.locator('.aiAbout').inner_text().split('\n')[-1]=='2쪽';shot('askempty')
+      # The Enter that ends Hangul composition does not send, and Escape leaves the box and not the paper.
+      ask.fill('무엇을 고정했나?');ask.evaluate("e=>e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true}))");assert p.locator('.paperAsk .msg').count()==0
+      ask.press('Escape');assert reader.count()==1 and p.evaluate("document.activeElement===$('.pdfScroll')");ask.press('Enter')
+      answers.first.wait_for();until("!$('.paperAsk [data-ai=stop]')");assert p.locator('.aiAbout').count()==0 and '연구 방법' in p.locator('.msg.you .aiPassage').inner_text()
+      text=answers.first.inner_text();assert all(w in text for w in ('도구: read_pages, search_paper','연구 방법: 무작위','p. 3: 3 쪽의 실험 결과')),text
+      assert '“연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.”' in told()[0] and 'p. 2 of the paper' in told()[0] and '"paper.pdf" with 8 pages' in told()[0],told()
+      assert not dialogs and answers.locator('img, [href^=javascript]').count()==0
+      # The pages it names turn to them, and those that the paper has not do nothing.
+      assert answers.locator('[data-turn]').all_inner_texts()==['p. 2','p. 3','p. 8','p. 1'];answers.get_by_text('p. 8',exact=True).click();until("$('.pdfPage').value==='8'");shot('askanswer')
+      # A part of an answer becomes a note without a passage, and what is asked next brings it, also in another conversation.
+      p.evaluate("()=>{const b=$('.msg.reply .md b');getSelection().selectAllChildren(b)}");answers.locator('[data-ai=remember]').click()
+      kept=['답변',f'> [paper.pdf](#pdf-{sha}-1)\n\n연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.'];assert written(today)==[kept],written(today)
+      p.evaluate('getSelection().removeAllRanges()');answers.locator('[data-ai=keep]').click();assert '도구: read_pages' in p.input_value('#addText');p.keyboard.press('Escape')
+      send('다음 질문');until("$$('.paperAsk .msg.reply').length===2&&!$('.paperAsk [data-ai=stop]')");assert '[답변] 연구 방법' in told()[1] and '비공개' not in told()[1] and 'You answer questions' not in told()[1],told()[1]
+      send('또 질문');until("$$('.paperAsk .msg.reply').length===3&&!$('.paperAsk [data-ai=stop]')");assert '[답변]' not in told()[2]
+      p.locator('.besideTabs [data-beside=notes]').click();assert rows.count()==1 and '자리를 찾지' not in rows.inner_text() and p.locator('.noteList .hint').count()==0;rows.click();note.wait_for();assert note.locator('.notePassage').count()==0 and p.input_value('.pdfPage')=='8';p.keyboard.press('Escape')
+      # Several at once: one waits, another is answered and a third is stopped meanwhile. What was typed stays with its own.
+      p.locator('.besideTabs [data-beside=ask]').click();p.locator('.paperAsk [data-ai=new]').click();send('기다려 하나');p.locator('#askAnswer',has_text='기다리는 중').wait_for();ask.fill('쓰던 말')
+      p.locator('.paperAsk [data-ai=new]').click();assert ask.input_value()=='' and p.locator('.paperAsk .msg').count()==0;send('기억하나?');until("$$('.paperAsk .msg.reply').length===1&&!$('.paperAsk [data-ai=stop]')")
+      assert '[답변] 연구 방법' in told()[4] and '기다려' not in told()[4]
+      p.locator('.paperAsk [data-ai=new]').click();send('기다려 둘');p.locator('#askAnswer',has_text='기다리는 중').wait_for();chats();assert p.locator('.modal [data-talk]').count()==5 and p.locator('.modal .waiting').count()==2;shot('askmenu');p.keyboard.press('Escape')
+      p.locator('.paperAsk [data-ai=stop]').click();p.locator('.paperAsk .aiNote',has_text='중지했습니다').wait_for();chats();assert p.locator('.modal .waiting').count()==1
+      p.locator('.modal [data-talk]',has_text='기다려 하나').click();assert ask.input_value()=='쓰던 말' and p.locator('#askAnswer').inner_text().startswith('기다리는 중')
+      # It goes on while its paper is closed. The words of a scan are missing, which is said before anything is sent.
+      reader.locator('.pdfClose').click();line('scan.pdf').click();p.locator('.paperAsk .aiStart .btn').first.click();p.locator('.paperAsk',has_text='글자가 없는 PDF입니다').wait_for();assert len(told())==6;(bin/'go').touch()
+      p.wait_for_timeout(300);reader.locator('.pdfClose').click();line('paper.pdf').click();until("$('.paperAsk .msg.reply')?.innerText.includes('기다리는 중 끝')");assert ask.input_value()=='쓰던 말'
+      # Below 900 px it is in the sheet, and it is all there after a restart.
+      p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for();reader.locator('.noteToggle').click();ask.wait_for();assert p.locator('.besideTabs button:visible').all_inner_texts()==['주석','질문'];shot('ask750')
+      p.set_viewport_size(dict(width=1280,height=860));p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();ask.wait_for();assert '기다려 하나' in p.locator('[data-ai=talks]').inner_text() and answers.count()==1
+      chats();row=p.locator('.modal .flex',has=p.locator('[data-talk]',has_text='무엇을 고정했나?'));row.locator('[data-a=talkdrop]').click();p.locator('.modal [data-a=talkdropped]').click();p.locator('.modal').wait_for(state='detached')
+      chats();assert p.locator('.modal [data-talk]').count()==4 and len(list((tmp/'data/assistant/papers'/sha).glob('chat-*.json')))==3;p.keyboard.press('Escape')
+      p.locator('.besideTabs [data-beside=day]').click();reader.locator('.pdfClose').click();until('!prefs.paperTab')
 
     # A long paper: the first page needs only a part of the file, and far pages are dropped.
     ranged=[];p.on('response',lambda r:r.status==206 and ranged.append(int(r.headers['content-length'])))
@@ -329,4 +396,4 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     print(f'first page {first:.2f}s; {len(big)/1e6:.1f} MB, 300 pages: first page {opened:.2f}s after {read/1e6:.2f} MB, page 250 in {jump:.2f}s')
     assert not errors,errors
   finally:app.terminate()
-print('PDF hover, reader, quotes, narrow layouts OK')
+print('PDF hover, reader, quotes, notes, questions, narrow layouts OK')
