@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         click(a,'view','spaces')
         shot(a,'setup')
         click(a,'hostBox')
-        a.select_option('#hostIP','127.0.0.1')
+        a.locator('[value="127.0.0.1"]').check()
         a.fill('#hostNick','Researcher')
         click(a,'startHub')
         click(a,'studySpace')

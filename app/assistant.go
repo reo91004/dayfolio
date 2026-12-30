@@ -7,6 +7,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,8 +25,11 @@ import (
 
 var toolNames = map[string]string{"claude": "Claude Code", "codex": "Codex"}
 
-// How long a tool may think. Both know these words, and the empty one leaves it to the tool.
-var efforts = []string{"", "low", "medium", "high", "xhigh", "max"}
+// How long a tool may think, in the words of both.
+var efforts = []string{"low", "medium", "high", "xhigh", "max"}
+
+// The models that can be chosen, by the names that stay when a new version comes. The empty one is that of the tool.
+var models = map[string][]string{"claude": {"", "opus", "sonnet", "haiku"}, "codex": {"", "astra", "sol", "luna"}}
 
 type message struct {
 	Role    string   `json:"role"` // you or ai
@@ -40,7 +44,6 @@ type message struct {
 
 type chat struct {
 	Tool     string            `json:"tool"`
-	Effort   string            `json:"effort,omitempty"`
 	Session  string            `json:"session"`
 	Messages []message         `json:"messages"`
 	Told     map[string]string `json:"told,omitempty"` // the notes on its paper that the session knows
@@ -115,7 +118,7 @@ func (a *App) assistant(ctx context.Context, v Request) (Obj, error) {
 		}
 	}
 	_, e := os.Stat(a.path("assistant", "consent"))
-	return Obj{"tools": foundTools(), "consent": e == nil, "busy": busy, "broken": broken, "tool": c.Tool, "effort": c.Effort, "messages": c.Messages}, nil
+	return Obj{"tools": foundTools(), "consent": e == nil, "busy": busy, "broken": broken, "tool": c.Tool, "messages": c.Messages}, nil
 }
 
 func foundTools() Obj {
@@ -192,7 +195,7 @@ func toml(s string) string {
 // the user is ever on a command line. Built-in tools are switched off where the tool allows it. subject
 // says what this program's MCP server shows, or nothing for a message without tools, and config names its file for
 // Claude Code.
-func (db *Store) toolArgs(ctx context.Context, tool, path, config string, subject []string, session, effort string) ([]string, error) {
+func (db *Store) toolArgs(ctx context.Context, tool, path, config string, subject []string, session, model, effort string) ([]string, error) {
 	exe, e := engineExecutable()
 	if e != nil {
 		return nil, e
@@ -217,53 +220,47 @@ func (db *Store) toolArgs(ctx context.Context, tool, path, config string, subjec
 		if session != "" {
 			args = append(args, "--resume", session)
 		}
-		if effort != "" {
-			args = append(args, "--effort", effort)
-		}
-		return args, nil
-	}
-	args := []string{"exec"}
-	if session != "" {
-		args = append(args, "resume", session)
+		// Always with a name: a conversation keeps the model of its last answer until another one is named.
+		return append(args, "--model", cmp.Or(model, "default"), "--effort", effort), nil
 	}
 	quoted := []string{}
 	for _, x := range mcp {
 		quoted = append(quoted, toml(x))
 	}
-	// The user's config.toml is left out: it may add servers and tools that write.
-	args = append(args, "--json", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules")
+	// The user's config.toml is read too. What could write or run in it is off, and its servers are (codex.go).
+	args := []string{"app-server"}
 	set := []string{
 		"sandbox_mode='read-only'", "approval_policy='never'", "web_search='disabled'",
 		"features.shell_tool=false", "features.unified_exec=false", "features.apps=false", "features.plugins=false",
 		"features.multi_agent=false", "features.browser_use=false", "features.computer_use=false",
 		"features.image_generation=false", "features.hooks=false", "features.goals=false", "features.sleep_tool=false", "agents.enabled=false",
+		"notify=[]",
 	}
 	if subject != nil {
 		set = append(set,
 			"mcp_servers.dayfolio.command="+toml(exe),
 			"mcp_servers.dayfolio.args=["+strings.Join(quoted, ",")+"]",
 			"mcp_servers.dayfolio.env_vars=['SSH_AUTH_SOCK']",
-			"mcp_servers.dayfolio.required=true",
+			"mcp_servers.dayfolio.enabled=true", "mcp_servers.dayfolio.required=true",
 			// Without this every call of the only server is cancelled for want of an approval.
 			"mcp_servers.dayfolio.default_tools_approval_mode='approve'")
 	}
 	for _, c := range set {
 		args = append(args, "-c", c)
 	}
-	if effort != "" {
-		args = append(args, "-c", "model_reasoning_effort="+toml(effort))
-	}
 	// This one opens any picture on the computer. A version of Codex without the switch would stop at its name.
 	if known, e := runTool(ctx, path, "features", "list"); e != nil || strings.Contains(known, "view_image ") {
 		args = append(args, "-c", "features.view_image=false")
 	}
-	return append(args, "-"), nil
+	return args, nil
 }
 
 // reply collects what a tool prints while it answers one message.
 type reply struct {
 	message
 	session, failure string
+	once             bool // nothing is asked in this session later, and it has no tools
+	daybreak         bool // see codex.go
 	emit             func(Obj)
 }
 
@@ -294,33 +291,24 @@ func (a *reply) step(tool string, args map[string]any) {
 	a.emit(Obj{"t": "step", "d": s})
 }
 
-// line reads one line of Claude Code's stream-json or of Codex's --json output.
+// line reads one line of Claude Code's stream-json.
 func (a *reply) line(b []byte) {
 	var v struct {
-		Type, Subtype, Result, Message string
-		SessionID                      string `json:"session_id"`
-		ThreadID                       string `json:"thread_id"`
-		IsError                        bool   `json:"is_error"`
-		Error                          json.RawMessage
-		Event                          struct {
+		Type, Subtype, Result string
+		SessionID             string `json:"session_id"`
+		IsError               bool   `json:"is_error"`
+		Event                 struct {
 			Type  string
 			Delta struct{ Type, Text string }
 			Block struct{ Type string } `json:"content_block"`
 		}
-		Item struct {
-			Type, Text, Tool string
-			Arguments        map[string]any
-		}
 	}
-	// Claude's message field is an object in some lines, so a mismatch only skips that field.
 	json.Unmarshal(b, &v)
 	switch v.Type {
-	case "system": // Claude Code
+	case "system":
 		if v.Subtype == "init" {
 			a.session = v.SessionID
 		}
-	case "thread.started": // Codex
-		a.session = v.ThreadID
 	case "stream_event":
 		if v.Event.Type == "content_block_start" && v.Event.Block.Type == "text" {
 			a.paragraph()
@@ -346,21 +334,6 @@ func (a *reply) line(b []byte) {
 		if v.IsError {
 			a.failure = v.Result + " " + v.Subtype
 		}
-	case "item.started":
-		if v.Item.Type == "mcp_tool_call" {
-			a.step(v.Item.Tool, v.Item.Arguments)
-		}
-	case "item.completed":
-		if v.Item.Type == "agent_message" {
-			a.paragraph()
-			a.text(v.Item.Text)
-		}
-	case "error": // also a dropped connection that Codex opens again
-		a.failure = v.Message
-	case "turn.completed":
-		a.failure = ""
-	case "turn.failed":
-		a.failure = string(v.Error)
 	}
 }
 
@@ -370,6 +343,9 @@ func explain(tool, detail string) string {
 	has := func(words ...string) bool {
 		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(low, w) })
 	}
+	first, _, _ := strings.Cut(detail, "\n")
+	_, list, _ := strings.Cut(first, ":")
+	names := strings.Fields(list) // of models, see codex.go
 	switch {
 	case has("not logged in", "please run /login", "invalid api key", "401", "unauthorized", "authentication"):
 		how := "터미널에서 claude를 실행해 /login 하세요"
@@ -377,6 +353,15 @@ func explain(tool, detail string) string {
 			how = "터미널에서 codex login을 실행하세요"
 		}
 		return name + "에 로그인되어 있지 않습니다. " + how
+	case has("cybersecurity risk"):
+		return name + "가 보안에 관한 내용으로 보고 답하지 않았습니다. 허가받은 보안 연구라면 모델을 고르는 곳에서 Daybreak를 켜고 다시 해 보세요"
+	case strings.HasPrefix(low, "models:"):
+		return "고른 모델이 이 " + name + "에 없습니다. ‘기본’이나 다른 모델을 고르세요 · 쓸 수 있는 모델: " + strings.Join(names, ", ")
+	case strings.HasPrefix(low, "daybreak:"):
+		if len(names) > 0 {
+			return "고른 모델은 Daybreak를 지원하지 않습니다. ‘기본’이나 다른 모델을 고르세요 · 지원하는 모델: " + strings.Join(names, ", ")
+		}
+		return "이 " + name + " 계정으로는 Daybreak를 쓸 수 없습니다. OpenAI에서 승인을 받거나 Daybreak를 끄고 다시 해 보세요"
 	case has("usage limit", "rate limit", "rate_limit", "hit your limit", "limit reached", "quota", "429"):
 		return name + "의 사용 한도에 도달했습니다. 잠시 뒤에 다시 보내거나 다른 도구를 고르세요"
 	}
@@ -387,8 +372,9 @@ func explain(tool, detail string) string {
 	return name + " 실행에 실패했습니다. 도구를 업데이트한 뒤 다시 보내 보세요 · " + detail
 }
 
-// run starts the tool in an empty folder and reads its output until it ends or ctx is cancelled.
-func (db *Store) run(ctx context.Context, tool, path string, args []string, prompt string, out *reply) error {
+// run starts the tool in an empty folder and reads its output until it ends or ctx is cancelled. session is the one to
+// go on with. Claude Code has it, the model and the effort among its arguments.
+func (db *Store) run(ctx context.Context, tool, path string, args []string, session, model, effort, prompt string, out *reply) error {
 	// Claude Code finds a session again only from the same folder, so it is not a new one each time.
 	dir := db.path("assistant", "empty")
 	if e := os.MkdirAll(dir, 0700); e != nil {
@@ -397,10 +383,24 @@ func (db *Store) run(ctx context.Context, tool, path string, args []string, prom
 	cmd := exec.CommandContext(ctx, path, args...)
 	// Without this, Claude Code opens every file named as @path in the text, also outside the folder.
 	cmd.Dir, cmd.Env = dir, append(toolEnv(path), "CLAUDE_CODE_DISABLE_ATTACHMENTS=1")
-	cmd.Stdin = strings.NewReader(prompt)
+	read, server := out.line, (*appServer)(nil)
+	if tool == "claude" {
+		cmd.Stdin = strings.NewReader(prompt)
+	} else {
+		in, e := cmd.StdinPipe()
+		if e != nil {
+			return e
+		}
+		out.session = session
+		server = &appServer{reply: out, in: in, session: session, model: model, effort: effort, prompt: prompt, dir: dir, thread: make(chan string, 1), away: make(chan bool)}
+		read = server.line
+	}
 	errs := &capped{max: 4000}
 	cmd.Stderr, cmd.WaitDelay = errs, 3*time.Second
 	killTree(cmd)
+	if kill := cmd.Cancel; server != nil {
+		cmd.Cancel = func() error { server.stop(); return kill() }
+	}
 	stdout, e := cmd.StdoutPipe()
 	if e != nil {
 		return e
@@ -408,10 +408,13 @@ func (db *Store) run(ctx context.Context, tool, path string, args []string, prom
 	if e = cmd.Start(); e != nil {
 		return errors.New(explain(tool, e.Error()))
 	}
+	if server != nil {
+		server.ask("initialize", Obj{"clientInfo": Obj{"name": "dayfolio", "title": "Dayfolio", "version": version}, "capabilities": Obj{"experimentalApi": out.daybreak}})
+	}
 	r := bufio.NewReaderSize(stdout, 64<<10)
 	for {
 		line, e := r.ReadBytes('\n')
-		out.line(line)
+		read(line)
 		if e != nil {
 			break
 		}
@@ -437,14 +440,15 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(Obj{"error": e.Error()})
 	}
 	var v struct {
-		Folder, Paper, Chat, Name, Tool, Effort, Text, Date, Passage string
-		Page, Nth                                                    int
-		Temp                                                         bool // a question by its passage, which is not kept for long
-		Translate                                                    bool // the page, instead of a question
+		Folder, Paper, Chat, Name, Tool, Model, Effort, Text, Date, Passage string
+		Page, Nth                                                           int
+		Temp                                                                bool // a question by its passage, which is not kept for long
+		Translate                                                           bool // the page, instead of a question
+		Daybreak                                                            bool // only for Codex
 	}
 	// The whole body is read: only then does the server notice that the window gave up, which is how 중지 works.
 	body, e := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if e != nil || json.Unmarshal(body, &v) != nil || strings.TrimSpace(v.Text) == "" && !v.Translate || toolNames[v.Tool] == "" || !slices.Contains(efforts, v.Effort) || !validDate(v.Date) ||
+	if e != nil || json.Unmarshal(body, &v) != nil || strings.TrimSpace(v.Text) == "" && !v.Translate || toolNames[v.Tool] == "" || !slices.Contains(models[v.Tool], v.Model) || !slices.Contains(efforts, v.Effort) || !validDate(v.Date) ||
 		v.Paper == "" && !ident.MatchString(v.Folder) || v.Paper != "" && (!paperID.MatchString(v.Paper) || !v.Translate && !ident.MatchString(v.Chat)) {
 		fail(errors.New("요청 내용을 확인해 주세요"))
 		return
@@ -512,8 +516,8 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if v.Translate {
-		out := &reply{message: message{Role: "ai"}, emit: emit}
-		if e := a.translate(ctx, v.Paper, v.Page, v.Tool, path, v.Effort, out); e != nil {
+		out := &reply{message: message{Role: "ai"}, once: true, daybreak: v.Daybreak, emit: emit}
+		if e := a.translate(ctx, v.Paper, v.Page, v.Tool, path, v.Model, v.Effort, out); e != nil {
 			fail(e)
 			return
 		}
@@ -558,8 +562,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	if c.Tool != v.Tool {
 		c.Tool, c.Session = v.Tool, "" // a session belongs to its tool
 	}
-	c.Effort = v.Effort
-	args, e := a.toolArgs(ctx, v.Tool, path, config, subject, c.Session, v.Effort)
+	args, e := a.toolArgs(ctx, v.Tool, path, config, subject, c.Session, v.Model, v.Effort)
 	if e != nil {
 		fail(e)
 		return
@@ -588,15 +591,15 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		}
 		notes, told = recall(kept, c.Told)
 		prompt := start + notes + turn
-		out := &reply{message: message{Role: "ai"}, emit: emit}
-		return out, a.run(ctx, v.Tool, path, args, prompt, out)
+		out := &reply{message: message{Role: "ai"}, daybreak: v.Daybreak, emit: emit}
+		return out, a.run(ctx, v.Tool, path, args, c.Session, v.Model, v.Effort, prompt, out)
 	}
 	out, e := attempt(args)
 	// A session that never opens is gone: the journal folder moved, or the tool's history was cleared.
 	restarted := false
 	if e != nil && c.Session != "" && out.session == "" && ctx.Err() == nil {
 		c.Session, restarted = "", true
-		if args, e = a.toolArgs(ctx, v.Tool, path, config, subject, "", v.Effort); e == nil {
+		if args, e = a.toolArgs(ctx, v.Tool, path, config, subject, "", v.Model, v.Effort); e == nil {
 			out, e = attempt(args)
 		}
 	}

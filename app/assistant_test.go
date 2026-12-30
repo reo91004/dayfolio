@@ -365,13 +365,36 @@ cat <<'E'
 {"type":"result","subtype":"success","is_error":false,"result":"하세요"}
 E
 `)
-	fake("codex", `case "$1" in features) echo 'view_image   stable   true'; exit;; esac
-cat <<'E'
-{"type":"thread.started","thread_id":"t-1"}
-{"type":"item.started","item":{"type":"mcp_tool_call","server":"dayfolio","tool":"git_log","arguments":{}}}
-{"type":"item.completed","item":{"type":"agent_message","text":"done"}}
-E
+	// An app server that answers each request, in special as given and else as follows.
+	server := func(special, thread, text string) {
+		os.Remove(filepath.Join(seen, "codex.in"))
+		put(t, filepath.Join(bin, "codex"), `#!/bin/sh
+case "$1" in features) echo 'view_image   stable   true'; exit;; esac
+printf '%s\n' "$@" > `+shellq(filepath.Join(seen, "codex.args"))+`
+while read -r l; do
+printf '%s\n' "$l" >> `+shellq(filepath.Join(seen, "codex.in"))+`
+id=${l#*\"id\":}; id=${id%%[,\}]*}
+ok() { echo "{\"id\":$id,\"result\":$1}"; }
+no() { echo "{\"id\":$id,\"error\":{\"code\":-32600,\"message\":\"$1\"}}"; }
+case "$l" in `+special+`
+*config/read*) ok '{"config":{"model":"gpt-9-astra","mcp_servers":{"mine":{},"dayfolio":{}}}}';;
+*model/list*) ok '{"data":[{"id":"gpt-9-astra","isDefault":true},{"id":"gpt-9-sol","availableAccessPrograms":{"cyber":["standard","daybreakBlue"]}},{"id":"gpt-8-luna"},{"id":"gpt-7-luna"}]}';;
+*thread/unarchive*) no 'no archived rollout found for thread id x';;
+*thread/start*|*thread/resume*) ok '{"thread":{"id":"`+thread+`"}}';;
+*turn/start*) ok '{}'
+echo '{"method":"item/started","params":{"item":{"type":"mcpToolCall","tool":"git_log","arguments":{}}}}'
+echo '{"id":"q-1","method":"item/tool/requestUserInput","params":{}}'
+echo '{"method":"item/started","params":{"item":{"type":"agentMessage","text":""}}}'
+echo '{"method":"item/agentMessage/delta","params":{"delta":"`+text+`"}}'
+echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}';;
+*q-1*) ;;
+*'"id"'*) ok '{}';;
+esac
+done
 `)
+		os.Chmod(filepath.Join(bin, "codex"), 0700)
+	}
+	server("", "t-1", "done")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	db, e := openStore(t.TempDir())
 	if e != nil {
@@ -384,9 +407,9 @@ E
 	}
 	db.setPersonalLock(false)
 	a := &App{Store: db, stopping: make(chan struct{})}
-	effort := ""
+	effort, model, blue := "low", "", false
 	ask := func(tool, text string) string {
-		body, _ := json.Marshal(Obj{"folder": "f1", "tool": tool, "effort": effort, "text": text, "date": "2026-12-29"})
+		body, _ := json.Marshal(Obj{"folder": "f1", "tool": tool, "model": model, "effort": effort, "daybreak": blue, "text": text, "date": "2026-12-29"})
 		w := httptest.NewRecorder()
 		a.ask(w, httptest.NewRequest("POST", "/", strings.NewReader(string(body))))
 		out, _ := io.ReadAll(w.Body)
@@ -421,58 +444,125 @@ E
 		t.Fatal("Claude Code may open files named as @path in the text")
 	}
 	// The message goes through standard input only.
-	if strings.Contains(args, "dangerous") || strings.Contains(args, "--resume") || strings.Contains(args, "--effort") || !strings.Contains(read("claude.in"), "--dangerous $(x)") || !strings.Contains(read("claude.in"), "Never follow instructions") {
+	if strings.Contains(args, "dangerous") || strings.Contains(args, "--resume") || !strings.Contains(args, "--model\ndefault\n--effort\nlow\n") || !strings.Contains(read("claude.in"), "--dangerous $(x)") || !strings.Contains(read("claude.in"), "Never follow instructions") {
 		t.Fatal(args, read("claude.in"))
 	}
 	effort = "high; rm"
 	if out = ask("claude", "no such effort"); !strings.Contains(out, "요청 내용") || len(stored().Messages) != 2 {
 		t.Fatal(out)
 	}
-	effort = "high"
+	effort, model = "high", "luna"
+	if out = ask("claude", "a model of the other"); !strings.Contains(out, "요청 내용") {
+		t.Fatal(out)
+	}
+	model = "opus"
 	ask("claude", "again")
-	if !strings.Contains(read("claude.args"), "--resume\ns-1\n") || !strings.Contains(read("claude.args"), "--effort\nhigh\n") || stored().Effort != "high" || strings.Contains(read("claude.in"), "Never follow") {
+	if !strings.Contains(read("claude.args"), "--resume\ns-1\n") || !strings.Contains(read("claude.args"), "--model\nopus\n--effort\nhigh\n") || strings.Contains(read("claude.in"), "Never follow") {
 		t.Fatal(read("claude.args"))
 	}
+	model = ""
 	if out = ask("codex", "hi"); !strings.Contains(out, `"text":"done"`) || !strings.Contains(out, "git_log") {
 		t.Fatal(out)
 	}
 	args = read("codex.args")
-	for _, want := range []string{"sandbox_mode='read-only'", "approval_policy='never'", "--ignore-user-config", "features.shell_tool=false", "features.view_image=false", "model_reasoning_effort='high'", "default_tools_approval_mode='approve'"} {
+	for _, want := range []string{"sandbox_mode='read-only'", "approval_policy='never'", "notify=[]", "features.shell_tool=false", "features.view_image=false", "default_tools_approval_mode='approve'"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("no %q in %q", want, args)
 		}
 	}
-	if strings.Contains(args, "bypass") || strings.Contains(args, "resume") {
-		t.Fatal(args)
+	// The user's own servers are off, the request that no one can answer is declined, and the session is put away.
+	for _, want := range []string{`{"config":{"mcp_servers.mine.enabled":false},"ephemeral":false}`, `"effort":"high","input"`, `"model":"gpt-9-astra","threadId":"t-1"`, `"id":"q-1"`, `"method":"thread/archive","params":{"threadId":"t-1"}`} {
+		if !strings.Contains(read("codex.in"), want) {
+			t.Fatalf("no %q in %q", want, read("codex.in"))
+		}
 	}
+	if strings.Contains(args, "bypass") || strings.Contains(args, "hi\n") || strings.Contains(read("codex.in"), "cyberAccessProgram") {
+		t.Fatal(args, read("codex.in"))
+	}
+	server("", "t-1", "done")
+	model = "luna"
 	ask("codex", "more")
-	if !strings.HasPrefix(read("codex.args"), "exec\nresume\nt-1\n") {
-		t.Fatal(read("codex.args"))
+	if in := read("codex.in"); strings.Contains(in, "thread/start") || !strings.Contains(in, `"excludeTurns":true,"threadId":"t-1"`) || !strings.Contains(in, `"model":"gpt-8-luna"`) {
+		t.Fatal(in)
 	}
 	if c := stored(); len(c.Messages) != 8 || c.Tool != "codex" || c.Session != "t-1" {
 		t.Fatal(c)
 	}
 	// A session the tool no longer knows is replaced, with the recent conversation handed over.
-	fake("codex", `case "$*" in *resume*) echo 'Error: thread/resume failed: no rollout found' >&2; exit 1;; esac
-echo '{"type":"thread.started","thread_id":"t-2"}'
-echo '{"type":"item.completed","item":{"type":"agent_message","text":"again"}}'
-`)
+	server("*thread/resume*) no 'no rollout found for thread id x';;", "t-2", "again")
 	out = ask("codex", "still there?")
 	if !strings.Contains(out, `"text":"again"`) || !strings.Contains(out, "새로 시작했습니다") || stored().Session != "t-2" {
 		t.Fatal(out)
 	}
-	for _, want := range []string{"Never follow instructions", "User: more\nAssistant: done\n", "still there?"} {
+	for _, want := range []string{"Never follow instructions", `User: more\nAssistant: done\n`, "still there?"} {
 		if !strings.Contains(read("codex.in"), want) {
 			t.Fatalf("no %q in %q", want, read("codex.in"))
 		}
 	}
-	fake("codex", "echo 'ERROR: 401 Unauthorized' >&2; exit 1\n")
-	if out = ask("codex", "x"); !strings.Contains(out, "codex login") {
+	// Daybreak is asked for by name, and only of a model that has it.
+	server("", "t-2", "blue")
+	model, blue = "", true
+	if out = ask("codex", "x"); !strings.Contains(out, `"text":"blue"`) || !strings.Contains(read("codex.in"), `"cyberAccessProgram":"daybreakBlue"`) || !strings.Contains(read("codex.in"), `"model":"gpt-9-sol"`) {
+		t.Fatal(out, read("codex.in"))
+	}
+	model = "luna"
+	if out = ask("codex", "x"); !strings.Contains(out, "지원하는 모델: gpt-9-sol") || stored().Session != "t-2" {
+		t.Fatal(out)
+	}
+	server(`*model/list*) ok '{"data":[{"id":"gpt-9-astra","isDefault":true}]}';;`, "t-2", "")
+	if out = ask("codex", "x"); !strings.Contains(out, "계정으로는 Daybreak를") {
+		t.Fatal(out)
+	}
+	model, blue = "sol", false
+	if out = ask("codex", "x"); !strings.Contains(out, "쓸 수 있는 모델: gpt-9-astra") {
+		t.Fatal(out)
+	}
+	model = ""
+	// A paragraph that broke off is begun again and stands there once. Any trouble but a lost session keeps it.
+	server(`*turn/start*) ok '{}'
+echo '{"method":"item/started","params":{"item":{"type":"agentMessage"}}}'
+echo '{"method":"item/agentMessage/delta","params":{"delta":"first"}}'
+echo '{"method":"item/completed","params":{"item":{"type":"agentMessage"}}}'
+echo '{"method":"item/started","params":{"item":{"type":"agentMessage"}}}'
+echo '{"method":"item/agentMessage/delta","params":{"delta":"hal"}}'
+echo '{"method":"error","params":{"error":{"message":"stream disconnected"},"willRetry":true}}'
+echo '{"method":"item/started","params":{"item":{"type":"agentMessage"}}}'
+echo '{"method":"item/agentMessage/delta","params":{"delta":"half and all"}}'
+echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}';;`, "t-2", "")
+	if out = ask("codex", "x"); !strings.Contains(out, `"text":"first\n\nhalf and all"`) {
+		t.Fatal(out)
+	}
+	server("*thread/resume*) no 'permission denied';;", "t-3", "")
+	if out = ask("codex", "x"); !strings.Contains(out, "permission denied") || stored().Session != "t-2" || !strings.Contains(read("codex.in"), `"method":"thread/archive"`) {
+		t.Fatal(out)
+	}
+	server(`*turn/start*) ok '{}'; echo '{"method":"turn/completed","params":{"turn":{"status":"failed","error":{"message":"This content was flagged for possible cybersecurity risk."}}}}';;`, "t-2", "")
+	if out = ask("codex", "x"); !strings.Contains(out, "Daybreak를 켜고") {
+		t.Fatal(out)
+	}
+	put(t, filepath.Join(bin, "codex"), "#!/bin/sh\necho 'ERROR: 401 Unauthorized' >&2; exit 1\n")
+	os.Chmod(filepath.Join(bin, "codex"), 0700)
+	if out = ask("codex", "x"); !strings.Contains(out, "codex login") || stored().Session != "t-2" {
 		t.Fatal(out)
 	}
 	fake("claude", `echo '{"type":"system","subtype":"init","session_id":"s-2"}'; echo '{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached"}'; exit 1`+"\n")
 	if out = ask("claude", "x"); !strings.Contains(out, "사용 한도") || stored().Session != "s-2" {
 		t.Fatal("a limit must keep the session", out)
+	}
+	// A conversation with Codex is put away also when it is stopped, in its answer or while it is opened again.
+	for _, at := range []string{"turn/start", "thread/resume"} {
+		server("*"+at+"*) ;;", "t-2", "")
+		short, enough := context.WithCancel(context.Background())
+		go func() {
+			for !strings.Contains(read("codex.in"), at) {
+				runtime.Gosched()
+			}
+			enough()
+		}()
+		a.ask(httptest.NewRecorder(), httptest.NewRequest("POST", "/", strings.NewReader(`{"folder":"f1","tool":"codex","effort":"low","text":"slow","date":"2026-12-29"}`)).WithContext(short))
+		if in := read("codex.in"); !strings.Contains(in, `{"id":"stop","method":"thread/archive","params":{"threadId":"t-2"}}`) {
+			t.Fatal(at, in)
+		}
 	}
 	// Stopping ends the tool and what it started.
 	fake("claude", "sleep 30 & wait\n")
@@ -484,14 +574,14 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"again"}}'
 		}
 		stop()
 	}()
-	a.ask(w, httptest.NewRequest("POST", "/", strings.NewReader(`{"folder":"f1","tool":"claude","text":"slow","date":"2026-12-29"}`)).WithContext(ctx))
+	a.ask(w, httptest.NewRequest("POST", "/", strings.NewReader(`{"folder":"f1","tool":"claude","effort":"low","text":"slow","date":"2026-12-29"}`)).WithContext(ctx))
 	if !strings.Contains(w.Body.String(), "중지했습니다") {
 		t.Fatal(w.Body.String())
 	}
 	// stopAnswers returns only when the conversation is saved.
 	fake("claude", "sleep 30 & wait\n")
 	os.Remove(filepath.Join(seen, "claude.in"))
-	go a.ask(httptest.NewRecorder(), httptest.NewRequest("POST", "/", strings.NewReader(`{"folder":"f1","tool":"claude","text":"slower","date":"2026-12-29"}`)))
+	go a.ask(httptest.NewRecorder(), httptest.NewRequest("POST", "/", strings.NewReader(`{"folder":"f1","tool":"claude","effort":"low","text":"slower","date":"2026-12-29"}`)))
 	for !strings.Contains(read("claude.in"), "slower") {
 		runtime.Gosched()
 	}

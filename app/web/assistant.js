@@ -77,11 +77,91 @@ function aiChosen(b, text) {
 function aiSelect(id, label, options, value, off) {
   return `<span class="quiet pop"><span class="truncate">${esc(options.find(([v]) => v === value)?.[1] || label)}</span>${ic('chevrons-up-down', 12)}<select id="${id}" aria-label="${label}" ${off ? 'disabled' : ''}>${options.map(([v, t]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></span>`;
 }
-const aiTools = (id, tools, value, off) => (tools.length ? aiSelect(id, '도구', tools.map((t) => [t, toolLabel[t]]), value, off) : '');
-const aiEfforts = Object.entries({ '': '기본', low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음', max: '최대' }).map(([v, t]) => [v, '추론 ' + t]);
-const aiEffort = (id, tools, value, off) => (tools.length ? aiSelect(id, '추론 강도', aiEfforts, value, off) : '');
 const toolsIn = (info) => Object.keys(toolLabel).filter((t) => info.tools[t]);
-const toolOf = (info) => [prefs.askTool, 'claude', 'codex'].find((t) => info.tools[t]) || '';
+// How a tool is asked questions (ask) and for a translation (translate): its model and how long it thinks, in the
+// words of the tools. An empty model is the one that the tool takes by itself. Both begin with what is fast.
+const aiFirst = { ask: { claude: 'sonnet', codex: '' }, translate: { claude: 'sonnet', codex: 'luna' } };
+const aiModels = { claude: ['', 'opus', 'sonnet', 'haiku'], codex: ['', 'astra', 'sol', 'luna'] };
+const aiEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+const modelName = (m) => m[0].toUpperCase() + m.slice(1);
+const aiHow = (use) => ({ effort: 'low', ...prefs.ai?.[use], models: { ...aiFirst[use], ...prefs.ai?.[use]?.models } });
+const toolOf = (info, use = 'ask') => [prefs.ai?.[use]?.tool, prefs.askTool, 'claude', 'codex'].find((t) => info.tools[t]) || '';
+const askedAs = (use, tool) => ({ tool, model: aiHow(use).models[tool], effort: aiHow(use).effort, daybreak: tool === 'codex' && !!aiHow(use).daybreak });
+// Who answers, on one button, which opens what can be chosen. place is the conversation it belongs to.
+function pillText(use, tool) {
+  const { model, effort, daybreak } = askedAs(use, tool);
+  return `${model ? toolLabel[tool].split(' ')[0] + ' ' + modelName(model) : toolLabel[tool]} · ${effort}${daybreak ? ' · Daybreak' : ''}`;
+}
+const aiPill = (place, use, tool, off) =>
+  tool
+    ? `<button class="quiet aiPill" data-how="${place}" data-use="${use}" data-tool="${tool}" aria-haspopup="dialog" title="모델과 추론 강도" ${off ? 'disabled' : ''}><span class="truncate">${pillText(use, tool)}</span>${ic('chevron-down', 12)}</button>`
+    : '';
+const choice = (label, name, options, value) =>
+  `<div class="segment" role="radiogroup" aria-label="${label}">${options.map(([v, t]) => `<label><input type="radio" name="${name}" value="${v}" ${v === value ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>`;
+function howRows(use, tool, tools) {
+  const { model, effort, daybreak } = askedAs(use, tool),
+    at = aiEfforts.indexOf(effort);
+  return `${tools.length > 1 ? line('도구', choice('도구', use + 'Tool', tools.map((t) => [t, toolLabel[t]]), tool)) : line('도구', `<span class="sm muted">${toolLabel[tool]}</span>`)}
+ ${line('모델', choice('모델', use + 'Model', aiModels[tool].map((m) => [m, m ? modelName(m) : '기본']), model))}
+ <div class="line effort"><b class="grow">추론 강도</b><div class="slider"><input type="range" min="0" max="${aiEfforts.length - 1}" value="${at}" style="--at:${at}" aria-label="추론 강도" aria-valuetext="${effort}"><div class="stops" aria-hidden="true">${aiEfforts.map((e, i) => `<span class="${i === at ? 'on' : ''}">${e}</span>`).join('')}</div></div></div>${tool === 'codex' ? lineSwitch(use + 'Daybreak', 'Daybreak', daybreak, '허가받은 보안 연구에서 거절을 줄입니다. OpenAI가 승인한 계정과 지원하는 모델에서만 됩니다.') : ''}`;
+}
+const howBox = (use, tool, tools, place = '') => `<div class="how" data-use="${use}" data-tool="${tool}" data-tools="${tools}" data-place="${place}">${howRows(use, tool, tools)}</div>`;
+function showEffort(range) {
+  range.style.setProperty('--at', range.value);
+  range.setAttribute('aria-valuetext', aiEfforts[range.value]);
+  range.nextElementSibling.childNodes.forEach((e, i) => e.classList.toggle('on', i === +range.value));
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-how]'),
+    stop = e.target.closest('.stops span');
+  if (b) {
+    const { how, use, tool } = b.dataset;
+    menu(b, '모델과 추론 강도', howBox(use, tool, toolsIn(how === 'ai' ? ai.info : talksOf(reader.paper.sha).info), how), '', 'howMenu');
+    opener = b.closest('.aiForm')?.querySelector('textarea') || b; // one goes on writing
+  }
+  if (stop) {
+    const range = stop.parentNode.previousElementSibling;
+    range.value = [...stop.parentNode.children].indexOf(stop);
+    range.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+});
+document.addEventListener('input', (e) => e.target.matches('.effort input') && showEffort(e.target));
+document.addEventListener('change', (e) => {
+  const box = e.target.closest('.how');
+  if (!box) return;
+  const { use, place } = box.dataset,
+    { value, type, name } = e.target,
+    old = prefs.ai?.[use];
+  // Only what was changed is sent, as another window may have changed the rest.
+  const change = {};
+  if (type === 'range') {
+    showEffort(e.target);
+    change.effort = aiEfforts[value];
+  } else if (type === 'checkbox') change.daybreak = e.target.checked;
+  else if (name === use + 'Model') change.models = { [box.dataset.tool]: value };
+  else {
+    change.tool = box.dataset.tool = value;
+    if (place === 'ai') ai.tool = value;
+    if (place === 'ask') talksOf(reader.paper.sha).open.tool = value;
+    if (place === 'card') reader.card.tool = value;
+    $$(`[data-how="${place}"]`).forEach((b) => (b.dataset.tool = value));
+  }
+  prefs.ai = { ...prefs.ai, [use]: { ...old, ...change, models: { ...old?.models, ...change.models } } };
+  if (change.tool) {
+    box.innerHTML = howRows(use, value, box.dataset.tools.split(','));
+    box.querySelector('input:checked').focus();
+  }
+  showPills();
+  savePrefs({ ai: { [use]: change } }).catch((x) => toast(x.message, true));
+});
+// The buttons name what would answer now, also after a change in another window.
+function showPills() {
+  $$('[data-how]').forEach((b) => {
+    const { how, use, tool } = b.dataset;
+    if (how === 'translation') b.dataset.tool = toolOf(talksOf(reader.paper.sha).info, use) || tool;
+    b.firstChild.textContent = pillText(use, b.dataset.tool);
+  });
+}
 // What stands in the place of the box for typing until a question can be sent.
 const aiBefore = (tools, terms) =>
   tools.length
@@ -180,6 +260,7 @@ async function askTool(question, live, arrived) {
     for (const line of lines) {
       const v = JSON.parse(line);
       if (v.t === 'text') live.message.text += v.d;
+      else if (v.t === 'again') live.message.text = v.d;
       else if (v.t === 'step') live.message.steps.push(v.d);
       else if (v.t === 'done') {
         items = v.items;
@@ -213,11 +294,11 @@ function drawAI() {
     live: ai.live?.folder === ai.folder && ai.live,
     off: ai.live,
     head: aiSelect('aiFolder', '연구 폴더', prefs.folders.map((f) => [f.id, f.name]), ai.folder, ai.live) + newTalkButton({ ...info, off: ai.live }),
-    pick: aiTools('aiTool', tools, ai.tool, ai.live) + aiEffort('aiEffort', tools, ai.effort, ai.live),
+    pick: aiPill('ai', 'ask', ai.tool, ai.live),
     title: '이 폴더에 대해 물어보세요',
     ask: '이 폴더에 대해 질문하기',
     hint: '폴더를 읽고 설명하거나 일지 쓰기를 돕습니다. 파일을 고치거나 실행하지 않습니다.',
-    terms: '도우미는 고른 폴더와 저장된 일지를 읽을 수 있습니다. 읽은 내용과 열어 둔 날짜는 고른 도구의 AI 서비스(Anthropic 또는 OpenAI)로 전송됩니다.',
+    terms: '도우미는 고른 폴더와 저장된 일지를 읽을 수 있습니다. 읽은 내용과 열어 둔 날짜는 고른 도구의 AI 서비스(보통 Anthropic 또는 OpenAI)로 전송됩니다.',
     starters,
   });
 }
@@ -225,7 +306,7 @@ async function loadAI() {
   if (app.demo || app.localOnly || !prefs.folders?.length) return;
   if (!prefs.folders.some((f) => f.id === ai.folder)) {
     ai.folder = (prefs.folders.find((f) => draft.projects.includes(f.project)) || prefs.folders[0]).id;
-    ai.tool = ai.effort = undefined;
+    ai.tool = undefined;
   }
   const folder = ai.folder;
   try {
@@ -234,7 +315,6 @@ async function loadAI() {
     ai.info = info;
     // While an answer is on its way, the stored conversation already ends with the question.
     ai.tool = [ai.tool, info.tool].find((t) => info.tools[t]) || toolOf(info);
-    ai.effort ??= info.effort;
     drawAI();
   } catch (e) {
     toast(e.message, true);
@@ -260,7 +340,7 @@ async function sendAI(text) {
   try {
     await saveNow(); // the tool reads the journal as it is stored
     sent = true;
-    add(await askTool({ folder, tool: ai.tool, effort: ai.effort, text }, live, () => folder === ai.folder && drawAnswer('ai', live)));
+    add(await askTool({ folder, ...askedAs('ask', ai.tool), text }, live, () => folder === ai.folder && drawAnswer('ai', live)));
   } catch (e) {
     if (!sent || e.unsent) {
       ai.input = [text, ai.input].filter(Boolean).join('\n'); // the next question can be begun meanwhile
@@ -308,14 +388,9 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('change', (e) => {
   if (e.target.matches('.pop select')) e.target.parentNode.firstChild.textContent = e.target.selectedOptions[0].text;
-  // Who chose with the mouse goes on writing.
-  if (e.target.matches('.aiBar select.clicked')) e.target.closest('.aiForm').querySelector('textarea').focus();
-  if (e.target.id === 'aiTool') ai.tool = e.target.value;
-  if (e.target.id === 'aiEffort') ai.effort = e.target.value;
   if (e.target.id === 'aiFolder') {
     ai.folder = e.target.value;
-    ai.tool = ''; // the one its conversation was held with, and as hard
-    ai.effort = null;
+    ai.tool = ''; // the one its conversation was held with
     ai.info = null;
     drawAI();
     loadAI();

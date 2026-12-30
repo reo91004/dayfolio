@@ -724,7 +724,7 @@ kbd {
   display: inline-flex;
   align-items: center;
 }
-.segment button {
+.segment :is(button, label span) {
   height: 25px;
   display: flex;
   align-items: center;
@@ -737,7 +737,20 @@ kbd {
   font-weight: 550;
   white-space: nowrap;
 }
-.segment .current {
+.segment label {
+  position: relative;
+}
+.segment input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+}
+.segment input:focus-visible + span {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
+}
+.segment :is(.current, input:checked + span) {
   background: white;
   box-shadow: 0 1px 3px rgb(16 45 41 / 16%);
   color: var(--ink);
@@ -1760,6 +1773,11 @@ select:is(.clicked, [aria-expanded='true']) {
   font-weight: 580;
   color: #45605c;
 }
+.control > .segment {
+  display: flex;
+  width: max-content;
+  margin-top: 6px;
+}
 .entryLine {
   padding: 11px 12px;
   gap: 16px;
@@ -1969,6 +1987,149 @@ select:is(.clicked, [aria-expanded='true']) {
 .settings > .segment {
   justify-self: center;
 }
+@media (min-width: 1000px) {
+  body:not(.noSide) .settings > .segment {
+    display: none;
+  }
+}
+/* A service: how it stands on one row, and its settings below once it is open. */
+.rows.services {
+  padding: 0;
+  overflow: clip;
+}
+.service + .service {
+  border-top: 1px solid var(--line);
+}
+.service > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 14px;
+  color: var(--ink);
+  list-style: none;
+  outline-offset: -3px;
+}
+.service > summary::-webkit-details-marker {
+  display: none;
+}
+.service > summary:hover {
+  background: var(--press);
+}
+.service > summary .ic:first-child {
+  color: var(--accent);
+}
+.service > summary b {
+  font-size: 13.5px;
+  font-weight: 560;
+}
+.service > summary .muted {
+  max-width: 60%;
+}
+.service > summary .ic:last-child {
+  color: var(--muted);
+}
+.service[open] > summary .ic:last-child {
+  transform: rotate(90deg);
+}
+.serviceBody {
+  margin: 0 14px 0 42px;
+  padding-bottom: 12px;
+  border-top: 1px solid var(--line);
+}
+.serviceBody > .hint {
+  padding-top: 8px;
+}
+/* Who answers, and how long it thinks. */
+.aiPill,
+.paperTranslation .aiHead > .flex {
+  min-width: 0;
+}
+.how .segment {
+  flex-wrap: wrap;
+}
+.settings .how {
+  padding: 0;
+}
+.modal.menu.howMenu {
+  width: 372px;
+  padding: 4px 14px;
+}
+/* The name of the last step reaches past the slider. */
+.howMenu .modalBody {
+  overflow: visible;
+}
+.slider {
+  width: min(264px, 100%);
+}
+.slider input {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  background: none;
+  /* The steps lie under the middle of the knob, which is 18px wide. */
+  --end: calc(9px + (100% - 18px) * var(--at) / 4);
+}
+.slider input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) var(--end), #ccd6d3 var(--end));
+}
+.slider input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border-radius: 50%;
+  background: white;
+  box-shadow:
+    0 0 0 0.5px rgb(16 45 41 / 25%),
+    0 1px 4px rgb(16 45 41 / 28%);
+}
+.slider input:focus-visible {
+  outline: 0;
+}
+.slider input:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 2px white,
+    0 0 0 4px var(--accent);
+}
+.stops {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  margin: 0 calc(9px - (100% - 18px) / 8);
+  font-size: 11.5px;
+  text-align: center;
+  color: var(--muted);
+}
+.stops span {
+  position: relative;
+}
+/* The steps on the track. The knob stands on the chosen one. */
+.stops span::before {
+  content: '';
+  position: absolute;
+  top: -15px;
+  left: calc(50% - 3px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
+}
+.stops .on::before {
+  display: none;
+}
+.stops .on ~ span::before {
+  background: #aebbb7;
+}
+.stops .on {
+  color: var(--ink);
+  font-weight: 620;
+}
 .groupHead {
   padding: 0 4px 7px;
 }
@@ -2134,8 +2295,15 @@ details[open] > summary {
 #picker .ic {
   color: var(--accent);
 }
-#picker .menuitem:not([aria-selected='true']) .ic {
+#picker .menuitem:not([aria-selected='true']) > .ic {
   visibility: hidden;
+}
+#picker .truncate :is(.dot, .ic) {
+  margin-right: 7px;
+  color: var(--muted);
+}
+#picker .truncate .ic {
+  vertical-align: -2px;
 }
 /* The suggestions of a text field leave the rest of the window as it is. */
 #picker.suggest {

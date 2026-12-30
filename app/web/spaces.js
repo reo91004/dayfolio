@@ -206,7 +206,7 @@ function hostBox() {
   modal(
     '서버 설정',
     `<div class="col"><p class="detail">서버로 쓸 기기에서 NetBird 주소를 선택하세요. 서버를 켠 뒤 외부 초대 설정을 완료하면 친구는 NetBird가 필요 없습니다.</p>
- <label class="control">서버 주소<select id="hostIP" class="txt">${ips.map((ip) => `<option>${esc(ip)}</option>`).join('')}${ips.length ? '' : '<option value="">NetBird 연결 필요</option>'}<option value="127.0.0.1">127.0.0.1 · 이 기기에서만 테스트</option></select></label>
+ <div class="control">서버 주소${choice('서버 주소', 'hostIP', [...ips.map((ip) => [ip, ip]), ['127.0.0.1', '이 기기에서만 (테스트)']], ips[0])}</div>
  ${!ips.length ? '<p class="hint">사용 가능한 NetBird 주소가 없습니다. NetBird 연결 후 목록을 다시 확인하세요. 테스트 서버에서는 다른 컴퓨터가 접속할 수 없습니다.</p>' : ''}
  ${input('hostNick', '관리자 닉네임', '', '이 공간에서 사용할 이름') + netNote()}</div>`,
     btn('목록 갱신', 'reloadIPs', 'refresh-cw') + btn('서버 켜기', 'startHub', 'power', 'primary'),
@@ -923,7 +923,7 @@ document.addEventListener(
 function roomBox(peer = '', mode = 'project') {
   modal(
     '공간 만들기',
-    `<div class="col"><label class="control">용도<select class="txt" id="roomKind"><option value="project">프로젝트</option><option value="study" ${mode === 'study' ? 'selected' : ''}>스터디</option></select></label>
+    `<div class="col"><div class="control">용도${choice('용도', 'roomKind', [['project', '프로젝트'], ['study', '스터디']], mode)}</div>
  ${input('roomTitle', '공간 이름', '', mode === 'study' ? '예) 선형대수 아침 스터디' : '예) 목요일 랩 미팅')}
  ${input('roomGoal', '공통 목표 · 일정', '', '예) 매주 목요일 오전까지 결과와 질문 공유')}
  <p class="detail">${peer ? esc(person(peer)) + ' 님과 둘이 시작합니다.' : '나만 참여한 상태로 시작합니다. 만든 뒤 멤버를 초대하세요.'}</p></div>`,
@@ -1106,7 +1106,7 @@ async function spaceActions(a, v, el) {
       break;
     case 'startHub':
       try {
-        hostInfo = await api('host', { op: 'start', host: value('#hostIP'), nick: value('#hostNick') });
+        hostInfo = await api('host', { op: 'start', host: value('[name=hostIP]:checked'), nick: value('#hostNick') });
       } catch (e) {
         if ((await api('host')).enabled) await openSpaces();
         throw e;
@@ -1373,7 +1373,7 @@ async function spaceActions(a, v, el) {
     case 'createSpace': {
       const data = await space('create', {
         peer: v,
-        mode: value('#roomKind'),
+        mode: value('[name=roomKind]:checked'),
         goal: value('#roomGoal'),
         title: value('#roomTitle'),
       });

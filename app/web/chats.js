@@ -5,7 +5,7 @@
 // A question by a passage is a conversation of the same kind in a card on the paper (temp). It is kept for a week,
 // or for good once it is moved to the others.
 const paperTalks = new Map(); // by paper: what is known about it, its conversations, and the open one
-const newTalk = () => ({ id: uid(), tool: prefs.askTool || '', effort: prefs.askEffort || '', messages: [], input: '', about: null, live: null });
+const newTalk = () => ({ id: uid(), tool: '', messages: [], input: '', about: null, live: null });
 const blankTalk = (c) => !c.messages.length && !c.input && !c.broken && (c.temp || !c.about);
 const paperStarters = [
   ['요약', '이 논문이 푸는 문제, 방법, 결과를 처음 읽는 사람도 알 수 있게 요약해 줘.', 'file-text'],
@@ -19,7 +19,7 @@ const passageStarters = [
   ['근거 찾기', '이 내용의 근거가 논문 어디에 있는지 찾아 줘.', 'search'],
 ];
 const paperTerms =
-  '질문하거나 번역하면 논문의 파일 이름과 글자, 이 논문에 쓴 주석, 이 대화가 고른 도구의 AI 서비스(Anthropic 또는 OpenAI)로 전송됩니다. 도구가 필요하면 이 논문에 대한 내 다른 대화도 읽어 보냅니다. 비공개로 심사하는 원고에는 쓰지 마세요.';
+  '질문하거나 번역하면 논문의 파일 이름과 글자, 이 논문에 쓴 주석, 이 대화가 고른 도구의 AI 서비스(보통 Anthropic 또는 OpenAI)로 전송됩니다. 도구가 필요하면 이 논문에 대한 내 다른 대화도 읽어 보냅니다. 비공개로 심사하는 원고에는 쓰지 마세요.';
 
 function talksOf(sha) {
   let P = paperTalks.get(sha);
@@ -28,7 +28,7 @@ function talksOf(sha) {
   paperTalks.set(sha, (P = { open: first, chats: [first], turning: {}, unkept: {}, by: 'talk', term: '' }));
   api('assistant', { paper: sha }).then(
     (info) => {
-      const known = info.chats.map((c) => ({ ...newTalk(), effort: '', ...c, messages: c.messages || [] })),
+      const known = info.chats.map((c) => ({ ...newTalk(), ...c, messages: c.messages || [] })),
         last = known.find((c) => !c.temp);
       // A card can have been opened meanwhile.
       P.chats = [...P.chats.filter((c) => c.temp || !last), ...known];
@@ -73,7 +73,7 @@ function talkParts(name, c, info) {
     pages: reader.doc?.numPages || Infinity,
     consent: info.consent,
     terms: paperTerms,
-    pick: aiTools(name + 'Tool', tools, c.tool, c.live) + aiEffort(name + 'Effort', tools, c.effort, c.live),
+    pick: aiPill(name, 'ask', c.tool, c.live),
   };
 }
 function drawTalks() {
@@ -195,7 +195,7 @@ async function sendAsk(text, c) {
       live.abort.signal.throwIfAborted();
       sent = true;
       c.messages.push(
-        await askTool({ paper: paper.sha, chat: c.id, temp: !!c.temp, name: paper.name, tool: c.tool, effort: c.effort, text, ...about }, live, () => {
+        await askTool({ paper: paper.sha, chat: c.id, temp: !!c.temp, name: paper.name, ...askedAs('ask', c.tool), text, ...about }, live, () => {
           const name = talkPlace(paper.sha, c);
           if (name) drawAnswer(name, live, reader.doc?.numPages || Infinity);
         }),
@@ -383,7 +383,6 @@ function rememberAnswer(text) {
   toast('‘답변’ 주석으로 저장했습니다. 다음 질문부터 참고합니다.');
 }
 // The page on the screen in Korean, beside it. A page is translated once, and only when it is asked for.
-const translator = { tool: '', effort: 'low' };
 // What was translated of a page. What came only in part or could not be stored is shown until the app is closed.
 const turnedPage = (P, n) => (P.info.translated[n] ? { text: P.info.translated[n] } : P.unkept[n]);
 function drawTranslation() {
@@ -398,18 +397,18 @@ function drawTranslation() {
     live = P.turning[n],
     done = turnedPage(P, n),
     tools = toolsIn(info),
+    pill = aiPill('translation', 'translate', toolOf(info, 'translate')),
     at = box.page === n ? box.querySelector('.aiLog')?.scrollTop : 0,
     act = (name, n, t) => `<button class="quiet" data-ai="${name}">${ic(n, 14)}${t}</button>`;
-  if (!info.tools[translator.tool]) translator.tool = toolOf(info);
   box.page = n;
-  box.innerHTML = `<div class="aiHead"><b>${n}쪽 번역</b><span class="flex">${live ? act('translateStop', 'square', '중지') : done ? aiTools('translationTool', tools, translator.tool) + act('translationCopy', 'copy', '복사') + act('translate', 'refresh-cw', '다시 번역') : ''}</span></div>${
+  box.innerHTML = `<div class="aiHead"><b>${n}쪽 번역</b><span class="flex">${live ? act('translateStop', 'square', '중지') : done ? pill + act('translationCopy', 'copy', '복사') + act('translate', 'refresh-cw', '다시 번역') : ''}</span></div>${
     live
       ? `<div class="aiLog" id="translationLog"><div id="translationAnswer">${aiLive(live)}</div></div>`
       : done
         ? `<div class="aiLog">${aiMessage(done)}${n < R.doc?.numPages ? turnTo(n + 1, '다음 쪽') : ''}</div>`
         : !tools.length || !info.consent
           ? `<div class="aiLog"></div>${aiBefore(tools, paperTerms)}`
-          : `<div class="aiEmpty"><p class="hint">한 번 번역한 쪽은 이 컴퓨터에 저장해 다시 보여 줍니다.</p><div class="flex">${aiTools('translationTool', tools, translator.tool)}${aiEffort('translationEffort', tools, translator.effort)}</div><button class="btn primary" data-ai="translate">${n}쪽 번역하기</button></div>`
+          : `<div class="aiEmpty"><p class="hint">한 번 번역한 쪽은 이 컴퓨터에 저장해 다시 보여 줍니다.</p>${pill}<button class="btn primary" data-ai="translate">${n}쪽 번역하기</button></div>`
   }`;
   const log = box.querySelector('.aiLog');
   if (log) log.scrollTop = at;
@@ -418,8 +417,8 @@ async function translatePage(n) {
   const { paper } = reader,
     P = talksOf(paper.sha),
     { info } = P,
-    chosen = { ...translator }, // another one can be chosen for another page meanwhile
     live = (P.turning[n] = newAnswer()),
+    how = askedAs('translate', toolOf(info, 'translate')),
     shown = () => reader?.paper.sha === paper.sha && reader.tab === 'translation' && reader.viewer?.currentPageNumber === n;
   const keep = (m) => {
     if (m.text.length > (P.unkept[n]?.text.length || 0)) P.unkept[n] = m;
@@ -429,7 +428,7 @@ async function translatePage(n) {
     info.text ||= await paperText(paper, live.abort.signal);
     info.scanned = !info.text;
     if (info.scanned) return;
-    const { text, note } = await askTool({ paper: paper.sha, translate: true, page: n, ...chosen }, live, () => shown() && drawAnswer('translation', live));
+    const { text, note } = await askTool({ paper: paper.sha, translate: true, page: n, ...how }, live, () => shown() && drawAnswer('translation', live));
     if (!note) info.translated[n] = text;
     else if (text && !info.translated[n]) keep({ text, note });
     else toast(note, true);
@@ -511,12 +510,4 @@ document.addEventListener('input', (e) => {
     P.term = value;
     fillTalkList(P);
   }
-});
-document.addEventListener('change', (e) => {
-  const [, place, what] = /^(ask|card|translation)(Tool|Effort)$/.exec(e.target.id) || [];
-  if (!place) return;
-  const c = place === 'translation' ? translator : place === 'card' ? reader.card : talksOf(reader.paper.sha).open;
-  c[what.toLowerCase()] = e.target.value;
-  // The next conversation begins with what was chosen last, and so does translation, which has its own effort.
-  if (place !== 'translation' || what === 'Tool') savePrefs({ ['ask' + what]: (prefs['ask' + what] = e.target.value) }).catch((x) => toast(x.message, true));
 });

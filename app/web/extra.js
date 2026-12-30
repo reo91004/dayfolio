@@ -110,7 +110,7 @@ function slackPanel() {
         : s.auto
           ? '연결하면 자동 전송을 재개합니다'
           : '연결 안 됨',
-    panel = (rows, note) => group('Slack', esc(label), rows, [note, plainNote(l)].filter(Boolean).join(' '), 'slackCard'),
+    panel = (rows, note) => service('slackCard', 'send', 'Slack', esc(label), rows, [note, plainNote(l)].filter(Boolean).join(' ')),
     unlink = s.hasToken || l.method || s.channel ? btn('연결 해제', 'unlink', '', 'tiny', 'slack') : '';
   if (!s.hasToken) {
     const token = `<div class="line">${input('slackToken', '봇 토큰', '', 'xoxb-…', 'password')}</div>${lineTools(btn('토큰으로 연결', 'slackToken', '', 'tiny'))}`;
@@ -283,9 +283,9 @@ async function extraActions(a, v) {
       const panel = (opener || document.activeElement)?.closest('.ai');
       app.localOnly = (await api('privacy', { write: !app.localOnly })).localOnly;
       closeModal();
-      if (view === 'connect') {
-        connectView();
-        $('[data-a=lockBox]').focus({ preventScroll: true });
+      if (view === 'connect' || view === 'models') {
+        view === 'connect' ? connectView() : modelsView();
+        $('[data-a=lockBox]')?.focus({ preventScroll: true });
       }
       if (view === 'assistant') {
         drawAI();

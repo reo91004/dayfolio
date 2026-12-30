@@ -29,7 +29,8 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
  if os.name!='nt':
   (home/'bin').mkdir()
   (home/'bin/claude').write_text('#!'+sys.executable+'\n'+FAKE_CLAUDE)
-  (home/'bin/claude').chmod(0o700)
+  (home/'bin/codex').write_text('#!/bin/sh\nexit 1\n')
+  for f in (home/'bin').iterdir():f.chmod(0o700)
   env['PATH']=str(home/'bin')+os.pathsep+env['PATH']
  binary=os.environ['DAYFOLIO_BIN']
  process=subprocess.Popen([binary,'--no-open'],stdout=subprocess.PIPE,env=env)
@@ -44,6 +45,8 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
  p.on('console',lambda msg: print(msg.text) if msg.type=='error' else None)
  p.goto(base)
  def click(a,v=None,root=''):
+  # The settings have the sidebar to themselves, with one button that leads into them and one back.
+  if a=='view' and (v in ('general','models','connect','backup'))!=bool(p.locator('.settings').count()):p.locator('[data-a='+('leaveSettings' if p.locator('.settings').count() else 'settings')+']').click()
   p.locator(root+'[data-a="'+a+'"]'+('' if v==None else '[data-v="'+v+'"]')).first.click()
   p.locator('.lock').wait_for(state='detached')
  def shot(name):
@@ -81,11 +84,12 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert len(state()['entries'][D]['files'])==4
   # A list opens as a menu of the app: with the mouse, then with the keys. Escape leaves the dialog below open.
   kind=p.locator('.kindSelect').first;kind.click();p.locator('#picker .menuitem',has_text='논문·자료').click();assert kind.input_value()=='paper';saved()
-  kind=p.locator('.kindSelect').first;kind.focus()
+  # Holding a key does not frame a list that was opened with the mouse.
+  kind=p.locator('.kindSelect').first;kind.click();p.keyboard.press('Meta');assert p.locator('.kindSelect.clicked').count()==1 and p.locator('#picker').count()==0;kind.focus()
   for k in ('Enter','ArrowDown','Escape'):p.keyboard.press(k)
   assert kind.input_value()=='paper' and p.locator('#picker').count()==0
-  p.evaluate('roomBox()');p.locator('#roomKind').click();p.keyboard.press('Escape');assert p.locator('#picker').count()==0
-  p.locator('#roomKind').press('ArrowDown');p.keyboard.press('End');p.keyboard.press('Enter');assert p.input_value('#roomKind')=='study';p.keyboard.press('Escape');assert p.locator('#roomKind').count()==0
+  p.evaluate('editProject()');p.locator('#pparent').click();assert p.locator('#picker [role=option] .dot').count();p.keyboard.press('Escape');assert p.locator('#picker').count()==0
+  p.locator('#pparent').press('ArrowDown');p.keyboard.press('End');p.keyboard.press('Enter');assert p.input_value('#pparent');p.keyboard.press('Escape');assert p.locator('#pparent').count()==0
   # A label of one's own: made in the list of kinds, offered for other files, and gone with its last file.
   names=lambda:p.locator('#picker .menuitem').all_inner_texts()
   kind.click();p.locator('#picker .menuitem',has_text='새 라벨').click();p.fill('#labelName','회의록');p.keyboard.press('Enter');p.locator('#overlay .modal').wait_for(state='detached');saved()
@@ -186,7 +190,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert pdf.startswith(b'%PDF')
   if os.getenv('SHOTS'):Path(os.environ['SHOTS']+'/ui.pdf').write_bytes(pdf)
   click('view','connect')
-  assert p.is_disabled('#allowRead')
+  p.locator('#draftCard > summary').click();assert p.is_disabled('#allowRead')
   click('lockBox')
   assert not p.is_disabled('#allowRead')
   p.check('#allowRead');assert '--read' in p.locator('#commands').text_content()
@@ -239,7 +243,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
     click('import');click('pullbox');p.fill('#pullhost','testlab');click('pull')
     exists('새 초안이 없습니다');click('close')
     print('Remote MCP inbox (idempotent import) OK')
-   click('view','connect');click('folderEdit',None,'#folderCard ');p.fill('#folderName','testlab');addfolder(repo,'testlab')
+   click('view','connect');p.locator('#folderCard > summary').click();click('folderEdit',None,'#folderCard ');p.fill('#folderName','testlab');addfolder(repo,'testlab')
    click('view','home','#side ')
    click('import');click('git');p.select_option('#pick',label='testlab · testlab');click('fetchgit')
    assert '로컬 커밋 검증' in p.input_value('#addText');click('accept')
@@ -269,7 +273,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   print('ZIP backup, restore, rollback OK')
   if os.name!='nt':
    lab=home/'lab project';lab.mkdir();(lab/'results.txt').write_text('accuracy=0.91\n');(lab/'.env').write_text('TOKEN=1\n')
-   p.keyboard.press('Escape');click('view','connect');click('folderEdit',None,'#folderCard ')
+   p.keyboard.press('Escape');click('view','connect');p.evaluate("$('#folderCard').open=true");click('folderEdit',None,'#folderCard ')
    # The path field lists folders: typing filters, a choice shows what is inside, Escape closes only the list.
    for d in ('lab project/runs','.cache'):(home/d).mkdir(parents=True,exist_ok=True)
    path=p.locator('#folderPath');row=p.locator('#suggestions [role=option]')
@@ -296,7 +300,15 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    p.locator('[data-ai=consent]').click();p.locator('#aiText').wait_for()
    work=p.locator('#work').evaluate('e=>e.value')
    # Shift+Enter and the Enter that ends Hangul composition do not send.
-   p.select_option('#aiEffort','high');assert p.locator('.aiBar .pop').all_inner_texts()[-1].startswith('추론 높음')
+   # Who answers and how long it thinks: on one button, which opens the choices. One goes on writing after it.
+   pill=p.locator('#ai .aiPill');assert pill.inner_text()=='Claude Sonnet · low';pill.click();how=p.locator('#overlay .howMenu')
+   how.locator('[type=range]').focus();p.keyboard.press('ArrowRight');assert how.locator('[type=range]').get_attribute('aria-valuetext')=='medium';how.locator('.stops span',has_text='high').first.click()
+   how.locator('[value=opus]').check();assert pill.inner_text()=='Claude Opus · high'
+   how.locator('[value=codex]').check();assert pill.inner_text()=='Codex · high' and how.locator('[value=astra]').count()==1;how.locator('.switch').check();assert pill.inner_text()=='Codex · high · Daybreak'
+   # What it got more of stays in sight.
+   card,under=how.bounding_box(),pill.bounding_box();assert 0<card['y'] and card['y']+card['height']<=under['y'],(card,under)
+   if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/how.png')
+   how.locator('[value=claude]').check();assert how.locator('.switch').count()==0;p.keyboard.press('Escape');assert pill.inner_text()=='Claude Opus · high' and p.evaluate("document.activeElement===$('#aiText')")
    p.fill('#aiText','결과를 알려 줘');p.press('#aiText','Shift+Enter')
    p.evaluate("$('#aiText').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true}))")
    assert p.locator('.msg').count()==0
@@ -328,27 +340,29 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
     p.wait_for_timeout(100)
    else:raise AssertionError('the tool was not stopped')
    p.reload();p.locator('#side [data-a=view][data-v=assistant]').click();p.locator('#aiFolder').wait_for()
-   p.select_option('#aiFolder',label='실험 폴더');exists('결과를 알려 줘');assert p.input_value('#aiEffort')=='high'
+   p.select_option('#aiFolder',label='실험 폴더');exists('결과를 알려 줘');assert pill.inner_text()=='Claude Opus · high'
+   # The settings have the same, and one for translations.
+   click('view','models');assert p.locator('.settings .how').count()==2 and p.locator('[name=askModel]:checked').input_value()=='opus' and p.locator('[name=translateModel]:checked').input_value()=='sonnet';shot('models')
+   click('view','assistant');p.locator('#aiText').wait_for()
    # A question that did not get out comes back above what was typed meanwhile.
    p.evaluate("()=>{window.realAsk=askTool;askTool=async()=>{ai.input='다음 질문';throw Object.assign(Error('끊김'),{unsent:true})}}")
    p.fill('#aiText','첫 질문');p.press('#aiText','Enter');p.locator('.toast.err',has_text='끊김').click();assert p.input_value('#aiText')=='첫 질문\n다음 질문';p.evaluate("()=>{askTool=realAsk}")
    # The same when the journal could not be stored before it.
    p.evaluate("()=>{window.realSave=saveNow;saveNow=async()=>{throw Error('저장 실패')}}");p.fill('#aiText','둘째 질문');p.press('#aiText','Enter');p.locator('.toast.err',has_text='저장 실패').click();assert p.input_value('#aiText')=='둘째 질문';p.evaluate("()=>{saveNow=realSave}");p.fill('#aiText','')
    p.locator('[data-ai=new]').click();p.locator('.msg').first.wait_for(state='detached')
-   # A folder that takes the place of a removed one has its own effort.
-   assert p.evaluate("async()=>{ai.folder='gone';ai.effort='max';await loadAI();return ai.effort}")!='max'
    print('Research assistant OK')
   # A narrow window, half of a small screen, half of a large one, and a whole one.
   p.keyboard.press('Escape');click('view','home','#side ');p.fill('#work .cm-content','좁은 화면에서도 끝까지 보여야 하는 글입니다. '*4);saved()
   for width in (480,756,960,1440):
    p.set_viewport_size({'width':width,'height':860})
    inline=width>=1000
-   for view in ('archive','stats','reports','spaces','connect','backup','assistant','home'):
+   for view in ('archive','stats','reports','spaces','settings','general','models','connect','backup','leaveSettings','assistant','home'):
     if not inline:p.locator('#bar [data-a=sidebar]').click()
-    p.locator(f'#side [data-a=view][data-v={view}]').click()
+    p.locator(f'#side [data-a={view}]' if 'ettings' in view else f'#side [data-a=view][data-v={view}]').click()
     p.locator('.sideOpen').wait_for(state='detached')
+    if view=='connect':p.evaluate("$$('.service').forEach(e=>e.open=true)")
     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),(width,view)
-    if view in ('connect','backup'):
+    if view in ('general','models','connect','backup'):
      # The controls of a group end on one line.
      for edges in p.evaluate("[...document.querySelectorAll('.rows')].map(g=>[...new Set([...g.querySelectorAll(':scope>.line>:first-child:is(.grow,.control)~:last-child:is(.btn,.switch),:scope>.line>.control:last-child>input')].map(e=>Math.round(e.getBoundingClientRect().right)))])"):assert len(edges)<2,(width,view,edges)
    assert p.evaluate("$('#work .cm-scroller').clientHeight>=$('#work .cm-scroller').scrollHeight"),width
@@ -381,7 +395,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   click('import');p.locator('#overlay .menu').wait_for();p.set_viewport_size({'width':900,'height':860});p.locator('#overlay .menu').wait_for(state='detached')
   # Keeping the journal in Notion needs a sign-in, so the page is given that state.
   p.set_viewport_size({'width':756,'height':860})
-  p.evaluate("""app.localOnly=false;app.links.notion={method:'oauth',name:'내 워크스페이스',page:'x',pageTitle:'연구 노트'};prefs.notion='x';goView('connect')""")
+  p.evaluate("""app.localOnly=false;app.links.notion={method:'oauth',name:'내 워크스페이스',page:'x',pageTitle:'연구 노트'};prefs.notion='x';goView('connect');$('#notionCard').open=true""")
   click('mirrorAsk');assert '일지 '+str(len(state()['entries']))+'일' in p.locator('#overlay .detail').inner_text();click('close')
   p.evaluate("""applyMirror({on:true,busy:false,url:'https://www.notion.so/x',last:new Date().toISOString(),error:'Notion에 연결할 수 없습니다',note:''})""")
   exists('지금 동기화');exists('동기화하지 못했습니다');assert p.get_by_text('한 컴퓨터에서만 켜세요').count()==0
@@ -606,7 +620,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
     assert list((cloud/'Dayfolio').glob('*/*/projects'))
     shot('sync-icloud')
     p.set_viewport_size({'width':756,'height':860});shot('sync-icloud-756');p.set_viewport_size({'width':1440,'height':940})
-   click('moveroot');p.fill('#movePath',str(user/'Dropbox'));click('moveCheck');exists('동기화하는 폴더에는')
+   click('view','general','#side ');click('moveroot');p.fill('#movePath',str(user/'Dropbox'));click('moveCheck');exists('동기화하는 폴더에는')
    p.fill('#movePath',str(user/'disk'));click('moveCheck');exists(str(user/'disk/Dayfolio'))
    shot('move')
    p.set_viewport_size({'width':756,'height':860});shot('move-756');p.set_viewport_size({'width':1440,'height':940})
@@ -615,7 +629,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    assert p.locator('#work').evaluate('e=>e.value')=='옮겨 갈 글'
    assert json.loads((default/'location.json').read_text())=={'Folder':str(user/'disk/Dayfolio')}
    assert not (default/'journal.json').exists() and (user/'disk/Dayfolio/journal.json').exists() and (user/'disk/other').read_text()=='x'
-   click('view','backup','#side ');exists(str(user/'disk/Dayfolio'));shot('moved')
+   click('view','general','#side ');exists(str(user/'disk/Dayfolio'));shot('moved')
    p.set_viewport_size({'width':756,'height':860});shot('moved-756')
    # A tool registered before the move writes into the new folder.
    out=subprocess.check_output([binary,'mcp'],input=(json.dumps(messages[-1])+'\n').encode(),env=own)

@@ -69,7 +69,7 @@ curl -fsSL https://raw.githubusercontent.com/reo91004/dayfolio/main/install.sh |
 
 ## 외부 연동
 
-새로 설치하면 잠겨 있고, ‘외부 연동’에서 잠금을 풀어야 동작합니다.
+새로 설치하면 잠겨 있고, ‘설정 → 외부 연동’에서 잠금을 풀어야 동작합니다.
 
 | 도구 | 연결 | 하는 일 |
 | --- | --- | --- |
@@ -122,4 +122,4 @@ go build -o Dayfolio ./app
 
 ## 오픈소스
 
-[Pretendard](https://github.com/orioncactus/pretendard), [Lucide](https://lucide.dev), [CodeMirror](https://codemirror.net), [go-webview2](https://github.com/wailsapp/go-webview2), [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)를 사용합니다. 각 라이선스는 [`app/licenses/`](app/licenses)에 있으며 앱의 ‘백업 및 동기화’에서도 볼 수 있습니다.
+[Pretendard](https://github.com/orioncactus/pretendard), [Lucide](https://lucide.dev), [CodeMirror](https://codemirror.net), [go-webview2](https://github.com/wailsapp/go-webview2), [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)를 사용합니다. 각 라이선스는 [`app/licenses/`](app/licenses)에 있으며 앱의 ‘설정 → 일반’에서도 볼 수 있습니다.

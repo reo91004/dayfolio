@@ -33,39 +33,85 @@ function importMenu(button) {
     'broad',
   );
 }
-const settingsTabs = () =>
-  segment(
+// A service is one row that says how it stands, with its settings below once it is opened.
+const servicesOpen = new Set();
+function service(id, name, title, state, rows, note = '') {
+  return `<details class="service" id="${id}" ${servicesOpen.has(id) ? 'open' : ''}><summary>${ic(name, 18)}<b class="grow">${title}</b><span class="muted sm truncate">${state}</span>${ic('chevron-right', 14)}</summary><div class="serviceBody">${rows}${note ? `<p class="hint">${note}</p>` : ''}</div></details>`;
+}
+document.addEventListener('toggle', (e) => e.target.matches('.service') && servicesOpen[e.target.open ? 'add' : 'delete'](e.target.id), true);
+// Beside a docked sidebar, which has the same list, the tabs are out of sight.
+const settingsPage = (html) =>
+  ($('#main').innerHTML = `<div class="settings">${segment(
     'view',
-    ['connect', 'backup'].map((v) => [v, '', tabs[v][1]]),
+    settingsTabs.map((v) => [v, '', tabs[v][1]]),
     view,
+  )}${html}</div>`);
+const lockGroup = () =>
+  group(
+    '잠금',
+    '',
+    line(
+      app.localOnly ? '잠겨 있음' : '잠금 해제됨',
+      btn(app.localOnly ? '잠금 해제' : '모두 잠그기', 'lockBox', app.localOnly ? 'lock-open' : 'lock', app.localOnly ? 'soft' : 'tiny'),
+      app.localOnly
+        ? '논문 질문과 번역, 연구 도우미, Notion, Slack, SSH 서버를 쓰려면 잠금을 푸세요.'
+        : '논문 질문과 번역, 연구 도우미를 쓰거나 아래 서비스로 보낼 때만 내용이 나갑니다.',
+    ),
+    '모두 선택 사항입니다. 공동 공간과 내 기기끼리 동기화는 잠가도 계속됩니다.',
   );
+function generalView() {
+  settingsPage(
+    group(
+      '일지가 있는 곳',
+      '이 컴퓨터',
+      `<div class="line"><div class="grow"><b>일지 폴더</b><small class="path">${esc(app.root)}</small></div>${btn(showFolder[app.os] || '폴더 열기', 'showroot', '', 'tiny')}${app.demo ? '' : btn('옮기기', 'moveroot', '', 'tiny')}</div>`,
+      '글과 첨부 파일이 모두 이 폴더에 있습니다. 어느 날짜에도 첨부되지 않은 파일은 여기에서 지웁니다.',
+    ) +
+      (scaleWindow ? group('화면', '', line('화면 크기', zoomer())) : '') +
+      group(
+        '업데이트',
+        '버전 ' + esc(app.version),
+        app.demo
+          ? line('데스크톱 앱에서 확인')
+          : lineSwitch('updateCheck', '새 버전이 나오면 알리기', !prefs.noUpdateCheck, '앱을 열 때와 하루에 한 번 GitHub에서 확인합니다.') +
+              line('새 버전 확인', btn('지금 확인', 'checkUpdate', '', 'tiny')),
+        `일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다. 오픈소스 라이선스: ${[['Pretendard.txt', 'Pretendard'], ['Lucide.txt', 'Lucide'], ['CodeMirror.txt', 'CodeMirror'], ['pdfjs.txt', 'PDF.js'], ['documents.txt', 'docx-preview·rhwp'], ['go-webview2.txt', 'go-webview2'], ['golang.org-x-sys.txt', 'golang.org/x/sys']].map(([f, n]) => `<a href="${f}" target="_blank">${n}</a>`).join(', ')}`,
+      ),
+  );
+}
+function modelsView() {
+  const all = Object.keys(toolLabel),
+    tools = all.filter((t) => app.demo || !toolState || toolState[t].found),
+    missing = all.filter((t) => !tools.includes(t)).map((t) => toolLabel[t]);
+  const how = (use) => howBox(use, toolOf({ tools: Object.fromEntries(tools.map((t) => [t, true])) }, use), tools);
+  settingsPage(
+    (app.localOnly ? lockGroup() : '') +
+      (tools.length
+        ? group('질문과 연구 도우미', '', how('ask'), '논문에 묻거나 연구 도우미와 대화할 때 씁니다.') +
+          group('논문 번역', '', how('translate'), '한 쪽씩 번역할 때 씁니다. 가벼운 모델로도 잘되어 빠른 모델이 처음 값입니다.')
+        : '') +
+      `<p class="hint">${missing.length ? `${missing.join('와 ')}를 찾지 못했습니다. 설치하고 터미널에서 로그인하면 여기에 나옵니다. ` : ''}‘기본’은 그 도구가 스스로 고르는 모델입니다. 추론 강도를 올리면 더 오래 생각하고 사용량도 늘어납니다. 질문란 아래 단추에서도 바꿀 수 있습니다.</p>`,
+  );
+  if (!toolState) loadTools();
+}
 function connectView() {
-  const fieldLine = (...a) => `<div class="line">${input(...a)}</div>`;
-  $('#main').innerHTML = `<div class="settings">
- ${settingsTabs()}
- ${group(
-   '잠금',
+  settingsPage(`
+ ${lockGroup()}
+ <section class="group"><div class="row groupHead"><h2>연결</h2></div><div class="rows services">
+ ${notionPanel()}
+ ${slackPanel()}
+ ${folderPanel()}
+ ${service(
+   'draftCard',
+   'inbox',
+   '작업 초안 받기',
    '',
-   line(
-     app.localOnly ? '잠겨 있음' : '잠금 해제됨',
-     btn(app.localOnly ? '잠금 해제' : '모두 잠그기', 'lockBox', app.localOnly ? 'lock-open' : 'lock', app.localOnly ? 'soft' : 'tiny'),
-     app.localOnly
-       ? '논문 질문과 번역, 연구 도우미, Notion, Slack, SSH 서버를 쓰려면 잠금을 푸세요.'
-       : '논문 질문과 번역, 연구 도우미를 쓰거나 아래 서비스로 보낼 때만 내용이 나갑니다.',
-   ),
-   '모두 선택 사항입니다. 공동 공간과 내 기기끼리 동기화는 잠가도 계속됩니다.',
- )}
- ${group(
-   'Codex · Claude Code',
-   '초안을 받을 때만 연결',
    '<div id="commands"></div>' +
      lineSwitch('allowRead', '연결할 때 일지 읽기도 허용', false, '이미 연결했으면 ‘다시 연결’을 눌러야 바뀝니다.') +
      line('받은 초안', btn('서버에서 초안 받기', 'pullbox', '', 'tiny') + btn('열기', 'inbox', '', 'tiny'), items.length + '개'),
-   '논문 질문과 번역, 연구 도우미는 연결하지 않아도 됩니다. 연결한 뒤 도구를 다시 열고 “오늘 한 작업을 Dayfolio에 제안해 줘”라고 요청하세요. 첨부 파일과 토큰은 도구에 전달하지 않습니다. 앱을 다른 폴더로 옮기면 다시 연결하세요.',
+   'Codex나 Claude Code에 “오늘 한 작업을 Dayfolio에 제안해 줘”라고 요청하면 초안이 옵니다. 연결한 뒤에는 도구를 다시 여세요. 논문 질문과 번역, 연구 도우미는 연결하지 않아도 됩니다. 첨부 파일과 토큰은 도구에 전달하지 않습니다. 앱을 다른 폴더로 옮기면 다시 연결하세요.',
  )}
- ${notionPanel()}
- ${slackPanel()}
- ${folderPanel()}</div>`;
+ </div></section>`);
   if (app.localOnly) {
     for (const id of ['#allowRead', '.settings [data-a=ssh]', '.settings [data-a=pullbox]']) $(id).disabled = true;
   }
@@ -91,6 +137,7 @@ async function loadTools() {
     return;
   }
   if ($('#commands')) drawCommands();
+  if (view === 'models') modelsView();
 }
 function drawCommands() {
   const quoted = (s) => "'" + s.replaceAll("'", app.os === 'windows' ? "''" : "'\\''") + "'";
@@ -120,6 +167,8 @@ function drawCommands() {
       return `<div class="line"><div class="grow"><b>${n}</b><small>${state}</small></div>${buttons}<details ${s && !s.found ? 'open' : ''}><summary class="hint">터미널 명령</summary><div class="row sm">직접 실행할 때 ${icon('copy', 'copycmd', '명령 복사')}</div><code class="command">${esc(t)}</code></details></div>`;
     })
     .join('');
+  const added = Object.values(toolState || {}).filter((s) => s.added).length;
+  $('#draftCard summary .muted').textContent = added ? `도구 ${added}개 연결됨` : toolState ? '연결 안 됨' : '';
 }
 function plainNote(l) {
   return l?.plain
@@ -189,7 +238,7 @@ window.addEventListener('focus', lookAtNotion);
 document.addEventListener('visibilitychange', lookAtNotion);
 function notionPanel() {
   const l = app.links?.notion || {},
-    panel = (rows, note) => group('Notion', esc(notionLabel()), rows, [note, plainNote(l)].filter(Boolean).join(' '), 'notionCard');
+    panel = (rows, note) => service('notionCard', 'notebook-text', 'Notion', esc(notionLabel()), rows, [note, plainNote(l)].filter(Boolean).join(' '));
   if (signedIn(l))
     return panel(
       line(
@@ -277,6 +326,7 @@ async function savePrefs(p, t = '', forget = false) {
   const r = await api('prefs', { prefs: p, token: t, forget });
   prefs = r.settings;
   app.hasToken = r.hasToken;
+  showPills();
 }
 function notionBox(out = false, carry = {}) {
   const t = out ? 'Notion에 새 페이지 만들기' : 'Notion 페이지 가져오기',
@@ -306,9 +356,11 @@ function notionBox(out = false, carry = {}) {
 // Research folders: what the assistant reads, and where commits and server files come from.
 const folderPlace = (f) => (f.host ? f.host : '이 컴퓨터') + ' · ' + f.path;
 function folderPanel() {
-  return group(
+  return service(
+    'folderCard',
+    'folder-open',
     '연구 폴더',
-    '연구 도우미, Git 커밋, SSH 파일에 사용',
+    prefs.folders?.length ? prefs.folders.length + '개' : '없음',
     (prefs.folders || [])
       .map((f) =>
         line(
@@ -324,8 +376,7 @@ function folderPanel() {
         btn('SSH 파일', 'ssh', '', 'tiny'),
         btn('작업 기록 파일', 'textfile', '', 'tiny'),
       ),
-    '서버는 터미널에서 <b>ssh 서버이름</b>으로 비밀번호 없이 접속되어야 합니다. 커밋 제목과 대화 기록(JSONL)의 답변은 일지에 넣기 전에 고칠 수 있습니다.',
-    'folderCard',
+    '연구 도우미, Git 커밋, SSH 파일에 씁니다. 서버는 터미널에서 <b>ssh 서버이름</b>으로 비밀번호 없이 접속되어야 합니다. 커밋 제목과 대화 기록(JSONL)의 답변은 일지에 넣기 전에 고칠 수 있습니다.',
   );
 }
 async function folderBox(id) {
@@ -534,16 +585,8 @@ function inboxBox() {
 }
 const showFolder = { darwin: 'Finder에서 보기', windows: '탐색기에서 보기' };
 function backupView() {
-  const fieldLine = (...a) => `<div class="line">${input(...a)}</div>`,
-    open = showFolder[app.os] || '폴더 열기';
-  $('#main').innerHTML = `<div class="settings">
- ${settingsTabs()}
- ${group(
-   '일지가 있는 곳',
-   '이 컴퓨터',
-   `<div class="line"><div class="grow"><b>일지 폴더</b><small class="path">${esc(app.root)}</small></div>${btn(open, 'showroot', '', 'tiny')}${app.demo ? '' : btn('옮기기', 'moveroot', '', 'tiny')}</div>`,
-   '글과 첨부 파일이 모두 이 폴더에 있습니다. 어느 날짜에도 첨부되지 않은 파일은 여기에서 지웁니다.',
- )}
+  const fieldLine = (...a) => `<div class="line">${input(...a)}</div>`;
+  settingsPage(`
  ${syncPanel()}
  ${group(
    '백업',
@@ -560,18 +603,7 @@ function backupView() {
    '',
    line('백업 ZIP에서 복원', btn('ZIP 선택', 'restore', '', 'tiny'), '지금 있는 일지와 프로젝트를 백업의 내용으로 바꿉니다.'),
    `바꾸기 전에 현재 기록을 자동으로 백업합니다. 연동 설정과 받은 초안은 바뀌지 않습니다.${app.sync?.on ? ' 동기화는 꺼집니다.' : ''}`,
- )}
- ${
-   app.demo
-     ? ''
-     : group(
-         '업데이트',
-         '버전 ' + esc(app.version),
-         lineSwitch('updateCheck', '새 버전이 나오면 알리기', !prefs.noUpdateCheck, '앱을 열 때와 하루에 한 번 GitHub에서 확인합니다.') +
-           line('새 버전 확인', btn('지금 확인', 'checkUpdate', '', 'tiny')),
-         `일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다. 오픈소스 라이선스: ${[['Pretendard.txt', 'Pretendard'], ['Lucide.txt', 'Lucide'], ['CodeMirror.txt', 'CodeMirror'], ['pdfjs.txt', 'PDF.js'], ['documents.txt', 'docx-preview·rhwp'], ['go-webview2.txt', 'go-webview2'], ['golang.org-x-sys.txt', 'golang.org/x/sys']].map(([f, n]) => `<a href="${f}" target="_blank">${n}</a>`).join(', ')}`,
-       )
- }</div>`;
+ )}`);
 }
 async function checkUpdate(auto = false) {
   const r = await api('update', { auto });

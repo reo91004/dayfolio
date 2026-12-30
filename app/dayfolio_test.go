@@ -256,12 +256,12 @@ func TestSettingsMergeAcrossWindows(t *testing.T) {
 		t.Fatal(e)
 	}
 	a := &App{Store: db}
-	for _, body := range []string{`{"prefs":{"backup":"/new"}}`, `{"prefs":{"server":"lab"}}`} {
+	for _, body := range []string{`{"prefs":{"backup":"/new"}}`, `{"prefs":{"server":"lab"}}`, `{"prefs":{"ai":{"ask":{"models":{"claude":"opus"}}}}}`, `{"prefs":{"ai":{"ask":{"effort":"high","models":{"codex":"sol"}}}}}`} {
 		if _, e = a.execute("prefs", httptest.NewRequest("POST", "/", strings.NewReader(body))); e != nil {
 			t.Fatal(e)
 		}
 	}
-	if db.p.Backup != "/new" || db.p.Server != "lab" {
+	if ask := db.p.AI.Ask; db.p.Backup != "/new" || db.p.Server != "lab" || ask.Effort != "high" || ask.Models["claude"] != "opus" || ask.Models["codex"] != "sol" {
 		t.Fatal(db.p)
 	}
 }
