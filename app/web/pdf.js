@@ -272,9 +272,9 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
    <span class="flex pdfPages"><input class="txt pdfPage" inputmode="numeric" aria-label="쪽 번호" value="1" disabled><span class="muted pdfCount">/ –</span></span>
    <span class="flex pdfZoom">${icon('minus', '', '축소', '', 'small out', 15)}<button class="quiet pop pdfScale" title="보기 배율" aria-label="보기 배율" aria-haspopup="dialog"><span>너비</span>${ic('chevrons-up-down', 12)}</button>${icon('plus', '', '확대', '', 'small in', 15)}</span>
    ${icon('search', '', '문서에서 찾기', '', 'small pdfFindBtn')}
-   ${icon('ellipsis', '', '더 보기', '', 'small pdfMore')}
    <button class="barBtn noteToggle" title="주석, 질문, 번역">${ic('sticky-note', 16)}<span>주석·질문·번역</span></button>
    <button class="barBtn pdfNotes" title="일지 쓰기">${ic('notebook-pen', 16)}<span>일지</span></button>
+   ${icon('ellipsis', '', '더 보기', '', 'small pdfMore')}
    ${icon('x', '', '닫기', '', 'small pdfClose')}
   </div>
   <div class="pdfFind" hidden><input type="search" class="txt" aria-label="문서에서 찾기" placeholder="문서에서 찾기" autocomplete="off"><span class="xs muted pdfFound" role="status"></span>
@@ -283,7 +283,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
    <nav class="pdfSide" hidden><div class="segment pdfTabs"><button data-tab="thumbs" class="current"><span>쪽</span></button><button data-tab="outline" disabled><span>목차</span></button></div><div class="pdfThumbs"></div><div class="pdfOutline" hidden></div></nav>
    <div class="pdfWrap"><div class="pdfScroll" tabindex="0"><div class="pdfViewer"></div></div><div class="pdfState"><span class="waiting">${ic('loader-circle', 22)}</span><span class="hint"></span></div></div>
   </div>
-  <section class="paperNotes" aria-label="주석과 질문">
+  <section class="paperNotes" aria-label="주석·질문·번역">
    ${grip.replace('"grip"', '"grip low"').replace('vertical', 'horizontal').replace('너비', '높이')}
    <div class="segment besideTabs"><button data-beside="day"><span>일지</span></button><button data-beside="notes"><span>주석</span></button><button data-beside="ask"><span>질문</span></button><button data-beside="translation"><span>번역</span></button></div>
    ${icon('x', '', '닫기', '', 'small noteShut')}

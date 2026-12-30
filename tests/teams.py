@@ -36,9 +36,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         a.locator('.lock').wait_for(state='detached')
         a.locator('.fileline').first.wait_for()
         click(a,'day',d2,'.cal ')
+        # Offered whatever project is chosen, and only while there is something to take.
+        a.evaluate("()=>{filter='other';drawBook()}");assert a.locator('[data-a=reuseBox]').count()==1
+        a.evaluate("()=>{filter='';drawBook()}")
         click(a,'reuseBox')
         click(a,'reuseOne')
-        assert a.locator('.fileline').count()==1
+        assert a.locator('.fileline').count()==1 and a.locator('[data-a=reuseBox]').count()==0
         assert len(list((Path(tmp)/'owner'/'objects').iterdir()))==1
         click(a,'today')
         click(a,'daymenu')

@@ -394,11 +394,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       def send(text):ask.fill(text);ask.press('Enter')
       sha=hashlib.sha256(paper).hexdigest()[:12];line('paper.pdf').click();until('reader.viewer?.pagesCount');field.fill('2');field.press('Enter');p.locator('.page[data-page-number="2"] .textLayer span').first.wait_for()
       p.evaluate(pick,[2,0,'연구',None,'반복한다']);bar.locator('.ask').click();asked.filter(has_text='외부 연동이 잠겨 있습니다').wait_for()
-      # It is unlocked on the spot, with the paper and the passage still there.
-      asked.locator('[data-a=lockBox]').click();p.locator('.modal [data-a=toggleLocal]').click();asked.filter(has_text='비공개로 심사하는 원고').wait_for();assert p.locator('#cardText').count()==0;shot('askterms')
+      # It is unlocked on the spot, with the paper and the passage still there. The keys stay in the card, and the day no longer says that a PPT is not sent.
+      p.evaluate("app.slack={auto:true}");asked.locator('[data-a=lockBox]').focus();p.keyboard.press('Enter');p.locator('.modal [data-a=toggleLocal]').click();asked.filter(has_text='비공개로 심사하는 원고').wait_for()
+      assert p.evaluate("document.activeElement===$('.askCard')&&!$('.slackNote').textContent.includes('잠김')");p.evaluate("app.slack={}");assert p.locator('#cardText').count()==0;shot('askterms')
       # Before it is asked, a passage can be taken along to the conversations.
       asked.locator('[data-ai=consent]').click();p.locator('#cardText').wait_for();assert asked.locator('.aiStart button').all_inner_texts()==['번역','쉽게 설명','근거 찾기'];shot('cardempty')
-      asked.locator('[data-ai=keepTalk]').click();ask.wait_for();assert asked.count()==0 and p.locator('.aiStart button').count()==3 and p.locator('.aiAbout').inner_text().split('\n')[-1]=='2쪽';shot('askempty')
+      assert asked.locator('[data-ai=keepTalk]').inner_text()=='질문으로 옮기기';asked.locator('[data-ai=keepTalk]').click();ask.wait_for();assert asked.count()==0 and p.locator('.aiStart button').count()==3 and p.locator('.aiAbout').inner_text().split('\n')[-1]=='2쪽';shot('askempty')
       # The Enter that ends Hangul composition does not send, and Escape leaves the box and not the paper.
       # The box grows with what is typed, and shrinks again.
       tall=ask.bounding_box()['height'];ask.fill('한 줄\n두 줄\n세 줄');assert ask.bounding_box()['height']>tall+30 and p.evaluate('unsent()');ask.fill('');assert not p.evaluate('unsent()');assert ask.bounding_box()['height']==tall

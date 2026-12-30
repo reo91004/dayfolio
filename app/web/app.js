@@ -767,7 +767,7 @@ function zoomer() {
   const key = app.os === 'darwin' ? '⌘' : 'Ctrl ';
   return `<div class="zoomer flex" role="group" aria-label="화면 크기"><button data-zoom="-1" title="화면 작게 (${key}−)" aria-label="화면 작게">${ic('minus', 15)}</button><button data-zoom="0" class="zoomNow" title="원래 크기로 (${key}0)">${Math.round((prefs.zoom || 1) * 100)}%</button><button data-zoom="1" title="화면 크게 (${key}+)" aria-label="화면 크게">${ic('plus', 15)}</button></div>`;
 }
-const inboxButton = () => `<button class="barBtn" data-a="inbox" title="받은 초안 ${items.length}개">${ic('inbox', 17)}<span>초안</span>${items.length ? `<b>${items.length}</b>` : ''}</button>`;
+const inboxButton = () => `<button class="barBtn" data-a="inbox" title="받은 초안 ${items.length}개" aria-label="받은 초안 ${items.length}개">${ic('inbox', 17)}<span>초안</span>${items.length ? `<b>${items.length}</b>` : ''}</button>`;
 function render() {
   document.body.classList.remove('sideOpen');
   drawSide();
@@ -901,7 +901,7 @@ function sectionField(x) {
     return `<div class="field"><div class="row">${textTitle(x)}${icon('plus', 'taskadd', '할 일 추가', '', 'small', 17)}</div><div class="tasks" id="tasks"></div></div>`;
   if (x.id === 'lectures') return studyField(textTitle(x));
   if (x.id === 'files')
-    return `<div class="field"><div class="row wrap">${textTitle(x, draft.files.length)}${days().some((d) => d !== selected && entry(d).files?.length) ? '<button data-a="reuseBox" class="link">이전 자료에서 고르기</button>' : ''}</div>
+    return `<div class="field"><div class="row wrap">${textTitle(x, draft.files.length)}${allFiles().some(({ f }) => !draft.files.some((x) => materialID(x) === materialID(f))) ? '<button data-a="reuseBox" class="link">이전 자료에서 고르기</button>' : ''}</div>
  <div>${draft.files.map((f) => fileLine(selected, f, true)).join('')}</div>
  <div class="flex zoneRow"><button data-a="upload" class="dropzone"><span>파일을 끌어다 놓거나 <b>눌러서 추가</b></span></button><div class="flex"><button data-a="deck" class="link" title="${esc(deckStatus(selected))}">${ic('presentation', 15)}발표 PPT 추가</button></div></div>${slackHint()}</div>`;
   const standard = standardSections.find((s) => s.id === x.id)?.title === x.title;
@@ -913,7 +913,7 @@ function drawBook() {
     old = book.dataset.day === selected ? $$('#book md-text') : [];
   book.dataset.day = selected;
   book.innerHTML = `${dateBanner(selected, icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19))}
- <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '프로젝트' : '프로젝트 선택'}</button><span class="flex push">${templates().length ? `<select class="kindSelect" id="dayTemplate" aria-label="이날의 템플릿"><option value="">기본</option>${templates().map((t) => `<option value="${t.id}" ${t.id === templateOf(draft)?.id ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</select>${icon('list', 'sections', '일지 템플릿', templateOf(draft)?.id || '', 'small', 16)}` : `<button class="addTag flex" data-a="sections" title="일지 템플릿">${ic('list', 14)}<span>템플릿</span></button>`}</span></div>
+ <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '프로젝트' : '프로젝트 선택'}</button><span class="flex push">${templates().length ? `<select class="kindSelect" id="dayTemplate" aria-label="이날의 템플릿"><option value="">기본</option>${templates().map((t) => `<option value="${t.id}" ${t.id === templateOf(draft)?.id ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</select><button class="addTag" data-a="sections" data-v="${templateOf(draft)?.id || ''}" title="템플릿 편집">편집</button>` : `<button class="addTag flex" data-a="sections" title="일지 템플릿">${ic('list', 14)}<span>템플릿</span></button>`}</span></div>
  ${outside ? `<p class="hint outside">‘${esc(project(filter).name)}’에 없는 날의 기록입니다 ${isGroup(filter) ? '<button class="link" data-a="pickprojects">프로젝트 고르기</button>' : '<button class="link" data-a="tagfilter">이 프로젝트에 추가</button>'}</p>` : ''}
  ${dayLayout(draft).map(sectionField).join('')}
  <div class="field" id="dayNotes"></div>

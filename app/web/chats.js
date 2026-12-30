@@ -46,6 +46,11 @@ function talksOf(sha) {
   return P;
 }
 const talkName = (c) => (c.broken ? '읽지 못한 대화' : c.messages[0]?.text || '새 대화');
+// Over an empty conversation stands how many others there are.
+function talksName({ open, chats }) {
+  const n = open.messages.length || open.broken ? 0 : chats.filter((c) => c.messages.length).length;
+  return n ? `이전 대화 ${n}개` : esc(talkName(open));
+}
 // Why nothing can be asked about the open paper, as what is shown instead. Nothing if it can.
 function askNot() {
   const { paper } = reader,
@@ -84,10 +89,9 @@ function drawAsk() {
   const P = talksOf(reader.paper.sha),
     c = P.open;
   if (P.list) return drawTalkList(box, P);
-  const before = c.messages.length || c.broken ? 0 : P.chats.filter((x) => x.messages.length).length;
   drawTalk(box, {
     ...talkParts('ask', c, P.info),
-    head: `<button class="quiet" data-ai="talks" aria-expanded="false" title="대화 모아 보기"><b class="truncate">${before ? `이전 대화 ${before}개` : esc(talkName(c))}</b>${ic('chevron-down', 13)}</button>${newTalkButton(c)}`,
+    head: `<button class="quiet" data-ai="talks" aria-expanded="false" title="대화 모아 보기"><b class="truncate">${talksName(P)}</b>${ic('chevron-down', 13)}</button>${newTalkButton(c)}`,
     title: '이 논문에 대해 물어보세요',
     ask: '이 논문에 대해 질문하기',
     hint: '답변에 붙는 쪽 번호를 누르면 논문이 그 쪽으로 넘어갑니다. 내 주석도 참고합니다.',
@@ -109,7 +113,7 @@ function drawCard() {
   }
   const not = askNot(),
     { page } = c.messages[0] || c.about || {},
-    head = `<span class="xs muted truncate">임시 질문${page ? ` · ${page}쪽` : ''} · 7일 보관</span><span class="flex">${not || c.live || c.broken ? '' : `<button class="quiet" data-ai="keepTalk" title="‘질문’의 대화 목록에 남깁니다">${ic('messages-square', 14)}계속 보관</button>`}${icon('x', '', '닫기', '', 'small', 15).replace('data-a=""', 'data-ai="shutCard"')}</span>`;
+    head = `<span class="xs muted truncate">임시 질문${page ? ` · ${page}쪽` : ''} · 7일 보관</span><span class="flex">${not || c.live || c.broken ? '' : `<button class="quiet" data-ai="keepTalk" title="${c.messages.length ? '‘질문’의 대화 목록에 남깁니다' : '고른 문장을 ‘질문’의 대화로 옮깁니다'}">${ic('messages-square', 14)}${c.messages.length ? '계속 보관' : '질문으로 옮기기'}</button>`}${icon('x', '', '닫기', '', 'small', 15).replace('data-a=""', 'data-ai="shutCard"')}</span>`;
   if (not) box.innerHTML = `<div class="aiHead">${head}</div>${not}`;
   else
     drawTalk(box, {
@@ -168,8 +172,11 @@ async function sendAsk(text, c) {
     live = (c.live = newAnswer()),
     draw = () => {
       const place = talkPlace(paper.sha, c);
-      if (place === 'card') drawCard();
-      else if (place) drawAsk();
+      if (place === 'card') {
+        drawCard();
+        const name = reader.el.querySelector('.paperAsk [data-ai=talks][aria-expanded=false] b');
+        if (name) name.innerHTML = talksName(P);
+      } else if (place) drawAsk();
       // Only the rows: the box to search them can be in use.
       if (P.list && reader?.paper.sha === paper.sha && $('.talkList')) fillTalkList(P);
     };

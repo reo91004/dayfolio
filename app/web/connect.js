@@ -44,14 +44,14 @@ function connectView() {
   $('#main').innerHTML = `<div class="settings">
  ${settingsTabs()}
  ${group(
-   '외부 연동',
+   '잠금',
    '',
    line(
-     app.localOnly ? '잠겨 있음' : '사용 중',
-     btn(app.localOnly ? '잠금 해제' : '모두 잠그기', 'lockBox', app.localOnly ? 'lock-open' : 'lock', app.localOnly ? 'primary' : 'tiny'),
+     app.localOnly ? '잠겨 있음' : '잠금 해제됨',
+     btn(app.localOnly ? '잠금 해제' : '모두 잠그기', 'lockBox', app.localOnly ? 'lock-open' : 'lock', app.localOnly ? 'soft' : 'tiny'),
      app.localOnly
        ? '논문 질문과 번역, 연구 도우미, Notion, Slack, SSH 서버를 쓰려면 잠금을 푸세요.'
-       : '아래에서 연결한 서비스로만 내용을 보냅니다.',
+       : '논문 질문과 번역, 연구 도우미를 쓰거나 아래 서비스로 보낼 때만 내용이 나갑니다.',
    ),
    '모두 선택 사항입니다. 공동 공간과 내 기기끼리 동기화는 잠가도 계속됩니다.',
  )}
@@ -103,7 +103,9 @@ function drawCommands() {
     .map(([k, n, t]) => {
       const s = toolState?.[k],
         state = !s
-          ? '확인하는 중…'
+          ? app.demo
+            ? '데스크톱 앱에서 확인'
+            : '확인하는 중…'
           : !s.found
             ? '명령을 찾지 못함 · 터미널에서 직접 실행하세요'
             : !s.added

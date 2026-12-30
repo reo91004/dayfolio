@@ -376,9 +376,8 @@ p {
 .prjRow:focus-within .projnav {
   padding-right: 58px;
 }
-.prjRow:hover .count,
-.projnav.sel .count,
-.prjRow:focus-within .count {
+.prjRow:hover .projnav:not(.sel) .count,
+.prjRow:focus-within .projnav:not(.sel) .count {
   display: none;
 }
 /* The lines of the tree start below the parent's dot and end at the last child. */
@@ -472,12 +471,20 @@ p {
   font-size: 13px;
   background: var(--press);
   border-radius: 7px;
+  /* It takes the room that the title leaves. What does not fit beside the glass is on a second line, out of sight. */
   height: 28px;
-  flex: 0 8 200px;
-  min-width: 96px;
+  line-height: 28px;
+  flex: 1 1 32px;
+  max-width: 200px;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  overflow: hidden;
   padding: 0 8px;
   color: var(--muted);
   text-align: left;
+}
+.searchbar .ic {
+  height: 28px;
 }
 .zoomer {
   flex: none;
@@ -592,6 +599,7 @@ kbd {
   display: inline-flex;
   justify-content: center;
   gap: 6px;
+  color: var(--ink);
   font-size: 13px;
   font-weight: 560;
   border-radius: 7px;
@@ -788,6 +796,7 @@ kbd {
   background: var(--press);
   padding: 3px 8px;
   border-radius: 6px;
+  min-width: 0;
   max-width: 150px;
   font-size: 12px;
   font-weight: 560;
@@ -1101,7 +1110,7 @@ button.square:hover {
   container: projects / inline-size;
 }
 @container projects (max-width: 300px) {
-  .addTag[data-a='sections'] span {
+  .addTag[data-a='sections'] .ic {
     display: none;
   }
 }
@@ -1788,7 +1797,9 @@ select:is(.clicked, [aria-expanded='true']) {
   margin: 0 0 14px;
 }
 .tools .searchBox {
-  width: 235px;
+  flex: 1 1 150px;
+  max-width: 235px;
+  height: 30px;
   margin-left: auto;
 }
 #archive .fileline {
@@ -1903,6 +1914,9 @@ select:is(.clicked, [aria-expanded='true']) {
   margin-top: 12px;
   padding: 18px 0;
   box-shadow: none;
+}
+.report .txt.longtext:focus-within {
+  border-top-color: var(--accent);
 }
 .integration {
   padding: 11px 10px;
@@ -2754,7 +2768,7 @@ details[open] > summary {
 }
 .roomFilters select {
   max-width: 148px;
-  margin-left: -9px;
+  background-color: var(--press);
   text-align-last: left;
 }
 .sharedCompose {
@@ -3591,6 +3605,11 @@ p.aiSteps,
     padding: 0;
   }
 }
+@container desk (max-width: 639.98px) {
+  .zoomer .zoomNow {
+    display: none;
+  }
+}
 /* Too narrow for words next to icons */
 @container desk (max-width: 599.98px) {
   .searchbar {
@@ -3602,9 +3621,7 @@ p.aiSteps,
     background: none;
   }
   .searchbar span,
-  .searchbar kbd,
   .barBtn span,
-  .zoomer .zoomNow,
   .segment .ic + span,
   .sharedBody .post .tag {
     display: none;
@@ -3621,7 +3638,8 @@ p.aiSteps,
     max-width: 170px;
   }
   .tools .searchBox {
-    width: 100%;
+    flex-basis: 100%;
+    max-width: none;
   }
   .metric {
     padding: 12px;
