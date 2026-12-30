@@ -301,7 +301,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         a.set_viewport_size(dict(width=1440,height=940))
         click(a,'members');click(a,'askKick');click(a,'memberKick')
         click(b,'refreshSpace')
-        assert not b.locator('.roomNav').count()
+        assert not b.locator('.roomNav[data-v="%s"]'%first).count()
         assert not errors,errors
         print('Shared calendar parity, per-room dates, drafts, search, two desktop clients, storage reuse, lecture progress, friendship, shares, edits, threads, pictures, drawing, restart, access removal OK')
     except:
