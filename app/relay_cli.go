@@ -12,6 +12,12 @@ import (
 	"time"
 )
 
+// ServerFile is server-v2.json, where apps up to 1.8.2 look up a server.
+type ServerFile struct {
+	Address string `json:"address"`
+	Cert    []byte `json:"cert"`
+}
+
 // For a headless Mac mini: configure the running desktop's loopback API without
 // copying its private URL into a terminal command, shell history or a log.
 func relayCLI(root string, args []string) error {

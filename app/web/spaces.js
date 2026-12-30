@@ -8,11 +8,15 @@ let hostInfo = {},
   actor = '',
   filesOnly = false,
   lastFetched = 0,
-  asked = null; // this account's sign-up while the administrator has not approved it
+  asked = null, // this account's sign-up while the administrator has not approved it
+  choosing = false; // the remembered server is set aside to pick another way in
 const space = (op, params = {}) => api('space', { op, ...params });
 const person = (id) => team?.people[id]?.nick || '이전 멤버';
 const roomNow = () => team?.rooms?.[spaceID];
 const myAccount = () => team?.people?.[team.me];
+const canInvite = () => !!(myAccount()?.admin || myAccount()?.inviter);
+// The administrator's name for the server.
+const spaceName = () => team?.name || '공동 공간';
 const modeTitle = (r) => (r.mode === 'study' ? '스터디' : '프로젝트');
 const follows = (a, b) => team.edges.some((e) => e.From === a && e.To === b);
 const friends = (id) => follows(team.me, id) && follows(id, team.me);
@@ -23,6 +27,8 @@ const setTeam = (t) => {
   asked = t.waiting ? t : null;
   team = asked ? null : t;
   if (asked) return;
+  choosing = false;
+  if (spaceTab === 'admin' && !t.people[t.me]?.admin) spaceTab = 'log';
   lastFetched = Date.now();
   if (t.opened) spaceID = t.opened;
   if (actor && !roomNow()?.people.includes(actor)) actor = '';
@@ -50,15 +56,10 @@ async function fetchTeam() {
     } catch (e) {
       syncError = e.message;
     }
-  } else if (!hostInfo.ip) {
-    try {
-      hostInfo.server = (await space('server')).address;
-    } catch (e) {
-      syncError = e.message;
-    }
   }
 }
 function firstPage() {
+  choosing = false;
   spaceTab = 'log';
   clearFeed();
   roomDisplay = 'month';
@@ -125,14 +126,14 @@ function onboarding() {
       `<section class="card pad col"><h2>${h.host ? (h.enabled ? 'NetBird 연결 대기 중' : '서버가 꺼져 있습니다') : '서버에 연결하지 못했습니다'}</h2><p>${esc(syncError || (h.enabled ? 'NetBird에서 선택한 주소가 활성화되면 다시 연결을 시도합니다.' : '서버를 켜면 공동 공간을 사용할 수 있습니다.'))}</p><div class="flex wrap">${h.host ? (h.enabled ? btn('서버 중지', 'stopHub', 'power') : btn('서버 켜기', 'startHub', 'power', 'primary')) : btn('이 기기에서 연결 지우기', 'forgetHub')}</div>${!h.enabled && !h.guest ? btn('서버 주소 변경', 'addressBox', 'settings', 'tiny') : ''}${netNote()}</section>`
     );
   }
-  if (h.server)
+  if (h.server && !choosing)
     return (
       heading('함께 연구하고 공부한 기록을 공유합니다. 개인 일지와는 따로 저장됩니다.') +
-      `<section class="card pad col loginCard"><h2>로그인</h2>
+      `<section class="card pad col loginCard"><h2>${esc(h.serverName || '로그인')}</h2>
  ${input('loginName', '닉네임')}${input('loginPass', '비밀번호', '', '', 'password')}
- <div class="flex wrap">${btn('로그인', 'login', '', 'primary')}${btn('새로 가입', 'signupBox')}</div>
+ <div class="flex wrap">${btn('로그인', 'login', '', 'primary')}${btn('가입 신청', 'signupBox')}</div>
  <p class="hint">${esc(h.server)} 서버에 연결합니다. 비밀번호를 잊었다면 서버 관리자에게 코드를 요청하세요.</p></section>
- <div class="flex wrap otherWays">${btn('초대 코드로 참여', 'joinBox', '', 'tiny')}${btn('이 컴퓨터를 서버로 쓰기', 'hostBox', '', 'tiny')}</div>${netNote()}`
+ <div class="flex wrap otherWays">${btn('초대 코드 입력', 'joinBox', '', 'tiny')}${btn('다른 서버', 'otherServer', '', 'tiny')}</div>${netNote()}`
     );
   return (
     heading('초대받은 사람끼리 연구와 공부 기록을 공유합니다. 개인 일지와는 따로 저장됩니다.') +
@@ -140,7 +141,7 @@ function onboarding() {
       ? `<div class="noteBox row wrap"><p>${esc(syncError)}</p>${btn('다시 확인', 'refreshSpace', '', 'tiny')}</div>`
       : '') +
     `<div class="two joinWays">
- <section class="card pad col"><div><h2>초대 코드로 참여</h2><p>받은 코드를 붙여 넣으면 바로 참여합니다. 회원 가입은 없습니다.</p></div>${btn('초대 코드 입력', 'joinBox', '', 'primary')}</section>
+ <section class="card pad col"><div><h2>초대 코드로 참여</h2><p>받은 초대 코드나 접속 코드를 붙여 넣습니다.</p></div>${btn('초대 코드 입력', 'joinBox', '', 'primary')}</section>
  <section class="card pad col"><div><h2>이 컴퓨터를 서버로 쓰기</h2><p>항상 켜 두는 컴퓨터가 있을 때 한 대에서만 설정합니다.</p></div>${btn('서버 설정', 'hostBox')}</section></div>${netNote()}`
   );
 }
@@ -153,9 +154,9 @@ function typedTwice(id) {
     throw Error('비밀번호 확인이 다릅니다. 두 칸에 같은 비밀번호를 입력하세요.');
   return password;
 }
-function signupBox(nick = value('#loginName'), submit = btn('가입', 'signup', '', 'primary')) {
+function signupBox(nick = value('#loginName'), submit = btn('신청', 'signup', '', 'primary')) {
   modal(
-    '새로 가입',
+    '가입 신청',
     `<div class="col">${input('signName', '닉네임', nick, '서버 사용자에게 보이는 이름')}${passwordTwice('signPass', '비밀번호')}<p class="hint">서버 관리자가 승인하면 쓸 수 있습니다. 다른 컴퓨터에서도 이 닉네임과 비밀번호로 로그인합니다. 비밀번호는 동기화한 일지를 여는 열쇠이기도 합니다. 다른 곳에서 쓰는 비밀번호는 쓰지 마세요.</p></div>`,
     btn('취소', 'close') + submit,
   );
@@ -186,45 +187,97 @@ function hostBox() {
     btn('목록 갱신', 'reloadIPs', 'refresh-cw') + btn('서버 켜기', 'startHub', 'power', 'primary'),
   );
 }
-function joinBox() {
+function joinBox(submit = btn('연결', 'joinHub', '', 'primary')) {
   modal(
     '초대 코드로 연결',
-    `<div class="col"><label class="control">초대 코드<textarea class="txt" rows="4" id="inviteCode" autofocus spellcheck="false" placeholder="DF2-…"></textarea></label>${input('memberNick', '닉네임 · 선택', '', '비워 두면 자동 생성됩니다')}<p class="hint">DF2 코드는 이 앱만 필요합니다. DF1 코드는 내부망에서 사용합니다. 신뢰하는 사람이 보낸 코드만 입력하세요. 닉네임은 서버 사용자에게 표시됩니다.</p></div>`,
-    btn('취소', 'close') + btn('연결', 'joinHub', '', 'primary'),
+    `<div class="col"><label class="control">초대 코드 또는 접속 코드<textarea class="txt" rows="4" id="inviteCode" autofocus spellcheck="false" placeholder="DF2-…"></textarea></label>${input('memberNick', '닉네임 · 선택', '', '비워 두면 자동 생성됩니다')}<p class="hint">DF2 코드는 이 앱만 필요합니다. DF1 코드는 내부망에서 사용합니다. 신뢰하는 사람이 보낸 코드만 입력하세요. 닉네임은 서버 사용자에게 표시됩니다.</p></div>`,
+    btn('취소', 'close') + submit,
   );
 }
-// Password sign-in works only on the server that the app publishes to everyone.
-async function published() {
-  const { address } = await space('server').catch(() => ({}));
-  return !!address && address === team.address;
-}
-async function serverSettings() {
-  const signIn = await published();
+function serverSettings() {
   const admin = myAccount().admin;
   modal(
     '서버 연결',
-    `<div class="col"><div class="flex"><div><b>${esc(hostInfo.ip)} · TCP ${esc(hostInfo.port)}</b><p class="hint">${esc(myAccount().nick)} · ${admin ? '관리자' : '멤버'} · 연결됨</p></div></div>
- ${guestPanel()}<div>${info('user-round', '닉네임 변경', signIn ? '로그인할 때도 바꾼 닉네임을 씁니다' : '이 서버에서 사용할 이름', 'setNickBox')}${info('lock', team.password ? '비밀번호 변경' : '비밀번호 설정', signIn ? '다른 컴퓨터에서 닉네임과 비밀번호로 로그인' : '내 기기끼리 동기화한 일지를 여는 비밀번호', 'passwordBox')}${info('laptop', '내 다른 기기 연결', '같은 계정으로 접속할 수 있는 10분짜리 코드', 'askPair')}
- ${admin ? info('users', team.open ? '가입 신청 막기' : '가입 신청 받기', team.open ? '지금은 누구나 가입을 신청할 수 있고, 관리자가 하나씩 승인합니다' : '지금은 초대 코드로만 가입할 수 있습니다', 'signups') + info('user-plus', '서버에 새 사용자 초대', '친구의 첫 기기에서 한 번 사용 · 24시간 유효', 'inviteUser') + info('ban', '사용 전인 코드 모두 만료', '공간 초대와 내 기기 연결 코드 포함', 'cancelCodes') : ''}
- ${hostInfo.host ? info('power', '서버 중지', '모든 사람의 연결이 끊깁니다. 저장한 내용은 유지됩니다.', 'stopHub') : info('log-out', '이 기기 로그아웃', '개인 일지와 공동 공간은 유지됩니다. 동기화는 꺼집니다.', 'signOut')}</div>${netNote()}</div>`,
+    `<div class="col"><div class="flex"><div><b>${esc(spaceName())}</b><p class="hint">${esc(hostInfo.ip)} · TCP ${esc(hostInfo.port)}<br>${esc(myAccount().nick)} · ${admin ? '관리자' : '멤버'} · 연결됨</p></div></div>
+ <div>${info('user-round', '닉네임 변경', '로그인할 때도 바꾼 닉네임을 씁니다', 'setNickBox')}${info('lock', team.password ? '비밀번호 변경' : '비밀번호 설정', '다른 컴퓨터에서 닉네임과 비밀번호로 로그인', 'passwordBox')}${info('laptop', '내 다른 기기 연결', '같은 계정으로 접속할 수 있는 10분짜리 코드', 'askPair')}
+ ${hostInfo.host ? '' : info('log-out', '이 기기 로그아웃', '개인 일지와 공동 공간은 유지됩니다. 동기화는 꺼집니다.', 'signOut')}</div>${netNote()}</div>`,
+  );
+}
+// Everything that only administrators do. The server refuses all of it to others.
+function adminView() {
+  const requests = team.requests || [];
+  const members = Object.values(team.people).sort((a, b) => a.nick.localeCompare(b.nick, 'ko'));
+  const when = (t) =>
+    short(iso(new Date(t * 1000))) +
+    ' ' +
+    new Date(t * 1000).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+  const tag = (t) => ` <span class="tag">${t}</span>`;
+  const member = (p) =>
+    line(
+      esc(p.nick) +
+        (p.id === team.me ? tag('나') : '') +
+        (p.admin ? tag('관리자') : p.inviter ? tag('초대 가능') : '') +
+        (p.id === team.host ? tag('서버 컴퓨터') : ''),
+      p.id === team.me ? '' : icon('ellipsis', 'memberMenu', p.nick + ' 관리', p.id),
+      `연결된 기기 ${team.devices?.[p.id] || 0}대 · 동기화한 일지 ${team.journals?.[p.id] ? bytes(team.journals[p.id]) : '없음'}`,
+    );
+  return `<div class="col adminPage">${group(
+    '가입 신청',
+    requests.length + '건',
+    requests
+      .map((p) =>
+        line(
+          esc(p.nick),
+          btn('거절', 'askRefuse', '', 'tiny', p.id) + btn('승인', 'approve', '', 'primary tiny', p.id),
+          esc(when(p.waiting)) + '에 신청',
+        ),
+      )
+      .join('') +
+      line(
+        '가입 신청 받기',
+        btn(team.open ? '막기' : '받기', 'signups', '', 'tiny'),
+        team.open ? '접속 코드를 가진 누구나 신청할 수 있고, 관리자가 하나씩 승인합니다.' : '지금은 초대 코드로만 가입할 수 있습니다.',
+      ),
+    '',
+    'requests',
+  )}${group('멤버', members.length + '명', members.map(member).join(''), '', 'members')}${group(
+    '초대',
+    '',
+    line('초대 코드', btn('초대 코드 만들기', 'inviteUser', '', 'tiny primary'), '한 사람이 24시간 안에 한 번 씁니다. 승인 없이 바로 참여합니다.') +
+      line('접속 코드', btn('접속 코드 복사', 'accessCode', '', 'tiny'), '서버 주소만 담습니다. 만료되지 않으며 단체 대화방에 올려도 됩니다. 받은 사람은 로그인하거나 가입을 신청합니다.') +
+      line('사용 전인 코드 ' + (team.codes || 0) + '개', btn('모두 만료', 'cancelCodes', '', 'tiny danger'), '공간 초대와 내 기기 연결 코드도 포함합니다.'),
+  )}${group(
+    '서버',
+    '',
+    line('이름', btn('변경', 'renameBox', '', 'tiny'), esc(spaceName())) +
+      (hostInfo.host
+        ? line('서버 중지', btn('중지', 'stopHub', '', 'tiny danger'), '모든 사람의 연결이 끊깁니다. 저장한 내용은 유지됩니다.')
+        : line('외부 연결', '', team.external ? esc(team.address) : '꺼짐 · 서버 컴퓨터에서 켭니다.')),
+  )}${guestPanel()}</div>`;
+}
+function memberMenu(button, id) {
+  const p = team.people[id],
+    host = id === team.host;
+  menu(
+    button,
+    p.nick,
+    `<div class="stack">${info('lock', '비밀번호 초기화', '10분짜리 로그인 코드를 만듭니다', 'resetLogin', id)}${p.admin ? '' : info('user-plus', p.inviter ? '초대 권한 거두기' : '초대 권한 주기', '새 사용자 초대 코드를 만드는 권한', 'setInviter', id)}${host ? '' : info('shield', p.admin ? '관리자 해제' : '관리자로 지정', '서버 관리 화면을 쓰는 권한', 'askAdmin', id) + info('ban', '서버 접근 취소', '계정을 지웁니다', 'askRevoke', id)}</div>`,
   );
 }
 async function invite(kind, room = '', peer = '') {
   const r = await space(kind, { room, peer });
   const label = peer ? person(peer) + ' 님의 로그인 코드' : kind === 'pair' ? '내 기기 연결 코드' : room ? '공간 초대 코드' : '서버 초대 코드';
   const detail = peer
-    ? '이 코드를 쓰면 ' +
-      person(peer) +
-      ' 님으로 로그인됩니다. 본인에게만 보내세요. 10분 안에 한 번 쓸 수 있고, 로그인한 뒤 서버 연결에서 비밀번호를 새로 정합니다.'
+    ? person(peer) +
+      ' 님 본인에게만 보내세요. ‘초대 코드 입력’에 붙여 넣으면 그 계정으로 로그인되고, 서버 연결에서 비밀번호를 새로 정합니다(10분, 한 번). 동기화한 일지가 서버에 있으면 동기화를 켜 둔 기기에서 정하거나 서버의 사본을 지워야 하며, 지운 사본은 되살릴 수 없습니다.'
     : kind === 'pair'
       ? '내 권한을 그대로 사용합니다. 타인에게 보내지 마세요. 10분 안에 내 기기에서 한 번만 입력하세요.'
       : (room ? '새 계정이 이 공간의 기존 자료와 기록도 볼 수 있습니다. ' : '') +
         '새 사용자를 위한 일회용 코드입니다. 24시간 이내에 신뢰하는 상대에게만 전달하세요.';
   modal(
     label,
-    `<div class="col"><div class="shareWarn">${ic(r.external ? 'globe' : 'lock', 18)}<b>${r.external ? '외부 초대 · NetBird 설치 없이 사용' : '내부망 전용 · 같은 망에 연결된 기기에서만 사용'}</b></div><p class="detail">${esc(detail)}</p><textarea class="txt" readonly id="joinCode" spellcheck="false" rows="4">${esc(r.code)}</textarea><p class="hint">${r.external ? '상대방은 공동 공간 → 초대 코드 입력에서 붙여 넣으면 됩니다.' : '외부용 코드는 서버 기기에서 서버 연결 → 외부 초대 설정 후 다시 발급하세요.'}</p></div>`,
-    (!r.external && hostInfo.host ? btn('외부 초대 설정', 'relayBox', 'globe', 'soft') : '') +
-      btn('닫기', 'close') +
+    `<div class="col"><div class="shareWarn">${ic(r.external ? 'globe' : 'lock', 18)}<b>${r.external ? '외부 초대 · NetBird 설치 없이 사용' : '내부망 전용 · 같은 망에 연결된 기기에서만 사용'}</b></div><p class="detail">${esc(detail)}</p><textarea class="txt" readonly id="joinCode" spellcheck="false" rows="4">${esc(r.code)}</textarea><p class="hint">${r.external ? '상대방은 공동 공간 → 초대 코드 입력에서 붙여 넣으면 됩니다.' : '외부용 코드는 서버 컴퓨터의 ‘서버 관리’에서 외부 초대를 켠 뒤 다시 만드세요.'}</p></div>`,
+    btn('닫기', 'close') +
       btn('코드 복사', 'copyInvite', 'copy', 'primary'),
   );
 }
@@ -253,7 +306,7 @@ function roomMarks(v) {
   );
 }
 function roomNavigation() {
-  return `<div class="prjs"><div class="row">내 공간${icon('plus', 'newSpace', '공간 만들기', '', 'small', 16)}</div></div>
+  return `<div class="prjs"><div class="row"><span class="truncate" title="${esc(spaceName())}">${esc(team.name || '내 공간')}</span>${icon('plus', 'newSpace', '공간 만들기', '', 'small', 16)}</div></div>
  <div>${Object.values(team.rooms)
    .map(
      (r) =>
@@ -263,16 +316,18 @@ function roomNavigation() {
 }
 function roomHeading() {
   const r = roomNow(),
-    requests = incoming() + (team.requests?.length || 0);
-  const title = spaceTab === 'friends' ? '친구' : r?.name || '공동 공간';
-  const symbol = spaceTab === 'friends' ? 'users' : r?.mode === 'study' ? 'graduation-cap' : 'folder';
+    requests = incoming(),
+    waiting = team.requests?.length;
+  const title = spaceTab === 'admin' ? '서버 관리' : spaceTab === 'friends' ? '친구' : r?.name || spaceName();
+  const symbol = spaceTab === 'admin' ? 'shield' : spaceTab === 'friends' ? 'users' : r?.mode === 'study' ? 'graduation-cap' : 'folder';
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}
- <div class="barTitle spaceTitle"><button class="flex" data-a="chooseRoom" title="공간 전환">${ic(symbol, 17)}<span class="truncate">${esc(title)}</span>${ic('chevron-down', 14)}</button>${app.demo ? '<span class="tag demoTag">체험판 · 예시 데이터</span>' : ''}</div>
+ <div class="barTitle spaceTitle"><button class="flex" data-a="chooseRoom" title="공간 전환">${ic(symbol, 17)}<span class="truncate">${esc(title)}</span>${ic('chevron-down', 14)}</button>${team.name && title !== team.name ? `<span class="hint serverName truncate">${esc(team.name)}</span>` : ''}${app.demo ? '<span class="tag demoTag">체험판 · 예시 데이터</span>' : ''}</div>
  <div class="push flex spaceNav">${segment(
    'spaceTab',
    [
      ['log', 'notebook-pen', '공동 일지'],
      ['friends', 'users', '친구' + (requests ? ' · ' + requests : '')],
+     ...(myAccount().admin ? [['admin', 'shield', '서버 관리' + (waiting ? ' · ' + waiting : '')]] : []),
    ],
    spaceTab,
  )}
@@ -305,13 +360,12 @@ function spacesView() {
   }
   watchRoom();
   roomHeading();
-  if (spaceTab === 'friends') {
-    $('#main').innerHTML = friendView();
+  if (spaceTab === 'friends' || spaceTab === 'admin') {
+    $('#main').innerHTML = spaceTab === 'admin' ? adminView() : friendView();
     return;
   }
   if (!roomNow()) {
     $('#main').innerHTML =
-      (hostInfo.host && !hostInfo.relayReady ? guestPanel() : '') +
       `<section class="card pad firstRoom"><div>${ic('notebook-pen', 34)}<h2>아직 공간이 없습니다</h2><p>공간마다 달력이 하나씩 있고, 멤버가 함께 기록합니다.</p></div><div class="flex wrap center">${btn('프로젝트 만들기', 'newSpace', 'folder-plus', 'primary') + btn('스터디 만들기', 'studySpace', 'graduation-cap')}</div></section>`;
     return;
   }
@@ -431,40 +485,20 @@ function friendView() {
     .map((k) => {
       const sent = follows(team.me, k),
         got = follows(k, team.me);
-      return `<div class="row rosterRow wrap"><div class="flex">${personBubble(k)}<div><b>${esc(person(k))}</b><p class="hint">${friends(k) ? '친구' : sent ? '요청 보냄' : got ? '친구 요청이 왔습니다' : '같은 서버'}</p></div></div><div class="flex">${friends(k) ? '' : sent ? btn('요청 취소', 'unfriend', '', 'tiny', k) : (got ? btn('거절', 'unfriend', '', 'tiny', k) : '') + btn(got ? '수락' : '친구 신청', 'friend', 'user-plus', 'soft', k)}${icon('ellipsis', 'friendDetails', '사용자 관리', k)}</div></div>`;
+      return `<div class="row rosterRow wrap"><div class="flex">${personBubble(k)}<div><b>${esc(person(k))}</b><p class="hint">${friends(k) ? '친구' : sent ? '요청 보냄' : got ? '친구 요청이 왔습니다' : '같은 서버'}</p></div></div><div class="flex">${friends(k) ? icon('ellipsis', 'friendDetails', '친구 관리', k) : sent ? btn('요청 취소', 'unfriend', '', 'tiny', k) : (got ? btn('거절', 'unfriend', '', 'tiny', k) : '') + btn(got ? '수락' : '친구 신청', 'friend', 'user-plus', 'soft', k)}</div></div>`;
     })
     .join('');
-  return `<div class="friendGrid"><div class="col"><div><h2>기록한 날</h2><p class="muted sm">서로 친구인 사람에게만 공개로 고른 날짜가 보입니다.</p></div>${[team.me, ...active].map(summaryCard).join('')}</div><div class="col">${requestCard()}<section class="card pad"><div class="row wrap"><h3>서버 사용자 ${ids.length + 1}명</h3>${me.admin ? btn('새 사용자 초대', 'inviteUser', 'user-plus', 'tiny') : ''}</div>${list || empty('아직 다른 사용자가 없습니다', '초대 코드를 만들어 보내세요.')}</section></div></div>`;
-}
-// Only administrators are sent the waiting sign-ups.
-function requestCard() {
-  const list = team.requests || [];
-  if (!list.length) return '';
-  const when = (t) =>
-    short(iso(new Date(t * 1000))) +
-    ' ' +
-    new Date(t * 1000).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
-  return `<section class="card pad requests"><h3>가입 신청 ${list.length}</h3>${list
-    .map(
-      (p) =>
-        `<div class="row rosterRow wrap"><div class="grow"><b>${esc(p.nick)}</b><p class="hint">${esc(when(p.waiting))}에 신청</p></div><div class="flex">${btn('거절', 'askRefuse', '', 'tiny', p.id)}${btn('승인', 'approve', '', 'primary tiny', p.id)}</div></div>`,
-    )
-    .join('')}</section>`;
+  return `<div class="friendGrid"><div class="col"><div><h2>기록한 날</h2><p class="muted sm">서로 친구인 사람에게만 공개로 고른 날짜가 보입니다.</p></div>${[team.me, ...active].map(summaryCard).join('')}</div><section class="card pad"><div class="row wrap"><h3>서버 사용자 ${ids.length + 1}명</h3>${me.inviter && !me.admin ? btn('새 사용자 초대', 'inviteUser', 'user-plus', 'tiny') : ''}</div>${list || empty('아직 다른 사용자가 없습니다', canInvite() ? '' : '새 사용자 초대는 서버 관리자에게 요청하세요.')}</section></div>`;
 }
 function friendDetails(k) {
   const days = team.people[k]?.days || [];
   modal(
     person(k),
-    `<div class="col">${
-      friends(k)
-        ? `<p class="detail">공개한 날짜 · ${days.length}일</p><div class="flex wrap">${[...days]
-            .sort()
-            .reverse()
-            .map((d) => `<span class="tag">${esc(d)}</span>`)
-            .join('')}</div>${btn('친구 삭제', 'askUnfriend', 'user-minus', '', k)}`
-        : '<p class="hint">같은 서버의 사용자입니다.</p>'
-    }
- ${myAccount().admin ? btn('비밀번호를 잊은 경우 로그인 코드 발급', 'resetLogin', 'lock', '', k) + btn('서버 접근 취소', 'askRevoke', 'ban', 'danger', k) : ''}</div>`,
+    `<div class="col"><p class="detail">공개한 날짜 · ${days.length}일</p><div class="flex wrap">${[...days]
+      .sort()
+      .reverse()
+      .map((d) => `<span class="tag">${esc(d)}</span>`)
+      .join('')}</div>${btn('친구 삭제', 'askUnfriend', 'user-minus', '', k)}</div>`,
   );
 }
 function chooseDays() {
@@ -550,10 +584,10 @@ function membersBox() {
   modal(
     '멤버 관리 · ' + r.name,
     `<p class="detail">참여자는 이 공간의 이전 기록과 자료도 볼 수 있습니다.</p>${r.people.map((id) => line(id, id === r.owner ? '<span class="tag">공간 소유자</span>' : own ? btn('내보내기', 'askKick', '', 'tiny danger', id) : '')).join('')}
- ${own ? `<h3 class="subt">친구 추가</h3>${others.map((id) => line(id, btn('공간에 추가', 'askAdd', 'plus', 'tiny', id))).join('') || '<p class="hint">추가할 친구가 없습니다. 이미 같은 서버에 가입했다면 친구 탭에서 먼저 신청하세요.</p>'}` : ''}`,
+ ${own ? `<h3 class="subt">친구 추가</h3>${others.map((id) => line(id, btn('공간에 추가', 'askAdd', 'plus', 'tiny', id))).join('') || '<p class="hint">추가할 친구가 없습니다. 이미 같은 서버에 가입했다면 친구 탭에서 먼저 신청하세요.</p>'}${canInvite() ? '' : '<p class="hint">아직 서버에 없는 사람의 초대는 서버 관리자에게 요청하세요.</p>'}` : ''}`,
     own
       ? btn('친구 보기', 'spaceTab', 'users', '', 'friends') +
-          btn('새 사용자 초대 코드', 'inviteRoom', 'ticket', 'primary')
+          (canInvite() ? btn('새 사용자 초대 코드', 'inviteRoom', 'ticket', 'primary') : '')
       : btn('공간 나가기', 'leaveRoom', 'log-out', 'danger'),
   );
 }
@@ -746,12 +780,61 @@ async function spaceActions(a, v, el) {
     case 'joinBox':
       joinBox();
       break;
-    case 'joinHub':
-      setTeam(await space('join', { nick: value('#memberNick'), token: value('#inviteCode') }));
+    case 'joinHub': {
+      const r = await space('join', { nick: value('#memberNick'), token: value('#inviteCode') });
+      // An access code only names the server, and signing in follows.
+      if (r.me) setTeam(r);
+      choosing = false;
       hostInfo = await api('host');
       closeModal();
       spacesView();
       break;
+    }
+    case 'otherServer':
+      choosing = true;
+      spacesView();
+      break;
+    case 'memberMenu':
+      memberMenu(el, v);
+      break;
+    case 'setInviter':
+      await teamChange('inviter', { peer: v, mode: team.people[v].inviter ? 'off' : 'on' }, '초대 권한을 바꿨습니다.');
+      break;
+    case 'askAdmin':
+      confirmBox(
+        team.people[v].admin ? '관리자 해제' : '관리자로 지정',
+        person(v) +
+          (team.people[v].admin
+            ? ' 님은 더 이상 서버를 관리할 수 없습니다.'
+            : ' 님이 가입 승인, 비밀번호 초기화, 접근 취소를 포함해 서버를 모두 관리할 수 있습니다.'),
+        'setAdmin',
+        team.people[v].admin ? '해제' : '지정',
+        v,
+      );
+      break;
+    case 'setAdmin':
+      await teamChange('admin', { peer: v, mode: team.people[v].admin ? 'off' : 'on' }, '관리자를 바꿨습니다.');
+      break;
+    case 'renameBox':
+      modal(
+        '서버 이름',
+        input('serverName', '40자까지, 비우면 ‘공동 공간’', team.name || '', '예) 우리 가족, 선형대수 스터디'),
+        btn('취소', 'close') + btn('저장', 'rename', '', 'primary'),
+        'compact',
+      );
+      break;
+    case 'rename':
+      await teamChange('rename', { title: value('#serverName') }, '서버 이름을 저장했습니다.');
+      break;
+    case 'accessCode': {
+      const r = await space('access');
+      modal(
+        '접속 코드',
+        `<div class="col"><p class="detail">서버 주소만 담은 코드입니다. 받은 사람은 ‘초대 코드 입력’에 붙여 넣고 로그인하거나 가입을 신청합니다.</p><textarea class="txt" readonly id="joinCode" spellcheck="false" rows="4">${esc(r.code)}</textarea>${r.external ? '' : '<p class="hint">내부망 전용입니다. 같은 망의 기기에서만 연결됩니다.</p>'}</div>`,
+        btn('닫기', 'close') + btn('코드 복사', 'copyInvite', 'copy', 'primary'),
+      );
+      break;
+    }
     case 'login':
       await enter('login', '#loginName', $('#loginPass').value.normalize('NFC'));
       break;
@@ -811,9 +894,9 @@ async function spaceActions(a, v, el) {
     case 'signOut':
       confirmBox(
         '이 기기에서 로그아웃할까요?',
-        team.password && (await published())
+        team.password
           ? '닉네임과 비밀번호로 다시 로그인할 수 있습니다.'
-          : '다시 들어오려면 같은 계정으로 연결된 다른 기기에서 내 기기 연결 코드를 발급해야 합니다.',
+          : '비밀번호가 없는 계정입니다. 다시 들어오려면 다른 내 기기의 연결 코드나 관리자가 만든 비밀번호 초기화 코드가 필요합니다.',
         'confirmOut',
         '로그아웃',
       );
@@ -843,7 +926,7 @@ async function spaceActions(a, v, el) {
       await openSpaces();
       break;
     case 'serverSettings':
-      await serverSettings();
+      serverSettings();
       break;
     case 'refreshSpace':
       await openSpaces();

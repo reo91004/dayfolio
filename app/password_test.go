@@ -339,3 +339,119 @@ func TestSignupApproval(t *testing.T) {
 		t.Fatal("expiry")
 	}
 }
+
+func TestServerAdministration(t *testing.T) {
+	root, hostToken := t.TempDir(), id()+id()
+	h, e := openHub(root, "Server", hostToken)
+	check(t, e)
+	do := func(token string, q HubRequest) (Obj, error) {
+		out, _, e := h.apply(q, token, strings.NewReader(""))
+		return out, e
+	}
+	must := func(token string, q HubRequest) Obj {
+		t.Helper()
+		out, e := do(token, q)
+		check(t, e)
+		return out
+	}
+	join := func(nick, code string) (string, string) {
+		token := id() + id()
+		return token, must("", HubRequest{Op: "join", Nick: nick, Secret: token, Invite: code})["me"].(string)
+	}
+	host := must(hostToken, HubRequest{Op: "get"})["me"].(string)
+	mine, me := join("Owner", must(hostToken, HubRequest{Op: "invite"})["invite"].(string))
+	// An access code carries no secret, and nothing opens without one.
+	if _, e := do("", HubRequest{Op: "join", Nick: "Nobody", Secret: id() + id()}); e == nil {
+		t.Fatal("joined with an access code alone")
+	}
+	for _, q := range []HubRequest{{Op: "access"}, {Op: "rename", Name: "x"}, {Op: "admin", Peer: me, Mode: "on"}, {Op: "inviter", Peer: me, Mode: "on"}, {Op: "invite"}} {
+		if _, e := do(mine, q); e == nil {
+			t.Fatal("a member did", q.Op)
+		}
+	}
+	// Owning a room is no permission to bring in new users, and the permission is none for others' rooms.
+	own := must(mine, HubRequest{Op: "create", Name: "Own", Mode: "study"})["opened"].(string)
+	other := must(hostToken, HubRequest{Op: "create", Name: "Other", Mode: "study"})["opened"].(string)
+	if _, e := do(mine, HubRequest{Op: "invite", Room: own}); e != errInviter {
+		t.Fatal(e)
+	}
+	must(hostToken, HubRequest{Op: "inviter", Peer: me, Mode: "on"})
+	must(mine, HubRequest{Op: "invite", Room: own})
+	code := must(mine, HubRequest{Op: "invite"})["invite"].(string)
+	if _, e := do(mine, HubRequest{Op: "invite", Room: other}); e != errAccess {
+		t.Fatal(e)
+	}
+	must(hostToken, HubRequest{Op: "inviter", Peer: me, Mode: "off"})
+	if _, e := do("", HubRequest{Op: "join", Nick: "Guest", Secret: id() + id(), Invite: code}); e == nil {
+		t.Fatal("a code outlived the permission")
+	}
+	// The server computer gives its owner's daily account the role.
+	must(hostToken, HubRequest{Op: "admin", Peer: me, Mode: "on"})
+	out := must(mine, HubRequest{Op: "get"})
+	if !out["people"].(map[string]Member)[me].Admin || out["devices"].(map[string]int)[host] != 1 || out["host"] != host {
+		t.Fatal(out)
+	}
+	must(mine, HubRequest{Op: "access"})
+	must(mine, HubRequest{Op: "signups", Mode: "on"})
+	must(mine, HubRequest{Op: "journal"})
+	if must(mine, HubRequest{Op: "get"})["journals"].(map[string]int64)[me] == 0 {
+		t.Fatal("journal size")
+	}
+	for _, q := range []HubRequest{{Op: "admin", Peer: host, Mode: "off"}, {Op: "revoke", Peer: host}} {
+		if _, e := do(mine, q); e == nil {
+			t.Fatal("the server computer lost its place", q.Op)
+		}
+	}
+	if _, e := do(hostToken, HubRequest{Op: "signout"}); e != errAccess {
+		t.Fatal("the server's own access was removed", e)
+	}
+	name := strings.Repeat("가", 40)
+	if must(mine, HubRequest{Op: "rename", Name: " " + name + " "})["name"] != name {
+		t.Fatal("name")
+	}
+	for _, bad := range []string{name + "가", "two\nlines"} {
+		if _, e := do(mine, HubRequest{Op: "rename", Name: bad}); e == nil {
+			t.Fatal("accepted a name", bad)
+		}
+	}
+	must(mine, HubRequest{Op: "admin", Peer: me, Mode: "off"})
+	if _, e := do(mine, HubRequest{Op: "access"}); e != errAccess {
+		t.Fatal(e)
+	}
+	h, e = openHub(root, "Server", hostToken)
+	check(t, e)
+	if h.db.Host != host || h.db.Name != name {
+		t.Fatal("after a restart")
+	}
+}
+
+func TestAccessCode(t *testing.T) {
+	b, e := newHost("100.64.0.9", "Server")
+	check(t, e)
+	relay, e := b.makeRelay("study.example.org:443")
+	check(t, e)
+	for _, ep := range []Endpoint{b.Client, relay.endpoint()} {
+		code := remembered(ep, "우리 가족").encode("")
+		got, e := decodeEndpoint(code)
+		check(t, e)
+		if got.Token != "" || got.Name != "우리 가족" || strings.Contains(code, b.Client.Token) {
+			t.Fatal(code)
+		}
+		// Invitations stay as older apps read them.
+		if invite := ep.encode(id() + id()); strings.HasPrefix(invite, "DF2-") && strings.Count(invite, "~") != 2 {
+			t.Fatal(invite)
+		}
+		// The code is only remembered. Nothing is sent, and no account or token comes of it.
+		d := fixture(t)
+		call(t, d, Request{Op: "join", Token: code})
+		if d.sharing.Client.Token != "" || d.sharing.Known.Name != "우리 가족" {
+			t.Fatal(d.sharing)
+		}
+		shown, e := d.hostConfig(Request{})
+		check(t, e)
+		if shown["server"] == "" || shown["ip"] != "" {
+			t.Fatal(shown)
+		}
+		denied(t, d, Request{Op: "get"})
+	}
+}

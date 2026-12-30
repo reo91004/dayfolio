@@ -126,8 +126,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         assert a.locator('.post').count()==1
         click(a,'serverSettings')
         a.locator('[data-a="passwordBox"]').wait_for()  # syncing needs a password on any server
+        click(a,'close')
+        click(a,'spaceTab','admin')
         click(a,'stopHub');click(a,'stopNow')
         click(a,'startHub')
+        click(a,'spaceTab','log')
         click(b,'refreshSpace')
         assert '수정 후' in b.locator('#main').inner_text()
         # Selected days, drafts and search results stay in the correct workspace.

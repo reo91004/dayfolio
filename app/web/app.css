@@ -2886,3 +2886,15 @@ md-text .cm-editor .mdCode {
   }
 }
 
+.serverName {
+  white-space: nowrap;
+  min-width: 0;
+}
+.adminPage {
+  max-width: 720px;
+}
+@container desk (max-width: 799.98px) {
+  .serverName {
+    display: none;
+  }
+}

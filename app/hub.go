@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Hub has no Store reference. Its entire data set lives under a separate root.
@@ -35,6 +36,7 @@ type Member struct {
 	Days  []string `json:"days,omitempty"`
 	// When an account asked to join. Until an administrator approves it, it is no member.
 	Waiting int64 `json:"waiting,omitempty"`
+	Inviter bool  `json:"inviter,omitempty"` // may invite new users, as administrators may
 }
 type Relationship struct{ From, To string }
 type SharedPost struct {
@@ -69,10 +71,13 @@ type HubData struct {
 	Edges     []Relationship
 	Rooms     map[string]Room
 	Open      bool // Anyone who reaches the server may ask to sign up without an invitation.
+	Name      string
+	Host      string // the account of the server computer, found again at every start
 }
 type Hub struct {
 	sync.Mutex
 	root  string
+	host  string // digest of the server computer's token, which must keep working
 	db    HubData
 	slots chan struct{}
 	relay RelayConfig
@@ -139,6 +144,8 @@ func openHub(root, nick, token string) (*Hub, error) {
 	if h.db.Codes == nil || h.db.Rooms == nil || h.db.Tokens[digest(token)] == "" {
 		return nil, errors.New("서버 데이터와 관리자 설정이 일치하지 않습니다")
 	}
+	h.host = digest(token)
+	h.db.Host = h.db.Tokens[h.host]
 	return h, nil
 }
 func (d HubData) follows(a, b string) bool { return slices.Contains(d.Edges, Relationship{a, b}) }
@@ -147,6 +154,21 @@ func (d HubData) friends(a, b string) bool { return d.follows(a, b) && d.follows
 const requestAge = 30 * 24 * 3600
 const requestLimit = 50
 
+const nameLimit = 40
+
+func validName(n string) bool { return utf8.RuneCountInString(n) <= nameLimit && !ctrl.MatchString(n) }
+
+// dropCodes removes the codes that someone made for others and may no longer make.
+func (d *HubData) dropCodes(who string) {
+	p := d.People[who]
+	for k, c := range d.Codes {
+		if c.By == who && c.User != who && !p.Admin && (c.User != "" || !p.Inviter) {
+			delete(d.Codes, k)
+		}
+	}
+}
+
+var errInviter = errors.New("새 사용자 초대 권한이 없습니다. 서버 관리자에게 요청하세요")
 var errWaiting = errors.New("관리자가 가입을 승인하면 쓸 수 있습니다")
 var errAsked = errors.New("가입을 신청했습니다. 서버 관리자가 승인하면 같은 닉네임과 비밀번호로 ‘로그인’하세요")
 var errFull = errors.New("가입 신청이 너무 많이 쌓였습니다. 서버 관리자에게 알려 주세요")
@@ -228,7 +250,40 @@ func (d HubData) visible(me string) Obj {
 	}
 	// A fixed order, or every refresh would look like a change.
 	slices.SortFunc(requests, func(a, b Member) int { return cmp.Or(cmp.Compare(a.Waiting, b.Waiting), cmp.Compare(a.ID, b.ID)) })
-	return Obj{"me": me, "requests": requests, "people": people, "edges": edges, "rooms": rooms, "password": d.Passwords[me].Journal.ID != "", "open": d.Open}
+	out := Obj{"me": me, "people": people, "edges": edges, "rooms": rooms, "name": d.Name, "password": d.Passwords[me].Journal.ID != "", "open": d.Open}
+	if d.People[me].Admin {
+		devices, codes, now := map[string]int{}, 0, time.Now().Unix()
+		for _, who := range d.Tokens {
+			devices[who]++
+		}
+		for _, c := range d.Codes {
+			if c.Until >= now {
+				codes++
+			}
+		}
+		out["requests"], out["devices"], out["codes"], out["host"] = requests, devices, codes, d.Host
+	}
+	return out
+}
+
+// sizes tells an administrator how much room each member's encrypted journal takes.
+func (h *Hub) sizes(out Obj, d HubData, me string) Obj {
+	if !d.People[me].Admin {
+		return out
+	}
+	sizes := map[string]int64{}
+	for k := range d.People {
+		_ = filepath.WalkDir(h.vaultDir(k), func(_ string, f os.DirEntry, e error) error {
+			if e == nil && !f.IsDir() {
+				if i, e := f.Info(); e == nil {
+					sizes[k] += i.Size()
+				}
+			}
+			return nil
+		})
+	}
+	out["journals"] = sizes
+	return out
 }
 
 var errClosed = errors.New("지금은 새로 가입할 수 없습니다. 서버 관리자에게 초대 코드를 요청하세요")
@@ -343,6 +398,37 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 		} else {
 			d.forget(q.Peer)
 		}
+	case "access":
+		// The answer carries no secret. The app makes the code from the address and certificate.
+		if !p.Admin {
+			return nil, errAccess
+		}
+		return Obj{"name": d.Name}, nil
+	case "rename":
+		if !p.Admin {
+			return nil, errAccess
+		}
+		n := strings.TrimSpace(q.Name)
+		if !validName(n) {
+			return nil, errors.New("서버 이름은 40자까지 한 줄로 적으세요")
+		}
+		d.Name = n
+	case "admin", "inviter":
+		if !p.Admin || other.Waiting != 0 || other.ID == "" {
+			return nil, errAccess
+		}
+		on := q.Mode == "on"
+		// The server computer stays an administrator, so one always remains.
+		if q.Op == "admin" && q.Peer == d.Host && !on {
+			return nil, errors.New("서버 컴퓨터의 계정은 관리자에서 해제할 수 없습니다")
+		}
+		if q.Op == "admin" {
+			other.Admin = on
+		} else {
+			other.Inviter = on
+		}
+		d.People[q.Peer] = other
+		d.dropCodes(q.Peer)
 	case "nickname":
 		n := strings.TrimSpace(q.Nick)
 		if n != p.Nick && !uniqueName(*d, n) {
@@ -373,7 +459,9 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 				return nil, errAccess
 			}
 			c = Invitation{Until: now + 600, User: q.Peer, By: me}
-		} else if (q.Room != "" && !owner) || (q.Room == "" && !p.Admin) {
+		} else if q.Op == "invite" && !p.Admin && !p.Inviter {
+			return nil, errInviter
+		} else if q.Room != "" && !owner {
 			return nil, errAccess
 		}
 		d.Codes[digest(code)] = c
@@ -497,10 +585,13 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 			d.forget(me)
 		}
 		delete(d.Tokens, digest(q.Secret))
-		return Obj{}, nil
+		return Obj{"name": d.Name}, nil
 	case "revoke":
 		if !p.Admin || !peer {
 			return nil, errAccess
+		}
+		if q.Peer == d.Host {
+			return nil, errors.New("서버 컴퓨터의 계정은 접근을 취소할 수 없습니다")
 		}
 		for k, c := range d.Codes {
 			if c.User == q.Peer {
@@ -598,6 +689,10 @@ func (h *Hub) apply(q HubRequest, token string, r io.Reader) (Obj, *os.File, err
 	}
 	key := h.db.Passwords[me].Journal
 	h.Unlock()
+	// The server computer never loses its own way in.
+	if q.Op == "signout" && digest(token) == h.host {
+		return nil, nil, errAccess
+	}
 	if strings.HasPrefix(q.Op, "journal") {
 		return h.journal(me, digest(token)[:16], key, q, r)
 	}
@@ -622,7 +717,7 @@ func (h *Hub) apply(q HubRequest, token string, r io.Reader) (Obj, *os.File, err
 		return nil, nil, errAccess
 	}
 	if q.Op == "get" {
-		v := h.db.visible(me)
+		v := h.sizes(h.db.visible(me), h.db, me)
 		v["external"] = h.relay.Verified
 		v["address"] = h.relay.Address
 		return v, nil, nil
@@ -704,9 +799,12 @@ func (h *Hub) apply(q HubRequest, token string, r io.Reader) (Obj, *os.File, err
 	if q.Op == "signup" && !q.Waits {
 		return nil, nil, errAsked
 	}
+	if out["people"] != nil {
+		out = h.sizes(out, next, me)
+	}
 	out["external"] = h.relay.Verified
 	out["address"] = h.relay.Address
-	if h.relay.Verified && (q.Op == "invite" || q.Op == "pair" || q.Op == "recover") {
+	if h.relay.Verified && (q.Op == "invite" || q.Op == "pair" || q.Op == "recover" || q.Op == "access") {
 		out["relay"] = h.relay.Address
 		out["certificate"] = h.relay.Cert
 	}

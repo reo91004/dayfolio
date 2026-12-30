@@ -9,7 +9,6 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -222,7 +221,15 @@ func inviteCode(ep Endpoint, out Obj) (string, error) {
 }
 func decodeGuest(code string) (Endpoint, error) {
 	parts := strings.Split(strings.TrimPrefix(code, "DF2-"), "~")
-	if len(parts) != 3 || len(code) > 2400 || !hashRE.MatchString(parts[2]) {
+	name := []byte{}
+	if len(parts) == 4 && parts[2] == "" {
+		var e error
+		if name, e = base64.RawURLEncoding.DecodeString(parts[3]); e != nil || !validName(string(name)) {
+			return Endpoint{}, invalidRelay
+		}
+		parts = parts[:3]
+	}
+	if len(parts) != 3 || len(code) > 2400 || parts[2] != "" && !hashRE.MatchString(parts[2]) {
 		return Endpoint{}, invalidRelay
 	}
 	b, e := base64.RawURLEncoding.DecodeString(parts[1])
@@ -230,7 +237,7 @@ func decodeGuest(code string) (Endpoint, error) {
 		return Endpoint{}, invalidRelay
 	}
 	ep, e := publicEndpoint(parts[0], b)
-	ep.Token = parts[2]
+	ep.Token, ep.Name = parts[2], string(name)
 	return ep, e
 }
 func publicEndpoint(address string, b []byte) (Endpoint, error) {
@@ -243,41 +250,6 @@ func publicEndpoint(address string, b []byte) (Endpoint, error) {
 		return Endpoint{}, errors.New("공동 공간 서버의 인증서가 올바르지 않습니다")
 	}
 	return Endpoint{Public: addr, Cert: b}, nil
-}
-
-// serverURL lists the shared-space server that the app offers for signing in. It holds only the
-// public address and certificate, so it can change without a new release of the app. Apps before 1.6
-// read server.json and would send the password itself, so this file has another name.
-var serverURL = "https://raw.githubusercontent.com/reo91004/dayfolio/main/server-v2.json"
-
-type ServerFile struct {
-	Address string `json:"address"`
-	Cert    []byte `json:"cert"`
-}
-
-// defaultServer returns an empty address when no server is published.
-func defaultServer(ctx context.Context) (Endpoint, error) {
-	offline := errors.New("공동 공간 서버 정보를 받지 못했습니다. 인터넷 연결을 확인하세요")
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	req, e := http.NewRequestWithContext(ctx, "GET", serverURL, nil)
-	if e != nil {
-		return Endpoint{}, e
-	}
-	req.Header.Set("User-Agent", "Dayfolio")
-	res, e := http.DefaultClient.Do(req)
-	if e != nil {
-		return Endpoint{}, offline
-	}
-	defer res.Body.Close()
-	if res.StatusCode == 404 {
-		return Endpoint{}, nil
-	}
-	var f ServerFile
-	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&f) != nil {
-		return Endpoint{}, offline
-	}
-	return publicEndpoint(f.Address, f.Cert)
 }
 
 type relayGate struct {
