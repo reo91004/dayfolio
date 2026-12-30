@@ -352,7 +352,7 @@ func (l labServer) clear(ctx context.Context, s JournalSync) error {
 		return e
 	}
 	if s.Vault != "" && s.Vault != page.ID {
-		return errors.New("서버에 있는 사본이 다른 기기에서 새로 만들어졌습니다. ‘지금 맞추기’를 누른 뒤 다시 확인하세요")
+		return errors.New("서버에 있는 사본이 다른 기기에서 새로 만들어졌습니다. ‘지금 동기화’를 누른 뒤 다시 확인하세요")
 	}
 	_, _, e := l.ep.remote(ctx, HubRequest{Op: "journal-clear", Vault: page.ID}, nil, 0)
 	return e
@@ -582,7 +582,7 @@ func (db *Store) exchange(ctx context.Context) error {
 			}
 		}
 	}
-	return errors.New("다른 기기가 동시에 저장하고 있습니다. 잠시 뒤에 다시 맞춥니다")
+	return errors.New("다른 기기가 동시에 저장하고 있습니다. 잠시 뒤에 다시 동기화합니다")
 }
 
 var errStopped = errors.New("동기화를 멈췄습니다")

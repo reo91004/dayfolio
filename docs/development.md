@@ -202,7 +202,7 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 | [backup.go](../app/backup.go) | ZIP 생성, 검증, 복원 |
 | [connections.go](../app/connections.go) | Git과 OpenSSH 연동, Notion 토큰 연결, Claude Code와 Codex 등록 |
 | [notion.go](../app/notion.go), [oauth.go](../app/oauth.go) | Notion 계정 연결, 브라우저 로그인 |
-| [notionsync.go](../app/notionsync.go), [notionmd.go](../app/notionmd.go) | 일지와 Notion 데이터베이스를 양쪽으로 맞추기, 일반 글과 Notion Markdown 변환 |
+| [notionsync.go](../app/notionsync.go), [notionmd.go](../app/notionmd.go) | 일지와 Notion 데이터베이스를 양쪽으로 동기화하기, 일반 글과 Notion Markdown 변환 |
 | [slack.go](../app/slack.go), [slack-app.json](../app/slack-app.json) | 발표 파일 전송, Slack 앱 설정 |
 | [privacy.go](../app/privacy.go) | 개인 일지 연동 잠금 |
 | [relocate.go](../app/relocate.go) | 일지 폴더 옮기기와 지금 폴더 찾기 |
@@ -233,7 +233,7 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 | [sync.go](../app/sync.go) | 기기 쪽. 바뀐 날짜를 올리고 받아 합치며, 첨부를 뒤이어 옮깁니다. |
 | [drive.go](../app/drive.go) | 서버 대신 Google Drive에 보관하기 |
 | [icloud.go](../app/icloud.go) | 서버 대신 iCloud Drive의 폴더에 보관하기 |
-| [merge.go](../app/merge.go) | 두 곳에서 고친 날짜를 마지막으로 맞춘 내용과 비교해 합치기 |
+| [merge.go](../app/merge.go) | 두 곳에서 고친 날짜를 마지막으로 동기화한 내용과 비교해 합치기 |
 | [seal.go](../app/seal.go) | 일지와 첨부의 암호화, 비밀번호로 잠근 열쇠 |
 | [vault.go](../app/vault.go) | 서버 쪽. 암호문을 순서대로 보관하고, 뒤늦은 변경을 거절합니다. |
 

@@ -592,7 +592,7 @@ function drawSide() {
      : `<div class="prjs"><div class="row">프로젝트${icon('plus', 'projectadd', '프로젝트 추가', '', 'small', 15)}</div></div>
  <div>${projectBranch()}</div>`
  }
- <div class="sideBottom">${nav('connect', app.localOnly ? badge('lock', '잠김') : app.mirror?.on && app.mirror.error ? badge('circle-alert', 'Notion 맞추기를 확인하세요', 'warn') : '')}${nav('backup', app.sync?.error ? badge('circle-alert', '동기화를 확인하세요', 'warn') : '')}</div>`;
+ <div class="sideBottom">${nav('connect', app.localOnly ? badge('lock', '잠김') : app.mirror?.on && app.mirror.error ? badge('circle-alert', 'Notion 동기화를 확인하세요', 'warn') : '')}${nav('backup', app.sync?.error ? badge('circle-alert', '동기화를 확인하세요', 'warn') : '')}</div>`;
 }
 function header() {
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}

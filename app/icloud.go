@@ -414,7 +414,7 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 		}
 		for _, remote := range own {
 			if remote {
-				return errors.New("이 Mac의 기록을 iCloud에서 내려받는 중입니다. 잠시 뒤 ‘지금 맞추기’를 누르세요")
+				return errors.New("이 Mac의 기록을 iCloud에서 내려받는 중입니다. 잠시 뒤 ‘지금 동기화’를 누르세요")
 			}
 		}
 	}

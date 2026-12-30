@@ -273,7 +273,7 @@ func (db *Store) preferences(p Prefs) error {
 	// Writing on into the page chosen before would surprise.
 	if db.mirror.On && pageID(p.Notion) != db.mirror.Page {
 		e = db.notionOff()
-		db.noting.note = "고른 페이지를 바꿔 일지 맞추기를 껐습니다. 새 페이지에 맞추려면 다시 켜세요."
+		db.noting.note = "고른 페이지를 바꿔 일지 동기화를 껐습니다. 새 페이지와 동기화하려면 다시 켜세요."
 	}
 	return e
 }
