@@ -363,6 +363,7 @@ function suggestFolders(field, host) {
   const seen = new Map(); // answers last as long as the dialog
   // A Mac can give a Hangul name in separate letters, which typed syllables would not match.
   const plain = (s) => s.normalize('NFC').toLowerCase();
+  let shown = ''; // the folder the list is of
   const draw = (typed) => {
     const server = host(),
       value = field.value === '~' ? '~/' : field.value,
@@ -372,6 +373,7 @@ function suggestFolders(field, host) {
       part = typed ? plain(value.slice(end)) : '',
       key = server + '\n' + base;
     let answer = seen.get(key);
+    shown = key;
     // A failure is asked again when the field is entered anew.
     if (!answer || (answer.error && picker?.list !== field)) {
       seen.set(key, (answer = {}));
@@ -380,8 +382,8 @@ function suggestFolders(field, host) {
           (r) => (answer.data = r),
           (e) => (answer.error = e.message),
         )
-        // Only a list that is still open is filled, with what the field says by now.
-        .then(() => picker?.list === field && draw(typed || field.value !== value));
+        // Only a list that is still open and still of this folder is filled, with what the field says by now.
+        .then(() => picker?.list === field && shown === key && draw(typed || field.value !== value));
     }
     const { data, error } = answer;
     if (error) return showSuggestions(field, [], esc(error));
@@ -564,7 +566,7 @@ function backupView() {
          '버전 ' + esc(app.version),
          lineSwitch('updateCheck', '새 버전이 나오면 알리기', !prefs.noUpdateCheck, '앱을 열 때와 하루에 한 번 GitHub에서 확인합니다.') +
            line('새 버전 확인', btn('지금 확인', 'checkUpdate', '', 'tiny')),
-         `일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다. 오픈소스 라이선스: ${[['Pretendard.txt', 'Pretendard'], ['Lucide.txt', 'Lucide'], ['CodeMirror.txt', 'CodeMirror'], ['go-webview2.txt', 'go-webview2'], ['golang.org-x-sys.txt', 'golang.org/x/sys']].map(([f, n]) => `<a href="${f}" target="_blank">${n}</a>`).join(', ')}`,
+         `일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다. 오픈소스 라이선스: ${[['Pretendard.txt', 'Pretendard'], ['Lucide.txt', 'Lucide'], ['CodeMirror.txt', 'CodeMirror'], ['pdfjs.txt', 'PDF.js'], ['go-webview2.txt', 'go-webview2'], ['golang.org-x-sys.txt', 'golang.org/x/sys']].map(([f, n]) => `<a href="${f}" target="_blank">${n}</a>`).join(', ')}`,
        )
  }</div>`;
 }

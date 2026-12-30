@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
@@ -74,6 +75,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid request", 403)
 			return
 		}
+		if key == "api/peek" {
+			a.peek(w, r) // a file is streamed
+			return
+		}
 		if key == "api/ask" {
 			a.ask(w, r) // the answer is streamed
 			return
@@ -90,7 +95,8 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if key == "" {
 		key = "index.html"
 	}
-	if !fs.ValidPath(key) || strings.Contains(key, "/") {
+	// Only pdf.js has folders of its own.
+	if !fs.ValidPath(key) || strings.Contains(key, "/") && !strings.HasPrefix(key, "pdfjs/") {
 		http.NotFound(w, r)
 		return
 	}
@@ -102,6 +108,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if e != nil {
 		http.NotFound(w, r)
 		return
+	}
+	// pdf.js decodes scanned pages with WebAssembly, in its worker and nowhere else.
+	if key == "pdfjs/worker.js" {
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'")
 	}
 	if key == "font.woff2" {
 		w.Header().Set("Cache-Control", "private, max-age=86400")
@@ -261,6 +271,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		// Only the changed fields arrive, so another window's settings survive.
 		p := a.p
 		p.Folders = nil // decoded afresh, never into the list in use
+		p.PDFPages = maps.Clone(p.PDFPages)
 		if len(v.Prefs) > 0 {
 			if e := json.Unmarshal(v.Prefs, &p); e != nil {
 				return nil, errors.New("설정 내용을 확인해 주세요")

@@ -81,6 +81,8 @@ type Prefs struct {
 	NoUpdateCheck bool `json:"noUpdateCheck"`
 	// Zoom is the size of the page in the app's window. Zero means it was never changed.
 	Zoom float64 `json:"zoom,omitempty"`
+	// PDFPages is the page at which each PDF was left, by the start of its sha256.
+	PDFPages map[string]int `json:"pdfPages,omitempty"`
 }
 type Store struct {
 	sync.Mutex
