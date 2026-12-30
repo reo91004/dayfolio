@@ -190,10 +190,11 @@ func translated(dir string) map[int]string {
 	return pages
 }
 
-// declined tells an answer that is a sentence about the page from a translation of it.
+// declined tells an answer that is a sentence about the page from a translation of it. A page with little more than
+// figures has a short one.
 func declined(page, answer string) bool {
 	n := utf8.RuneCountInString(strings.TrimSpace(answer))
-	return n > 0 && n < 200 && utf8.RuneCountInString(page) > 10*n
+	return n > 0 && n < 200 && utf8.RuneCountInString(page) > 1500
 }
 
 // translate has one page of a paper translated, without any tool, and keeps what comes whole.

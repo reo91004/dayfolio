@@ -38,18 +38,16 @@ const pageLinks = (html, pages) =>
   });
 // What a translation puts beside its words: the original of a term, as 누설[leakage], stands back behind the Korean
 // sentence, an index as D_{x} stands low, and a caption or a footnote, which comes in italics, is set apart. Hangul
-// has no italics.
+// has no italics. The marks of an index stay in its words unseen, as 10^{3} would be taken into the journal as 103.
 const readable = (html) =>
-  html.replace(/<(a|code)\b[^]*?<\/\1>|<p><i>((?:(?!<\/?[ip]>)[^])*)<\/i><\/p>|<[^>]*>|([가-힣])\s?\[([A-Za-z][^[\]<]*)\]|([_^])\{([^{}<]*)\}/g, (s, _, aside, letter, term, index, words) =>
-    aside
-      ? `<p class="aside">${readable(aside)}</p>`
-      : term
-        ? `${letter}<wbr><span class="term">[${term}]</span>`
-        : index
-          ? index === '_'
-            ? `<sub>${words}</sub>`
-            : `<sup>${words}</sup>`
-          : s,
+  html.replace(
+    /<(a|code)\b[^]*?<\/\1>|<p><i>((?:<i>[^<]*<\/i>|(?!<\/?[ip]>)[^])*)<\/i>\s*<\/p>|<[^>]*>|([가-힣])\[([A-Za-z](?![^\]]*\d\d[a-z]?\])[^[\]<{]*)\]|([_^])\{((?:[^{}<]|\{[^{}<]*\})*)\}/g,
+    (s, _, aside, letter, term, index, words) => {
+      if (aside) return `<p class="aside">${readable(aside)}</p>`;
+      if (term) return `${letter}<wbr><span class="term">[${term}]</span>`;
+      const tag = index === '_' ? 'sub' : 'sup';
+      return index ? `<${tag}><span class="marks">${index}{</span>${readable(words)}<span class="marks">}</span></${tag}>` : s;
+    },
   );
 // pages is how many the paper has, in a conversation about one.
 function aiMessage(m, i, pages) {

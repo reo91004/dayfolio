@@ -772,7 +772,8 @@ kbd {
   background: var(--press);
 }
 .pop:has(select:focus-visible:not(.clicked, [aria-expanded='true'])) {
-  background: var(--pale);
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
   color: var(--accent);
 }
 .filterPill {
@@ -1130,7 +1131,7 @@ button.square:hover {
   min-height: 80px;
 }
 
-.cm-placeholder,
+.cm-editor .cm-content .cm-placeholder,
 input::placeholder,
 textarea::placeholder {
   color: #667579;
@@ -3426,7 +3427,7 @@ p.aiSteps,
   cursor: text;
 }
 .ai:not(.askCard) > .aiForm:has(textarea:focus) {
-  border-color: #8fb8ae;
+  border-color: #5f9a8d;
 }
 .aiAbove {
   flex: 0 1 auto;
@@ -4074,6 +4075,7 @@ body.pdfSplit #main {
 }
 [data-turn]:hover {
   background: #d2ebe2;
+  color: var(--hover);
 }
 /* A page in Korean is read like a page: larger, with air between the lines and the parts. */
 .paperTranslation .reply {
@@ -4115,6 +4117,9 @@ body.pdfSplit #main {
 .md :is(sub, sup) {
   font-size: 0.72em;
   line-height: 0;
+}
+.marks {
+  font-size: 0;
 }
 /* Captions and footnotes */
 .md .aside {
@@ -4158,7 +4163,7 @@ body.pdfSplit #main {
   background: none;
   color: #4d5e60;
 }
-:is(.noteFilter, .noteLabels) [data-label]:hover {
+:is(.noteFilter, .noteLabels) [aria-pressed='false']:hover {
   background: var(--press);
 }
 :is(.noteFilter, .noteLabels) .tag {

@@ -358,7 +358,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	}
 
 	// A sentence about a long page is not its translation.
-	do(Request{Op: "text", Pages: []string{"one", strings.Repeat("many words ", 100)}})
+	do(Request{Op: "text", Pages: []string{"one", strings.Repeat("many words ", 200)}})
 	if x := translate(2); !strings.Contains(x, "너무 짧아") || !strings.Contains(do(Request{})["translated"].(map[int]string)[2], "(p. 1)") {
 		t.Fatal(x)
 	}
