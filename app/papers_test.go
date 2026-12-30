@@ -42,7 +42,7 @@ func TestPaperServer(t *testing.T) {
 		return serve([]string{"--paper", paperSHA}, string(b))
 	}
 	listed := serve([]string{"--paper", paperSHA}, `{"id":1,"method":"tools/list"}`)
-	if strings.Count(listed, `"inputSchema"`) != 2 || !strings.Contains(listed, `"read_pages"`) || !strings.Contains(listed, `"search_paper"`) {
+	if strings.Count(listed, `"inputSchema"`) != 3 || !strings.Contains(listed, `"read_pages"`) || !strings.Contains(listed, `"search_paper"`) {
 		t.Fatal(listed)
 	}
 	for _, other := range []string{"suggest_entry", "read_journal", "list_files", "read_file", "search_text", "git_log", "git_show"} {
@@ -149,14 +149,14 @@ in=$(cat); name=${in##* }
 printf '%s\n' "$@" > `+shellq(seen)+`/$name.args
 printf '%s' "$in" > `+shellq(seen)+`/$name.in
 echo '{"type":"system","subtype":"init","session_id":"s-'$name'"}'
-case $name in wait*) while [ ! -e `+shellq(seen)+`/go ]; do sleep 0.02; done;; esac
+case $in in *wait[a-z]*) while [ ! -e `+shellq(seen)+`/go ]; do sleep 0.02; done;; esac
 echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__dayfolio__read_pages","input":{"from":1,"to":2}}]}}'
 echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"answer to '$name' (p. 1)"}}}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 `)
 	os.Chmod(filepath.Join(bin, "claude"), 0700)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	db, e := openStore(t.TempDir())
+	db, e := openStore(filepath.Join(t.TempDir(), "notes [lab]"))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -275,11 +275,88 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	if x := do(Request{})["chats"]; len(fmt.Sprint(x)) == 0 || strings.Contains(fmt.Sprint(x), "waita") {
 		t.Fatal(x)
 	}
-	// When the file leaves the journal its words go, too.
+	// A question by its passage is not among the conversations of the tool until it becomes one, and goes after a week.
+	temp := func(id string) string {
+		body, _ := json.Marshal(Obj{"paper": paperSHA, "chat": id, "temp": true, "name": "a.pdf", "tool": "claude", "text": "in short", "date": "2026-12-30", "passage": "mark", "page": 1, "nth": 2})
+		w := httptest.NewRecorder()
+		a.ask(w, httptest.NewRequest("POST", "/", bytes.NewReader(body)))
+		return w.Body.String()
+	}
+	for _, id := range []string{"t1", "t2"} {
+		if x := temp(id); !strings.Contains(x, "answer to short") {
+			t.Fatal(x)
+		}
+	}
+	tool := func(name string, args Obj) string {
+		b, _ := json.Marshal(args)
+		text, e := readPaper(db.root, paperSHA, name, b)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return text
+	}
+	if x := tool("read_chats", nil); !strings.Contains(x, "id c, ") || !strings.Contains(x, "- please waitb") || strings.Contains(x, "short") {
+		t.Fatal(x)
+	}
+	do(Request{Op: "keep", ID: "t1"})
+	if x := tool("read_chats", nil); !strings.Contains(x, "id t1, ") || strings.Contains(x, "id t2") {
+		t.Fatal(x)
+	}
+	if x := tool("read_chats", Obj{"id": "t1"}); !strings.Contains(x, "“mark”") || !strings.Contains(x, "User: The question is about") || !strings.Contains(x, "Assistant: answer to short") {
+		t.Fatal(x)
+	}
+	if x := tool("read_chats", Obj{"id": "t2"}); x != "no conversation" {
+		t.Fatal(x)
+	}
+	// However long the last message is, its beginning is there.
+	if x := transcript([]message{{Role: "you", Text: "short"}, {Role: "ai", Text: strings.Repeat("가", 20000)}}, 40000, 40000); !strings.HasPrefix(x, "Assistant: 가") || !strings.HasSuffix(x, "가…\n") || strings.Contains(x, "short") {
+		t.Fatal(len(x))
+	}
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	for _, id := range []string{"chat-t1", "temp-t2"} {
+		os.Chtimes(db.chatFile("papers/"+paperSHA+"/"+id), old, old)
+	}
+	a.dropOldTemps()
+	if x := fmt.Sprint(do(Request{})["chats"]); !strings.Contains(x, " t1 ") || strings.Contains(x, " t2 ") {
+		t.Fatal(x)
+	}
+
+	// A page is translated without any tool and stays.
+	translate := func(page int) string {
+		body, _ := json.Marshal(Obj{"paper": paperSHA, "translate": true, "page": page, "tool": "claude", "effort": "low", "date": "2026-12-30"})
+		w := httptest.NewRecorder()
+		a.ask(w, httptest.NewRequest("POST", "/", bytes.NewReader(body)))
+		return w.Body.String()
+	}
+	if x := translate(3); !strings.Contains(x, "error") {
+		t.Fatal(x)
+	}
+	if x := translate(2); !strings.Contains(x, `"t":"done"`) || do(Request{})["translated"].(map[int]string)[2] == "" {
+		t.Fatal(x)
+	}
+	if args := read("---.args"); strings.Contains(args, "mcp-config\n/") || strings.Contains(args, "allowedTools") || !strings.Contains(args, "--strict-mcp-config") || !strings.Contains(args, "--effort\nlow") {
+		t.Fatal(args)
+	}
+	if in := read("---.in"); !strings.Contains(in, "--- the page ---\ntwo\n") || !strings.Contains(in, "not to be translated ---\none\n") || strings.Contains(in, "remember this") {
+		t.Fatal(in)
+	}
+
+	// When the file leaves the journal its words go, too, and a translation on its way does not come back.
+	do(Request{Op: "text", Pages: []string{"one", "please waitpage"}})
+	os.Remove(at("go"))
+	late := make(chan string, 1)
+	go func() { late <- translate(2) }()
+	wait("a translation on its way", func() bool { return strings.Count(read("---.in"), "waitpage") > 0 })
 	f := File{ID: "f", Name: "a.pdf", SHA: paperSHA + strings.Repeat("0", 52), Kind: "reference"}
 	db.sweep(State{Entries: map[string]Entry{"2026-12-30": {Files: []File{f}}}})
-	if _, e := os.Stat(db.path("assistant", "papers", paperSHA, "text.json")); !os.IsNotExist(e) {
-		t.Fatal("the words of a deleted paper stayed")
+	put(t, at("go"), "")
+	if x := <-late; !strings.Contains(x, `"t":"done"`) {
+		t.Fatal(x)
+	}
+	for _, name := range []string{"text.json", translationFile} {
+		if _, e := os.Stat(db.path("assistant", "papers", paperSHA, name)); !os.IsNotExist(e) {
+			t.Fatal("the words of a deleted paper stayed", name)
+		}
 	}
 	db.setPersonalLock(true)
 	if x := ask(all, "c", "x"); !strings.Contains(x, "잠겨") {

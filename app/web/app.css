@@ -3837,7 +3837,9 @@ body:has(#pdfReader) #toasts {
   bottom: 0;
 }
 #pdfReader:is(:not(.listed), .asking) :is(.noteHead, .noteFilter, .noteList),
+#pdfReader.translating :is(.noteHead, .noteFilter, .noteList),
 #pdfReader:not(.asking) .paperAsk,
+#pdfReader:not(.translating) .paperTranslation,
 #pdfReader.cover [data-beside='day'],
 #pdfReader:not(.cover) :is(.noteToggle, .noteShut, .grip.low) {
   display: none;
@@ -3879,7 +3881,8 @@ body.pdfSplit #main {
   flex: none;
   padding: 0 12px 6px 16px;
 }
-.paperAsk {
+.paperAsk,
+.paperTranslation {
   flex: 1;
   height: auto;
   min-height: 0;
@@ -3887,7 +3890,7 @@ body.pdfSplit #main {
   padding: 0 max(16px, 50% - 380px) 12px;
 }
 /* Below the paper there is little height, so the names stand beside the tabs. */
-#pdfReader.cover :is(.aiHead, .noteHead) {
+#pdfReader.cover .paperNotes :is(.aiHead, .noteHead) {
   position: absolute;
   top: 9px;
   left: 16px;
@@ -3896,18 +3899,105 @@ body.pdfSplit #main {
   padding: 0;
   pointer-events: none;
 }
-#pdfReader.cover .aiHead > * {
-  max-width: calc(50% - 76px);
+#pdfReader.cover .paperNotes .aiHead > * {
+  max-width: calc(50% - 108px);
   pointer-events: auto;
 }
-#pdfReader.cover .aiEmpty .hint {
+#pdfReader.cover .paperNotes .aiEmpty .hint {
   max-width: none;
 }
-#pdfReader.cover .aiEmpty .aiStart {
+#pdfReader.cover .paperNotes .aiEmpty .aiStart {
   flex-flow: row wrap;
   justify-content: center;
   gap: 2px;
   width: auto;
+}
+/* The question by a passage: a small conversation on the paper. */
+.askCard {
+  position: absolute;
+  z-index: 6;
+  width: min(392px, 100% - 16px);
+  height: auto;
+  gap: 6px;
+  padding: 7px 10px 10px 16px;
+}
+.askCard .aiHead > :first-child,
+.paperTranslation .aiHead > b {
+  padding-left: 7px;
+}
+.askCard .aiHead > :first-child {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 450;
+}
+.askCard .aiHead {
+  margin-right: 0;
+}
+.askCard .aiLog {
+  flex: 0 1 auto;
+}
+.askCard .aiEmpty {
+  justify-items: start;
+  min-height: 0;
+  margin: 0;
+}
+.askCard .aiEmpty .aiStart {
+  flex-flow: row wrap;
+  gap: 4px;
+  width: auto;
+  margin: 0 0 0 -7px;
+  padding: 0;
+  background: none;
+}
+.askCard .msg {
+  margin-bottom: 10px;
+}
+.askCard .aiForm {
+  flex: none;
+  margin-left: -6px;
+}
+/* All conversations: the name of each, with what was asked further on below it. */
+.talkBar {
+  flex: none;
+  gap: 8px;
+}
+.talkBar .searchBox {
+  height: 30px;
+  padding: 0 9px;
+}
+.talkBar input {
+  min-width: 0;
+  font-size: 13px;
+}
+.talkList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -7px;
+}
+.talkList section {
+  margin-top: 14px;
+}
+.talkList h3 {
+  margin: 0;
+  padding: 0 9px 4px;
+  font-weight: 560;
+}
+.asked {
+  gap: 8px;
+  padding: 5px 10px 5px 31px;
+  font-size: 13px;
+  color: #40504f;
+}
+.talkList section .asked:not(.talk + .asked) {
+  padding-left: 9px;
+}
+.asked small {
+  flex: none;
+  max-width: 40%;
+}
+.paperTranslation .aiEmpty .btn {
+  margin-top: 10px;
 }
 .talk {
   gap: 0;
@@ -3916,13 +4006,6 @@ body.pdfSplit #main {
 }
 .talk:hover {
   background: var(--press);
-}
-/* In line with the names above it */
-.menu .modalFoot:has(> .menuitem) {
-  padding: 5px 0 0;
-}
-.menu .modalFoot > .menuitem {
-  gap: 8px;
 }
 .talk .menuitem {
   background: none;
@@ -3940,7 +4023,7 @@ body.pdfSplit #main {
 .menu .modalFoot:has(> .ticks) {
   padding: 5px 0 0;
 }
-.modal.menu .waiting {
+.talk .waiting {
   padding: 6px;
 }
 /* A page that an answer names is a small button in its line. */
@@ -4041,7 +4124,8 @@ body.pdfSplit #main {
   width: calc(100% + 16px);
   margin: 0 -8px;
 }
-.noteCard {
+.noteCard,
+.askCard {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -4078,7 +4162,7 @@ body.pdfSplit #main {
 }
 .pdfSel {
   position: absolute;
-  z-index: 5;
+  z-index: 7; /* over an open card */
   display: flex;
   gap: 4px;
   padding: 4px;

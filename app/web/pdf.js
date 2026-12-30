@@ -284,15 +284,16 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   </div>
   <section class="paperNotes" aria-label="주석과 질문">
    ${grip.replace('"grip"', '"grip low"').replace('vertical', 'horizontal').replace('너비', '높이')}
-   <div class="segment besideTabs"><button data-beside="day"><span>일지</span></button><button data-beside="notes"><span>주석</span></button><button data-beside="ask"><span>질문</span></button></div>
+   <div class="segment besideTabs"><button data-beside="day"><span>일지</span></button><button data-beside="notes"><span>주석</span></button><button data-beside="ask"><span>질문</span></button><button data-beside="translation"><span>번역</span></button></div>
    ${icon('x', '', '닫기', '', 'small noteShut')}
    <div class="row noteHead"><b class="sm noteCount"></b></div>
    <div class="flex wrap noteFilter" role="group" aria-label="라벨로 고르기"></div>
    <div class="noteList"></div>
    <div class="ai paperAsk"></div>
+   <div class="ai paperTranslation"></div>
   </section>
   ${grip}
-  <div class="pdfSel" hidden>${btn('표시', '', 'highlighter', 'tiny mark')}${btn('주석', '', 'sticky-note', 'tiny note')}${btn('질문', '', 'messages-square', 'tiny ask')}${btn('인용', '', 'notebook-pen', 'tiny quote')}${icon('chevron-down', '', '인용할 항목 고르기', '', 'small quoteTo', 15)}${btn('복사', '', 'copy', 'tiny copy')}</div>`;
+  <div class="pdfSel" hidden>${btn('표시', '', 'highlighter', 'tiny mark')}${btn('주석', '', 'sticky-note', 'tiny note')}${btn('질문', '', 'messages-square', 'tiny ask')}${btn('번역', '', 'languages', 'tiny korean')}${btn('인용', '', 'notebook-pen', 'tiny quote')}${icon('chevron-down', '', '인용할 항목 고르기', '', 'small quoteTo', 15)}${btn('복사', '', 'copy', 'tiny copy')}</div>`;
   const back = document.createElement('button');
   back.id = 'pdfBack';
   back.className = 'btn primary';
@@ -300,6 +301,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   pdfOwn(el);
   document.body.append(el, back);
   const R = (reader = { el, back, paper, from, view, quoted, places: new Map(), stop: new AbortController(), box: el.querySelector('.pdfScroll') });
+  askNot(); // reads what was asked about the paper, for the signs in its margins
   R.zoom = pdfFits[prefs.paperFit] ? prefs.paperFit : 'page-width';
   if (R.zoom === 'text' && !isPdf(paper.name)) R.zoom = 'page-width';
   const on = (sel, type, fn) => el.querySelector(sel).addEventListener(type, fn);
@@ -329,7 +331,8 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   on('.next', 'click', () => pdfSearch('again', false));
   on('.done', 'click', pdfFindClose);
   on('.pdfSel', 'mousedown', (e) => e.preventDefault()); // the selection stays
-  on('.ask', 'click', askAbout);
+  on('.ask', 'click', () => askAbout());
+  on('.korean', 'click', () => askAbout(toKorean));
   on('.quote', 'click', () => pdfQuote(pdfSelected()));
   on('.quoteTo', 'click', (e) => pdfQuoteTo(e.currentTarget));
   on('.copy', 'click', async () => {
@@ -380,7 +383,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   );
   document.addEventListener('mouseup', chosen, { signal });
   document.addEventListener('keyup', chosen, { signal });
-  R.box.addEventListener('scroll', () => (pdfAlign(R), pdfSelection(), placeNote()), { passive: true }); // these go with their passage
+  R.box.addEventListener('scroll', () => (pdfAlign(R), pdfSelection(), placeNote(), placeCard()), { passive: true }); // these go with their passage
   // Quotes and notes that are written or removed while the paper is open show at once.
   let redraw = 0;
   document.addEventListener('input', (e) => e.target.matches?.('md-text') && (clearTimeout(redraw), (redraw = setTimeout(notesChanged, 300))), { signal });
@@ -568,6 +571,7 @@ function pdfReady(R, page) {
 function pdfTurned(R, n) {
   R.el.querySelector('.pdfPage').value = n;
   pdfCurrentThumb(n);
+  drawTranslation();
   clearTimeout(R.saving);
   R.saving = setTimeout(pdfRemember, 1000);
 }
@@ -623,6 +627,7 @@ function pdfPlace() {
   const tab = split ? prefs.paperTab || '' : R.sheet ? prefs.paperTab || 'notes' : '';
   R.el.classList.toggle('listed', !!tab);
   R.el.classList.toggle('asking', tab === 'ask');
+  R.el.classList.toggle('translating', tab === 'translation');
   R.el.querySelectorAll('.besideTabs button').forEach((b) => b.classList.toggle('current', b.dataset.beside === (tab || 'day')));
   R.el.classList.toggle('notesBelow', view === 'home' && !split);
   if (view !== 'home' || split) R.el.classList.remove('away');
@@ -631,11 +636,12 @@ function pdfPlace() {
   R.el.style.width = (split ? desk.width - notes : desk.width) + 'px';
   R.el.style.setProperty('--beside', notes + 'px');
   document.body.style.setProperty('--pdf', desk.width - notes + 'px');
+  placeCard();
   if (R.tab === tab) return placeNote();
   R.tab = tab;
   R.listed = tab === 'notes';
   drawNotes(true);
-  drawAsk();
+  drawTalks();
 }
 function pdfGo(n, smooth) {
   const R = reader;
@@ -663,8 +669,9 @@ function pdfKeys(e) {
   else if (mod && within && step) R.viewer?.[step]();
   else if (mod && within && e.key === '0') R.viewer && pdfRefit(R);
   else if (e.key === 'Escape' && !picker && (within || document.activeElement === document.body)) {
-    if (document.activeElement.id === 'askText') R.box.focus({ preventScroll: true });
+    if (/^(askText|talkTerm)$/.test(document.activeElement.id)) R.box.focus({ preventScroll: true });
     else if (!R.el.querySelector('.pdfSel').hidden) pdfUnselect();
+    else if (R.card) closeCard();
     else if (R.note) closeNote();
     else if (!R.el.querySelector('.pdfFind').hidden) pdfFindClose();
     else closePdf();
@@ -850,7 +857,7 @@ function pdfSelection() {
   if (bar.hidden) return;
   bar.querySelectorAll('.quote, .quoteTo').forEach((b) => (b.hidden = reader.view !== 'home' || !!reader.paper.shared));
   bar.querySelectorAll('.mark, .note').forEach((b) => (b.hidden = !paperBySha(reader.paper.sha)));
-  bar.querySelector('.ask').hidden = !isPdf(reader.paper.name) || !paperBySha(reader.paper.sha);
+  bar.querySelectorAll('.ask, .korean').forEach((b) => (b.hidden = !isPdf(reader.paper.name) || !paperBySha(reader.paper.sha)));
   bar.querySelector('.mark').title = `‘${lastLabel()}’ 라벨로 표시합니다`;
   bar.querySelector('.quote').title = `‘${quoteBox()?.getAttribute('aria-label') || '일지'}’에 넣습니다`;
   const rect = last,
@@ -925,7 +932,7 @@ function pdfMarkAll() {
   const { pages } = paperMarks();
   reader.box.querySelectorAll('.page').forEach((p) => {
     const n = +p.dataset.pageNumber;
-    if (pages.has(n) || p.querySelector('.pdfMarks')) pdfMark(n);
+    if (pages.has(n) || p.querySelector('.pdfMarks') || askedOn(n).length) pdfMark(n);
   });
 }
 // The letters of a page, and the place of each in its text layer.
@@ -949,8 +956,8 @@ function pdfMark(n) {
     layer = page?.querySelector('.textLayer, .docText');
   if (!layer) return;
   page.querySelectorAll('.pdfMarks, .noteSign').forEach((x) => x.remove());
-  const quotes = paperMarks().pages.get(n);
-  if (!quotes) return;
+  const quotes = [...(paperMarks().pages.get(n) || []), ...askedOn(n)];
+  if (!quotes.length) return;
   const { text, places } = pageLetters(layer),
     marks = document.createElement('div'),
     base = page.getBoundingClientRect(),
@@ -961,7 +968,7 @@ function pdfMark(n) {
   for (const q of quotes) {
     const want = pdfLetters(q.text),
       at = placeIn(text, q),
-      hot = reader.seek === n && !q.id && !reader.target && (!hint || want.includes(hint) || hint.includes(want));
+      hot = reader.seek === n && !q.id && !reader.target && (hint ? want.includes(hint) || hint.includes(want) : !q.talk);
     if (q.id) reader.places.set(q.head, at);
     if (at < 0) continue;
     const range = document.createRange(),
@@ -969,7 +976,8 @@ function pdfMark(n) {
     range.setStart(...places[at].slice(0, 2));
     range.setEnd(end, after);
     const rects = [...range.getClientRects()].filter((r) => r.width >= 1 && r.width <= base.width * 0.98);
-    if (q.comment?.trim() && rects.length) page.append(noteSign(q, rects[0], base, page));
+    if ((q.comment?.trim() || q.question) && rects.length) page.append(noteSign(q, rects[0], base, page));
+    if (q.talk && q.talk !== reader.card && !hot) continue;
     for (const r of rects) {
       const m = document.createElement('i');
       if (hot) m.className = 'hot';
@@ -978,6 +986,7 @@ function pdfMark(n) {
         m.classList.toggle('on', q.id === reader.note);
         m.style.setProperty('--tone', noteColor(q.label));
       }
+      if (q.talk === reader.card) m.dataset.card = '';
       if (hot || (reader.seek === n && q.id && q.id === reader.target)) jump ||= m;
       m.style.cssText += `;left:${((r.left - base.left) / base.width) * 100}%;top:${((r.top - base.top) / base.height) * 100}%;width:${(r.width / base.width) * 100}%;height:${(r.height / base.height) * 100}%`;
       marks.append(m);
@@ -992,7 +1001,7 @@ function pdfMark(n) {
   if (reader.places.size !== known) drawNotes();
   else placeNote();
 }
-// A note with a comment has a sign in the nearer margin, beside its first line.
+// A note with a comment and a passage that was asked about have a sign in the nearer margin, beside the first line.
 function noteSign(n, r, base, page) {
   const sign = document.createElement('button'),
     right = r.left - base.left > base.width * 0.48,
@@ -1003,11 +1012,12 @@ function noteSign(n, r, base, page) {
   // Below the signs that are there. Beside them it would lie on the text.
   while (taken.some((t) => Math.abs(t - top) < step * 0.9)) top += step;
   sign.className = 'noteSign';
-  sign.dataset.note = n.id;
-  sign.title = plainText(n.comment);
-  sign.setAttribute('aria-label', `주석 · ${n.label}`);
-  sign.innerHTML = ic('sticky-note', 13);
-  sign.style.cssText = `--tone:${noteColor(n.label)};${side}:max(1%, var(--cut-${side}, -100%));top:${top}%`;
+  if (n.talk) Object.assign(sign.dataset, { talk: n.talk.id, at: n.at });
+  else sign.dataset.note = n.id;
+  sign.title = n.question || plainText(n.comment);
+  sign.setAttribute('aria-label', n.talk ? `${n.talk.temp ? '임시 질문' : '질문'} · ${n.question}` : `주석 · ${n.label}`);
+  sign.innerHTML = ic(n.talk ? 'messages-square' : 'sticky-note', 13);
+  sign.style.cssText = `--tone:${n.talk ? 'var(--accent)' : noteColor(n.label)};${side}:max(1%, var(--cut-${side}, -100%));top:${top}%`;
   return sign;
 }
 
