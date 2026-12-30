@@ -16,13 +16,15 @@ function pdfLib() {
 }
 // Every document gets a worker of its own, which ends with it. A file is read in the parts that are shown.
 function pdfLoad(lib, source) {
+  // The worker fetches these, and an address without the start would be taken from the worker's own folder.
+  const at = (dir) => new URL(`pdfjs/${dir}/`, location.href).href;
   return lib.getDocument({
     ...source,
-    cMapUrl: 'pdfjs/cmaps/',
+    cMapUrl: at('cmaps'),
     cMapPacked: true,
-    standardFontDataUrl: 'pdfjs/standard_fonts/',
-    iccUrl: 'pdfjs/iccs/',
-    wasmUrl: 'pdfjs/wasm/',
+    standardFontDataUrl: at('standard_fonts'),
+    iccUrl: at('iccs'),
+    wasmUrl: at('wasm'),
     isEvalSupported: false,
     disableAutoFetch: true,
     disableStream: true,
@@ -102,6 +104,9 @@ function pdfProblem(e) {
   return e?.message || 'PDF를 열지 못했습니다.';
 }
 
+// Buttons made by the app's helpers name an action of the page, which these do not have.
+const pdfOwn = (el) => el.querySelectorAll('[data-a]').forEach((b) => b.removeAttribute('data-a'));
+
 // The first look: a card beside the file while the pointer rests on it, or while it has the keyboard focus.
 let peek = null;
 const smallShared = 2 << 20;
@@ -138,6 +143,7 @@ async function peekShow(p) {
   card.innerHTML = `<button class="pdfPeekPage" title="열기" aria-label="${esc(p.paper.name)} 열기"><span class="waiting">${ic('loader-circle', 20)}</span></button>
   <div class="pdfPeekFoot"><span class="grow"><span class="truncate strong sm">${esc(p.paper.name)}</span><span class="xs muted">${bytes(p.paper.size)}<span class="pdfPeekCount"></span></span></span>
   ${icon('chevron-left', '', '이전 쪽', '', 'small back', 15)}<span class="xs muted pdfPeekAt"></span>${icon('chevron-right', '', '다음 쪽', '', 'small on', 15)}</div>`;
+  pdfOwn(card);
   document.body.append(card);
   peekPlace(p);
   appear(card, { opacity: 0, transform: 'scale(.97)' }, 220);
@@ -262,6 +268,7 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
   back.id = 'pdfBack';
   back.className = 'btn primary';
   back.innerHTML = ic('file-text', 16) + '논문으로';
+  pdfOwn(el);
   document.body.append(el, back);
   const R = (reader = { el, back, paper, from, view, quoted, stop: new AbortController(), box: el.querySelector('.pdfScroll') });
   const on = (sel, type, fn) => el.querySelector(sel).addEventListener(type, fn);
@@ -397,6 +404,7 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
     if (e?.name !== 'PasswordException') console.warn(e);
     state.classList.add('failed');
     state.innerHTML = `<b>${esc(pdfProblem(e))}</b>${paper.shared ? btn('내 일지에 저장', '', 'download', 'primary') : btn('다른 앱으로 열기', '', 'arrow-up-right', 'primary')}`;
+    pdfOwn(state);
     state.querySelector('button').onclick = () => (paper.shared ? pdfKeep() : pdfOutside());
   }
 }
