@@ -37,7 +37,7 @@ type JournalSync struct {
 	Days   map[string]cloudDay
 	// The same for another place, for when the user comes back to it. That one holds the next.
 	Parked *JournalSync
-	V      int // itemFormat of the version that wrote this, none up to 1.8.2
+	V      int // syncFormat of the version that wrote this, none up to 1.8.2
 }
 type journalPush struct {
 	ID    string
@@ -84,8 +84,8 @@ func format(unmarked bool, v journalItem) int {
 // the journal, and only the copies elsewhere can tell that nobody removed them.
 func (s *JournalSync) upgrade() {
 	for ; s != nil; s = s.Parked {
-		if s.V < itemFormat {
-			s.V, s.Seq, s.Chain = itemFormat, 0, chain{Root: s.Chain.Root, Born: s.Chain.Born}
+		if s.V < syncFormat {
+			s.V, s.Seq, s.Chain = syncFormat, 0, chain{Root: s.Chain.Root, Born: s.Chain.Born}
 		}
 	}
 }
@@ -189,7 +189,7 @@ const syncDelay = 10 * time.Second
 const syncRetry = 5 * time.Minute
 
 func (db *Store) saveSync(s JournalSync) error {
-	s.V = itemFormat
+	s.V = syncFormat
 	if e := saveConfig(db.path("sync.json"), s); e != nil {
 		return e
 	}
@@ -758,7 +758,7 @@ func (db *Store) unsent() []journalItem {
 		}
 	}
 	for d, v := range db.journal.Entries {
-		if _, here := db.s.Entries[d]; !here && !v.blank() {
+		if _, here := db.s.Entries[d]; !here && !v.empty() {
 			out = append(out, journalItem{Date: d})
 		}
 	}

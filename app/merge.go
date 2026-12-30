@@ -181,7 +181,7 @@ func indexed[T any](list []T, key func(T) string) ([]string, map[string]T) {
 }
 
 // mergeList keeps what either side added or changed. An item is gone when one side removed it and
-// the other left it alone.
+// the other left it alone. The order is the remote one, unless only the local one changed.
 func mergeList[T comparable](base, local, remote []T, key func(T) string) []T {
 	if slices.Equal(local, remote) || slices.Equal(remote, base) {
 		return append([]T{}, local...)
@@ -189,25 +189,38 @@ func mergeList[T comparable](base, local, remote []T, key func(T) string) []T {
 	if slices.Equal(local, base) {
 		return append([]T{}, remote...)
 	}
-	_, was := indexed(base, key)
+	wasOrder, was := indexed(base, key)
 	mineOrder, mine := indexed(local, key)
 	theirOrder, theirs := indexed(remote, key)
-	out := []T{}
+	kept, value := []string{}, map[string]T{}
 	for _, k := range theirOrder {
 		old, known := was[k]
 		m, here := mine[k]
-		switch {
-		case here && known && theirs[k] == old:
-			out = append(out, m)
-		case here || !known || theirs[k] != old:
-			out = append(out, theirs[k])
+		if here && known && theirs[k] == old {
+			kept, value[k] = append(kept, k), m
+		} else if here || !known || theirs[k] != old {
+			kept, value[k] = append(kept, k), theirs[k]
 		}
 	}
 	for _, k := range mineOrder {
 		old, known := was[k]
 		if _, there := theirs[k]; !there && (!known || mine[k] != old) {
-			out = append(out, mine[k])
+			kept, value[k] = append(kept, k), mine[k]
 		}
+	}
+	if slices.Equal(theirOrder, wasOrder) {
+		order := map[string]int{}
+		for i, k := range theirOrder { // what was removed here and changed there goes to the end
+			order[k] = len(mineOrder) + i
+		}
+		for i, k := range mineOrder {
+			order[k] = i
+		}
+		slices.SortFunc(kept, func(a, b string) int { return cmp.Compare(order[a], order[b]) })
+	}
+	out := []T{}
+	for _, k := range kept {
+		out = append(out, value[k])
 	}
 	return out
 }
@@ -252,6 +265,8 @@ func sameEntry(a, b Entry) bool {
 	return a.Work == b.Work && a.Learn == b.Learn && slices.Equal(a.Parts, b.Parts) && slices.Equal(a.Tasks, b.Tasks) && slices.Equal(a.Lectures, b.Lectures) &&
 		slices.Equal(a.Projects, b.Projects) && slices.Equal(a.Files, b.Files)
 }
+
+// blank days have nothing to read. They can still say which items they show, see empty.
 func (v Entry) blank() bool {
 	for _, p := range v.Parts {
 		if strings.TrimSpace(p.Text) != "" {
@@ -261,9 +276,11 @@ func (v Entry) blank() bool {
 	return strings.TrimSpace(v.Work+v.Learn) == "" && len(v.Tasks)+len(v.Files)+len(v.Projects)+len(v.Lectures) == 0
 }
 
+func (v Entry) empty() bool { return v.blank() && len(v.Parts) == 0 }
+
 // put stores a day, or removes it when nothing is left in it.
 func (s *State) put(d string, v Entry) {
-	if v.blank() {
+	if v.empty() {
 		delete(s.Entries, d)
 	} else {
 		s.Entries[d] = v

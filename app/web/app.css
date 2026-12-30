@@ -193,7 +193,7 @@ p {
 /* Sidebar and top bar */
 #shell {
   display: grid;
-  grid-template-columns: 216px minmax(0, 1fr);
+  grid-template-columns: var(--side, 216px) minmax(0, 1fr);
   min-height: 100vh;
 }
 /* Layouts below depend on the room beside the sidebar and not on the window. */
@@ -207,7 +207,7 @@ p {
   position: sticky;
   top: 0;
   height: 100vh;
-  width: 216px;
+  width: var(--side, 216px);
   overflow: auto;
   padding: 0 10px;
   background: var(--grey);
@@ -272,6 +272,12 @@ p {
 .badge.warn {
   color: #b8642a;
 }
+/* The free room below the projects takes a right click and a dropped project too. */
+.prjArea {
+  flex: 1 0 auto;
+  padding-bottom: 24px;
+  border-radius: 9px;
+}
 .prjs {
   margin: 20px 0 4px;
 }
@@ -292,6 +298,53 @@ p {
 }
 .projnav .dot {
   margin: 0 4px;
+}
+.projnav .ic {
+  margin: 0 1px 0 0;
+  width: 15px;
+  color: var(--muted);
+}
+.prjArea.dropInto,
+.prjRow.dropInto {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.prjRow:is(.dropBefore, .dropAfter)::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: -1px 0 auto;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+.prjRow.dropAfter::after {
+  inset: auto 0 -1px;
+}
+/* In the gap left of the dot, and over the line of the tree. */
+.fold {
+  position: absolute;
+  left: -5px;
+  top: 8px;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: #5a696e;
+}
+.fold:hover {
+  background: #dfe6e4;
+}
+.prjSub .fold {
+  left: -9px;
+  background: var(--grey);
+}
+.fold .ic {
+  transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1);
+}
+.fold[aria-expanded='true'] .ic {
+  transform: rotate(90deg);
 }
 .prjRow {
   position: relative;
@@ -353,8 +406,32 @@ p {
 }
 .sideBottom {
   margin-top: auto;
-  padding: 24px 0 10px;
+  padding: 0 0 10px;
 }
+/* The edge between two columns */
+.grip {
+  display: none;
+  z-index: 25;
+  cursor: col-resize;
+  touch-action: none;
+  outline: 0;
+}
+.grip::after {
+  content: '';
+  position: absolute;
+  inset: 0 4px;
+  border-radius: 2px;
+  transition: background 0.15s;
+}
+.grip:is(:hover, :focus-visible, :active)::after {
+  background: rgb(18 106 88 / 45%);
+}
+.resizing {
+  cursor: col-resize;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 #bar {
   position: sticky;
   top: 0;
@@ -428,6 +505,17 @@ kbd {
   }
   .noSide #shell {
     grid-template-columns: 0 minmax(0, 1fr);
+  }
+  .resizing :is(#shell, #side) {
+    transition: none;
+  }
+  body:not(.noSide) #sideGrip {
+    display: block;
+    position: fixed;
+    left: calc(var(--side, 216px) - 6px);
+    top: 0;
+    bottom: 0;
+    width: 11px;
   }
   .noSide #side {
     transform: translateX(-100%);
@@ -681,8 +769,9 @@ kbd {
   background: white;
 }
 .home {
+  --gap: 16px;
   display: grid;
-  gap: 16px;
+  gap: var(--gap);
 }
 .board {
   min-width: 0;
@@ -971,7 +1060,7 @@ button.square:hover {
   padding: 0 8px;
   gap: 4px;
 }
-.addTag:only-child {
+.addTag:first-child {
   margin-left: -8px;
 }
 .addTag:hover {
@@ -1034,6 +1123,17 @@ textarea::placeholder {
 .col:has(> .sectionRow) + .row {
   margin-top: 14px;
 }
+.templateTabs {
+  gap: 8px 12px;
+}
+.templateTabs .segment,
+.tools .segment {
+  flex-wrap: wrap;
+}
+.templateTabs + label {
+  display: block;
+  margin: 14px 0;
+}
 .dropGap {
   width: 25px;
   flex: none;
@@ -1056,7 +1156,7 @@ textarea::placeholder {
   margin: 10px 0 2px;
 }
 .task {
-  gap: 9px;
+  gap: 6.5px;
   align-items: flex-start;
 }
 .taskinput {
@@ -1065,8 +1165,11 @@ textarea::placeholder {
   min-width: 0;
   flex: 1;
 }
+/* Box and text stand where a check list in a text has them. */
 div.task input[type='checkbox'] {
-  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+  margin: 3.5px 0 0 3px;
 }
 .task.done .taskinput {
   text-decoration: line-through;
@@ -1313,6 +1416,31 @@ div.task input[type='checkbox'] {
 }
 .choice {
   padding-left: calc(10px + var(--depth, 0) * 20px);
+}
+.groupName,
+.groupName:hover {
+  gap: 7px;
+  padding-bottom: 3px;
+  background: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.keyList .row {
+  padding: 6px 0;
+}
+.keyList .row + .row {
+  border-top: 1px solid var(--line);
+}
+.keyList .flex {
+  gap: 3px;
+}
+.keyList kbd {
+  min-width: 22px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--press);
+  text-align: center;
 }
 .palette {
   margin-top: 10px;
@@ -2300,9 +2428,21 @@ details[open] > summary {
     padding: 14px 24px 20px;
   }
   .home {
-    grid-template-columns: 248px minmax(0, 1fr);
-    gap: 22px;
+    --gap: 22px;
+    grid-template-columns: clamp(220px, var(--board, 248px), 100% - 340px) minmax(0, 1fr);
     align-items: start;
+  }
+  body:not(.pdfSplit) .home > :first-child,
+  body:not(.pdfSplit) .home > .grip {
+    grid-area: 1 / 1;
+  }
+  body:not(.pdfSplit) .home > .grip {
+    display: block;
+    position: relative;
+    justify-self: end;
+    align-self: stretch;
+    width: 11px;
+    margin-right: calc(var(--gap) / -2 - 5px);
   }
   .board {
     position: sticky;
@@ -2372,7 +2512,7 @@ details[open] > summary {
 /* A whole screen: a calendar with contents beside the day */
 @container desk (min-width: 900px) {
   .home {
-    grid-template-columns: minmax(0, 1fr) clamp(360px, 36cqi, 495px);
+    grid-template-columns: minmax(0, 1fr) clamp(340px, var(--book, clamp(360px, 36cqi, 495px)), 100% - 320px);
   }
   .board {
     min-height: calc(100vh - var(--bar) - 34px);
@@ -2387,6 +2527,9 @@ details[open] > summary {
   .board .timeline {
     flex: 1 1 0;
     min-height: 320px;
+  }
+  .home > .board {
+    container: board / inline-size;
   }
   .cal {
     flex: 1 1 0;
@@ -2507,9 +2650,26 @@ details[open] > summary {
     grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr);
   }
 }
+/* The calendar of a whole screen, dragged narrow: dots instead of texts */
+@container board (max-width: 440px) {
+  .monthbar h2 {
+    font-size: 17px;
+  }
+  .monthbar .segment span {
+    display: none;
+  }
+  .cell {
+    padding: 5px 3px;
+    align-items: center;
+  }
+  .cell .snip,
+  .cell .paperCount {
+    display: none;
+  }
+}
 @container desk (min-width: 1250px) {
   .home {
-    gap: 28px;
+    --gap: 28px;
   }
   .field {
     padding: 16px 0;
@@ -2582,21 +2742,66 @@ details[open] > summary {
 .md .gap {
   height: 8px;
 }
+/* Every item has its text 1.7em in, and its mark in the middle of the 1.5em before that: a dot, a box or a
+   number. A dot and a box stand 0.36em over the baseline, which is the middle of a Hangul letter. */
 .md :is(ul, ol) {
-  padding-left: 1.6em;
-}
-.md ul {
-  list-style: '•  ';
-}
-.md ul ul {
-  list-style: '◦  ';
-}
-.md li.todo {
+  padding-left: 1.7em;
   list-style: none;
 }
+.md ol {
+  counter-reset: item var(--start);
+}
+.md ol > li {
+  counter-increment: item;
+}
+.mdSign[data-level]::before,
+.md ul > li:not(.todo) > :is(p, h1, h2, h3, h4, h5, h6):first-child::before {
+  content: '';
+  display: inline-block;
+  box-sizing: border-box;
+  width: 0.34em;
+  height: 0.34em;
+  margin: 0 0.78em 0 -1.12em;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 0.19em;
+}
+.mdSign[data-level='1']::before,
+.md :is(ul, ol) ul > li:not(.todo) > :is(p, h1, h2, h3, h4, h5, h6):first-child::before {
+  border: 0.08em solid;
+  background: none;
+}
+.mdSign[data-level='2']::before,
+.md :is(ul, ol) :is(ul, ol) ul > li:not(.todo) > :is(p, h1, h2, h3, h4, h5, h6):first-child::before {
+  border-radius: 0;
+  background: currentColor;
+}
+.mdSign,
+.md ol > li:not(.todo) > :is(p, h1, h2, h3, h4, h5, h6):first-child::before {
+  content: counter(item) '.\00a0';
+  display: inline-block;
+  min-width: 1.7em;
+  margin-left: -1.7em;
+  text-align: center;
+}
+.mdSign[data-level]::before {
+  margin: 0 0.2em 0 0;
+}
+/* Before a quote, a table or another list the browser's own mark stays on the line. */
+.md ul > li:not(.todo):has(> :not(p, h1, h2, h3, h4, h5, h6):first-child) {
+  list-style: disc;
+}
+.md ol > li:not(.todo):has(> :not(p, h1, h2, h3, h4, h5, h6):first-child) {
+  list-style: decimal;
+}
+md-text .mdMark input[type],
 .md li.todo > p > input {
-  margin: 0 7px 0 -1.6em;
-  vertical-align: -2px;
+  width: 1.08em;
+  height: 1.08em;
+  margin: 0 0.41em 0 -1.49em;
+  border-radius: 0.3em;
+  background-size: 0.85em;
+  vertical-align: -0.18em;
 }
 .md li.todo:has(> p > input:checked) > p {
   color: var(--muted);
@@ -2721,21 +2926,7 @@ md-text .cm-editor .cm-line {
   padding: 0;
 }
 md-text .cm-editor .mdItem {
-  padding-left: calc(var(--depth) * 1.6em);
-}
-.mdMark {
-  display: inline-block;
-  min-width: 1.6em;
-  margin-left: -1.6em;
-  text-indent: 0.25em;
-}
-.mdNumber,
-.mdMark:has(input) {
-  text-indent: 0;
-}
-.mdMark input {
-  margin: 0;
-  vertical-align: -2px;
+  padding-left: calc(var(--depth) * 1.7em);
 }
 .mdDone {
   color: var(--muted);
@@ -2743,7 +2934,7 @@ md-text .cm-editor .mdItem {
 }
 md-text .cm-editor .mdQuote {
   border-left: 3px solid var(--edge);
-  padding-left: 12px;
+  padding-left: calc(12px + var(--depth, 0) * 1.7em);
 }
 md-text .cm-editor .mdCode {
   background: var(--grey);
@@ -2820,8 +3011,8 @@ md-text .cm-editor .mdCode {
 }
 @container desk (min-width: 600px) and (max-width: 899.98px) {
   .home.aiHome {
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-    gap: 16px;
+    --gap: 16px;
+    grid-template-columns: clamp(220px, var(--ai, 52%), 100% - 340px) minmax(0, 1fr);
   }
 }
 @container desk (max-width: 430px) {
@@ -2912,6 +3103,14 @@ md-text .cm-editor .mdCode {
   flex-direction: column;
   background: white;
   border-right: 1px solid var(--line);
+}
+#pdfReader:not(.cover) > .grip {
+  display: block;
+  position: absolute;
+  right: -6px;
+  top: 0;
+  bottom: 0;
+  width: 11px;
 }
 body.pdfSplit #main {
   max-width: none;

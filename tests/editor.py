@@ -66,8 +66,18 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # Reading. Nothing in a text becomes HTML of its own.
     for source,want in (('**굵게(bold)**를','<p><b>굵게(bold)</b>를</p>'),('*p<0.05, **p<0.01','<p>*p&lt;0.05, **p&lt;0.01</p>'),
       ('<img src=x onerror=alert(1)> [a](javascript:alert(1))','<p>&lt;img src=x onerror=alert(1)&gt; [a](javascript:alert(1))</p>'),
-      ('- [x] 끝\n\n1. 하나','<ul><li class="todo"><p><input type="checkbox" disabled checked> 끝</p></li></ul><div class="gap"></div><ol start="1"><li><p>하나</p></li></ol>')):
+      ('- [x] 끝\n\n1. 하나','<ul><li class="todo"><p><input type="checkbox" disabled checked>끝</p></li></ul><div class="gap"></div><ol start="1" style="--start:0"><li><p>하나</p></li></ol>')):
       got=p.evaluate('s=>md(s)',source);assert got==want,got
+
+    # The text of an item starts at the same place after a dot, a box and a number, here and there.
+    items='- 가\n- [ ] 나\n\n1. 다\n> - 라\n> - [ ] 마'
+    start(items)
+    p.evaluate('s=>{const d=document.createElement("div");d.className="md";d.id="readItems";d.innerHTML=md(s);$("#work").after(d)}',items)
+    for root,rows in (('#work','.cm-line'),('#readItems','li')):
+      at=p.evaluate('''([root,rows])=>[...document.querySelectorAll(`${root} ${rows}`)].filter(r=>/[가-마]/.test(r.textContent)).map(r=>{const w=document.createTreeWalker(r,NodeFilter.SHOW_TEXT);
+        let n;while(!/[가-마]/.test((n=w.nextNode()).data));const g=document.createRange(),i=n.data.search(/[가-마]/);g.setStart(n,i);g.setEnd(n,i+1);return g.getBoundingClientRect().left-document.querySelector(root).getBoundingClientRect().left})''',[root,rows])
+      assert len(at)==5 and max(at[:3])-min(at[:3])<1 and abs(at[3]-at[4])<1 and at[3]>at[0]+10,(root,at)
+    p.evaluate('$("#readItems").remove()')
 
     # Titles of the day rank below those of the report, and code stays as it is.
     start('# 큰 제목\n- [x] 끝낸 일\n```\n# 주석\n```\n| 시드 |\n|---|\n| 7 |')

@@ -186,6 +186,13 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.evaluate(choose,[2,'Results','Results']);p.locator('.pdfSel .quote').click();until('saved===version')
     memo=p.evaluate("textOf(draft,'memo')");assert memo.startswith('> Results were reproduced'),memo
     until("pdfQuotes('"+sha+"').length===3");p.evaluate("()=>{setText(draft,'memo','');$('#part-memo').value='';mark()}");until('saved===version')
+    # The item that takes quotes can be chosen, and stays chosen.
+    p.click('#work .cm-content');p.evaluate(choose,[2,'Results','Results']);p.locator('.pdfSel .quoteTo').click();p.locator('[data-to="learn"]').click();until('saved===version')
+    p.click('#work .cm-content');p.evaluate(choose,[2,'Results','Results']);p.locator('.pdfSel .quote').click();until('saved===version')
+    assert p.evaluate("$('#learn').value.split('> Results were').length")==3 and 'Results were' not in p.evaluate("$('#work').value")
+    p.evaluate(choose,[2,'Results','Results']);p.locator('.pdfSel .quoteTo').click();assert p.locator('[data-to="learn"]').get_attribute('aria-pressed')=='true';p.locator('[data-to=""]').click()
+    p.evaluate("s=>{prefs.quoteTo='';const e=$('#learn');e.value=s;e.dispatchEvent(new Event('input',{bubbles:true}))}",want)
+    until('saved===version')
     # Closing ends the worker, and the paper opens again where it was left.
     reader.locator('.pdfClose').click();assert reader.count()==0 and workers(0),p.workers
     until(f"prefs.pdfPages?.['{sha}']===2");line('paper.pdf').click();number(2);p.keyboard.press('Escape');assert reader.count()==0

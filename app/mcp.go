@@ -191,7 +191,7 @@ func callTool(root string, read bool, s *scope, name string, args json.RawMessag
 			}
 			result := Obj{}
 			for day, v := range s.Entries {
-				if day >= a.Date && day <= a.End {
+				if day >= a.Date && day <= a.End && !v.blank() {
 					var ps, files []string
 					for _, p := range s.Projects {
 						if slices.Contains(v.Projects, p.ID) {

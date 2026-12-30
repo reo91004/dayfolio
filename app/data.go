@@ -33,6 +33,10 @@ type Project struct {
 	Color  string `json:"color"`
 	Parent string `json:"parent,omitempty"`
 }
+
+// isGroup says that no day can have the project: it only holds others.
+func isGroup(p Project) bool { return strings.HasPrefix(p.ID, "group-") }
+
 type Task struct {
 	Text string `json:"text"`
 	Done bool   `json:"done"`
@@ -83,6 +87,11 @@ type Prefs struct {
 	Zoom float64 `json:"zoom,omitempty"`
 	// PDFPages is the page at which each PDF was left, by the start of its sha256.
 	PDFPages map[string]int `json:"pdfPages,omitempty"`
+	// Folded holds the projects whose lower ones are out of sight. Sizes are the widths of the columns that were dragged.
+	Folded map[string]bool `json:"folded,omitempty"`
+	Sizes  map[string]int  `json:"sizes,omitempty"`
+	// QuoteTo is the item that takes quotes from papers, or empty for the one written in last.
+	QuoteTo string `json:"quoteTo,omitempty"`
 }
 type Store struct {
 	sync.Mutex

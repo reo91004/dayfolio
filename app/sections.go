@@ -7,14 +7,17 @@ import (
 	"strings"
 )
 
-// Section is one item of the list that all days follow.
+// Section is one item of the list that all days follow, or a template: one that lists the items of the days
+// that chose it. A day chooses it with a Part of the same ID.
 type Section struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
-	Off   bool   `json:"off,omitempty"`
+	Off   bool   `json:"off,omitempty"`   // always so for a template, which versions before 1.10 take for an item
+	Items string `json:"items,omitempty"` // of a template: the IDs in their order, with spaces between
 }
 
-// Part is what differs from the list on one day, and the text of an item beside Work and Learn.
+// Part is what differs from the list on one day, and the text of an item beside Work and Learn. The one
+// of a template is the day's choice, unless it has a text: then version 1.9 took the template for an item.
 type Part struct {
 	ID    string `json:"id"`
 	Title string `json:"title,omitempty"`
@@ -41,6 +44,15 @@ func storedSections(list []Section) []Section {
 	return list
 }
 
+func isTemplate(id string) bool { return strings.HasPrefix(id, "template-") }
+
+// itemsOf leaves the templates out.
+func itemsOf(list []Section) []Section {
+	return slices.DeleteFunc(slices.Clone(list), func(x Section) bool { return isTemplate(x.ID) })
+}
+
+func (p Part) choice() bool { return isTemplate(p.ID) && p.Text == "" }
+
 func sectionIn(list []Section, id string) int {
 	return slices.IndexFunc(list, func(x Section) bool { return x.ID == id })
 }
@@ -54,6 +66,11 @@ func validSections(list []Section) error {
 	for _, x := range list {
 		if !ident.MatchString(x.ID) || seen[x.ID] || x.Title == "" || x.Title != strings.TrimSpace(x.Title) || !validTitle(x.Title) {
 			return errors.New(badTitle)
+		}
+		for _, id := range strings.Fields(x.Items) {
+			if !isTemplate(x.ID) || !ident.MatchString(id) {
+				return errors.New(badTitle)
+			}
 		}
 		seen[x.ID] = true
 	}
@@ -75,9 +92,33 @@ func (s State) title(v Entry, id string) string {
 	return "이름 없는 항목"
 }
 
+// follows returns the items as the day has them: those of its template in that order, and the others off.
+func (s State) follows(v Entry) []Section {
+	list := itemsOf(allSections(s.Sections))
+	for _, t := range s.Sections {
+		if i := partIn(v.Parts, t.ID); i < 0 || t.Items == "" || !v.Parts[i].choice() {
+			continue
+		}
+		out := []Section{}
+		for _, id := range strings.Fields(t.Items) {
+			if i := sectionIn(list, id); i >= 0 {
+				x := list[i]
+				x.Off = false
+				out, list = append(out, x), slices.Delete(list, i, i+1)
+			}
+		}
+		for _, x := range list {
+			x.Off = true
+			out = append(out, x)
+		}
+		return out
+	}
+	return list
+}
+
 // layout returns the items of a day in their order. One that holds something is always among them.
 func (s State) layout(v Entry) (out []Section) {
-	list := allSections(s.Sections)
+	list := s.follows(v)
 	has := map[string]bool{"work": v.Work != "", "learn": v.Learn != "", "tasks": len(v.Tasks) > 0, "lectures": len(v.Lectures) > 0, "files": len(v.Files) > 0}
 	for _, p := range v.Parts {
 		has[p.ID] = has[p.ID] || p.Text != ""
@@ -92,7 +133,7 @@ func (s State) layout(v Entry) (out []Section) {
 		}
 	}
 	for _, p := range v.Parts {
-		if sectionIn(list, p.ID) < 0 && (!p.Off || has[p.ID]) {
+		if sectionIn(list, p.ID) < 0 && !p.choice() && (!p.Off || has[p.ID]) {
 			out = append(out, Section{ID: p.ID, Title: s.title(v, p.ID)})
 		}
 	}
@@ -136,7 +177,29 @@ func pick[T comparable](base, local, remote T) T {
 }
 
 func mergeSections(base, local, remote []Section) []Section {
-	return storedSections(mergeList(allSections(base), allSections(local), allSections(remote), func(x Section) string { return x.ID }))
+	b, l, r := allSections(base), allSections(local), allSections(remote)
+	was, mine, theirs := fillItems(b, l, r), fillItems(l, r, b), fillItems(r, l, b)
+	out := mergeList(was, mine, theirs, func(x Section) string { return x.ID })
+	for i, x := range out {
+		if b, l, r := sectionIn(was, x.ID), sectionIn(mine, x.ID), sectionIn(theirs, x.ID); b >= 0 && l >= 0 && r >= 0 {
+			b, l, r := was[b], mine[l], theirs[r]
+			out[i] = Section{x.ID, pick(b.Title, l.Title, r.Title), pick(b.Off, l.Off, r.Off), pick(b.Items, l.Items, r.Items)}
+		}
+	}
+	return storedSections(out)
+}
+
+// fillItems gives back to templates what a version before 1.10 dropped when it wrote the list.
+func fillItems(list []Section, known ...[]Section) []Section {
+	list = slices.Clone(list)
+	for i, x := range list {
+		for _, k := range known {
+			if j := sectionIn(k, x.ID); j >= 0 {
+				list[i].Items = cmp.Or(list[i].Items, k[j].Items)
+			}
+		}
+	}
+	return list
 }
 
 func mergeParts(base, local, remote []Part) []Part {
@@ -152,11 +215,17 @@ func mergeParts(base, local, remote []Part) []Part {
 			continue
 		}
 		b, l, r := partIn(base, p.ID), partIn(local, p.ID), partIn(remote, p.ID)
+		// A day has one template, and the choice that got here first stays.
+		if p.choice() && slices.ContainsFunc(out, Part.choice) {
+			continue
+		}
 		was := Part{ID: p.ID}
 		if b >= 0 {
 			was = base[b]
 		}
+		// Where a part is gone its text was removed. Its title still names what the other side wrote.
 		mine, theirs := was, was
+		mine.Text, theirs.Text = "", ""
 		if l >= 0 {
 			mine = local[l]
 		}
@@ -214,6 +283,10 @@ func joinBase(untouched, a, b []Project) []Project {
 
 // itemFormat marks what this version writes to the other computers.
 const itemFormat = 2
+
+// syncFormat marks what this computer remembers of the others. An older one is fetched anew: 2 since the
+// journal has parents and parts, 3 since it has templates.
+const syncFormat = 3
 
 // restore gives back to an item of a version up to 1.8.2 what that version does not know and so dropped:
 // the parents of projects, the list of items and the day's parts.

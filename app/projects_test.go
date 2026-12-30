@@ -104,6 +104,9 @@ func TestCloudRecordOfOldVersion(t *testing.T) {
 
 // asOld is an item or record as 1.8.2 writes it back: without the fields it does not know.
 func asOld(b []byte) []byte {
+	return stripped(b, "parent", "parts", "sections", "Sections", "V", "items")
+}
+func stripped(b []byte, fields ...string) []byte {
 	var v any
 	if e := json.Unmarshal(b, &v); e != nil {
 		panic(e)
@@ -112,7 +115,7 @@ func asOld(b []byte) []byte {
 	strip = func(v any) {
 		switch v := v.(type) {
 		case map[string]any:
-			for _, k := range []string{"parent", "parts", "sections", "Sections", "V"} {
+			for _, k := range fields {
 				delete(v, k)
 			}
 			for _, x := range v {
@@ -554,4 +557,165 @@ func TestCloudUpgradedWithoutParts(t *testing.T) {
 	if len(a.s.Entries[sample].Parts) != 0 {
 		t.Fatal(a.s.Entries[sample])
 	}
+}
+
+const paperDay = "template-paper"
+
+func withTemplate() []Section {
+	return append(slices.Clone(standardSections), Section{ID: "own", Title: "내 항목", Off: true}, Section{ID: paperDay, Title: "논문 읽는 날", Off: true, Items: "own work"})
+}
+
+func TestTemplates(t *testing.T) {
+	db := computer(t)
+	db.Lock()
+	defer db.Unlock()
+	check(t, db.sections(withTemplate()))
+	shown := func() (ids []string) {
+		for _, x := range db.s.layout(db.s.Entries[sample]) {
+			ids = append(ids, x.ID)
+		}
+		return ids
+	}
+	// A day without text keeps what was chosen for it, and is still no day to send to Notion.
+	check(t, db.entry(sample, Entry{Parts: []Part{{ID: paperDay, Off: true}}}, ""))
+	if got := shown(); !slices.Equal(got, []string{"own", "work"}) || !db.s.Entries[sample].blank() {
+		t.Fatal(got)
+	}
+	check(t, db.entry(sample, Entry{Learn: "배운 것", Parts: []Part{{ID: paperDay, Off: true}, {ID: "work", Off: true}, {ID: "tasks"}}}, ""))
+	if got := shown(); !slices.Equal(got, []string{"own", "learn", "tasks"}) {
+		t.Fatal(got)
+	}
+	// Without the template the day follows the list again.
+	check(t, db.sections(itemsOf(withTemplate())))
+	if got := shown(); !slices.Equal(got, []string{"learn", "tasks", "lectures", "files"}) {
+		t.Fatal(got)
+	}
+	check(t, db.entry(sample, Entry{}, ""))
+	if len(db.s.Entries) != 0 {
+		t.Fatal(db.s.Entries)
+	}
+	if db.sections(append(withTemplate(), Section{ID: "x", Title: "x", Items: "work"})) == nil {
+		t.Fatal("bad list")
+	}
+}
+
+// Both sides changed something else, and each change stays.
+func TestMergeTemplatesAndOrder(t *testing.T) {
+	list := withTemplate()
+	named, longer := slices.Clone(list), slices.Clone(list)
+	named[6].Title, longer[6].Items = "논문", "own work learn"
+	if got := mergeSections(list, longer, named)[6]; got.Title != "논문" || got.Items != "own work learn" {
+		t.Fatal(got)
+	}
+	ps := []Project{{ID: "a", Name: "가"}, {ID: "b", Name: "나"}, {ID: "c", Name: "다"}}
+	moved, renamed := []Project{ps[2], ps[0], ps[1]}, slices.Clone(ps)
+	renamed[1].Name = "새 이름"
+	for _, got := range [][]Project{mergeProjects(ps, moved, renamed), mergeProjects(ps, renamed, moved)} {
+		if !slices.Equal(got, []Project{ps[2], ps[0], renamed[1]}) {
+			t.Fatal(got)
+		}
+	}
+	done := func(first, second bool) []Task {
+		return []Task{{Text: "A", Done: first}, {Text: "B", Done: second}, {Text: "A"}}
+	}
+	if got := mergeEntry(Entry{Tasks: done(false, false)}, Entry{Tasks: done(true, false)}, Entry{Tasks: done(false, true)}).Tasks; !slices.Equal(got, done(true, true)) {
+		t.Fatal(got)
+	}
+	// The text was removed here while the title of the item changed there.
+	memo := []Part{{ID: "memo", Text: "지운 글"}}
+	if got := mergeParts(memo, nil, []Part{{ID: "memo", Title: "메모", Text: "지운 글"}}); !slices.Equal(got, []Part{{ID: "memo", Title: "메모"}}) {
+		t.Fatal(got)
+	}
+	// Two templates were chosen for one day.
+	if got := mergeParts(nil, []Part{{ID: paperDay, Off: true}}, []Part{{ID: "template-other", Off: true}}); len(got) != 1 {
+		t.Fatal(got)
+	}
+	// A group is no tag of a day, also when a name in Notion says so.
+	s := State{Projects: []Project{{ID: "group-1", Name: "공부"}, {ID: "p", Name: "실험"}}}
+	if got := applyDay(s, Entry{}, dayLines(s, Entry{}), []string{"공부", "실험"}).Projects; !slices.Equal(got, []string{"p"}) {
+		t.Fatal(got)
+	}
+}
+
+// Versions 1.8.3 to 1.9 keep a template but not its items, and drop a day that has only parts.
+func TestTemplateThroughOldVersion(t *testing.T) {
+	as19 := func(b []byte) []byte { return stripped(b, "items") }
+	const arranged = "2026-07-03"
+	knows := func(d *Store, title string) {
+		t.Helper()
+		if partIn(d.s.Entries[arranged].Parts, paperDay) < 0 {
+			t.Fatal("the day lost its template")
+		}
+		if i := sectionIn(d.s.Sections, paperDay); i < 0 || d.s.Sections[i].Items != "own work" || d.s.Sections[1].Title != title {
+			t.Fatal(d.s.Sections)
+		}
+	}
+	add := func(d *Store) {
+		d.Lock()
+		defer d.Unlock()
+		check(t, d.sections(withTemplate()))
+		check(t, d.entry(arranged, Entry{Parts: []Part{{ID: paperDay, Off: true}}}, ""))
+	}
+	// back19 is what a computer has after it ran 1.9 for a while.
+	back19 := func(d *Store) *Store {
+		for _, name := range []string{"journal.json", "sync.json"} {
+			b, e := os.ReadFile(d.path(name))
+			check(t, e)
+			var v map[string]any
+			check(t, json.Unmarshal(as19(b), &v))
+			if name == "sync.json" {
+				v["V"] = 2
+			} else {
+				delete(v["entries"].(map[string]any), arranged)
+			}
+			b, _ = json.Marshal(v)
+			check(t, atom(d.path(name), b))
+		}
+		return reopened(t, d)
+	}
+
+	m := &memory{items: map[string]VaultItem{}, key: cloudKey("test")}
+	a, b := computer(t), computer(t)
+	add(a)
+	m.with(t, a)
+	m.sync(t, a)
+	m.with(t, b)
+	m.sync(t, b)
+	b = back19(b)
+	m.sync(t, b)
+	knows(b, "배운 점과 질문")
+	name := m.key.itemName("")
+	plain, e := m.key.open(name, m.items[name].Data)
+	check(t, e)
+	var v journalItem
+	check(t, json.Unmarshal(as19(plain), &v))
+	v.Sections[1].Title = "읽은 것"
+	plain, _ = json.Marshal(v)
+	m.seq++
+	m.items[name] = VaultItem{Seq: m.seq, Data: m.key.seal(name, plain)}
+	m.sync(t, a)
+	m.sync(t, b)
+	knows(a, "읽은 것")
+	knows(b, "읽은 것")
+	if m.sync(t, a) || m.sync(t, b) {
+		t.Fatal("sent again")
+	}
+
+	fakeCloud(t)
+	c, d := newMac(t), newMac(t)
+	add(c.Store)
+	c.on(t)
+	deliver(t, rand.New(rand.NewSource(1)), c, d, 1, 0)
+	d.on(t)
+	settle(t, c, d)
+	d.Store = back19(d.Store)
+	d.Lock()
+	list := slices.Clone(d.s.Sections)
+	list[1].Title = "읽은 것"
+	check(t, d.sections(list))
+	d.Unlock()
+	d.sync(t)
+	settle(t, c, d)
+	knows(c.Store, "읽은 것")
+	knows(d.Store, "읽은 것")
 }
