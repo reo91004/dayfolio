@@ -282,6 +282,7 @@ Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날
 | [sync.js](../app/web/sync.js) | 동기화 설정과 로그인 창 |
 | [assistant.js](../app/web/assistant.js) | 연구 도우미의 대화 화면 |
 | [pdf.js](../app/web/pdf.js) | PDF 미리보기와 읽기 화면 |
+| [draw.js](../app/web/draw.js) | 그림판 |
 
 ### 창과 배포
 
