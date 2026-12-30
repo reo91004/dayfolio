@@ -4,6 +4,15 @@
 // note (notes.js) is all that is kept of a highlight: `[name.pdf 3쪽](#pdf-<12 of its sha256>-3)` under the quoted
 // lines.
 // Word and Hangul documents open in the same reader. documents.js draws them.
+// The WebKit of macOS 15 cannot go through a stream with `for await`, as pdf.js does to read the text of a page.
+ReadableStream.prototype[Symbol.asyncIterator] ??= async function* () {
+  const parts = this.getReader();
+  try {
+    for (let part; !(part = await parts.read()).done; ) yield part.value;
+  } finally {
+    parts.releaseLock();
+  }
+};
 let pdfLibrary = null;
 function pdfLib() {
   return (pdfLibrary ||= (async () => {

@@ -92,6 +92,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     webkit=os.environ.get('BROWSER_ENGINE')=='webkit'
     browser=api.webkit.launch() if webkit else api.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-zygote','--disable-dev-shm-usage'])
     p=browser.new_page(viewport=dict(width=1280,height=860),locale='ko-KR',device_scale_factor=2);p.set_default_timeout(16000)
+    # The WebKit of macOS 15, in which the app runs, lacks this. That of the test has it.
+    p.add_init_script('delete ReadableStream.prototype[Symbol.asyncIterator]')
     # Safari tells that it measures again in the next frame when the window gets narrow at once.
     errors=[];p.on('pageerror',lambda e:'ResizeObserver loop' in str(e) or errors.append(str(e)));p.on('console',lambda m:(m.type=='error' or 'Warning:' in m.text) and not expected(m) and errors.append(m.text))
     requests=[];p.on('request',lambda r:requests.append(r.url));dialogs=[];p.on('dialog',lambda d:(dialogs.append(d.message),d.dismiss()))
