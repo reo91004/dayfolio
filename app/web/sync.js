@@ -2,7 +2,8 @@
 // The same journal on one person's computers, through Google Drive, iCloud Drive or the server of the
 // shared spaces. Off by default.
 const oversized = () => new Set(allFiles().filter((x) => x.f.size > app.sync.limit).map((x) => x.f.sha256)).size;
-const serverLabel = () => esc(team?.name || hostInfo.serverName || '공동 공간 서버');
+const serverLabel = () =>
+  esc(team?.name || hostInfo.serverName || (hostInfo.ip ? `공동 공간 서버 (${hostInfo.ip})` : '공동 공간 서버'));
 const syncPlace = (where) => ({ google: 'Google Drive', icloud: 'iCloud Drive' })[where] || serverLabel();
 // The account that the open question was about. Another window may sign in to a different one.
 let askedFor;
@@ -73,7 +74,10 @@ function applySync(s) {
   if (view === 'backup' || (arrived && view === 'archive')) render();
   if (arrived && view === 'home' && saved === version) drawBook();
 }
+// The server that the sign-in and sign-up forms showed.
+let formServer;
 function syncLogin(host) {
+  formServer = host.server;
   modal(
     '동기화 켜기',
     `<div class="col"><p class="detail">로그인한 컴퓨터끼리 같은 일지를 씁니다. 공동 공간에서 쓰는 계정과 같습니다.</p>
@@ -159,7 +163,8 @@ async function syncActions(a, v) {
     case 'syncEnter': {
       const signUp = v === 'signup';
       const password = signUp ? typedTwice('#signPass') : $('#syncPass').value.normalize('NFC');
-      setTeam(await space(v, { nick: value(signUp ? '#signName' : '#syncName').normalize('NFC'), password }));
+      const nick = value(signUp ? '#signName' : '#syncName').normalize('NFC');
+      setTeam(await space(v, { nick, password, host: formServer }));
       if (!asked) await syncStart();
       else
         modal(

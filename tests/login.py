@@ -160,9 +160,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         click(a, "refreshSpace")
         click(a, "spaceTab", "admin")
         a.locator('#members .line', has_text="서버 컴퓨터").wait_for()
-        a.locator("#members .line", has_text="서버 컴퓨터").locator('[data-a="memberMenu"]').click()
-        assert not a.locator('[data-a="askRevoke"], [data-a="askAdmin"]').count()
-        a.keyboard.press("Escape")
+        assert not a.locator("#members .line", has_text="서버 컴퓨터").locator('[data-a="memberMenu"]').count()
         shot(a, "admin-member")
         member(c, "지수", "askAdmin")
         click(c, "setAdmin")
@@ -338,6 +336,17 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         d.locator("#loginName").wait_for()
         d.get_by_role("heading", name="우리 가족").wait_for()
         assert json.loads((tmp / "d/rooms.json").read_text())["Client"]["Token"] == ""
+        # An open page empties when the account behind it is revoked.
+        click(a, "view", "spaces")
+        a.locator('[data-v="friends"]').wait_for()
+        click(c, "refreshSpace")
+        click(c, "spaceTab", "admin")
+        member(c, "지수", "askRevoke")
+        click(c, "revoke")
+        c.locator("#members .groupHead", has_text="1명").wait_for()
+        a.evaluate("lastFetched = 0; checkRoom()")
+        a.locator('[data-a="forgetHub"]').wait_for()
+
         saved = (tmp / "server/hub/hub.json").read_text()
         assert "correct horse" not in saved and "짧음" not in saved
         assert not errors, errors

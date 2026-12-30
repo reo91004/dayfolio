@@ -175,13 +175,23 @@ var errFull = errors.New("가입 신청이 너무 많이 쌓였습니다. 서버
 
 func expired(p Member, now int64) bool { return p.Waiting != 0 && p.Waiting < now-requestAge }
 func (d HubData) full() bool {
-	n, now := 0, time.Now().Unix()
+	n := 0
 	for _, p := range d.People {
-		if p.Waiting != 0 && !expired(p, now) {
+		if p.Waiting != 0 {
 			n++
 		}
 	}
 	return n >= requestLimit
+}
+
+// expire runs before every request, so an old request is nowhere to be seen. The next save keeps it so.
+func (d *HubData) expire() {
+	now := time.Now().Unix()
+	for k, p := range d.People {
+		if expired(p, now) {
+			d.forget(k)
+		}
+	}
 }
 
 // forget deletes an account and every way of signing in to it.
@@ -308,11 +318,6 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 	for x, c := range d.Codes {
 		if c.Until < now {
 			delete(d.Codes, x)
-		}
-	}
-	for k, v := range d.People {
-		if expired(v, now) {
-			d.forget(k)
 		}
 	}
 	switch q.Op {
@@ -457,6 +462,9 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 			// A separate operation: older servers ignore Peer in pair and would hand out the administrator's own account.
 			if !p.Admin || !peer {
 				return nil, errAccess
+			}
+			if q.Peer == d.Host {
+				return nil, errors.New("서버 컴퓨터의 계정은 그 컴퓨터에서만 비밀번호를 바꿀 수 있습니다")
 			}
 			c = Invitation{Until: now + 600, User: q.Peer, By: me}
 		} else if q.Op == "invite" && !p.Admin && !p.Inviter {
@@ -666,6 +674,7 @@ func (h *Hub) receive(q HubRequest, r io.Reader) (string, error) {
 func (h *Hub) apply(q HubRequest, token string, r io.Reader) (Obj, *os.File, error) {
 	entering := q.Op == "join" || q.Op == "signup" || q.Op == "login"
 	h.Lock()
+	h.db.expire()
 	me := h.db.Tokens[digest(token)]
 	if !entering && me == "" {
 		h.Unlock()
@@ -800,7 +809,7 @@ func (h *Hub) apply(q HubRequest, token string, r io.Reader) (Obj, *os.File, err
 		return nil, nil, errAsked
 	}
 	if out["people"] != nil {
-		out = h.sizes(out, next, me)
+		out = h.sizes(out, next, out["me"].(string)) // a new device has only now got its account
 	}
 	out["external"] = h.relay.Verified
 	out["address"] = h.relay.Address

@@ -194,6 +194,14 @@ func (db *Store) startHub() error {
 	return db.startRelay()
 }
 
+// shown is the address as the window shows it.
+func (ep Endpoint) shown() string {
+	if ep.Public != "" {
+		return strings.TrimPrefix(ep.Public, "https://")
+	}
+	return ep.IP
+}
+
 // remembered is what stays of a connection after signing out: the way back, without the token.
 func remembered(ep Endpoint, name string) Endpoint {
 	ep.Token, ep.Name = "", name
@@ -306,14 +314,11 @@ func (db *Store) hostConfig(v Request) (Obj, error) {
 	if b.Client.Public != "" {
 		shown, port, _ = net.SplitHostPort(strings.TrimPrefix(b.Client.Public, "https://"))
 	}
-	known := b.Known.IP
-	if b.Known.Public != "" {
-		known = strings.TrimPrefix(b.Known.Public, "https://")
-	}
+	known := b.Known
 	if b.Client.Token != "" {
-		known = ""
+		known = Endpoint{} // the connected server may be another one
 	}
-	return Obj{"server": known, "serverName": b.Known.Name, "ip": shown, "port": port, "guest": b.Client.Public != "", "relay": b.Relay.Address, "relayReady": db.relayServer != nil && b.Relay.Verified, "host": len(b.Key) > 0, "running": db.hubServer != nil, "enabled": b.Enabled, "ips": candidateIPs()}, nil
+	return Obj{"server": known.shown(), "serverName": known.Name, "ip": shown, "port": port, "guest": b.Client.Public != "", "relay": b.Relay.Address, "relayReady": db.relayServer != nil && b.Relay.Verified, "host": len(b.Key) > 0, "running": db.hubServer != nil, "enabled": b.Enabled, "ips": candidateIPs()}, nil
 }
 
 // patientConn gives up when nothing moves for a while, however long the whole transfer takes.
@@ -487,6 +492,9 @@ func (db *Store) joinHub(ctx context.Context, v Request) (Obj, error) {
 		ep = db.sharing.Known
 		if len(ep.Cert) == 0 {
 			e = errors.New("접속 코드나 초대 코드를 먼저 입력하세요")
+		} else if v.Host != ep.shown() {
+			// Another window may have chosen a different server since the form was opened.
+			e = errors.New("서버가 바뀌었습니다. 새로고침한 뒤 다시 시도하세요")
 		}
 		if e == nil && v.Op == "signup" {
 			key = newJournalKey()

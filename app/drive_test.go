@@ -144,6 +144,7 @@ func (f *fakeDrive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		from, _ := strconv.Atoi(q.Get("pageToken"))
+		from = min(from, len(list)) // files may have gone since the last page
 		to := min(from+3, len(list))
 		out := Obj{"files": list[from:to]}
 		if to < len(list) {
