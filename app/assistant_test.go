@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -201,6 +202,78 @@ func TestSSHFolder(t *testing.T) {
 	gone, done := newReader(Folder{Host: "gpu", Path: dir + "-gone"})
 	defer done()
 	if e := gone.check(context.Background()); e == nil || !strings.Contains(e.Error(), "서버에 연구 폴더가 없습니다") {
+		t.Fatal(e)
+	}
+}
+
+// The names of folders come back whole, from this computer and through the same kind of fake ssh.
+func TestSubFolders(t *testing.T) {
+	home := t.TempDir()
+	want := []string{".hidden", "-dash", "link", "my lab", "O'Brien \"x\"", "연구 노트"}
+	for _, d := range want {
+		if d == "link" {
+			continue
+		}
+		name := d
+		if runtime.GOOS == "windows" {
+			name = strings.ReplaceAll(d, `"`, "")
+		}
+		if e := os.Mkdir(filepath.Join(home, name), 0700); e != nil {
+			t.Fatal(e)
+		}
+	}
+	put(t, filepath.Join(home, "file.txt"), "x")
+	if runtime.GOOS == "windows" {
+		t.Skip("links and the fake ssh need a Unix system")
+	}
+	if e := os.Symlink(filepath.Join(home, "my lab"), filepath.Join(home, "link")); e != nil {
+		t.Fatal(e)
+	}
+	os.Symlink(filepath.Join(home, "file.txt"), filepath.Join(home, "file link"))
+	bin := t.TempDir()
+	put(t, filepath.Join(bin, "ssh"), "#!/bin/sh\nfor a; do last=$a; done\ncase \"$*\" in *\" -- away \"*) echo refused >&2; exit 255;; esac\ncd / && exec /bin/sh -c \"$last\"\n")
+	os.Chmod(filepath.Join(bin, "ssh"), 0700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("HOME", home)
+	// The server tells the real path, and the temporary folder of a Mac lies behind a link.
+	sameFolder := func(a, b string) bool {
+		x, _ := filepath.EvalSymlinks(a)
+		y, _ := filepath.EvalSymlinks(b)
+		return x == y && x != ""
+	}
+	ctx := context.Background()
+	for _, host := range []string{"", "gpu"} {
+		for _, dir := range []string{"", "~", "~/", home + "/"} {
+			got, e := subFolders(ctx, host, dir)
+			if e != nil {
+				t.Fatal(host, dir, e)
+			}
+			names := slices.Clone(got["folders"].([]string))
+			slices.Sort(names)
+			sorted := slices.Clone(want)
+			slices.Sort(sorted)
+			if !slices.Equal(names, sorted) || got["sep"] != "/" || got["more"] != false || !sameFolder(got["path"].(string), home) {
+				t.Fatal(host, dir, got)
+			}
+		}
+		if got, e := subFolders(ctx, host, home+"/연구 노트"); e != nil || len(got["folders"].([]string)) != 0 {
+			t.Fatal(host, got, e)
+		}
+		if _, e := subFolders(ctx, host, home+"/none"); e == nil || !strings.Contains(e.Error(), "폴더입니다") {
+			t.Fatal(host, e)
+		}
+	}
+	// Behind a link ‘..’ is the folder that opening the path leads to, too.
+	if got, e := subFolders(ctx, "gpu", home+"/link/../"); e != nil || !sameFolder(got["path"].(string), home) {
+		t.Fatal(got, e)
+	}
+	if _, e := subFolders(ctx, "", "relative"); e == nil {
+		t.Fatal("a relative path of this computer was listed")
+	}
+	if _, e := subFolders(ctx, "-oProxyCommand=x", ""); e == nil {
+		t.Fatal("a host that is an option was accepted")
+	}
+	if _, e := subFolders(ctx, "away", ""); e == nil || !strings.Contains(e.Error(), "SSH 서버에 연결할 수 없습니다") {
 		t.Fatal(e)
 	}
 }

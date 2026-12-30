@@ -212,10 +212,6 @@ func mergeList[T comparable](base, local, remote []T, key func(T) string) []T {
 	return out
 }
 
-func mergeProjects(base, local, remote []Project) []Project {
-	return mergeList(base, local, remote, func(p Project) string { return p.ID })
-}
-
 // mergeFiles lets a removal win, because the other side may only know the name of a file it never
 // received. The same contents attached again are a new file with another ID.
 func mergeFiles(base, local, remote []File) []File {
@@ -232,6 +228,7 @@ func mergeEntry(base, local, remote Entry) Entry {
 	return Entry{
 		Work:  mergeText(base.Work, local.Work, remote.Work),
 		Learn: mergeText(base.Learn, local.Learn, remote.Learn),
+		Parts: mergeParts(base.Parts, local.Parts, remote.Parts),
 		Tasks: mergeList(base.Tasks, local.Tasks, remote.Tasks, func(t Task) string { return t.Text }),
 		// Notes on a lecture changed on both sides stay as two lectures.
 		Lectures: mergeList(base.Lectures, local.Lectures, remote.Lectures, func(l Lecture) string { return l.URL + "\x00" + l.Title + "\x00" + l.Progress }),
@@ -252,10 +249,15 @@ func later(a, b string) string {
 
 // sameEntry ignores when the entry was saved.
 func sameEntry(a, b Entry) bool {
-	return a.Work == b.Work && a.Learn == b.Learn && slices.Equal(a.Tasks, b.Tasks) && slices.Equal(a.Lectures, b.Lectures) &&
+	return a.Work == b.Work && a.Learn == b.Learn && slices.Equal(a.Parts, b.Parts) && slices.Equal(a.Tasks, b.Tasks) && slices.Equal(a.Lectures, b.Lectures) &&
 		slices.Equal(a.Projects, b.Projects) && slices.Equal(a.Files, b.Files)
 }
 func (v Entry) blank() bool {
+	for _, p := range v.Parts {
+		if strings.TrimSpace(p.Text) != "" {
+			return false
+		}
+	}
 	return strings.TrimSpace(v.Work+v.Learn) == "" && len(v.Tasks)+len(v.Files)+len(v.Projects)+len(v.Lectures) == 0
 }
 
@@ -268,8 +270,29 @@ func (s *State) put(d string, v Entry) {
 	}
 }
 
-// dropUnknownProjects takes tags of deleted projects off the entries.
+// fixParents takes off a parent that is gone or leads in a circle. A merge can make one, and the journal must still open.
+func fixParents(ps []Project) []Project {
+	up := map[string]string{}
+	for _, p := range ps {
+		up[p.ID] = p.Parent
+	}
+	out := slices.Clone(ps)
+	for i, p := range ps {
+		at := p.Parent
+		for n := 0; n < len(ps) && at != "" && at != p.ID; n++ {
+			at = up[at]
+		}
+		// Every member of a circle loses its parent, so all computers end up alike.
+		if _, known := up[p.Parent]; !known || at == p.ID {
+			out[i].Parent = ""
+		}
+	}
+	return out
+}
+
+// dropUnknownProjects takes tags of deleted projects off the entries and parents that cannot be off the projects.
 func (s *State) dropUnknownProjects() {
+	s.Projects = fixParents(s.Projects)
 	for d, v := range s.Entries {
 		gone := func(x string) bool {
 			return !slices.ContainsFunc(s.Projects, func(p Project) bool { return p.ID == x })

@@ -1,6 +1,6 @@
-"""Sign up, sign in on a second computer, share a journal between computers and recover a password through
-the published server. Needs Go."""
-import functools, http.server, json, os, subprocess, tempfile, threading, urllib.request
+"""Sign up with an access code and the administrator's approval, sign in on a second computer, share a journal between computers, recover a password and give
+roles through a server with an outside address. Needs Go."""
+import json, os, subprocess, tempfile, urllib.request
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
@@ -9,21 +9,16 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     tmp = Path(tmp)
     exe = tmp / ("Dayfolio.exe" if os.name == "nt" else "Dayfolio")
     subprocess.run(["go", "build", "-buildvcs=false", "-tags", "uitest", "-o", exe, "./app"], cwd=root, check=True)
-    (tmp / "web").mkdir()
-    quiet = type("Quiet", (http.server.SimpleHTTPRequestHandler,), {"log_message": lambda *a: None})
-    web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(quiet, directory=tmp / "web"))
-    threading.Thread(target=web.serve_forever, daemon=True).start()
-    env = {**os.environ, "DAYFOLIO_TEST_SERVER": f"http://127.0.0.1:{web.server_port}/server.json"}
     running, errors = [], []
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
 
     def start(name, *args):
-        p = subprocess.Popen([exe, *args], env={**env, "DAYFOLIO_HOME": str(tmp / name)}, stdout=subprocess.PIPE)
+        p = subprocess.Popen([exe, *args], env={**os.environ, "DAYFOLIO_HOME": str(tmp / name)}, stdout=subprocess.PIPE)
         running.append(p)
         return p.stdout.readline().decode().strip()
 
     def admin(*args):
-        return subprocess.check_output([exe, *args], env={**env, "DAYFOLIO_HOME": str(tmp / "server")}).decode()
+        return subprocess.check_output([exe, *args], env={**os.environ, "DAYFOLIO_HOME": str(tmp / "server")}).decode()
 
     def desktop(name):
         page = browser.new_page(viewport={"width": 1280, "height": 800}, locale="ko-KR")
@@ -43,20 +38,47 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             page.wait_for_timeout(200)
             page.screenshot(path=os.environ["SHOTS"] + "/" + name + ".png")
 
+    def enter_code(page, code, button="joinHub"):
+        page.fill("#inviteCode", code)
+        click(page, button)
+
+    def member(page, nick, action):
+        page.locator("#members .line", has_text=nick).locator('[data-a="memberMenu"]').click()
+        click(page, action)
+
     try:
         start("server", "hub", "127.0.0.1", "admin")
+        admin("relay", "study.example.org:443")
+
+        # The administrator's own computer: names the server, takes requests and copies the access code.
+        c = desktop("c")
+        click(c, "joinBox")
+        enter_code(c, admin("pair").splitlines()[-1])
+        click(c, "spaceTab", "admin")
+        click(c, "signups")
+        click(c, "renameBox")
+        c.fill("#serverName", "우리 가족")
+        click(c, "rename")
+        click(c, "accessCode")
+        access = c.input_value("#joinCode")
+        assert access.startswith("DF2-")
+        shot(c, "access")
+        click(c, "close")
+        shot(c, "admin")
+
+        # A fresh app knows no server. The access code leads to signing in and asking to join.
         a = desktop("a")
         a.locator('[data-a="joinBox"]').wait_for()
-        assert a.locator("#loginName").count() == 0, "no server is published yet"
-        admin("relay", "study.example.org:443")
-        (tmp / "web/server.json").write_text(admin("relay", "json"))
+        assert a.locator("#loginName").count() == 0
+        click(a, "joinBox")
+        enter_code(a, access)
+        a.get_by_role("heading", name="우리 가족").wait_for()
+        click(a, "otherServer")
+        a.get_by_role("heading", name="이 컴퓨터를 서버로 쓰기").wait_for()
+        click(a, "view", "home")
+        click(a, "view", "spaces")
 
-        # The server stays invitation-only until its administrator opens it.
-        local = (tmp / "server/.active").read_text() + "api/space"
-        body = json.dumps({"op": "signups", "mode": "on"}).encode()
-        urllib.request.urlopen(urllib.request.Request(local, body, {"X-Dayfolio": "1"}), timeout=10).close()
-
-        # A new member signs up and makes a space on the published server without any code.
+        # A newcomer asks to join the published server without any code, and waits.
         click(a, "view", "home")
         click(a, "view", "spaces")
         shot(a, "login")
@@ -66,12 +88,86 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         click(a, "signup")
         a.get_by_text("비밀번호를 입력하세요").wait_for()
         a.fill("#signPass", "correct horse")
-        a.press("#signPass", "Enter")
+        a.fill("#signPassAgain", "correct house")
+        click(a, "signup")
+        a.get_by_text("비밀번호 확인이 다릅니다").wait_for()
+        assert "지수" not in (tmp / "server/hub/hub.json").read_text()
+        a.fill("#signPassAgain", "correct horse")
+        a.press("#signPassAgain", "Enter")
+        a.get_by_role("heading", name="가입을 신청했습니다").wait_for()
+        shot(a, "waiting")
+        click(a, "refreshSpace")
+        a.get_by_role("heading", name="가입을 신청했습니다").wait_for()
+
+        # Signing up from the sync settings waits the same way, and nothing starts before the approval.
+        f = desktop("f")
+        click(f, "view", "backup")
+        click(f, "syncOn")
+        enter_code(f, access, "syncCode")
+        f.fill("#syncName", "연우")
+        click(f, "syncSignup")
+        f.fill("#signPass", "long enough")
+        f.fill("#signPassAgain", "long enough")
+        click(f, "syncEnter", "signup")
+        f.get_by_role("heading", name="가입을 신청했습니다").wait_for()
+        shot(f, "sync-waiting")
+        click(f, "close")
+        click(f, "syncOn")
+        click(f, "syncJoin")
+        f.get_by_text("관리자가 가입을 승인하면").wait_for()
+        click(f, "close")
+        assert f.evaluate("!app.sync.on")
+        assert not (tmp / "server/hub/journals").exists()
+
+        # The administrator sees both requests, approves one and refuses the other.
+        click(c, "refreshSpace")
+        assert c.locator("#side .badge", has_text="2").is_visible()
+        shot(c, "requests")
+        c.locator("#requests .line", has_text="지수").get_by_role("button", name="승인").click()
+        c.locator("#requests .groupHead", has_text="1건").wait_for()
+        c.locator("#requests .line", has_text="연우").get_by_role("button", name="거절").click()
+        shot(c, "refuse")
+        click(c, "refuse")
+        c.locator("#requests .groupHead", has_text="0건").wait_for()
+        assert "연우" not in (tmp / "server/hub/hub.json").read_text()
+
+        # Coming back to the window is enough to learn of the approval.
+        a.evaluate("dispatchEvent(new Event('focus'))")
         a.locator('[data-a="newSpace"]').first.wait_for()
         click(a, "newSpace")
         a.fill("#roomTitle", "랩 프로젝트")
         click(a, "createSpace")
         assert "랩 프로젝트" in a.locator(".spaceTitle").inner_text()
+
+        # Owning a space is no permission to invite, and an administrator gives it.
+        assert "우리 가족" in a.locator(".spaceTitle").inner_text()
+        assert not a.locator('[data-v="admin"]').count()
+        click(a, "members")
+        assert not a.locator('[data-a="inviteRoom"]').count()
+        a.get_by_text("서버 관리자에게 요청하세요").wait_for()
+        click(a, "close")
+        click(c, "refreshSpace")
+        member(c, "지수", "setInviter")
+        c.locator("#members .line", has_text="초대 가능").wait_for()
+        click(a, "refreshSpace")
+        click(a, "members")
+        a.locator('[data-a="inviteRoom"]').wait_for()
+        click(a, "close")
+        # The administrator's role shows the page on the member's computer at its next refresh.
+        member(c, "지수", "askAdmin")
+        click(c, "setAdmin")
+        c.locator("#members .line", has_text="관리자").nth(1).wait_for()
+        click(a, "refreshSpace")
+        click(a, "spaceTab", "admin")
+        a.locator('#members .line', has_text="서버 컴퓨터").wait_for()
+        assert not a.locator("#members .line", has_text="서버 컴퓨터").locator('[data-a="memberMenu"]').count()
+        shot(a, "admin-member")
+        member(c, "지수", "askAdmin")
+        click(c, "setAdmin")
+        member(c, "지수", "setInviter")
+        click(a, "refreshSpace")
+        a.locator('[data-v="admin"]').wait_for(state="detached")
+        click(a, "spaceTab", "log")
 
         # The server's answer can take long. The page opens without it, and shows what is known.
         held = []
@@ -93,6 +189,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
 
         # The same account opens on another computer with the nickname and password.
         b = desktop("b")
+        click(b, "joinBox")
+        enter_code(b, access)
         b.fill("#loginName", "지수")
         b.fill("#loginPass", "wrong password")
         click(b, "login")
@@ -123,7 +221,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             shot(page, "sync-off-" + name)
             click(page, "syncOn")
             click(page, "syncJoin")
-            page.get_by_role("button", name="지금 맞추기").wait_for()
+            page.get_by_role("button", name="지금 동기화").wait_for()
             shot(page, "sync-on-" + name)
         sync_now("a")
         for page in (a, b):
@@ -159,11 +257,12 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         e = desktop("e")
         click(e, "view", "backup")
         click(e, "syncOn")
+        enter_code(e, access, "syncCode")
         shot(e, "sync-login")
         e.fill("#syncName", "지수")
         e.fill("#syncPass", "correct horse")
         e.press("#syncPass", "Enter")
-        e.get_by_role("button", name="지금 맞추기").wait_for()
+        e.get_by_role("button", name="지금 동기화").wait_for()
         click(e, "view", "home")
         assert e.locator("#work").evaluate("e=>e.value") == both
         shot(e, "sync-home")
@@ -171,32 +270,30 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert not path.is_file() or "연구실에서".encode() not in path.read_bytes(), path
 
         # The administrator sets a password, closes sign-up and lets a member back in.
-        c = desktop("c")
-        click(c, "joinBox")
-        c.fill("#inviteCode", admin("pair").splitlines()[-1])
-        click(c, "joinHub")
+        click(c, "view", "spaces")
         click(c, "serverSettings")
         shot(c, "settings")
         click(c, "passwordBox")
         c.fill("#newPass", "짧음")
+        c.fill("#newPassAgain", "짧음")
         click(c, "savePassword")
-        click(c, "serverSettings")
         click(c, "signups")
-        click(c, "spaceTab", "friends")
-        click(c, "friendDetails")
-        click(c, "resetLogin")
+        member(c, "지수", "resetLogin")
+        shot(c, "reset")
         code = c.input_value("#joinCode")
         click(c, "close")
         d = desktop("d")
+        click(d, "joinBox")
+        enter_code(d, access)
         click(d, "signupBox")
         d.fill("#signName", "외부인")
         d.fill("#signPass", "long enough")
+        d.fill("#signPassAgain", "long enough")
         click(d, "signup")
         d.get_by_text("지금은 새로 가입할 수 없습니다").wait_for()
         click(d, "close")
         click(d, "joinBox")
-        d.fill("#inviteCode", code)
-        click(d, "joinHub")
+        enter_code(d, code)
         assert "랩 프로젝트" in d.locator(".spaceTitle").inner_text()
 
         # Nobody can open the journal on the server without the old password. The member can start it again.
@@ -205,6 +302,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             click(page, "serverSettings")
             click(page, "passwordBox")
             page.fill("#newPass", text)
+            page.fill("#newPassAgain", text)
             click(page, "savePassword")
 
         new_password(d, "new password")
@@ -220,14 +318,14 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         click(d, "view", "backup")
         click(d, "syncOn")
         click(d, "syncJoin")
-        d.get_by_role("button", name="지금 맞추기").wait_for()
+        d.get_by_role("button", name="지금 동기화").wait_for()
         click(a, "view", "backup")
         click(a, "syncNow")
         a.get_by_text("동기화가 꺼졌습니다").wait_for()
         click(a, "syncOn")
         a.fill("#syncPass", "new password")
         a.press("#syncPass", "Enter")
-        a.get_by_role("button", name="지금 맞추기").wait_for()
+        a.get_by_role("button", name="지금 동기화").wait_for()
         assert sync_now("d")["error"] == ""
         click(d, "view", "home")
         expect(d.locator("#work")).to_have_js_property("value",both)
@@ -236,6 +334,19 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         click(d, "signOut")
         click(d, "confirmOut")
         d.locator("#loginName").wait_for()
+        d.get_by_role("heading", name="우리 가족").wait_for()
+        assert json.loads((tmp / "d/rooms.json").read_text())["Client"]["Token"] == ""
+        # An open page empties when the account behind it is revoked.
+        click(a, "view", "spaces")
+        a.locator('[data-v="friends"]').wait_for()
+        click(c, "refreshSpace")
+        click(c, "spaceTab", "admin")
+        member(c, "지수", "askRevoke")
+        click(c, "revoke")
+        c.locator("#members .groupHead", has_text="1명").wait_for()
+        a.evaluate("lastFetched = 0; checkRoom()")
+        a.locator('[data-a="forgetHub"]').wait_for()
+
         saved = (tmp / "server/hub/hub.json").read_text()
         assert "correct horse" not in saved and "짧음" not in saved
         assert not errors, errors

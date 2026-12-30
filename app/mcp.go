@@ -201,7 +201,11 @@ func callTool(root string, read bool, s *scope, name string, args json.RawMessag
 					for _, f := range v.Files {
 						files = append(files, f.Name)
 					}
-					result[day] = Obj{"work": v.Work, "learn": v.Learn, "tasks": v.Tasks, "projects": ps, "files": files}
+					sections := []Obj{}
+					for _, x := range s.extras(v) {
+						sections = append(sections, Obj{"title": x.Title, "text": x.Text})
+					}
+					result[day] = Obj{"work": v.Work, "learn": v.Learn, "sections": sections, "tasks": v.Tasks, "projects": ps, "files": files}
 				}
 			}
 			out, _ := json.Marshal(result)

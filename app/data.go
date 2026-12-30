@@ -17,19 +17,21 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
-var firstProjects = []Project{{"study", "기초 공부", "#4782ea"}, {"reading", "논문 읽기", "#9166d8"}, {"experiment", "실험", "#e89a43"}, {"meeting", "랩 미팅", "#17a48a"}}
+var firstProjects = []Project{{"study", "기초 공부", "#4782ea", ""}, {"reading", "논문 읽기", "#9166d8", ""}, {"experiment", "실험", "#e89a43", ""}, {"meeting", "랩 미팅", "#17a48a", ""}}
 
 const maxFile = 2 << 30
 const maxState = 128 << 20
 const maxBackup int64 = 1 << 40
 
 type Project struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Color string `json:"color"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Color  string `json:"color"`
+	Parent string `json:"parent,omitempty"`
 }
 type Task struct {
 	Text string `json:"text"`
@@ -51,6 +53,7 @@ type Entry struct {
 	Lectures []Lecture `json:"lectures,omitempty"`
 	Work     string    `json:"work"`
 	Learn    string    `json:"learn"`
+	Parts    []Part    `json:"parts,omitempty"`
 	Tasks    []Task    `json:"tasks"`
 	Projects []string  `json:"projects"`
 	Files    []File    `json:"files"`
@@ -60,6 +63,7 @@ type State struct {
 	Version  int              `json:"version"`
 	Rev      string           `json:"rev"`
 	Projects []Project        `json:"projects"`
+	Sections []Section        `json:"sections,omitempty"`
 	Entries  map[string]Entry `json:"entries"`
 	Accepted []string         `json:"accepted"`
 }
@@ -77,6 +81,8 @@ type Prefs struct {
 	NoUpdateCheck bool `json:"noUpdateCheck"`
 	// Zoom is the size of the page in the app's window. Zero means it was never changed.
 	Zoom float64 `json:"zoom,omitempty"`
+	// PDFPages is the page at which each PDF was left, by the start of its sha256.
+	PDFPages map[string]int `json:"pdfPages,omitempty"`
 }
 type Store struct {
 	sync.Mutex
@@ -146,6 +152,12 @@ func safeName(n string) string {
 	return n
 }
 func validKind(k string) bool { return k == "paper" || k == "note" || k == "result" || k == "other" }
+
+const badTitle = "제목은 한 줄, 40자까지 쓸 수 있습니다"
+
+func validTitle(s string) bool {
+	return utf8.RuneCountInString(s) <= 40 && !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' })
+}
 func (s State) validate() error {
 	if (s.Version != 1 && s.Version != 2) || s.Entries == nil || s.Projects == nil || !ident.MatchString(s.Rev) {
 		return errors.New("지원하지 않는 일지 형식입니다")
@@ -159,9 +171,17 @@ func (s State) validate() error {
 		}
 		ids[p.ID] = true
 	}
+	if e := validSections(s.Sections); e != nil {
+		return e
+	}
 	for d, v := range s.Entries {
 		if !validDate(d) {
 			return errors.New("잘못된 날짜입니다")
+		}
+		for i, x := range v.Parts {
+			if !ident.MatchString(x.ID) || partIn(v.Parts, x.ID) != i || !validTitle(x.Title) {
+				return errors.New(badTitle)
+			}
 		}
 		for _, p := range v.Projects {
 			if !ids[p] {
@@ -223,11 +243,12 @@ func openStore(root string) (*Store, error) {
 		if _, e = db.setPersonalLock(true); e != nil {
 			return nil, e
 		}
-		s := State{2, id(), slices.Clone(firstProjects), map[string]Entry{}, []string{}}
+		s := State{2, id(), slices.Clone(firstProjects), nil, map[string]Entry{}, []string{}}
 		e = db.commit(s)
 	} else if e == nil {
 		e = json.Unmarshal(b, &db.s)
 		if e == nil {
+			db.s.Projects = fixParents(db.s.Projects)
 			e = db.s.validate()
 		}
 	}
@@ -271,11 +292,12 @@ func (db *Store) preferences(p Prefs) error {
 	// Writing on into the page chosen before would surprise.
 	if db.mirror.On && pageID(p.Notion) != db.mirror.Page {
 		e = db.notionOff()
-		db.noting.note = "고른 페이지를 바꿔 일지 맞추기를 껐습니다. 새 페이지에 맞추려면 다시 켜세요."
+		db.noting.note = "고른 페이지를 바꿔 일지 동기화를 껐습니다. 새 페이지와 동기화하려면 다시 켜세요."
 	}
 	return e
 }
 func (db *Store) commit(s State) error {
+	s.keepSections(db.s.Sections)
 	s.Rev = id()
 	if err := s.validate(); err != nil {
 		return err
@@ -343,6 +365,10 @@ func (db *Store) entry(d string, v Entry, accepted string) error {
 		n.Accepted = append(n.Accepted, accepted)
 	}
 	v.Updated = time.Now().Format(time.RFC3339)
+	v.Parts = slices.Clone(v.Parts)
+	for i := range v.Parts {
+		v.Parts[i].Title = strings.TrimSpace(v.Parts[i].Title)
+	}
 	n.put(d, v)
 	if e := db.commit(n); e != nil {
 		return e
@@ -367,6 +393,13 @@ func (db *Store) projects(ps []Project) error {
 	n := db.clone()
 	n.Projects = ps
 	n.dropUnknownProjects()
+	return db.commit(n)
+}
+
+// sections stores the list of items that all days follow.
+func (db *Store) sections(list []Section) error {
+	n := db.clone()
+	n.Sections = storedSections(list)
 	return db.commit(n)
 }
 func writeBlob(path string, src io.Reader, limit int64) (int64, string, error) {
@@ -402,7 +435,20 @@ func noteMD(d string, v Entry, s State, paths map[string]string) string {
 			b.WriteString(p.Name + "  ")
 		}
 	}
-	fmt.Fprintf(&b, "\n\n## 오늘 한 일\n\n%s\n\n## 배운 점과 질문\n\n%s\n\n## 다음 할 일\n\n", v.Work, v.Learn)
+	b.WriteString("\n")
+	// Work, learn and the tasks are written even when empty; further texts only with something in them.
+	texts := map[string]string{"work": v.Work, "learn": v.Learn}
+	for _, x := range v.Parts {
+		if x.Text != "" {
+			texts[x.ID] = x.Text
+		}
+	}
+	for _, x := range s.layout(v) {
+		if text, ok := texts[x.ID]; ok && x.ID != "tasks" {
+			fmt.Fprintf(&b, "\n## %s\n\n%s\n", x.Title, text)
+		}
+	}
+	fmt.Fprintf(&b, "\n## %s\n\n", s.title(v, "tasks"))
 	for _, t := range v.Tasks {
 		x := " "
 		if t.Done {
@@ -411,13 +457,13 @@ func noteMD(d string, v Entry, s State, paths map[string]string) string {
 		fmt.Fprintf(&b, "- [%s] %s\n", x, t.Text)
 	}
 	if len(v.Lectures) > 0 {
-		b.WriteString("\n## 강의\n\n")
+		fmt.Fprintf(&b, "\n## %s\n\n", s.title(v, "lectures"))
 		for _, l := range v.Lectures {
 			fmt.Fprintf(&b, "- [%s](<%s>) %s\n", l.Title, l.URL, l.Progress)
 		}
 	}
 	if len(v.Files) > 0 {
-		b.WriteString("\n## 첨부 자료\n\n")
+		fmt.Fprintf(&b, "\n## %s\n\n", s.title(v, "files"))
 		for _, f := range v.Files {
 			fmt.Fprintf(&b, "- [%s](<../../%s>)\n", f.Name, mdPath(paths[f.SHA]))
 		}

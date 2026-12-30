@@ -27,7 +27,9 @@ type JournalSync struct {
 	Seqs  map[string]int64
 	// The journal as this computer and the server last agreed on it.
 	Projects []Project
+	Sections []Section
 	Entries  map[string]Entry
+	Plain    map[string]bool // days, and "" for the lists, whose copy there carries no format
 	// Requests without an answer yet. Each may still have changed the server's copy.
 	Sent []journalPush
 	// iCloud Drive: this computer's name there, and which versions its days include.
@@ -35,17 +37,20 @@ type JournalSync struct {
 	Days   map[string]cloudDay
 	// The same for another place, for when the user comes back to it. That one holds the next.
 	Parked *JournalSync
+	V      int // itemFormat of the version that wrote this, none up to 1.8.2
 }
 type journalPush struct {
 	ID    string
 	Items []journalItem
 }
 
-// journalItem is one day, or the list of projects when it has no date.
+// journalItem is one day, or the lists of projects and of items when it has no date.
 type journalItem struct {
 	Date     string
 	Entry    Entry
 	Projects []Project
+	Sections []Section
+	V        int // itemFormat of the version that wrote it, none up to 1.8.2
 }
 
 func (s JournalSync) copy() JournalSync {
@@ -59,7 +64,30 @@ func (s JournalSync) copy() JournalSync {
 	if s.Days == nil {
 		s.Days = map[string]cloudDay{}
 	}
+	if s.Plain = maps.Clone(s.Plain); s.Plain == nil {
+		s.Plain = map[string]bool{}
+	}
 	return s
+}
+
+// format is what an item is sent with. One that 1.8.2 could have written, on top of a copy without
+// the format, goes without it too, so that a computer that knows more still completes it.
+func format(unmarked bool, v journalItem) int {
+	old := len(v.Entry.Parts) == 0 && len(v.Sections) == 0 && !slices.ContainsFunc(v.Projects, func(p Project) bool { return p.Parent != "" })
+	if unmarked && old {
+		return 0
+	}
+	return itemFormat
+}
+
+// upgrade makes what an older version remembered be fetched again. That version dropped fields from
+// the journal, and only the copies elsewhere can tell that nobody removed them.
+func (s *JournalSync) upgrade() {
+	for ; s != nil; s = s.Parked {
+		if s.V < itemFormat {
+			s.V, s.Seq, s.Chain = itemFormat, 0, chain{Root: s.Chain.Root, Born: s.Chain.Born}
+		}
+	}
 }
 
 // fresh keeps only the key and the place. The next exchange then joins both journals and removes nothing.
@@ -161,6 +189,7 @@ const syncDelay = 10 * time.Second
 const syncRetry = 5 * time.Minute
 
 func (db *Store) saveSync(s JournalSync) error {
+	s.V = itemFormat
 	if e := saveConfig(db.path("sync.json"), s); e != nil {
 		return e
 	}
@@ -352,7 +381,7 @@ func (l labServer) clear(ctx context.Context, s JournalSync) error {
 		return e
 	}
 	if s.Vault != "" && s.Vault != page.ID {
-		return errors.New("서버에 있는 사본이 다른 기기에서 새로 만들어졌습니다. ‘지금 맞추기’를 누른 뒤 다시 확인하세요")
+		return errors.New("서버에 있는 사본이 다른 기기에서 새로 만들어졌습니다. ‘지금 동기화’를 누른 뒤 다시 확인하세요")
 	}
 	_, _, e := l.ep.remote(ctx, HubRequest{Op: "journal-clear", Vault: page.ID}, nil, 0)
 	return e
@@ -582,7 +611,7 @@ func (db *Store) exchange(ctx context.Context) error {
 			}
 		}
 	}
-	return errors.New("다른 기기가 동시에 저장하고 있습니다. 잠시 뒤에 다시 맞춥니다")
+	return errors.New("다른 기기가 동시에 저장하고 있습니다. 잠시 뒤에 다시 동기화합니다")
 }
 
 var errStopped = errors.New("동기화를 멈췄습니다")
@@ -657,22 +686,31 @@ func (db *Store) pull(ctx context.Context, at journalChain) error {
 	s, n := db.journal.copy(), db.clone()
 	for _, v := range got {
 		mine, arrived := s.arrived(v.Date, v.pushes)
+		// What an old version dropped comes back from here. The server's copy still lacks it, so it is
+		// remembered as it is there and goes up again.
+		full := restore(v.journalItem, journalItem{Projects: n.Projects, Sections: n.Sections, Entry: n.Entries[v.Date]})
+		s.Plain[v.Date] = v.V < itemFormat
 		if v.Date == "" {
-			base := s.Projects
+			base, sections := s.Projects, s.Sections
 			if arrived {
-				base = mine.Projects
+				base, sections = mine.Projects, mine.Sections
 			} else if s.Vault == "" {
-				base = db.untouchedProjects()
+				base = joinBase(db.untouchedProjects(), n.Projects, full.Projects)
 			}
-			n.Projects = mergeProjects(base, n.Projects, v.Projects)
-			s.Projects = v.Projects
+			n.Projects = mergeProjects(base, n.Projects, full.Projects)
+			n.Sections = mergeSections(sections, n.Sections, full.Sections)
+			s.Projects, s.Sections = v.Projects, v.Sections
 			continue
 		}
 		base := s.Entries[v.Date]
 		if arrived {
 			base = mine.Entry
 		}
-		n.put(v.Date, mergeEntry(base, n.Entries[v.Date], v.Entry))
+		if v.V < itemFormat {
+			// The old version never had the parts, so their absence is no removal.
+			base.Parts = full.Entry.Parts
+		}
+		n.put(v.Date, mergeEntry(base, n.Entries[v.Date], full.Entry))
 		s.Entries[v.Date] = v.Entry
 	}
 	n.dropUnknownProjects()
@@ -704,14 +742,14 @@ func (db *Store) untouchedProjects() []Project {
 	})
 }
 func sameState(a, b State) bool {
-	return slices.Equal(a.Projects, b.Projects) && maps.EqualFunc(a.Entries, b.Entries, sameEntry)
+	return slices.Equal(a.Projects, b.Projects) && slices.Equal(a.Sections, b.Sections) && maps.EqualFunc(a.Entries, b.Entries, sameEntry)
 }
 
 // unsent lists what the server does not have yet. Projects go alone and first, so that no other
 // device meets a day with a project it does not know. The caller holds the journal lock.
 func (db *Store) unsent() []journalItem {
-	if !slices.Equal(db.s.Projects, db.journal.Projects) {
-		return []journalItem{{Projects: db.s.Projects}}
+	if !slices.Equal(db.s.Projects, db.journal.Projects) || !slices.Equal(db.s.Sections, db.journal.Sections) {
+		return []journalItem{{Projects: db.s.Projects, Sections: db.s.Sections}}
 	}
 	out := []journalItem{}
 	for d, v := range db.s.Entries {
@@ -735,6 +773,8 @@ func (db *Store) push(ctx context.Context, at journalChain) (sent, late bool, e 
 	list := db.unsent()
 	push, refs, body := id(), []VaultRef{}, []byte{}
 	for i, v := range list {
+		v.V = format(s.Plain[v.Date], v)
+		list[i].V = v.V
 		b, _ := json.Marshal(v)
 		name := key.itemName(v.Date)
 		b = key.seal(name, b)
@@ -772,9 +812,9 @@ func (db *Store) push(ctx context.Context, at journalChain) (sent, late bool, e 
 		if !ok {
 			continue
 		}
-		s.Seqs[name] = n
+		s.Seqs[name], s.Plain[v.Date] = n, v.V < itemFormat
 		if v.Date == "" {
-			s.Projects = v.Projects
+			s.Projects, s.Sections = v.Projects, v.Sections
 		} else {
 			s.Entries[v.Date] = v.Entry
 		}

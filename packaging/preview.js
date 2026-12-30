@@ -5,7 +5,7 @@ const demoState = {
   rev: 'demo',
   projects: [
     { id: 'study', name: '기초 공부', color: '#4782ea' },
-    { id: 'reading', name: '논문 읽기', color: '#9166d8' },
+    { id: 'reading', name: '논문 읽기', color: '#9166d8', parent: 'study' },
     { id: 'experiment', name: '실험', color: '#e89a43' },
     { id: 'meeting', name: '랩 미팅', color: '#17a48a' },
   ],
@@ -40,7 +40,7 @@ for (let i = 310; i >= 0; i--) {
   n.work = sampleNotes[(i + Math.floor(i / 4)) % sampleNotes.length];
   if (!i) {
     n.work =
-      '논문 3절에서 실험에 쓰인 **데이터 분할 기준**을 정리했다.\n- 분할 비율은 `8:1:1`, 사용자 단위로 나눔\n- 비교할 항목을 표로 만들고 랩 미팅에서 다룰 질문을 추림';
+      '논문 3절에서 실험에 쓰인 **데이터 분할 기준**을 정리했다.\n- 분할 비율은 `8:1:1`, 사용자 단위로 나눔\n- 비교할 항목을 표로 만들고 랩 미팅에서 다룰 질문을 추림\n- [ ] 사용자 수가 적은 데이터셋도 확인';
     n.learn = '사용자별 샘플 수가 다를 때도 같은 지표로 비교할 수 있을까?';
     n.tasks = [{ text: '실험 조건을 정리한 표 공유하기', done: false }];
     n.projects = ['study', 'reading'];
@@ -66,7 +66,7 @@ for (let i = 310; i >= 0; i--) {
       ),
     );
   if (i % 4 === 1) n.learn = '설정별 차이를 확인하고 추가로 비교할 항목을 적어 두었다.';
-  if (i % 3 === 2) n.tasks = [{ text: '결과 표 정리', done: i % 2 === 1 }];
+  if (i % 3 === 2) n.tasks = [{ text: i === 2 ? '학회 초록 보내기' : '결과 표 정리', done: i > 8 || i % 2 === 1 }];
   demoState.entries[d] = n;
 }
 let demoItems = [
@@ -125,6 +125,7 @@ api = async function (key, b = {}, bin = null, q = {}) {
     if (
       !v.work &&
       !v.learn &&
+      !v.parts.some((p) => p.text) &&
       !v.projects.length &&
       !v.files.length &&
       !v.tasks.length &&
@@ -133,6 +134,8 @@ api = async function (key, b = {}, bin = null, q = {}) {
       delete db.entries[b.date];
     else db.entries[b.date] = v;
     if (b.accept) demoItems = demoItems.filter((x) => x.id !== b.accept);
+  } else if (key === 'sections') {
+    db.sections = b.sections;
   } else if (key === 'dismiss') {
     demoItems = demoItems.filter((x) => x.id !== b.id);
   } else throw Error('데스크톱 앱에서 사용할 수 있는 기능입니다.');

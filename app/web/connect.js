@@ -147,28 +147,28 @@ function mirrorRows(l) {
       : '';
   if (!m.on)
     return (
-      (m.note ? line('일지 맞추기 꺼짐', '', esc(m.note)) : '') +
+      (m.note ? line('일지 동기화 꺼짐', '', esc(m.note)) : '') +
       (signedIn(l)
         ? line(
-            '일지 맞추기',
-            btn('이 페이지에 연구 일지 맞추기', 'mirrorAsk', '', 'primary tiny'),
+            '일지 동기화',
+            btn('이 페이지와 연구 일지 동기화', 'mirrorAsk', '', 'primary tiny'),
             '고른 페이지에 데이터베이스를 만들고 하루를 한 줄씩 둡니다.',
           ) + one
         : '')
     );
   const last = m.last
-      ? new Date(m.last).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) + '에 맞췄습니다.'
-      : '아직 맞추지 못했습니다.',
+      ? new Date(m.last).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) + '에 동기화했습니다.'
+      : '아직 동기화하지 못했습니다.',
     open = m.url?.startsWith('https://')
       ? ` <a target="_blank" rel="noopener" href="${esc(m.url)}">Notion에서 열기</a>`
       : '';
   return (
     line(
-      '일지 맞추기 켜짐',
-      btn('끄기', 'mirrorOff', '', 'tiny') + btn('지금 맞추기', 'mirrorNow', '', 'tiny'),
-      (m.busy ? '맞추는 중입니다.' : last) + open,
+      '일지 동기화 켜짐',
+      btn('끄기', 'mirrorOff', '', 'tiny') + btn('지금 동기화', 'mirrorNow', '', 'tiny'),
+      (m.busy ? '동기화하는 중입니다.' : last) + open,
     ) +
-    (m.error ? line('맞추지 못했습니다', '', esc(m.error)) : '') +
+    (m.error ? line('동기화하지 못했습니다', '', esc(m.error)) : '') +
     (m.note ? line('일부를 쓰지 않았습니다', '', esc(m.note)) : '') +
     one
   );
@@ -208,7 +208,7 @@ function notionPanel() {
     ) +
       linkNote(l) +
       mirrorRows(l) +
-      `<div class="line"><details ${l.method === 'token' ? 'open' : ''}><summary class="sm">직접 토큰 입력</summary><div class="col"><p class="hint">Notion에서 <a target="_blank" rel="noopener" href="https://www.notion.so/my-integrations">내부 연결</a>을 만들고 사용할 페이지에 연결을 추가하세요. 토큰으로는 가져오기와 새 페이지 내보내기만 됩니다. 일지 맞추기는 ‘Notion 연결’이 필요합니다.</p>
+      `<div class="line"><details ${l.method === 'token' ? 'open' : ''}><summary class="sm">직접 토큰 입력</summary><div class="col"><p class="hint">Notion에서 <a target="_blank" rel="noopener" href="https://www.notion.so/my-integrations">내부 연결</a>을 만들고 사용할 페이지에 연결을 추가하세요. 토큰으로는 가져오기와 새 페이지 내보내기만 됩니다. 일지 동기화는 ‘Notion 연결’이 필요합니다.</p>
  ${notionInputs()}<div class="flex wrap">${btn('설정 저장', 'saveNotion', '', 'tiny')}${btn('연결 확인', 'testNotion', '', 'tiny')}</div></div></details></div>`,
   );
 }
@@ -332,13 +332,83 @@ async function folderBox(id) {
     id ? '연구 폴더 고치기' : '연구 폴더 추가',
     `<div class="col">${input('folderName', '이름', f.name, '비우면 폴더 이름')}
  ${input('folderHost', 'SSH 서버 (이 컴퓨터의 폴더면 비움)', f.host, '예) lab-server')}
- <datalist id="hosts">${hosts.map((h) => `<option value="${esc(h)}"></option>`).join('')}</datalist>
  ${input('folderPath', '폴더 경로', f.path, app.os === 'windows' ? 'C:\\Users\\Researcher\\repo' : '~/projects/research')}
- <label class="control">프로젝트<select id="folderProject" class="txt"><option value="">정하지 않음</option>${state.projects.map((p) => `<option value="${p.id}" ${f.project === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+ <label class="control">프로젝트<select id="folderProject" class="txt"><option value="">정하지 않음</option>${projectOptions(f.project)}</select></label>
  <p class="hint">서버는 Linux와 macOS만 지원합니다. 서버에 설치할 것은 없습니다.</p></div>`,
     btn('취소', 'close') + btn('저장', 'folderSave', '', 'primary', id),
   );
-  $('#folderHost').setAttribute('list', 'hosts');
+  if (app.demo) return;
+  const host = $('#folderHost'),
+    path = $('#folderPath');
+  suggest(host, (typed) => {
+    const part = typed ? host.value.trim().toLowerCase() : '';
+    showSuggestions(
+      host,
+      hosts
+        .filter((h) => h.toLowerCase().includes(part))
+        .map((h) => ({
+          icon: 'server',
+          text: h,
+          pick: () => {
+            host.value = h;
+            path.focus();
+          },
+        })),
+    );
+  });
+  suggestFolders(path, () => host.value.trim());
+}
+// The folders under what is typed in a path field, on the server host() names or on this computer.
+function suggestFolders(field, host) {
+  const seen = new Map(); // answers last as long as the dialog
+  // A Mac can give a Hangul name in separate letters, which typed syllables would not match.
+  const plain = (s) => s.normalize('NFC').toLowerCase();
+  let shown = ''; // the folder the list is of
+  const draw = (typed) => {
+    const server = host(),
+      value = field.value === '~' ? '~/' : field.value,
+      windows = !server && app.os === 'windows',
+      end = Math.max(value.lastIndexOf('/'), windows ? value.lastIndexOf('\\') : -1) + 1,
+      base = value.slice(0, end),
+      part = typed ? plain(value.slice(end)) : '',
+      key = server + '\n' + base;
+    let answer = seen.get(key);
+    shown = key;
+    // A failure is asked again when the field is entered anew.
+    if (!answer || (answer.error && picker?.list !== field)) {
+      seen.set(key, (answer = {}));
+      api('folders', { host: server, path: base })
+        .then(
+          (r) => (answer.data = r),
+          (e) => (answer.error = e.message),
+        )
+        // Only a list that is still open and still of this folder is filled, with what the field says by now.
+        .then(() => picker?.list === field && shown === key && draw(typed || field.value !== value));
+    }
+    const { data, error } = answer;
+    if (error) return showSuggestions(field, [], esc(error));
+    if (!data) {
+      const what = (server ? server + '의 ' : '') + '폴더를 불러오는 중';
+      return showSuggestions(field, [], `<span class="waiting">${ic('loader-circle', 15)}${esc(what)}</span>`);
+    }
+    const go = (to) => {
+      field.value = to;
+      draw(false);
+    };
+    const { sep, path } = data,
+      inside = path.endsWith(sep) ? path : path + sep,
+      names = data.folders.filter((n) => plain(n).startsWith(part) && (part.startsWith('.') || !n.startsWith('.'))),
+      rows = names.map((n) => ({ icon: 'folder', text: n, pick: () => go((base || inside) + n + sep) }));
+    // Up keeps the way the path was written, as long as that names the folder above.
+    const written = base.replace(windows ? /[\\/]+$/ : /\/+$/, ''),
+      last = written.split(windows ? /[\\/]/ : '/').at(-1),
+      above = !['', '~', '.', '..'].includes(last) && written.slice(0, -last.length),
+      parent = above || path.slice(0, path.lastIndexOf(sep) + 1);
+    if (!part && !/^([A-Za-z]:)?[\\/]$/.test(inside)) rows.unshift({ icon: 'chevron-left', text: '상위 폴더', pick: () => go(parent) });
+    const note = !names.length ? (part ? '맞는 폴더가 없습니다' : '하위 폴더가 없습니다') : data.more ? '폴더가 많아 일부만 보입니다' : '';
+    showSuggestions(field, rows, note);
+  };
+  suggest(field, draw);
 }
 async function saveFolders(folders) {
   await savePrefs({ folders });
@@ -440,9 +510,9 @@ function preview(p) {
     '일지에 추가할 내용 확인',
     `<div class="col"><div class="row wrap"><span class="tag">${esc(p.source)}</span><span class="muted sm">기존 기록 아래에 추가됩니다.</span></div>
  ${p.truncated ? '<p class="danger sm">긴 페이지의 일부만 표시됩니다.</p>' : ''}
- <div class="flex gap12 wrap">${input('dest', '기록 날짜', d, '', 'date')}<label class="control grow">프로젝트<select id="destProject" class="txt"><option value="">기존 분류 유지</option>${state.projects.map((z) => `<option value="${z.id}" ${(match?.id || filter) === z.id ? 'selected' : ''}>${esc(z.name)}</option>`).join('')}</select></label></div>
- <label class="control">오늘 한 일<textarea class="txt preview" id="addText">${esc(p.text)}</textarea></label>
- <label class="control">배운 점과 질문<textarea rows="2" class="txt" id="addLearn">${esc(p.learn)}</textarea></label>
+ <div class="flex gap12 wrap">${input('dest', '기록 날짜', d, '', 'date')}<label class="control grow">프로젝트<select id="destProject" class="txt"><option value="">기존 분류 유지</option>${projectOptions(match?.id || filter)}</select></label></div>
+ <label class="control">${esc(titleFor('work'))}<textarea class="txt preview" id="addText">${esc(p.text)}</textarea></label>
+ <label class="control">${esc(titleFor('learn'))}<textarea rows="2" class="txt" id="addLearn">${esc(p.learn)}</textarea></label>
  <label class="control">다음 할 일<textarea rows="2" class="txt" id="addTasks" placeholder="한 줄에 하나씩 입력">${esc((p.next || []).join('\n'))}</textarea></label></div>`,
     btn('취소', 'close') + btn('일지에 추가', 'accept', 'plus', 'primary'),
   );
@@ -496,7 +566,7 @@ function backupView() {
          '버전 ' + esc(app.version),
          lineSwitch('updateCheck', '새 버전이 나오면 알리기', !prefs.noUpdateCheck, '앱을 열 때와 하루에 한 번 GitHub에서 확인합니다.') +
            line('새 버전 확인', btn('지금 확인', 'checkUpdate', '', 'tiny')),
-         `일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다. 오픈소스 라이선스: ${[['Pretendard.txt', 'Pretendard'], ['Lucide.txt', 'Lucide'], ['CodeMirror.txt', 'CodeMirror'], ['go-webview2.txt', 'go-webview2'], ['golang.org-x-sys.txt', 'golang.org/x/sys']].map(([f, n]) => `<a href="${f}" target="_blank">${n}</a>`).join(', ')}`,
+         `일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다. 오픈소스 라이선스: ${[['Pretendard.txt', 'Pretendard'], ['Lucide.txt', 'Lucide'], ['CodeMirror.txt', 'CodeMirror'], ['pdfjs.txt', 'PDF.js'], ['go-webview2.txt', 'go-webview2'], ['golang.org-x-sys.txt', 'golang.org/x/sys']].map(([f, n]) => `<a href="${f}" target="_blank">${n}</a>`).join(', ')}`,
        )
  }</div>`;
 }
@@ -670,7 +740,7 @@ async function connectActions(a, v, el) {
         '연구 일지를 Notion과 맞출까요?',
         `일지 ${Object.keys(state.entries).length}일을 ‘${l?.page === prefs.notion ? l.pageTitle : '고른 페이지'}’ 안의 ‘Dayfolio 연구 일지’ 데이터베이스에 씁니다. 데이터베이스가 없으면 새로 만들고, 있으면 합칩니다. 그 밖의 Notion 내용은 고치지 않습니다.`,
         'mirrorOn',
-        '맞추기 시작',
+        '동기화 시작',
         '',
         false,
       );
@@ -684,7 +754,7 @@ async function connectActions(a, v, el) {
       if (op === 'on') closeModal();
       applyMirror(r.mirror);
       redraw('notion');
-      if (op !== 'now') toast(op === 'on' ? '맞추기를 켰습니다.' : '맞추기를 껐습니다. 양쪽 글은 그대로 있습니다.');
+      if (op !== 'now') toast(op === 'on' ? '동기화를 켰습니다.' : '동기화를 껐습니다. 양쪽 글은 그대로 있습니다.');
       break;
     }
     case 'link':
@@ -801,7 +871,8 @@ async function connectActions(a, v, el) {
       await folderBox(v);
       break;
     case 'folderSave': {
-      const path = value('#folderPath'),
+      // The slash a chosen folder ends with is not saved; "/", "~/" and "C:\" stay.
+      const path = value('#folderPath').replace(/(?<=[^\\/~:])[\\/]+$/, ''),
         f = {
           id: v || uid().replaceAll('-', ''),
           name: value('#folderName') || path.split(/[\\/]/).filter(Boolean).at(-1) || '',

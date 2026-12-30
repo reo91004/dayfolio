@@ -523,12 +523,13 @@ func (db *Store) compact(ctx context.Context) error {
 	if s.Where != "google" || !s.On || s.Seq-s.Chain.Full < driveCompact {
 		return nil
 	}
-	list := []journalItem{{Projects: s.Projects}}
+	list := []journalItem{{Projects: s.Projects, Sections: s.Sections}}
 	for date, v := range s.Entries {
 		list = append(list, journalItem{Date: date, Entry: v}) // blank ones say that a day was deleted
 	}
 	ch := driveChange{Push: id(), Full: true, Pushes: s.Chain.Pushes, Items: map[string][]byte{}}
 	for _, v := range list {
+		v.V = format(s.Plain[v.Date], v)
 		b, _ := json.Marshal(v)
 		name := s.Key.itemName(v.Date)
 		ch.Items[name] = s.Key.seal(name, b)

@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
@@ -74,6 +75,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid request", 403)
 			return
 		}
+		if key == "api/peek" {
+			a.peek(w, r) // a file is streamed
+			return
+		}
 		if key == "api/ask" {
 			a.ask(w, r) // the answer is streamed
 			return
@@ -90,7 +95,8 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if key == "" {
 		key = "index.html"
 	}
-	if !fs.ValidPath(key) || strings.Contains(key, "/") {
+	// Only pdf.js has folders of its own.
+	if !fs.ValidPath(key) || strings.Contains(key, "/") && !strings.HasPrefix(key, "pdfjs/") {
 		http.NotFound(w, r)
 		return
 	}
@@ -102,6 +108,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if e != nil {
 		http.NotFound(w, r)
 		return
+	}
+	// pdf.js decodes scanned pages with WebAssembly, in its worker and nowhere else.
+	if key == "pdfjs/worker.js" {
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'")
 	}
 	if key == "font.woff2" {
 		w.Header().Set("Cache-Control", "private, max-age=86400")
@@ -157,6 +167,7 @@ type Request struct {
 	Remote, Write, Forget                                              bool
 	Entry                                                              Entry
 	Projects                                                           []Project
+	Sections, KnownSections                                            []Section
 	Base                                                               *Entry    // the day an edit started from
 	Known                                                              []Project // the projects an edit started from
 	Prefs                                                              json.RawMessage
@@ -190,6 +201,8 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return a.assistant(r.Context(), v)
 	case "ssh-hosts":
 		return Obj{"hosts": sshHosts()}, nil
+	case "folders":
+		return subFolders(r.Context(), v.Host, v.Path)
 	case "open":
 		return a.openOutside(v)
 	case "download":
@@ -258,6 +271,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		// Only the changed fields arrive, so another window's settings survive.
 		p := a.p
 		p.Folders = nil // decoded afresh, never into the list in use
+		p.PDFPages = maps.Clone(p.PDFPages)
 		if len(v.Prefs) > 0 {
 			if e := json.Unmarshal(v.Prefs, &p); e != nil {
 				return nil, errors.New("설정 내용을 확인해 주세요")
@@ -325,7 +339,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	}
 	// A day and the project list join what changed elsewhere since the window read them. Attaching
 	// only adds. Everything else needs the journal that the window shows.
-	merges := key == "save" && v.Base != nil || key == "projects" && v.Known != nil || key == "upload" || key == "reuse" || key == "remote-file"
+	merges := key == "save" && v.Base != nil || key == "projects" && v.Known != nil || key == "sections" || key == "upload" || key == "reuse" || key == "remote-file"
 	if a.s.Rev != v.Rev && key == "restore" {
 		// The page sends the revision it showed when the dialog opened.
 		return nil, errors.New("확인하는 동안 일지가 바뀌었습니다. 내용을 다시 확인한 뒤 복원하세요")
@@ -345,10 +359,19 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	case "reuse":
 		e = a.reuse(v)
 	case "projects":
+		if !slices.Equal(fixParents(v.Projects), v.Projects) {
+			return nil, errors.New("상위 프로젝트를 확인하세요")
+		}
 		if v.Known != nil {
 			v.Projects = mergeProjects(v.Known, v.Projects, a.s.Projects)
 		}
 		e = a.projects(v.Projects)
+	case "sections":
+		// A removed item that some day still uses is kept, so a list can have grown beyond the limit.
+		if len(v.Sections) > max(maxSections, len(a.s.Sections)) {
+			return nil, errors.New("항목은 20개까지 만들 수 있습니다")
+		}
+		e = a.sections(mergeSections(v.KnownSections, v.Sections, a.s.Sections))
 	case "upload":
 		e = a.attach(v.Date, q.Get("kind"), q.Get("name"), r.Body, maxFile)
 	case "remote-file":

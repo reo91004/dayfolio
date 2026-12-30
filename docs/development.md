@@ -85,6 +85,18 @@ cd packaging/editor && npm ci --ignore-scripts && npm run build
 
 `<md-text>` 요소 하나와 함수 두 개를 만듭니다. `md(글)`은 Markdown을 HTML로, `plainText(글)`은 앞부분을 기호 없이 돌려줍니다. 한글을 치는 동안에는 주변의 모양을 바꾸지 않습니다. macOS는 조합 이벤트 없이 기억한 위치의 글자를 바꿔 넣으므로, 그 사이 기호가 숨으면 다른 글자를 지웁니다. WebKitGTK에서는 조합을 끝낸 바로 뒤의 Enter를 CodeMirror가 버리므로 그 표시를 지웁니다.
 
+### PDF 보기
+
+[app/web/pdfjs](../app/web/pdfjs)는 Mozilla [PDF.js](https://github.com/mozilla/pdf.js)의 legacy 빌드를 [packaging/pdf](../packaging/pdf)에서 묶은 것이며 저장소에 함께 둡니다. 라이선스 파일 [pdfjs.txt](../app/licenses/pdfjs.txt)도 같은 명령이 만듭니다.
+
+```sh
+cd packaging/pdf && npm ci --ignore-scripts && npm run build
+```
+
+버전을 올릴 때는 두 가지를 확인하세요. PDF.js 6은 Safari 18 이상만 지원해 macOS 13의 창에서 돌지 않을 수 있어 5.x를 씁니다. 5.6.83부터 6.2.108 미만에는 [GHSA-hq66-cqwq-w95j](https://github.com/advisories/GHSA-hq66-cqwq-w95j)가 있어 5.5.207에 둡니다.
+
+[pdf.js](../app/web/pdf.js)가 미리보기 카드와 읽기 화면을 그리며, PDF를 처음 볼 때 `pdfjs`를 불러옵니다. 창을 닫으면 그 문서의 워커도 끝납니다. WebAssembly는 `pdfjs/worker.js`의 CSP만 허용합니다.
+
 ### 명령
 
 | 명령 | 하는 일 |
@@ -119,6 +131,7 @@ python3 -m pip install playwright
 python3 -m playwright install chromium
 DAYFOLIO_BIN="$PWD/Dayfolio" CHECK_GIT=1 python3 tests/workflow.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/editor.py
+DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/pdf.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/teams.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/headless.py
 python3 tests/update.py
@@ -134,6 +147,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 | --- | --- |
 | [workflow.py](../tests/workflow.py) | 일지, 첨부, 보고서, 백업 등 개인 일지의 흐름 |
 | [editor.py](../tests/editor.py) | Markdown 글 상자, 보고서로 옮긴 글, 화면 크기 버튼 |
+| [pdf.py](../tests/pdf.py) | PDF 미리보기, 읽기 화면, 인용. `BROWSER_ENGINE=webkit`이면 WebKit으로 확인합니다. |
 | [teams.py](../tests/teams.py) | 두 사용자와 서버 하나로 공동 공간 사용 |
 | [headless.py](../tests/headless.py) | 화면 없는 서버의 실행, 관리자 기기 연결, 재시작. `HUB_IP`에 이 컴퓨터의 NetBird 주소를 넣으면 실제 망을 시험합니다. |
 | [update.py](../tests/update.py) | 로컬 릴리스 서버로 실행 중인 앱과 서버를 실제로 교체 |
@@ -155,7 +169,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 2. 같은 번호의 태그를 올립니다.
 
    ```sh
-   git tag v1.8.2 && git push origin v1.8.2
+   git tag v1.9.0 && git push origin v1.9.0
    ```
 
 [release.yml](../.github/workflows/release.yml)이 태그와 `version`이 같은지 확인하고, 테스트한 뒤 모든 설치 파일을 만들어 릴리스로 게시합니다. 설치된 앱은 최신 릴리스를 확인하고, GitHub가 기록한 SHA-256과 맞는 파일만 설치합니다.
@@ -202,7 +216,7 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 | [backup.go](../app/backup.go) | ZIP 생성, 검증, 복원 |
 | [connections.go](../app/connections.go) | Git과 OpenSSH 연동, Notion 토큰 연결, Claude Code와 Codex 등록 |
 | [notion.go](../app/notion.go), [oauth.go](../app/oauth.go) | Notion 계정 연결, 브라우저 로그인 |
-| [notionsync.go](../app/notionsync.go), [notionmd.go](../app/notionmd.go) | 일지와 Notion 데이터베이스를 양쪽으로 맞추기, 일반 글과 Notion Markdown 변환 |
+| [notionsync.go](../app/notionsync.go), [notionmd.go](../app/notionmd.go) | 일지와 Notion 데이터베이스를 양쪽으로 동기화하기, 일반 글과 Notion Markdown 변환 |
 | [slack.go](../app/slack.go), [slack-app.json](../app/slack-app.json) | 발표 파일 전송, Slack 앱 설정 |
 | [privacy.go](../app/privacy.go) | 개인 일지 연동 잠금 |
 | [relocate.go](../app/relocate.go) | 일지 폴더 옮기기와 지금 폴더 찾기 |
@@ -233,7 +247,7 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 | [sync.go](../app/sync.go) | 기기 쪽. 바뀐 날짜를 올리고 받아 합치며, 첨부를 뒤이어 옮깁니다. |
 | [drive.go](../app/drive.go) | 서버 대신 Google Drive에 보관하기 |
 | [icloud.go](../app/icloud.go) | 서버 대신 iCloud Drive의 폴더에 보관하기 |
-| [merge.go](../app/merge.go) | 두 곳에서 고친 날짜를 마지막으로 맞춘 내용과 비교해 합치기 |
+| [merge.go](../app/merge.go) | 두 곳에서 고친 날짜를 마지막으로 동기화한 내용과 비교해 합치기 |
 | [seal.go](../app/seal.go) | 일지와 첨부의 암호화, 비밀번호로 잠근 열쇠 |
 | [vault.go](../app/vault.go) | 서버 쪽. 암호문을 순서대로 보관하고, 뒤늦은 변경을 거절합니다. |
 
@@ -267,6 +281,7 @@ Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날
 | [spaces.js](../app/web/spaces.js) | 공동 공간 화면 |
 | [sync.js](../app/web/sync.js) | 동기화 설정과 로그인 창 |
 | [assistant.js](../app/web/assistant.js) | 연구 도우미의 대화 화면 |
+| [pdf.js](../app/web/pdf.js) | PDF 미리보기와 읽기 화면 |
 
 ### 창과 배포
 
@@ -279,4 +294,4 @@ Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날
 | [dayfolio_remote.py](../packaging/dayfolio_remote.py) | 원격 Linux 서버용 초안 전용 MCP 서버 |
 | [preview.py](../packaging/preview.py), [preview.js](../packaging/preview.js) | 체험판 |
 
-글꼴 Pretendard Variable, 아이콘 Lucide, 글 상자에 쓰는 CodeMirror의 라이선스는 [app/licenses/](../app/licenses)에 있습니다.
+글꼴 Pretendard Variable, 아이콘 Lucide, 글 상자에 쓰는 CodeMirror, PDF.js의 라이선스는 [app/licenses/](../app/licenses)에 있습니다.

@@ -101,3 +101,69 @@ func FuzzMergeText(f *testing.F) {
 		}
 	})
 }
+
+func TestSections(t *testing.T) {
+	part := func(title, text string, off bool) []Part { return []Part{{"x", title, text, off}} }
+	for _, c := range []struct{ base, local, remote, want []Part }{
+		{part("a", "1", false), part("b", "1", false), part("a", "1\n2", true), part("b", "1\n2", true)},
+		{part("a", "1", false), part("b", "1", false), part("c", "1", false), part("c", "1", false)},
+		{part("a", "", false), nil, part("a", "", false), nil},
+		{part("a", "", false), nil, part("a", "글", false), part("a", "글", false)},
+		{nil, part("", "내 글", false), []Part{{ID: "y", Off: true}}, []Part{{ID: "y", Off: true}, {ID: "x", Text: "내 글"}}},
+	} {
+		if got := mergeEntry(Entry{Parts: c.base}, Entry{Parts: c.local}, Entry{Parts: c.remote}).Parts; !slices.Equal(got, c.want) {
+			t.Fatal(c.local, c.remote, got)
+		}
+	}
+	if !(Entry{Parts: part("a", "", true)}).blank() || (Entry{Parts: part("", "글", false)}).blank() || sameEntry(Entry{Parts: part("a", "", false)}, Entry{}) {
+		t.Fatal("blank or same")
+	}
+	// Projects merge field by field, and a child moved up by a deletion does not outlive its own deletion.
+	p, c := Project{ID: "p", Name: "P", Color: "#111111"}, Project{ID: "c", Name: "C", Color: "#222222", Parent: "p"}
+	flat, named := c, c
+	flat.Parent, named.Name = "", "새 이름"
+	if got := mergeProjects([]Project{p, flat}, []Project{p, c}, []Project{p, {ID: "c", Name: "새 이름", Color: "#222222"}}); got[1] != named {
+		t.Fatal(got)
+	}
+	for _, got := range [][]Project{mergeProjects([]Project{p, c}, []Project{flat}, []Project{p}), mergeProjects([]Project{p, c}, []Project{p}, []Project{flat})} {
+		if len(got) != 0 {
+			t.Fatal(got)
+		}
+	}
+
+	db := fixture(t)
+	db.Lock()
+	defer db.Unlock()
+	list := slices.Clone(standardSections)
+	list[1].Title, list[2].Off = "읽은 것", true
+	list = append(list, Section{ID: "own", Title: "내 항목"}, Section{ID: "gone", Title: "지울 항목"})
+	check(t, db.sections(list))
+	check(t, db.entry(sample, Entry{Work: "w", Tasks: []Task{{Text: "할 일"}}, Parts: []Part{{ID: "own", Text: "본문"}, {ID: "work", Title: " 실험 기록 "}, {ID: "day", Title: "그날만", Text: "하루"}}}, ""))
+	v := db.s.Entries[sample]
+	titles := []string{}
+	for _, x := range db.s.layout(v) {
+		titles = append(titles, x.Title)
+	}
+	if want := []string{"실험 기록", "읽은 것", "다음 할 일", "강의", "첨부 자료", "내 항목", "지울 항목", "그날만"}; !slices.Equal(titles, want) {
+		t.Fatal(titles)
+	}
+	md := noteMD(sample, v, db.s, nil)
+	for _, want := range []string{"## 실험 기록\n\nw", "## 읽은 것\n\n", "## 내 항목\n\n본문", "## 그날만\n\n하루", "- [ ] 할 일"} {
+		if !strings.Contains(md, want) {
+			t.Fatal(want, md)
+		}
+	}
+	// A removed item stays switched off while a day has text in it, else it is gone.
+	check(t, db.sections(nil))
+	if got := db.s.Sections; len(got) != 6 || got[5] != (Section{"own", "내 항목", true}) {
+		t.Fatal(got)
+	}
+	for _, bad := range []Entry{{Work: "w", Parts: part(strings.Repeat("가", 41), "", false)}, {Work: "w", Parts: part("두\n줄", "", false)}, {Work: "w", Parts: []Part{{ID: "x"}, {ID: "x"}}}} {
+		if db.entry(sample, bad, "") == nil {
+			t.Fatal(bad)
+		}
+	}
+	if db.sections([]Section{{ID: "work", Title: "하나만"}}) == nil || db.sections(append(slices.Clone(standardSections), Section{ID: "e", Title: ""})) == nil {
+		t.Fatal("bad list")
+	}
+}

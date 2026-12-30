@@ -329,9 +329,82 @@ func (r *reader) check(ctx context.Context) error {
 		if strings.Contains(e.Error(), "does not exist") {
 			return errors.New("서버에 연구 폴더가 없습니다. ‘외부 연동’의 ‘연구 폴더’에서 경로를 확인하세요")
 		}
-		return fmt.Errorf("SSH 서버에 연결할 수 없습니다. 터미널에서 ssh %s 접속이 되는지 확인하세요 · %v", r.Host, e)
+		return unreachable(r.Host, e)
 	}
 	return nil
+}
+
+func unreachable(host string, e error) error {
+	return fmt.Errorf("SSH 서버에 연결할 수 없습니다. 터미널에서 ssh %s 접속이 되는지 확인하세요 · %v", host, e)
+}
+
+const folderLimit = 1000
+
+// subFolders gives the full name of a folder and the folders in it, for the suggestions of the path field.
+// An empty path is the home folder.
+func subFolders(ctx context.Context, host, dir string) (Obj, error) {
+	if dir == "" {
+		dir = "~"
+	}
+	if len(dir) > 2048 || ctrl.MatchString(dir) {
+		return nil, errors.New("폴더 경로를 확인해 주세요")
+	}
+	closed := errors.New("없거나 열 수 없는 폴더입니다")
+	var full string
+	names, more, sep := []string{}, false, "/"
+	if host == "" {
+		sep = string(filepath.Separator)
+		if full = filepath.Clean(expandHome(dir)); !filepath.IsAbs(full) {
+			return nil, errors.New("이 컴퓨터의 폴더는 전체 경로를 입력하세요")
+		}
+		entries, e := os.ReadDir(full)
+		if e != nil {
+			return nil, closed
+		}
+		for _, x := range entries {
+			is := x.IsDir()
+			// Windows reports a junction as irregular and not as a link.
+			if x.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+				info, e := os.Stat(filepath.Join(full, x.Name()))
+				is = e == nil && info.IsDir()
+			}
+			if is && !ctrl.MatchString(x.Name()) {
+				names = append(names, x.Name())
+			}
+		}
+	} else {
+		r := &reader{Folder: Folder{Host: host, Path: dir}}
+		root, e := r.remoteRoot()
+		if e != nil {
+			return nil, e
+		}
+		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		out, e := r.remote(ctx, "unset CDPATH; cd -P -- "+root+` || exit 3; printf '%s\0' "$(pwd -P)"; `+
+			`for x in * .*; do case $x in .|..) continue;; esac; [ -d "$x" ] && printf '%s\0' "$x"; done | head -c 100000`, 120000)
+		if e != nil {
+			if strings.Contains(e.Error(), "does not exist") {
+				return nil, closed
+			}
+			return nil, unreachable(host, e)
+		}
+		// What follows the last NUL is empty, or a name that head cut.
+		parts := strings.Split(string(out), "\x00")
+		if len(parts) < 2 {
+			return nil, closed
+		}
+		full, more = parts[0], parts[len(parts)-1] != ""
+		for _, x := range parts[1 : len(parts)-1] {
+			if !ctrl.MatchString(x) {
+				names = append(names, x)
+			}
+		}
+	}
+	slices.SortFunc(names, func(a, b string) int { return cmp.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	if len(names) > folderLimit {
+		names, more = names[:folderLimit], true
+	}
+	return Obj{"path": full, "folders": names, "sep": sep, "more": more}, nil
 }
 
 func (r *reader) read(ctx context.Context, p string, start, count int) (string, error) {

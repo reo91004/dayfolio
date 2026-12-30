@@ -172,7 +172,9 @@ func (db *Store) restore(r io.Reader) (string, []string, error) {
 		return "", nil, errors.New("일지 정보가 손상되었습니다")
 	}
 	var s State
-	if json.Unmarshal(b, &s) != nil || s.validate() != nil {
+	e = json.Unmarshal(b, &s)
+	s.Projects = fixParents(s.Projects)
+	if e != nil || s.validate() != nil {
 		return "", nil, errors.New("복원할 수 없는 일지 형식입니다")
 	}
 	// Never extract user-supplied paths. Only restore referenced blobs with fresh local IDs.

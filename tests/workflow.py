@@ -192,7 +192,26 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   print('ZIP backup, restore, rollback OK')
   if os.name!='nt':
    lab=home/'lab project';lab.mkdir();(lab/'results.txt').write_text('accuracy=0.91\n');(lab/'.env').write_text('TOKEN=1\n')
-   p.keyboard.press('Escape');click('view','connect');click('folderEdit',None,'#folderCard ');p.fill('#folderPath',str(lab));p.fill('#folderName','실험 폴더');click('folderSave');exists('실험 폴더');shot('folders')
+   p.keyboard.press('Escape');click('view','connect');click('folderEdit',None,'#folderCard ')
+   # The path field lists folders: typing filters, a choice shows what is inside, Escape closes only the list.
+   for d in ('lab project/runs','.cache'):(home/d).mkdir(parents=True,exist_ok=True)
+   path=p.locator('#folderPath');row=p.locator('#suggestions [role=option]')
+   path.fill(str(home)+'/');row.filter(has_text='lab project').wait_for();assert not row.filter(has_text='.cache').count() and path.get_attribute('aria-expanded')=='true'
+   path.press_sequentially('lab');assert row.all_inner_texts()==['lab project']
+   if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/suggest.png') # a full-page one resizes, which closes the list
+   path.press('ArrowDown');path.press('Enter');row.filter(has_text='runs').wait_for();assert path.input_value()==str(lab)+'/'
+   row.filter(has_text='상위 폴더').click();row.filter(has_text='lab project').click();row.filter(has_text='runs').wait_for()
+   path.press('Escape');assert not p.locator('#picker').count() and path.is_visible() and path.get_attribute('aria-expanded')=='false'
+   path.click();row.first.wait_for();p.locator('#folderName').click();assert not p.locator('#picker').count()
+   path.fill(str(home)+'/.');row.filter(has_text='.cache').wait_for()
+   # An answer for a folder the field has left meanwhile does not take away what the arrow keys lit.
+   held=[];p.route('**/api/folders*',lambda r:held.append(r));path.fill(str(lab)+'/runs/');p.wait_for_function("$('#picker .waiting')")
+   path.fill(str(home)+'/');path.press('ArrowDown');lit=path.get_attribute('aria-activedescendant');assert lit and len(held)==1
+   with p.expect_response('**/api/folders*'):held[0].continue_()
+   p.unroute('**/api/folders*')
+   p.wait_for_timeout(150);assert path.get_attribute('aria-activedescendant')==lit
+   path.fill(str(home)+'/nowhere/');p.get_by_text('없거나 열 수 없는 폴더입니다').wait_for()
+   p.fill('#folderPath',str(lab)+'/');p.fill('#folderName','실험 폴더');click('folderSave');exists('실험 폴더');shot('folders')
    click('view','home','#side ');p.locator('#book [data-a=view][data-v=assistant]').click();p.locator('#ai').wait_for()
    p.select_option('#aiFolder',label='실험 폴더');p.locator('[data-ai=consent]').wait_for();assert p.locator('#aiText').count()==0
    p.locator('[data-ai=consent]').click();p.locator('#aiText').wait_for()
@@ -272,9 +291,9 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.evaluate("""app.localOnly=false;app.links.notion={method:'oauth',name:'내 워크스페이스',page:'x',pageTitle:'연구 노트'};prefs.notion='x';goView('connect')""")
   click('mirrorAsk');assert '일지 '+str(len(state()['entries']))+'일' in p.locator('#overlay .detail').inner_text();click('close')
   p.evaluate("""applyMirror({on:true,busy:false,url:'https://www.notion.so/x',last:new Date().toISOString(),error:'Notion에 연결할 수 없습니다',note:''})""")
-  exists('지금 맞추기');exists('맞추지 못했습니다');assert p.get_by_text('한 컴퓨터에서만 켜세요').count()==0
+  exists('지금 동기화');exists('동기화하지 못했습니다');assert p.get_by_text('한 컴퓨터에서만 켜세요').count()==0
   p.evaluate("app.sync.on=true;redraw('notion')");exists('한 컴퓨터에서만 켜세요')
-  assert p.locator('#side [aria-label="Notion 맞추기를 확인하세요"]').count()<=1
+  assert p.locator('#side [aria-label="Notion 동기화를 확인하세요"]').count()<=1
   for width in (480,756,960,1440):
    p.set_viewport_size({'width':width,'height':860})
    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
@@ -283,6 +302,168 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   print('Notion panel OK')
   assert not errors,errors
   print('Window sizes OK')
+  # Sub-projects: a child from the row's button, a grandchild from the list, colours of one's own.
+  p.set_viewport_size({'width':1440,'height':940});p.goto(base);p.locator('#work').wait_for();p.evaluate("goView('home')")
+  def pid(name):return next(x['id'] for x in state()['projects'] if x['name']==name)
+  def count(k):return p.locator('#side [data-a=filter][data-v="'+k+'"] .count').inner_text()
+  # With the keyboard the focus comes back to the button that opened the dialog.
+  p.mouse.move(700,5);p.locator('#side [data-a=projectchild][data-v=experiment]').focus();p.keyboard.press('Enter');p.locator('#pname').wait_for();p.keyboard.press('Escape')
+  assert p.evaluate("document.activeElement.matches('#side [data-a=projectchild][data-v=experiment]')")
+  p.locator('#side [data-a=filter][data-v=experiment]').hover();click('projectchild','experiment')
+  assert p.input_value('#pparent')=='experiment'
+  shot('project-new')
+  p.fill('#pname','아주 긴 이름을 가진 센서 보정과 잡음 측정 실험');p.fill('#pown','#f4e04d');shot('project-dialog')
+  assert p.is_checked('.palette .own [type=radio]');click('projectsave')
+  child=pid('아주 긴 이름을 가진 센서 보정과 잡음 측정 실험')
+  assert state()['projects'][-1]=={'id':child,'name':'아주 긴 이름을 가진 센서 보정과 잡음 측정 실험','color':'#f4e04d','parent':'experiment'}
+  click('projectadd');p.fill('#pname','잡음');p.select_option('#pparent',child);click('projectsave')
+  leaf=pid('잡음')
+  p.locator('#side [data-a=filter][data-v="'+child+'"]').hover();click('projectedit',child)
+  assert p.is_checked('.palette .own [type=radio]') and p.input_value('#pown')=='#f4e04d'
+  assert p.locator('#pparent option').evaluate_all('l=>l.map(o=>o.value)')==['','study','reading','experiment','meeting',pid('새 연구')]
+  click('close')
+  before=int(count('experiment'))
+  old=str(date-datetime.timedelta(days=40))
+  p.evaluate("async([d,k])=>{state=(await api('save',{rev:state.rev,date:d,base:normalize(),entry:{...normalize(),work:'손자 프로젝트의 기록',projects:[k]}})).state;resetDraft();render()}",[old,leaf])
+  assert [count(k) for k in ('experiment',child,leaf)]==[str(before+1),'1','1']
+  click('filter','experiment','#side ')
+  assert p.evaluate('d=>days().includes(d)',old) and p.evaluate('days().length')==before+1
+  p.mouse.move(700,500);shot('tree')
+  click('view','stats');assert p.locator('.barsList > div').count()==3;shot('tree-stats')
+  click('view','reports');p.fill('#rangeStart',old);p.locator('#rangeStart').blur()
+  assert '손자 프로젝트의 기록' in p.locator('#reportText').evaluate('e=>e.value')
+  # The list closes when the page scrolls, also when that is still on its way from the click's own scrolling.
+  p.locator('#reportProject').scroll_into_view_if_needed();p.wait_for_timeout(300)
+  p.locator('#reportProject').click();assert p.locator('#picker [role=option]').nth(4).inner_text().endswith('센서 보정과 잡음 측정 실험')
+  if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/tree-picker.png')
+  p.keyboard.press('Escape')
+  click('filter','','#bar ');click('view','home','#side ');click('today')
+  click('pickprojects');shot('tree-choose');click('close')
+  p.set_viewport_size({'width':640,'height':860});click('sidebar',None,'#bar ');p.wait_for_timeout(400);shot('tree-640')
+  p.locator('#side [data-a=filter][data-v="'+leaf+'"]').hover();shot('tree-640-hover')
+  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+  p.set_viewport_size({'width':1440,'height':940});p.goto(base);p.locator('#work').wait_for()
+  assert p.evaluate("tag({name:'x',color:'#ffffff'})").count('25%')==1
+  r=p.evaluate("api('projects',{rev:state.rev,known:state.projects,projects:state.projects.map(x=>x.id==='experiment'?{...x,parent:'"+leaf+"'}:x)}).catch(e=>e.message)")
+  assert r=='상위 프로젝트를 확인하세요',r
+  p.locator('#side [data-a=filter][data-v="'+child+'"]').hover();click('projectedit',child);click('projectdelete')
+  exists('한 단계 위로');click('projectremove')
+  assert {x['id']:x.get('parent') for x in state()['projects']}[leaf]=='experiment' and count('experiment')==str(before+1)
+  assert not errors,errors
+  print('Project tree OK')
+  # ‘연구 일지’ shows every project's days, a project at the left only its own.
+  X,Y=[str(first+datetime.timedelta(days=i)) for i in range(3) if first+datetime.timedelta(days=i)!=date][:2]
+  click('projectadd');p.fill('#pname','달력');click('projectsave');k=pid('달력')
+  p.evaluate("async([x,y,k])=>{for(const[d,projects]of[[x,[k]],[y,[]]])state=(await api('save',{rev:state.rev,date:d,base:normalize(entry(d)),entry:{...normalize(),work:'달력 시험',projects}})).state;resetDraft();render()}",[X,Y,k])
+  current=lambda:p.evaluate("[...document.querySelectorAll('#side [aria-current]')].map(e=>e.dataset.a+':'+e.dataset.v)")
+  click('filter',k,'#side ');assert p.evaluate('selected')==X and current()==['filter:'+k]
+  assert p.locator('#bar .ofCalendar').inner_text().split()==['달력','달력']
+  cell=lambda d:p.locator('.cal [data-v="'+d+'"]')
+  assert cell(X).locator('.snip').count()==1 and cell(Y).locator('.snip').count()==0 and p.locator('#book .outside').count()==0
+  click('day',Y,'.cal ');assert p.evaluate('filter')==k
+  exists('‘달력’에 없는 날의 기록입니다');shot('calendar-project')
+  p.set_viewport_size({'width':640,'height':860});shot('calendar-project-640')
+  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+  p.set_viewport_size({'width':1440,'height':940})
+  assert state()['entries'][Y]['projects']==[]
+  click('tagfilter');p.locator('#book .outside').wait_for(state='detached');saved()
+  assert state()['entries'][Y]['projects']==[k] and cell(Y).locator('.snip').count()==1
+  click('view','stats');assert p.evaluate('filter')==k
+  click('view','home','#side ');assert p.evaluate('filter')=='' and current()==['view:home']
+  click('filter',k,'#side ');p.evaluate('d=>goDate(d)',D);assert p.evaluate('filter')==''
+  print('Project calendar OK')
+  # The sections of a day: renamed for one day or all of them, taken away, added and edited as a list.
+  def settle():p.locator('#overlay .modal').wait_for(state='detached');p.locator('.lock').wait_for(state='detached')
+  def rename(k,text,every=False):
+   click('title',k,'#book ');p.fill('#titleText',text)
+   if every:p.check('#titleAll')
+   p.press('#titleText','Enter');settle()
+  def add(name,every=False):
+   click('addsection',None,'#book ');p.fill('#newSection',name)
+   if every:p.check('#titleAll')
+   p.press('#newSection','Enter');settle()
+  def titles():return [t.split(' · ')[0] for t in p.locator('#book [data-a=title] span').all_inner_texts()]
+  def go(d):p.evaluate("d=>run(()=>goDate(d))",d);p.locator('.lock').wait_for(state='detached')
+  def day(d):return state()['entries'].get(d,{})
+  def parts(d):return {x['id']:x for x in day(d).get('parts',[])}
+  standard=['오늘 한 일','배운 점과 질문','다음 할 일','강의','첨부 자료']
+  E,F=[str(date+datetime.timedelta(days=i)) for i in (400,401)]
+  p.fill('#work .cm-content','제목 시험');p.fill('#learn .cm-content','원래 있던 배움');saved()
+  assert titles()==standard
+  click('title','work','#book ');assert p.is_disabled('#overlay [data-a=partoff]');p.keyboard.press('Escape')
+  rename('work','실험 기록')
+  assert parts(D)['work']['title']=='실험 기록' and titles()[0]=='실험 기록' and 'sections' not in state()
+  assert p.locator('#work .cm-content').get_attribute('aria-label')=='실험 기록'
+  assert '## 실험 기록\n' in p.evaluate('dailyText(selected)')
+  rename('learn','읽은 것',True)
+  assert state()['sections'][1]['title']=='읽은 것' and titles()[1]=='읽은 것'
+  go(E);assert titles()==['오늘 한 일','읽은 것']+standard[2:] and E not in state()['entries']
+  add('회의 메모',True);own=state()['sections'][-1]['id'];box='#part-'+own+' .cm-content'
+  assert p.evaluate("document.activeElement.closest('md-text').id")=='part-'+own and E not in state()['entries']
+  p.fill(box,'- [ ] 새 항목의 할 일');saved();assert parts(E)[own]['text']=='- [ ] 새 항목의 할 일'
+  add('그날만');extra=[k for k in p.evaluate('draft.parts.map(x=>x.id)') if k!=own][-1]
+  p.fill('#part-'+extra+' .cm-content','하루만 쓰는 항목');saved()
+  click('title','lectures','#book ');click('partoff','lectures');settle()
+  assert titles()==['오늘 한 일','읽은 것','다음 할 일','첨부 자료','회의 메모','그날만'] and parts(E)['lectures']['off']
+  assert p.evaluate("summary(entry(selected))")=='새 항목의 할 일',p.evaluate("summary(entry(selected))")
+  report=p.evaluate("weeklyText([selected])");assert '회의 메모' in report,report
+  go(F);assert titles()==['오늘 한 일','읽은 것','다음 할 일','강의','첨부 자료','회의 메모']
+  click('todos');p.locator('.todo',has_text='새 항목의 할 일').locator('input').check();p.locator('.lock').wait_for(state='detached')
+  assert parts(E)[own]['text']=='- [x] 새 항목의 할 일'
+  p.keyboard.press('Escape')
+  # What another window writes on a day while a menu or the dialog is open here.
+  def elsewhere(d,part,text):
+   p.evaluate("([d,id,text])=>{const was=normalize(entry(d)),x=normalize(entry(d));setText(x,id,text);return api('save',{date:d,entry:x,base:was})}",[d,part,text])
+  elsewhere(E,own,'- [ ] 전화');p.wait_for_timeout(700)
+  click('todos');elsewhere(E,own,'참고 [1] 전화\n\n- [x] 전화 받기\n- [ ] 전화')
+  call=p.locator('.todo',has_text='전화').locator('input')
+  call.check();p.locator('.lock').wait_for(state='detached');p.wait_for_timeout(300);assert parts(E)[own]['text']=='참고 [1] 전화\n\n- [x] 전화 받기\n- [x] 전화',parts(E)[own]
+  call.uncheck();p.locator('.lock').wait_for(state='detached');p.wait_for_timeout(300);assert parts(E)[own]['text']=='참고 [1] 전화\n\n- [x] 전화 받기\n- [ ] 전화',parts(E)[own]
+  p.keyboard.press('Escape');elsewhere(E,own,'- [x] 새 항목의 할 일');p.wait_for_timeout(700)
+  click('search');p.fill('#search','하루만 쓰는');assert p.locator('#found .entryLine').count()==1;p.keyboard.press('Escape')
+  # The list: order, off, a new one, a removed one whose text stays, and back to the standard.
+  go(E);click('daymenu');click('sections')
+  p.locator('[data-section="0"]').fill('한 일')
+  p.locator('[data-a=sectiondown][data-v="0"]').click();p.locator('.lock').wait_for(state='detached')
+  assert p.input_value('[data-section="1"]')=='한 일'
+  p.locator('[data-shown="3"]').uncheck()
+  i=p.locator('[data-section]').count()-1
+  p.locator('[data-a=sectiondrop][data-v="'+str(i)+'"]').click();p.locator('.lock').wait_for(state='detached')
+  click('sectionadd');p.keyboard.type('다음 주');p.set_viewport_size({'width':640,'height':860});shot('sections-640')
+  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+  p.set_viewport_size({'width':1440,'height':940});click('sectionssave');settle()
+  got=[(x['title'],x.get('off',False)) for x in state()['sections']]
+  assert got==[('읽은 것',False),('한 일',False),('다음 할 일',False),('강의',True),('첨부 자료',False),('다음 주',False),('회의 메모',True)],got
+  assert '회의 메모' in titles() and titles()[:2]==['읽은 것','한 일'],titles()
+  go(F);assert '회의 메모' not in titles() and '강의' not in titles()
+  click('addsection',None,'#book ');click('parton','lectures','#overlay ');settle();assert '강의' in titles()
+  # A removed item with text stays, which can make one more than the limit. That list can still be changed.
+  sizes=p.evaluate("""async()=>{const send=async(l)=>{state=(await api('sections',{sections:l,knownSections:state.sections||[]})).state;return state.sections.length},out=[],known=state.sections;
+   out.push(await send([...standardSections,...Array.from({length:15},(_,i)=>({id:'f'+i,title:'칸 '+i}))]));
+   out.push(await send(state.sections.map((x,i)=>i?x:{...x,title:'바꾼 이름'})));
+   out.push(await send([...state.sections,{id:'more',title:'하나 더'}]).catch((e)=>e.message));await send(known);return out}""")
+  assert sizes==[21,21,'항목은 20개까지 만들 수 있습니다'],sizes
+  go(E);click('daymenu');click('sections');click('sectionreset');click('sectionssave');settle()
+  assert [(x['title'],x.get('off',False)) for x in state()['sections']][5:]==[('회의 메모',True)]
+  assert '회의 메모' in titles()
+  # A redraw leaves the texts their undo, and shows what another window wrote meanwhile.
+  p.click('#work .cm-content');p.keyboard.type('지울 문단');p.keyboard.press('ControlOrMeta+A');p.keyboard.press('Backspace');saved()
+  click('daymenu');click('sections');p.locator('[data-shown="3"]').uncheck();elsewhere(E,'learn','다른 창의 글');p.locator('[data-shown="1"]').uncheck();click('sectionssave');settle()
+  assert p.evaluate("$('#learn').value")=='다른 창의 글' and '강의' not in titles(),titles()
+  p.click('#work .cm-content');p.keyboard.press('ControlOrMeta+Z');assert p.evaluate("$('#work').value")=='지울 문단'
+  p.keyboard.press('ControlOrMeta+A');p.keyboard.press('Backspace');elsewhere(E,'learn','');p.wait_for_timeout(700)
+  click('daymenu');click('sections');click('sectionreset');click('sectionssave');settle()
+  p.set_viewport_size({'width':756,'height':860});shot('day-756');p.set_viewport_size({'width':640,'height':860});shot('day-640')
+  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+  p.set_viewport_size({'width':1440,'height':940})
+  # Without its text the day is gone, whatever it says about its sections.
+  p.fill('#part-'+own+' .cm-content','');p.fill('#part-'+extra+' .cm-content','');p.wait_for_timeout(900);assert E not in state()['entries']
+  go(D);rename('work','아주 긴 제목을 마흔 글자 가까이 적어서 좁은 화면을 확인합니다')
+  p.set_viewport_size({'width':640,'height':860});shot('title-long-640')
+  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+  p.set_viewport_size({'width':1440,'height':940})
+  assert not errors,errors
+  print('Day sections OK')
   if sys.platform!='win32':
    # Moving the journal folder and iCloud Drive, on a computer of its own: DAYFOLIO_HOME would forbid moving.
    user=(home/'user').resolve()

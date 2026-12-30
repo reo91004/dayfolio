@@ -95,6 +95,8 @@ func (h *Hub) checkPassword(me string, q *HubRequest) (string, error) {
 		e = errClosed
 	case q.Op == "signup" && !uniqueName(h.db, strings.TrimSpace(q.Nick)):
 		e = errName
+	case q.Op == "signup" && h.db.full():
+		e = errFull
 	case !h.allow(q.Op+me, 60, time.Hour):
 		e = errors.New("요청이 너무 많습니다. 한 시간 뒤에 다시 시도하세요")
 	}

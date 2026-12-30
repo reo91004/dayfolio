@@ -33,7 +33,7 @@ function aiMessage(m, i) {
 }
 function aiLive() {
   const m = ai.live.message;
-  return aiMessage(m) + `<p class="hint" role="status">${m.steps.length ? esc(m.steps.at(-1)) + ' · ' : ''}답변을 받는 중…</p>`;
+  return aiMessage(m) + `<p class="hint flex waiting" role="status">${ic('loader-circle', 15)}${m.steps.length ? esc(m.steps.at(-1)) + ' · ' : ''}답변을 받는 중…</p>`;
 }
 function aiSelect(id, label, options, value) {
   return `<select class="txt" id="${id}" aria-label="${label}" ${ai.live ? 'disabled' : ''}>${options.map(([v, t]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;

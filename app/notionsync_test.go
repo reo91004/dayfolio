@@ -1212,6 +1212,39 @@ func TestNotionEmptiedTextKeepsDayText(t *testing.T) {
 	}
 }
 
+// Items of the user's own go to Notion under a heading of theirs, and never mix with the texts that come back.
+func TestNotionFurtherItems(t *testing.T) {
+	n, db, id, row := synced(t, Entry{Work: "한 일", Learn: "배움", Projects: []string{"study"},
+		Parts: []Part{{ID: "memo", Title: "회의 메모", Text: "첫 메모\n# 메모 속 제목"}, {ID: "none", Title: "빈 항목"}}})
+	if !strings.Contains(row.content, "## 추가 항목\n### 회의 메모\n첫 메모") || strings.Contains(row.content, "빈 항목") {
+		t.Fatal(row.content)
+	}
+	n.edit(id, "배움", "배움\nNotion에서 더함")
+	jot(t, db, sample, func(v *Entry) { v.Parts[0].Text += "\n둘째 메모" })
+	n.settle(db)
+	v := db.s.Entries[sample]
+	if v.Work != "한 일" || v.Learn != "배움\nNotion에서 더함" || len(v.Tasks) != 0 || v.Parts[0].Text != "첫 메모\n# 메모 속 제목\n둘째 메모" || !strings.Contains(row.content, "둘째 메모") {
+		t.Fatalf("%+v\n%s", v, row.content)
+	}
+	jot(t, db, sample, func(v *Entry) { v.Parts = nil })
+	n.settle(db)
+	if strings.Contains(row.content, "둘째 메모") || strings.Contains(row.content, "회의 메모") || !strings.Contains(row.content, "Notion에서 더함") {
+		t.Fatal(row.content)
+	}
+}
+
+// A paragraph typed under one of the day's own headings stays, though another item holds the same words.
+func TestNotionFurtherItemsOwnLines(t *testing.T) {
+	n, db, id, row := synced(t, Entry{Work: "한 일", Parts: []Part{{ID: "lab", Title: "실험", Text: "Run"}, {ID: "orders", Title: "주문", Text: "Done"}}})
+	n.edit(id, "Run", "Run\nDone")
+	jot(t, db, sample, func(v *Entry) { v.Parts[1].Text = "Sent" })
+	n.settle(db)
+	lab, orders, _ := strings.Cut(row.content, "### 주문")
+	if !strings.Contains(lab, "Run\nDone") || !strings.Contains(orders, "Sent") || strings.Contains(orders, "Done") {
+		t.Fatal(row.content)
+	}
+}
+
 func TestNotionWriteWithoutAnswer(t *testing.T) {
 	// Notion rewrites the indentation of what was sent.
 	work := "  들여 쓴 줄\n끝"

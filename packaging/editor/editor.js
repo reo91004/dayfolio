@@ -51,11 +51,14 @@ const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>'
 const web = (url) => (/^https?:\/\//i.test(url) ? url : /^www\./i.test(url) ? 'https://' + url : '');
 // A heading needs a space after its marks, so a #tag stays a tag.
 const headingStart = (text, node) => /^#{1,6}[ \t]+/.exec(text.slice(node.from, node.to))?.[0].length || 0;
+// A page of an attached PDF, which app/web/pdf.js opens.
+const pdfPage = (url) => (/^#pdf-[0-9a-f]{12}-\d+$/.test(url) ? url : '');
 // `[text]` alone is not a link.
 const linkParts = (node, text) => {
   const url = node.getChild('URL'),
     marks = node.getChildren('LinkMark');
-  const href = url && web(text.slice(url.from, url.to));
+  const address = url && text.slice(url.from, url.to),
+    href = address && (web(address) || pdfPage(address));
   return href && marks.length > 1 ? { href, from: marks[0].to, to: marks[1].from } : null;
 };
 
@@ -105,7 +108,7 @@ function shown(node, text) {
   if (name === 'Escape') return esc(source.slice(1));
   const link = name === 'Link' && linkParts(node, text),
     href = link ? link.href : name === 'URL' && web(source);
-  if (href) return `<a href="${esc(href)}" title="${esc(href)}" target="_blank" rel="noopener noreferrer">${link ? inside(node, text, link.from, link.to) : esc(source)}</a>`;
+  if (href) return `<a href="${esc(href)}" title="${esc(pdfPage(href) ? 'PDF에서 보기' : href)}" target="_blank" rel="noopener noreferrer">${link ? inside(node, text, link.from, link.to) : esc(source)}</a>`;
   return node.firstChild && name !== 'Image' ? inside(node, text) : esc(source);
 }
 window.md = (text) => shown(parser.parse(text).topNode, text) || '';
@@ -123,6 +126,19 @@ window.plainText = (text) =>
 window.mdBlocks = (text) => {
   const out = [];
   parser.parse(text).iterate({ enter: ({ name, from, to }) => void (/^(FencedCode|Table)$/.test(name) && out.push([from, to])) });
+  return out;
+};
+
+// The check boxes that are not checked: where the mark goes, and the line after it.
+window.mdTodos = (text = '') => {
+  const out = [];
+  if (text.includes('[ ]'))
+    parser.parse(text).iterate({
+      enter: ({ name, from, to }) => {
+        const line = text.slice(to).split('\n', 1)[0].trim();
+        if (name === 'TaskMarker' && text[from + 1] === ' ' && line) out.push({ at: from + 1, text: line });
+      },
+    });
   return out;
 };
 
@@ -296,7 +312,7 @@ function decorate(state, active) {
       } else if (name === 'Link') {
         const link = linkParts(node, text);
         if (!link) return;
-        add(Decoration.mark({ class: 'mdA', attributes: { 'data-href': link.href, title: link.href } }), link.from, link.to);
+        add(Decoration.mark({ class: 'mdA', attributes: { 'data-href': link.href, title: pdfPage(link.href) ? 'PDF에서 보기' : link.href } }), link.from, link.to);
         if (!touched(from, to)) {
           add(hidden, from, link.from);
           add(hidden, link.to, to);
@@ -366,6 +382,13 @@ function toggle(view, pos) {
   if (inCode(view.state, at)) return false;
   view.dispatch({ changes: { from: at, to: at + 1, insert: m[2] === ' ' ? 'x' : ' ' }, userEvent: 'input' });
   return true;
+}
+// The keyboard's way along a link to a page of a PDF, on the line of the cursor.
+function followPdf(view) {
+  const { number } = view.state.doc.lineAt(view.state.selection.main.head);
+  const link = [...view.contentDOM.querySelectorAll('.mdA[data-href^="#pdf-"]')].find((a) => view.state.doc.lineAt(view.posAtDOM(a)).number === number);
+  link?.click();
+  return !!link;
 }
 // At the beginning of a heading, an item or a quote, Backspace makes it plain text again.
 function plain({ state, dispatch }) {
@@ -475,7 +498,7 @@ class MarkdownText extends HTMLElement {
             : [
                 { key: 'Enter', run: openCode },
                 { key: 'Enter', run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) },
-                { key: 'Mod-Enter', run: (view) => toggle(view, view.state.selection.main.head) },
+                { key: 'Mod-Enter', run: (view) => toggle(view, view.state.selection.main.head) || followPdf(view) },
                 { key: 'Backspace', run: plain },
                 { key: 'ArrowLeft', run: left },
                 { key: 'Tab', run: inList(indentMore), shift: inList(indentLess) },

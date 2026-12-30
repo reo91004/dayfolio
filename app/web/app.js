@@ -71,7 +71,7 @@ function closeModal(replaced = false) {
     vanish(veil, { opacity: 0 }, 130);
   }
   document.body.classList.remove('modalOn');
-  $('#shell').inert = false;
+  $$('#shell, #pdfReader').forEach((e) => (e.inert = false));
   if (opener?.isConnected) opener.focus({ preventScroll: true });
   opener = null;
 }
@@ -81,7 +81,7 @@ function modal(t, body, foot = '', sz = '') {
   closeModal(true);
   opener = from;
   document.body.classList.add('modalOn');
-  $('#shell').inert = true;
+  $$('#shell, #pdfReader').forEach((e) => (e.inert = true));
   $('#overlay').innerHTML =
     `<div class="veil"><section role="dialog" tabindex="-1" aria-modal="true" class="modal ${sz}" aria-label="${esc(t)}"><div class="row modalHead"><h2>${esc(t)}</h2>${icon('x', 'close', '닫기')}</div><div class="modalBody">${body}</div>${foot ? `<div class="modalFoot">${foot}</div>` : ''}</section></div>`;
   if (!replaced && !sz.startsWith('menu')) {
@@ -106,9 +106,12 @@ function menu(button, title, body, foot = '', cls = '') {
 // Each system draws the choices of a list in its own way, so they open as a menu of the app instead. The
 // <select> keeps the focus and the value, and tells about a change as usual.
 let picker = null;
+// Outside an open dialog VoiceOver would not reach the choices.
+const pickerHome = (field) => field.closest('[aria-modal]') || document.body;
 function closePicker() {
   picker?.box.remove();
   picker?.list.removeAttribute('aria-activedescendant');
+  picker?.list.setAttribute('aria-expanded', 'false');
   picker = null;
 }
 function openPicker(list) {
@@ -116,19 +119,49 @@ function openPicker(list) {
     box = document.createElement('div');
   box.id = 'picker';
   box.innerHTML = `<div class="modal menu" role="listbox">${[...list.options].map((o, i) => `<div class="menuitem" role="option" id="option${i}" data-pick="${i}" aria-selected="${o.selected}">${ic('check', 14)}<span class="grow truncate">${esc(o.text)}</span></div>`).join('')}</div>`;
-  document.body.append(box);
+  pickerHome(list).append(box);
   picker = { list, box, on: -1 };
-  // It never covers the list itself, so the release of the same click picks nothing.
-  const m = box.firstChild,
-    below = innerHeight - at.bottom - 13,
-    under = m.offsetHeight <= below || below >= at.top - 13;
-  m.style.minWidth = at.width + 'px';
-  m.style.maxHeight = (under ? below : at.top - 13) + 'px';
+  list.setAttribute('aria-expanded', 'true');
+  box.firstChild.style.minWidth = at.width + 'px';
+  placePicker(box.firstChild, at);
+  lightPick(Math.max(0, list.selectedIndex));
+  appear(box.firstChild, { opacity: 0, transform: 'scale(.97)' }, 180);
+}
+// It never covers its field, so the release of the same click picks nothing.
+function placePicker(m, at, most = Infinity) {
+  const below = innerHeight - at.bottom - 13,
+    under = Math.min(m.offsetHeight, most) <= below || below >= at.top - 13;
+  m.style.maxHeight = Math.min(most, under ? below : at.top - 13) + 'px';
   m.style.top = (under ? at.bottom + 5 : at.top - 5 - m.offsetHeight) + 'px';
   m.style.left = Math.max(8, Math.min(at.left, innerWidth - m.offsetWidth - 8)) + 'px';
   m.style.transformOrigin = `${at.left + at.width / 2 - m.offsetLeft}px ${under ? '0' : '100%'}`;
-  lightPick(Math.max(0, list.selectedIndex));
-  appear(m, { opacity: 0, transform: 'scale(.97)' }, 180);
+}
+// A text field with suggestions under it, in the same kind of menu. draw() is called when the field is
+// entered or typed in, and shows them with showSuggestions.
+function suggest(field, draw) {
+  field.setAttribute('role', 'combobox');
+  field.setAttribute('aria-autocomplete', 'list');
+  field.setAttribute('aria-expanded', 'false');
+  field.onfocus = field.onclick = () => picker?.list !== field && draw(false);
+  field.oninput = () => draw(true);
+}
+// rows: { icon, text, pick } · note: what to say below them, as HTML.
+function showSuggestions(field, rows, note = '') {
+  const fresh = picker?.list !== field;
+  closePicker();
+  if (!rows.length && !note) return;
+  const box = document.createElement('div');
+  box.id = 'picker';
+  box.className = 'suggest';
+  box.innerHTML = `<div class="modal menu"><div role="listbox" id="suggestions" aria-label="${esc(field.labels[0]?.textContent)}">${rows.map((r, i) => `<div class="menuitem" role="option" id="option${i}" data-pick="${i}" aria-selected="false">${ic(r.icon, 15)}<span class="grow truncate">${esc(r.text)}</span></div>`).join('')}</div>${note && `<div class="note" role="status">${note}</div>`}</div>`;
+  pickerHome(field).append(box);
+  picker = { list: field, box, on: -1, rows, choose: (i) => rows[i].pick() };
+  field.setAttribute('aria-expanded', 'true');
+  field.setAttribute('aria-controls', 'suggestions');
+  const at = field.getBoundingClientRect();
+  box.firstChild.style.width = at.width + 'px';
+  placePicker(box.firstChild, at, 280);
+  if (fresh) appear(box.firstChild, { opacity: 0, transform: 'scale(.97)' }, 180);
 }
 function lightPick(i) {
   picker.box.querySelector('.on')?.classList.remove('on');
@@ -136,11 +169,18 @@ function lightPick(i) {
   if (!el) return;
   picker.on = i;
   el.classList.add('on');
-  el.scrollIntoView({ block: 'nearest' });
+  if (picker.choose) {
+    picker.box.querySelector('[aria-selected="true"]')?.setAttribute('aria-selected', 'false');
+    el.setAttribute('aria-selected', 'true');
+  }
+  // scrollIntoView() would scroll the dialog around the list as well, and that closes the list.
+  const m = picker.box.firstChild;
+  m.scrollTop = Math.min(el.offsetTop - 5, Math.max(m.scrollTop, el.offsetTop + el.offsetHeight + 5 - m.clientHeight));
   picker.list.setAttribute('aria-activedescendant', el.id);
 }
 function pick(i) {
-  const { list } = picker;
+  const { list, choose } = picker;
+  if (choose) return choose(i); // what is chosen decides what is listed next
   closePicker();
   if (i === list.selectedIndex || !list.isConnected) return;
   list.selectedIndex = i;
@@ -149,12 +189,14 @@ function pick(i) {
 document.addEventListener(
   'mousedown',
   (e) => {
-    if (picker) {
+    // Outside its suggestions a text field behaves as always.
+    if (picker && (!picker.choose || picker.box.contains(e.target))) {
       e.preventDefault(); // the list keeps the focus
       if (e.target === picker.box) closePicker();
     } else if (e.button === 0 && e.target.matches('select:enabled')) {
       e.preventDefault();
       e.target.focus();
+      e.target.classList.add('clicked'); // focus() from a script counts as the keyboard's
       openPicker(e.target);
     }
   },
@@ -171,7 +213,26 @@ document.addEventListener('mousemove', (e) => {
 document.addEventListener(
   'keydown',
   (e) => {
+    $$('select.clicked').forEach((x) => x.classList.remove('clicked'));
+    // The keys that compose Hangul belong to the input method.
+    if (picker?.choose && (e.isComposing || e.keyCode === 229)) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return closePicker();
+    if (picker?.choose) {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key],
+        count = picker.rows.length;
+      if (e.key === 'Tab' || (e.key === 'Enter' && picker.on < 0)) return closePicker();
+      if (!step && e.key !== 'Enter' && e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation(); // Escape closes the suggestions and not the dialog
+      if (step && count) lightPick(picker.on < 0 && step < 0 ? count - 1 : (picker.on + step + count) % count);
+      else if (e.key === 'Enter') pick(picker.on);
+      else if (e.key === 'Escape') closePicker();
+      return;
+    }
+    if (e.key === 'ArrowDown' && e.target.matches('[role=combobox]')) {
+      e.preventDefault();
+      return e.target.oninput();
+    }
     if (!picker) {
       if (![' ', 'Enter', 'ArrowDown', 'ArrowUp'].includes(e.key) || !e.target.matches('select')) return;
       e.preventDefault();
@@ -190,7 +251,8 @@ document.addEventListener(
 );
 document.addEventListener('focusout', closePicker);
 addEventListener('resize', closePicker);
-addEventListener('scroll', (e) => picker && !picker.box.contains(e.target) && closePicker(), true);
+// A long text scrolls inside its field while it is typed, which moves nothing.
+addEventListener('scroll', (e) => picker && e.target !== picker.list && !picker.box.contains(e.target) && closePicker(), true);
 function confirmBox(title, detail, action, label = '삭제', v = '', warn = true) {
   modal(
     title,
@@ -271,17 +333,76 @@ const uid = () =>
     '',
   );
 const project = (k) => state.projects.find((p) => p.id === k);
+// A light colour of one's own needs more of the dark tone to stay readable.
+const share = (c) => ([0.3, 0.59, 0.11].reduce((s, w, i) => s + w * parseInt(c.substr(1 + 2 * i, 2), 16), 0) > 180 ? 25 : 55);
+// The projects in the order of their tree, each with its depth.
+function tree(parent = '', depth = 0) {
+  return state.projects
+    .filter((p) => (p.parent || '') === parent)
+    .flatMap((p) => [{ ...p, depth }, ...tree(p.id, depth + 1)]);
+}
+// Tells whether a day belongs to the project or to one below it.
+function within(id) {
+  const ids = new Set([id, ...tree(id).map((p) => p.id)]);
+  return (v) => !!v?.projects?.some((p) => ids.has(p));
+}
+const indent = (p) => '\u00a0\u00a0\u00a0'.repeat(p.depth);
+const projectOptions = (chosen, list = tree()) =>
+  list
+    .map((p) => `<option value="${p.id}" ${chosen === p.id ? 'selected' : ''}>${indent(p)}${esc(p.name)}</option>`)
+    .join('');
 const tag = (p) =>
   p
-    ? `<span class="tag" style="--tone:color-mix(in srgb,${p.color} 55%,#142724);--bg:${p.color}16"><i class="dot" style="--color:${p.color}"></i><span class="truncate">${esc(p.name)}</span></span>`
+    ? `<span class="tag" style="--tone:color-mix(in srgb,${p.color} ${share(p.color)}%,#142724);--bg:${p.color}16"><i class="dot" style="--color:${p.color}"></i><span class="truncate">${esc(p.name)}</span></span>`
     : '';
 const dot = (p) =>
   p ? `<span class="dot" title="${esc(p.name)}" style="--color:${p.color}"></span>` : '';
 const entry = (d) => state.entries[d];
+// The list that all days follow, while nobody changed it.
+const standardSections = [
+  { id: 'work', title: '오늘 한 일' },
+  { id: 'learn', title: '배운 점과 질문' },
+  { id: 'tasks', title: '다음 할 일' },
+  { id: 'lectures', title: '강의' },
+  { id: 'files', title: '첨부 자료' },
+];
+const sectionList = () => (state.sections?.length ? state.sections : standardSections);
+const isText = (id) => !['tasks', 'lectures', 'files'].includes(id);
+const partOf = (v, id) => v.parts?.find((p) => p.id === id);
+const textOf = (v, k) => (k === 'work' || k === 'learn' ? v[k] : partOf(v, k)?.text) || '';
+function addPart(v, id) {
+  let p = partOf(v, id);
+  if (!p) (v.parts ||= []).push((p = { id, title: '', text: '', off: false }));
+  return p;
+}
+function setText(v, k, s) {
+  if (k === 'work' || k === 'learn') v[k] = s;
+  else addPart(v, k).text = s;
+}
+const titleFor = (id, v) => (v && partOf(v, id)?.title) || sectionList().find((x) => x.id === id)?.title || '이름 없는 항목';
+const holds = (v, id) =>
+  isText(id) ? !!textOf(v, id).trim() : id === 'tasks' ? !!v.tasks?.some((t) => t.text.trim()) : !!v[id]?.length;
+// The sections of a day in their order. One that holds something is always among them.
+function dayLayout(v) {
+  const list = sectionList();
+  return [
+    ...list.filter((x) => holds(v, x.id) || !(partOf(v, x.id) || x).off),
+    ...(v.parts || []).filter((p) => !list.some((x) => x.id === p.id) && (!p.off || p.text)),
+  ].map((x) => ({ id: x.id, title: titleFor(x.id, v) }));
+}
+// The text boxes of a day. textOf and setText reach one by its key.
+const dayTexts = (v = draft) =>
+  dayLayout(v)
+    .filter((x) => isText(x.id))
+    .map((x) => ({ key: x.id, title: x.title, text: textOf(v, x.id) }));
+const textBoxes = '#work, #learn, md-text[id^=part-]';
+const boxKey = (el) => el.id.replace('part-', '');
+const boxOf = (k) => document.getElementById(k === 'work' || k === 'learn' ? k : 'part-' + k);
 function normalize(v = {}) {
   return {
     work: v.work || '',
     learn: v.learn || '',
+    parts: (v.parts || []).map((x) => ({ id: x.id, title: x.title || '', text: x.text || '', off: !!x.off })),
     tasks: (v.tasks || []).map((x) => ({ ...x })),
     projects: [...(v.projects || [])],
     lectures: (v.lectures || []).map((x) => ({ ...x })),
@@ -291,6 +412,10 @@ function normalize(v = {}) {
 function clean(v) {
   let x = normalize(v);
   x.tasks = x.tasks.filter((t) => t.text.trim());
+  // Titles and switches alone make no day, and a part that says what the list says goes.
+  const written = [x.work, x.learn, ...x.parts.map((p) => p.text)].join('').trim();
+  if (!written && !(x.tasks.length + x.files.length + x.projects.length + x.lectures.length)) x.parts = [];
+  x.parts = x.parts.filter((p) => p.title || p.text || p.off || !sectionList().some((s) => s.id === p.id && !s.off));
   return x;
 }
 function sameDay(a, b) {
@@ -299,6 +424,7 @@ function sameDay(a, b) {
     return JSON.stringify([
       x.work,
       x.learn,
+      x.parts.map((p) => [p.id, p.title, p.text, p.off]),
       x.projects,
       x.tasks.map((t) => [t.text, !!t.done]),
       x.lectures.map((l) => [l.url, l.title, l.progress]),
@@ -317,15 +443,16 @@ function resetDraft() {
   version = saved = 0;
 }
 function days() {
+  const mine = filter && within(filter);
   return Object.keys(state.entries)
     .sort()
-    .filter((d) => !filter || entry(d).projects?.includes(filter));
+    .filter((d) => !mine || mine(entry(d)));
 }
 function daysIn(m = month) {
   return days().filter((d) => d.startsWith(m));
 }
 function summary(v) {
-  const texts = [v.work, v.learn, ...(v.lectures || []).map((l) => l.title), ...(v.tasks || []).map((t) => t.text)];
+  const texts = [...dayTexts(v).map((t) => t.text), ...(v.lectures || []).map((l) => l.title), ...(v.tasks || []).map((t) => t.text)];
   for (const s of texts) {
     const words = plainText(s || '');
     if (words) return words;
@@ -377,7 +504,7 @@ async function saveNow() {
       !entry(d) &&
       filter &&
       !x.projects.length &&
-      (x.work || x.learn || x.tasks.length || x.lectures.length)
+      (x.work || x.learn || x.parts.some((p) => p.text) || x.tasks.length || x.lectures.length)
     ) {
       x.projects = [filter];
       draft.projects = [filter];
@@ -398,6 +525,7 @@ async function saveNow() {
       failed = '';
       keepList(refreshCalendar);
       drawSide();
+      countTodos();
     } catch (e) {
       failed = e.message;
       throw e;
@@ -420,12 +548,12 @@ function showStatus() {
         ? `<span class="status">${ic('loader', 16)}저장 중…</span>`
         : `<span class="status">${ic('cloud-check', 17)}${entry(selected) ? '저장됨' : '자동 저장'}</span>`;
 }
-async function run(f, msg = '') {
+async function run(f, msg = '처리하고 있습니다.') {
   if (locked) return;
   locked = true;
   let el = document.createElement('div');
   el.className = 'lock';
-  if (msg) el.innerHTML = `<div class="spinner">${ic('loader-circle', 20)}${esc(msg)}</div>`;
+  el.innerHTML = `<div class="spinner" role="status">${ic('loader-circle', 20)}${esc(msg)}</div>`;
   document.body.append(el);
   if (typing()) document.activeElement.blur();
   try {
@@ -465,12 +593,13 @@ function moveDay(draw, book) {
   }
   appear($(book), { opacity: 0.35 }, 180, ease);
 }
-function goDate(d) {
+// A click in a project's calendar stays in it; a day reached from elsewhere may leave it.
+function goDate(d, stay) {
   if (!/^\d{4}-\d\d-\d\d$/.test(d) || isNaN(+dt(d))) return;
   selected = d;
   month = d.slice(0, 7);
   if (view !== 'assistant') view = 'home';
-  if (filter && !entry(d)?.projects?.includes(filter) && entry(d)) filter = '';
+  if (!stay && filter && entry(d) && !within(filter)(entry(d))) filter = '';
   resetDraft();
   closeModal();
   moveDay(render, '#book');
@@ -494,27 +623,47 @@ function goView(v) {
   if (other) for (const el of $('#main').children) appear(el, { opacity: 0, transform: 'translateY(6px)' }, 320);
   if (staleTimer) refresh();
 }
+function projectBranch(parent = '') {
+  return state.projects
+    .filter((p) => (p.parent || '') === parent)
+    .map((p) => {
+      const count = Object.values(state.entries).filter(within(p.id)).length,
+        below = projectBranch(p.id);
+      return `<div class="prjNode"><div class="prjRow"><button class="nav projnav ${filter === p.id ? 'sel' : ''}" title="${esc(p.name)}" ${view === 'home' && filter === p.id ? 'aria-current="page"' : ''} ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${count}</span></button><span class="prjTools">${icon('plus', 'projectchild', '하위 프로젝트 추가', p.id, 'small', 15)}${icon('ellipsis', 'projectedit', '프로젝트 편집', p.id, 'small', 15)}</span></div>${below && `<div class="prjSub">${below}</div>`}</div>`;
+    })
+    .join('');
+}
 function drawSide() {
-  const nav = (v, badge = '') =>
-    `<button class="nav ${view === v ? 'sel' : ''}" ${view === v ? 'aria-current="page"' : ''} ${attrs('view', v)}>${ic(tabs[v][0], 17)}${tabs[v][1]}${badge}</button>`;
+  const nav = (v, badge = '') => {
+    // In a project's calendar the project is the selected entry.
+    const on = view === v && !(v === 'home' && filter);
+    return `<button class="nav ${on ? 'sel' : ''}" ${on ? 'aria-current="page"' : ''} ${attrs('view', v)}>${ic(tabs[v][0], 17)}${tabs[v][1]}${badge}</button>`;
+  };
   const badge = (n, t, cls = '') => `<span class="push badge ${cls}" title="${t}" aria-label="${t}">${ic(n, 14)}</span>`;
   $('#side').innerHTML =
     `<div class="sideTop">${native && app.os === 'darwin' ? '<span></span>' : '<button data-a="today" class="brand"><img src="logo.svg" alt="">Dayfolio</button>'}${icon('panel-left', 'sidebar', '사이드바 가리기')}</div>
- <nav>${['home', 'assistant', 'archive', 'stats', 'reports', 'spaces'].map((v) => nav(v)).join('')}</nav>
+ <nav>${['home', 'assistant', 'archive', 'stats', 'reports'].map((v) => nav(v)).join('') + nav('spaces', team?.requests?.length ? `<span class="push badge warn" title="가입 신청 ${team.requests.length}건">${team.requests.length}</span>` : '')}</nav>
  ${
    view === 'spaces' && team
      ? roomNavigation()
      : `<div class="prjs"><div class="row">프로젝트${icon('plus', 'projectadd', '프로젝트 추가', '', 'small', 15)}</div></div>
- <div>${state.projects.map((p) => `<div class="prjRow"><button class="nav projnav ${filter === p.id ? 'sel' : ''}" ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${Object.values(state.entries).filter((v) => v.projects?.includes(p.id)).length}</span></button>${icon('ellipsis', 'projectedit', '프로젝트 편집', p.id, 'small', 15)}</div>`).join('')}</div>`
+ <div>${projectBranch()}</div>`
  }
- <div class="sideBottom">${nav('connect', app.localOnly ? badge('lock', '잠김') : app.mirror?.on && app.mirror.error ? badge('circle-alert', 'Notion 맞추기를 확인하세요', 'warn') : '')}${nav('backup', app.sync?.error ? badge('circle-alert', '동기화를 확인하세요', 'warn') : '')}</div>`;
+ <div class="sideBottom">${nav('connect', app.localOnly ? badge('lock', '잠김') : app.mirror?.on && app.mirror.error ? badge('circle-alert', 'Notion 동기화를 확인하세요', 'warn') : '')}${nav('backup', app.sync?.error ? badge('circle-alert', '동기화를 확인하세요', 'warn') : '')}</div>`;
+}
+function barTitle() {
+  const name = settingsOpen() ? '설정' : tabs[view][1];
+  if (!filter || view === 'spaces') return name;
+  const calendar = view === 'home';
+  return `${calendar ? '' : name}<button class="filterPill ${calendar ? 'ofCalendar' : ''}" title="${calendar ? '전체 달력 보기' : '모든 프로젝트 보기'}" data-a="filter" data-v="">${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span>${calendar ? '<span>달력</span>' : ''}${ic('x', 13)}</button>`;
 }
 function header() {
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}
- <h1 class="barTitle">${settingsOpen() ? '설정' : tabs[view][1]}${filter && view !== 'spaces' ? `<button class="filterPill" data-a="filter" data-v="">${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span>${ic('x', 13)}</button>` : ''}</h1>
+ <h1 class="barTitle">${barTitle()}</h1>
  <button class="searchbar push" data-a="search">${ic('search', 16)}<span>검색</span><kbd class="push">${app.os === 'darwin' ? '⌘' : 'Ctrl'} K</kbd></button>
- ${scaleWindow ? zoomer() : ''}<div id="inboxBtn">${inboxIcon()}</div>
+ ${scaleWindow ? zoomer() : ''}<div class="flex barIcons"><button class="icon" id="todoBtn" data-a="todos"></button><div id="inboxBtn">${inboxIcon()}</div></div>
  ${btn('가져오기', 'import', 'arrow-down-to-line')}`;
+  countTodos();
 }
 function zoomer() {
   const key = app.os === 'darwin' ? '⌘' : 'Ctrl ';
@@ -641,6 +790,7 @@ function taskLine(t, i) {
   return `<div class="task flex ${t.done ? 'done' : ''}"><input aria-label="완료" type="checkbox" data-check="${i}" ${t.done ? 'checked' : ''}><md-text oneline placeholder="할 일 추가" aria-label="할 일" class="taskinput" data-task="${i}" value="${esc(t.text)}"></md-text>${icon('x', 'taskremove', '할 일 삭제', i, 'small', 14)}</div>`;
 }
 function drawTasks(focus = false) {
+  if (!$('#tasks')) return;
   $('#tasks').innerHTML = (draft.tasks.length ? draft.tasks : [{ text: '', done: false }])
     .map(taskLine)
     .join('');
@@ -652,19 +802,185 @@ function field(t) {
 function dateBanner(d, tools) {
   return `<div class="banner">${art}<div class="bannerInfo"><div class="flex year">${d.slice(0, 4)}년 ${d === dayNow() ? '<span class="tag">오늘</span>' : ''}</div><h2>${short(d)}<span>${weekday(d)}</span></h2></div>${tools}</div>`;
 }
-function drawBook() {
-  $('#book').innerHTML = `${dateBanner(selected, icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19))}
- <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '추가' : '프로젝트 선택'}</button></div>
- <div class="field"><div class="row">${field('오늘 한 일')}${view === 'assistant' ? '' : '<button class="link" data-a="view" data-v="assistant">연구 도우미</button>'}</div><md-text class="write" id="work" aria-label="오늘 한 일" placeholder="진행한 일, 결과" value="${esc(draft.work)}"></md-text></div>
- <div class="field">${field('배운 점과 질문')}<md-text class="write" id="learn" aria-label="배운 점과 질문" placeholder="새로 안 것, 남은 질문" value="${esc(draft.learn)}"></md-text></div>
- <div class="field"><div class="row">${field('다음 할 일')}${icon('plus', 'taskadd', '할 일 추가', '', 'small', 17)}</div><div class="tasks" id="tasks"></div></div>
- ${studyField()}
- <div class="field"><div class="row wrap">${field('첨부 자료' + (draft.files.length ? ' · ' + draft.files.length : ''))}<div class="flex gap12"><button data-a="reuseBox" class="link">이전 자료에서 고르기</button></div></div>
+const hints = { work: '진행한 일, 결과', learn: '새로 안 것, 남은 질문' };
+function textTitle(x, count = 0) {
+  return `<button class="fieldTitle titleBtn" data-a="title" data-v="${x.id}" title="항목 바꾸기"><span>${esc(x.title)}${count ? ` · ${count}` : ''}</span>${ic('pencil', 13)}</button>`;
+}
+function sectionField(x) {
+  if (x.id === 'tasks')
+    return `<div class="field"><div class="row">${textTitle(x)}${icon('plus', 'taskadd', '할 일 추가', '', 'small', 17)}</div><div class="tasks" id="tasks"></div></div>`;
+  if (x.id === 'lectures') return studyField(textTitle(x));
+  if (x.id === 'files')
+    return `<div class="field"><div class="row wrap">${textTitle(x, draft.files.length)}<div class="flex gap12"><button data-a="reuseBox" class="link">이전 자료에서 고르기</button></div></div>
  <div>${draft.files.map((f) => fileLine(selected, f, true)).join('')}</div>
- <div class="flex zoneRow"><button data-a="upload" class="dropzone"><span>파일을 끌어다 놓거나 <b>눌러서 추가</b></span></button><button data-a="deck" class="dropzone deck" title="${esc(deckStatus(selected))}">발표 PPT</button></div>${slackHint()}</div></div>
+ <div class="flex zoneRow"><button data-a="upload" class="dropzone"><span>파일을 끌어다 놓거나 <b>눌러서 추가</b></span></button><button data-a="deck" class="dropzone deck" title="${esc(deckStatus(selected))}">발표 PPT</button></div>${slackHint()}</div>`;
+  const standard = standardSections.find((s) => s.id === x.id)?.title === x.title;
+  return `<div class="field ${x.id === 'work' ? 'mainText' : ''}"><div class="row">${textTitle(x)}${x.id !== 'work' || view === 'assistant' ? '' : '<button class="link" data-a="view" data-v="assistant">연구 도우미</button>'}</div><md-text class="write" id="${x.id === 'work' || x.id === 'learn' ? x.id : 'part-' + x.id}" aria-label="${esc(x.title)}" placeholder="${standard ? hints[x.id] : ''}" value="${esc(textOf(draft, x.id))}"></md-text></div>`;
+}
+function drawBook() {
+  const outside = filter && entry(selected) && !within(filter)(draft),
+    book = $('#book'),
+    old = book.dataset.day === selected ? $$('#book md-text') : [];
+  book.dataset.day = selected;
+  book.innerHTML = `${dateBanner(selected, icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19))}
+ <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '추가' : '프로젝트 선택'}</button></div>
+ ${outside ? `<p class="hint outside">‘${esc(project(filter).name)}’에 없는 날의 기록입니다 <button class="link" data-a="tagfilter">이 프로젝트에 추가</button></p>` : ''}
+ ${dayLayout(draft).map(sectionField).join('')}
+ <div class="field"><button class="addTag flex" data-a="addsection">${ic('plus', 14)}항목 추가</button></div></div>
  <div class="row editorFooter"><span id="saved"></span><button class="link push" data-a="shareDay">${ic('users', 15)}공유</button><button class="link" data-a="dayreport">${ic('notebook-text', 15)}보고서로 보기</button></div>`;
+  // A box that still says the same stays, with its cursor and what can be undone.
+  for (const was of old) {
+    const box = document.getElementById(was.id);
+    if (box?.value === was.value && box.getAttribute('aria-label') === was.getAttribute('aria-label')) box.replaceWith(was);
+  }
   drawTasks();
   showStatus();
+}
+const everyDay = '<label class="choice"><input type="checkbox" id="titleAll">모든 날짜에 적용</label>';
+function titleMenu(button, id) {
+  const full = holds(draft, id);
+  menu(
+    button,
+    '항목 바꾸기',
+    `<div class="col"><label>이름<input class="txt" id="titleText" autofocus maxlength="40" value="${esc(titleFor(id, draft))}"></label>${everyDay}<button class="btn" ${attrs('partoff', id)} ${full ? 'disabled aria-describedby="offHint"' : ''}>이 날짜에서 빼기</button>${full ? '<p class="hint" id="offHint">내용이 있는 항목은 뺄 수 없습니다.</p>' : ''}</div>`,
+    `<button class="link" style="margin-right:auto" data-a="sections">모든 날의 항목 편집</button>` + btn('저장', 'titlesave', '', 'primary', id),
+  );
+}
+function addSectionMenu(button) {
+  const shown = new Set(dayLayout(draft).map((x) => x.id)),
+    off = [...sectionList(), ...draft.parts.filter((p) => !sectionList().some((x) => x.id === p.id))].filter((x) => !shown.has(x.id));
+  menu(
+    button,
+    '항목 추가',
+    `<div class="col">${off.length ? `<div class="stack">${off.map((x) => `<button class="menuitem" ${attrs('parton', x.id)}>${ic('plus')}${esc(titleFor(x.id, draft))}</button>`).join('')}</div>` : ''}<label>새 항목 이름<input class="txt" id="newSection" autofocus maxlength="40"></label>${everyDay}</div>`,
+    btn('추가', 'sectionnew', '', 'primary'),
+  );
+}
+async function saveSections(list) {
+  state = (await api('sections', { sections: list, knownSections: state.sections || [] })).state;
+}
+const listCopy = () => sectionList().map((x) => ({ ...x }));
+function roomFor(list) {
+  if (list.length >= 20) throw Error('항목은 20개까지 만들 수 있습니다.');
+}
+// What was chosen for this day is saved and drawn, and the keyboard goes on there.
+async function changedSection(id) {
+  closeModal();
+  mark();
+  await saveNow();
+  drawBook();
+  countTodos();
+  const box = boxOf(id);
+  if (box) box.focus();
+  else ($(`#book [data-a=title][data-v="${id}"]`) || $('#book [data-a=addsection]')).focus();
+}
+async function saveTitle(id, text) {
+  const all = $('#titleAll').checked,
+    list = listCopy(),
+    own = list.find((x) => x.id === id),
+    title = text.trim() || own?.title || titleFor(id, draft);
+  if (all) {
+    if (own) own.title = title;
+    else {
+      roomFor(list);
+      list.push({ id, title });
+    }
+    await saveSections(list);
+  }
+  const mine = all || title === sectionList().find((x) => x.id === id)?.title ? '' : title;
+  if (mine || partOf(draft, id)) addPart(draft, id).title = mine;
+  closeModal();
+  mark();
+  await saveNow();
+  drawBook();
+  $(`#book [data-a=title][data-v="${id}"]`).focus();
+}
+async function partOff(id) {
+  const own = sectionList().find((x) => x.id === id);
+  if (own && !own.off) addPart(draft, id).off = true;
+  else draft.parts = draft.parts.filter((p) => p.id !== id);
+  await changedSection(id);
+}
+async function partOn(id) {
+  const list = listCopy(),
+    own = list.find((x) => x.id === id);
+  if ($('#titleAll').checked && own) {
+    delete own.off;
+    await saveSections(list);
+  }
+  addPart(draft, id).off = false;
+  await changedSection(id);
+}
+async function newSection(name) {
+  const title = name.trim(),
+    id = 'x' + uid();
+  if (!title) throw Error('항목 이름을 입력해 주세요.');
+  if ($('#titleAll').checked) {
+    const list = listCopy();
+    roomFor(list);
+    await saveSections([...list, { id, title }]);
+  } else {
+    roomFor(dayLayout(draft));
+    addPart(draft, id).title = title;
+  }
+  await changedSection(id);
+}
+let editing = []; // the list as the dialog shows it
+function readSections() {
+  for (const el of $$('[data-section]')) editing[el.dataset.section].title = el.value;
+  for (const el of $$('[data-shown]')) {
+    if (el.checked) delete editing[el.dataset.shown].off;
+    else editing[el.dataset.shown].off = true;
+  }
+}
+function sectionsBox(focus) {
+  modal(
+    '일지 항목',
+    `<p class="hint">모든 날에 적용됩니다. 한 날짜에서만 바꾼 것은 그대로이고, 내용이 있는 항목은 그날에 계속 보입니다.</p><div class="col">${editing
+      .map((x, i) => {
+        const name = x.title || '새 항목',
+          own = !standardSections.some((s) => s.id === x.id);
+        return `<div class="flex sectionRow"><input class="txt grow" data-section="${i}" aria-label="항목 이름 ${i + 1}" placeholder="항목 이름" maxlength="40" value="${esc(x.title)}">${icon('chevron-up', 'sectionup', name + ' 위로', i, 'small', 15)}${icon('chevron-down', 'sectiondown', name + ' 아래로', i, 'small', 15)}<input type="checkbox" class="switch" data-shown="${i}" aria-label="${esc(name)} 보이기" ${x.off ? '' : 'checked'}>${own ? icon('x', 'sectiondrop', name + ' 삭제', i, 'small', 15) : '<span class="dropGap"></span>'}</div>`;
+      })
+      .join('')}</div><div class="row"><button class="link" data-a="sectionadd">${ic('plus', 14)}항목 추가</button><button class="link" data-a="sectionreset">기본값으로</button></div>`,
+    btn('취소', 'close') + btn('저장', 'sectionssave', '', 'primary'),
+  );
+  if (focus) $(focus)?.focus();
+}
+async function sectionsAction(a, v) {
+  if (a === 'sections') {
+    editing = listCopy();
+    closeModal();
+    sectionsBox();
+    return;
+  }
+  readSections();
+  const i = +v;
+  if (a === 'sectionup' || a === 'sectiondown') {
+    const to = i + (a === 'sectionup' ? -1 : 1);
+    if (editing[to]) [editing[i], editing[to]] = [editing[to], editing[i]];
+    sectionsBox(`[data-a=${a}][data-v="${editing[to] ? to : i}"]`);
+  } else if (a === 'sectiondrop') {
+    editing.splice(i, 1);
+    sectionsBox('[data-a=sectionadd]');
+  } else if (a === 'sectionadd') {
+    roomFor(editing);
+    editing.push({ id: 'x' + uid(), title: '' });
+    sectionsBox(`[data-section="${editing.length - 1}"]`);
+  } else if (a === 'sectionreset') {
+    editing = standardSections.map((x) => ({ ...x }));
+    sectionsBox('[data-a=sectionreset]');
+  } else {
+    for (const x of editing) x.title = x.title.trim();
+    if (editing.some((x) => !x.title)) throw Error('항목 이름을 입력해 주세요.');
+    await saveSections(editing);
+    closeModal();
+    // The answer can bring what another window wrote on this day.
+    if (!sameDay(entry(selected), draftBase)) resetDraft();
+    if ($('#book')) drawBook();
+    refreshCalendar();
+    countTodos();
+  }
 }
 function kindOptions(k) {
   return Object.entries(kinds)
@@ -708,7 +1024,7 @@ function addTask() {
 function pickProjects() {
   modal(
     '프로젝트 선택',
-    `<div class="stack">${state.projects.map((p) => `<label class="choice"><input type="checkbox" data-choose="${p.id}" ${draft.projects.includes(p.id) ? 'checked' : ''}>${dot(p)}<span class="grow">${esc(p.name)}</span></label>`).join('')}<button class="menuitem accent" ${attrs('projectadd', 'pick')}>${ic('plus')}새 프로젝트</button></div>`,
+    `<div class="stack">${tree().map((p) => `<label class="choice" style="--depth:${p.depth}"><input type="checkbox" data-choose="${p.id}" ${draft.projects.includes(p.id) ? 'checked' : ''}>${dot(p)}<span class="grow">${esc(p.name)}</span></label>`).join('')}<button class="menuitem accent" ${attrs('projectadd', 'pick')}>${ic('plus')}새 프로젝트</button></div>`,
     btn('취소', 'close') + btn('적용', 'picksave', '', 'primary'),
     'compact',
   );
@@ -723,12 +1039,21 @@ const colors = [
   '#4968b2',
   '#80905e',
   '#78838c',
+  '#b83b4b',
+  '#c5a21c',
+  '#35a3cc',
+  '#5c9e3a',
+  '#b455b0',
+  '#96684a',
 ];
-function editProject(id = '', select = false) {
-  const p = project(id);
+function editProject(id = '', select = false, parent = '') {
+  const p = project(id),
+    color = p?.color || colors[state.projects.length % colors.length],
+    custom = !colors.includes(color),
+    below = new Set(id ? [id, ...tree(id).map((x) => x.id)] : []);
   modal(
     p ? '프로젝트 편집' : '새 프로젝트',
-    `<div class="col"><label>프로젝트 이름<input class="txt" id="pname" autofocus maxlength="44" value="${esc(p?.name)}" placeholder="예) 논문 스터디"></label><div>표시 색상<div class="flex wrap palette">${colors.map((c) => `<label style="--color:${c}"><input type="radio" value="${c}" name="color" aria-label="색상 ${colors.indexOf(c) + 1}" ${(p?.color || colors[state.projects.length % colors.length]) === c ? 'checked' : ''}><span>${ic('check', 16)}</span></label>`).join('')}</div></div></div>`,
+    `<div class="col"><label>프로젝트 이름<input class="txt" id="pname" autofocus maxlength="44" value="${esc(p?.name)}" placeholder="예) 논문 스터디"></label><label>상위 프로젝트<select class="txt" id="pparent"><option value="">없음</option>${projectOptions(p?.parent || parent, tree().filter((x) => !below.has(x.id)))}</select></label><div>표시 색상<div class="flex wrap palette">${colors.map((c) => `<label style="--color:${c}"><input type="radio" value="${c}" name="color" aria-label="색상 ${colors.indexOf(c) + 1}" ${color === c ? 'checked' : ''}><span>${ic('check', 16)}</span></label>`).join('')}<label class="own" style="--color:${color}" title="직접 고르기"><input type="radio" value="${color}" name="color" aria-label="직접 고른 색상" ${custom ? 'checked' : ''}><span>${ic('check', 16)}</span><input type="color" id="pown" value="${color}" aria-label="색상 직접 고르기"></label></div></div></div>`,
     (p
       ? `<button class="link danger" style="margin-right:auto" ${attrs('projectdelete', id)}>프로젝트 삭제</button>`
       : '') +
@@ -736,18 +1061,27 @@ function editProject(id = '', select = false) {
       btn('저장', select ? 'projectselect' : 'projectsave', '', 'primary', id),
     'compact',
   );
+  const own = $('#pown'),
+    radio = $('.palette .own [type=radio]');
+  own.onclick = own.oninput = () => {
+    radio.checked = true;
+    radio.value = own.value;
+    own.parentElement.style.setProperty('--color', own.value);
+  };
 }
 async function projectSave(v, del, pick) {
   let ps = state.projects.slice(),
     p;
   if (del) {
-    ps = ps.filter((p) => p.id !== v);
+    const up = project(v).parent;
+    ps = ps.filter((p) => p.id !== v).map((p) => (p.parent === v ? { ...p, parent: up } : p));
     if (filter === v) filter = '';
   } else {
     const name = $('#pname').value.trim();
     if (!name || ps.some((p) => p.id !== v && p.name === name))
       throw Error('중복되지 않는 프로젝트 이름을 입력하세요.');
     p = { id: v || 'p' + uid(), name, color: $('input[name=color]:checked')?.value || colors[0] };
+    if ($('#pparent').value) p.parent = $('#pparent').value;
     if (v) ps = ps.map((x) => (x.id === v ? p : x));
     else ps.push(p);
   }
@@ -778,8 +1112,7 @@ function searchResults(q) {
       let v = normalize(entry(d));
       return [
         d,
-        v.work,
-        v.learn,
+        ...dayTexts(v).map((t) => t.text),
         ...v.tasks.map((x) => x.text),
         ...v.lectures.flatMap((l) => [l.title, l.url, l.progress]),
         ...v.files.map((x) => x.name),
@@ -800,6 +1133,7 @@ function dayMenu(button) {
     button,
     long(selected),
     item('notebook-text', '주간 보고서 보기', 'week') +
+      item('list', '일지 항목', 'sections') +
       item('copy', '일지 텍스트 복사', 'daycopy') +
       item('users', '공동 공간에 선택 공유', 'shareDay') +
       item('send', 'Notion으로 내보내기', 'daynotion') +
@@ -933,7 +1267,42 @@ async function action(a, v, el) {
         visitSpaces();
         break;
       }
+      // ‘연구 일지’ is the calendar of everything.
+      if (v === 'home' && filter) filter = reportCustom = '';
       goView(v);
+      break;
+    case 'tagfilter':
+      draft.projects.push(filter);
+      mark();
+      await saveNow();
+      drawBook();
+      break;
+    case 'title':
+      titleMenu(el, v);
+      break;
+    case 'titlesave':
+      await saveTitle(v, $('#titleText').value);
+      break;
+    case 'partoff':
+      await partOff(v);
+      break;
+    case 'addsection':
+      addSectionMenu(el);
+      break;
+    case 'parton':
+      await partOn(v);
+      break;
+    case 'sectionnew':
+      await newSection($('#newSection').value);
+      break;
+    case 'sections':
+    case 'sectionup':
+    case 'sectiondown':
+    case 'sectiondrop':
+    case 'sectionadd':
+    case 'sectionreset':
+    case 'sectionssave':
+      await sectionsAction(a, v);
       break;
     case 'settings':
       if (!settingsOpen()) goView('connect');
@@ -942,7 +1311,7 @@ async function action(a, v, el) {
       filter = v === filter ? '' : v;
       reportCustom = '';
       if (settingsOpen() || view === 'spaces') view = 'home';
-      if (view === 'home' && filter && !draft.projects.includes(filter)) {
+      if (view === 'home' && filter && !within(filter)(draft)) {
         const match = daysIn().at(-1) || days().at(-1);
         if (match) {
           selected = match;
@@ -967,10 +1336,10 @@ async function action(a, v, el) {
       break;
     }
     case 'day':
-      goDate(v);
+      goDate(v, el?.closest('#board'));
       break;
     case 'today':
-      goDate(dayNow());
+      goDate(dayNow(), el?.closest('#board'));
       break;
     case 'jump':
       jump();
@@ -992,6 +1361,9 @@ async function action(a, v, el) {
       await vanish(el.closest('.task'), { opacity: 0, transform: 'translateX(-8px)' });
       drawTasks();
       mark();
+      break;
+    case 'todos':
+      todoMenu(el);
       break;
     case 'daymenu':
       dayMenu(el);
@@ -1045,10 +1417,15 @@ async function action(a, v, el) {
     case 'projectadd':
       editProject('', v === 'pick');
       break;
+    case 'projectchild':
+      editProject('', false, v);
+      break;
     case 'projectdelete':
       confirmBox(
         '프로젝트 삭제',
-        project(v).name + ' 태그를 모든 날짜에서 제거합니다. 일지 내용과 첨부파일은 유지됩니다.',
+        project(v).name +
+          ' 태그를 모든 날짜에서 제거합니다. 일지 내용과 첨부파일은 유지됩니다.' +
+          (tree(v).length ? ' 하위 프로젝트는 한 단계 위로 옮깁니다.' : ''),
         'projectremove',
         '삭제',
         v,
@@ -1188,8 +1565,8 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('input', (e) => {
   let t = e.target;
-  if (t.id === 'work' || t.id === 'learn') {
-    draft[t.id] = t.value;
+  if (t.matches(textBoxes)) {
+    setText(draft, boxKey(t), t.value);
     if (filter && !entry(selected) && !draft.projects.length) {
       draft.projects = [filter];
       $('#book .projectLine').insertAdjacentHTML(
@@ -1222,6 +1599,15 @@ document.addEventListener('change', (e) => {
     t.closest('.task').classList.toggle('done', t.checked);
     appear(t, { transform: 'scale(.7)' }, 450, lively);
     mark();
+  }
+  if (t.dataset.todo) {
+    t.closest('.todo').classList.toggle('done', t.checked);
+    run(() =>
+      checkTodo(t.dataset.todo, t.checked).catch((e) => {
+        todoMenu($('#todoBtn'));
+        throw e;
+      }),
+    );
   }
   if (t.dataset.kind) {
     let f = draft.files.find((x) => x.id === t.dataset.kind);
@@ -1320,7 +1706,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     addTask();
   }
-  if (e.key === 'Enter' && e.target.matches('#pname,#jump,#signPass,#newPass')) {
+  if (e.key === 'Enter' && e.target.matches('#pname,#jump,#titleText,#newSection,#signPassAgain,#newPassAgain')) {
     $('.modalFoot .primary')?.click();
   }
   if (e.key === 'Enter' && e.target.matches('#loginName,#loginPass')) $('[data-a="login"]').click();
@@ -1484,7 +1870,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     window.addEventListener('resize', () => {
       fitBoard();
       // A menu belongs to the place where its button was.
-      if ($('#overlay .menu')) closeModal();
+      if ($('#overlay .menu[aria-modal]')) closeModal();
     });
     const scrolled = () => document.body.classList.toggle('scrolled', scrollY > 0);
     window.addEventListener('scroll', scrolled, { passive: true });
