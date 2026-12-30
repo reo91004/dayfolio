@@ -74,6 +74,15 @@ func TestPaperNoteOnTwoComputers(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
+	// Removed on one and changed on the other, it stays with its passage.
+	write(t, a.Store, sample, func(v *Entry) { v.Parts = nil })
+	write(t, b.Store, sample, func(v *Entry) { v.Parts[0].Title = "질문" })
+	settle(t, a, b)
+	for _, d := range []*Store{a.Store, b.Store} {
+		if got := d.s.Entries[sample].Parts; len(got) != 1 || got[0].Title != "질문" || !strings.HasPrefix(got[0].Text, aPassage+"\n\n") {
+			t.Fatal(got)
+		}
+	}
 	write(t, a.Store, sample, func(v *Entry) { v.Parts = nil })
 	settle(t, a, b)
 	if _, here := b.s.Entries[sample]; here {

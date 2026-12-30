@@ -3668,6 +3668,8 @@ body.pdfSplit #main {
 }
 .noteFilter {
   flex: none;
+  max-height: 30%;
+  overflow: auto;
   gap: 5px;
   padding: 2px 16px 8px;
 }

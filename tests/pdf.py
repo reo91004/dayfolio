@@ -277,9 +277,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.evaluate('d=>goDate(d)',today);p.evaluate(pick,[2,0,'도식이',None,'간단']);bar.locator('.note').click();p.keyboard.type('오늘 쓴 것');until('saved===version');p.keyboard.press('Escape')
     p.locator('.besideTabs [data-beside=notes]').click();assert rows.count()==4 and p.locator('.noteCount').inner_text()=='주석 4개' and p.evaluate("$('#main').inert");shot('list')
     order=p.locator('.noteList .notePassage').all_inner_texts();assert order==['We align the traces.','A *star* and a_b.','The last line of the page.','도식이 간단하다.'],order
-    assert p.evaluate("d=>api('save',{date:d,entry:{...entry(d),parts:entry(d).parts.map((p,i)=>i?p:{...p,title:'방법'})},base:entry(d)}).then(()=>1)",day)
-    before=written(today);rows.nth(0).click();note.wait_for();until("$('.pdfPage').value==='1'");note.locator('.cm-content').click();p.keyboard.type('다른 날의 댓글');p.wait_for_timeout(400)
-    got=written();assert got[0]==['방법',spot('We align the traces.')+'-2)\n\n다른 날의 댓글'] and got[1]==want and written(today)==before,got
+    before=written(today);rows.nth(0).click();note.wait_for();until("$('.pdfPage').value==='1'")
+    assert p.evaluate("d=>api('save',{date:d,entry:{...entry(d),parts:entry(d).parts.map((p,i)=>i?p:{...p,title:'방법',text:p.text+'\\n\\n다른 창의 댓글'})},base:entry(d)}).then(r=>(state=r.state,1))",day)
+    note.locator('.cm-content').click();p.keyboard.type('다른 날의 댓글');p.wait_for_timeout(400)
+    got=written();assert got[0][0]=='방법' and got[0][1].startswith(spot('We align the traces.')+'-2)\n\n') and all(w in got[0][1] for w in ('다른 날의 댓글','다른 창의 댓글')) and got[1]==want and written(today)==before,got
     p.keyboard.press('Escape');until("$('.noteList .noteRow .tag').textContent==='방법'")
     # A label of one's own, the filter, and a jump to another page.
     rows.nth(3).click();until("$('.pdfPage').value==='2'");p.locator('.page[data-page-number="2"] .pdfMarks i.on').first.wait_for()

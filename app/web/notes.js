@@ -135,6 +135,7 @@ function newNote(write) {
     // A note has one place, so what was selected on the next page stays out.
     getSelection().setBaseAndExtent(found.range.startContainer, found.range.startOffset, found.layer, found.layer.childNodes.length);
     found = pdfSelected();
+    if (!found) return toast('한 쪽 안에서 문장을 골라 주세요.', true);
   }
   const { text, places } = pageLetters(found.layer),
     want = pdfLetters(found.text),
@@ -149,7 +150,7 @@ function newNote(write) {
     id = `note-${sha}-${uid().replaceAll('-', '').slice(0, 12)}`;
     Object.assign(addPart(draft, id), { title: lastLabel(), text: head });
     mark();
-    keepPaper(selected, paper).catch((e) => toast(e.message, true));
+    copyJob(keepPaper(selected, paper));
   }
   pdfUnselect();
   openNote(write || same ? id : '');
@@ -170,8 +171,9 @@ async function keepPaper(d, paper) {
   if (label) setKind(draft.files.at(-1), 'label:' + label), mark();
   if ($('#book') && !$('#book').contains(document.activeElement)) drawBook();
 }
-function changeNote(id, day, change) {
-  const v = dayDraft(day),
+// read is the day as it was when the note was shown, so that what came from elsewhere since then is kept.
+function changeNote(id, day, change, read) {
+  const v = dayDraft(day, read),
     p = partOf(v, id);
   if (!p) return; // removed elsewhere in the meantime
   change(p, v);
@@ -238,6 +240,7 @@ function drawNotes(now = false) {
   if (open && !R.listed) R.el.insertAdjacentHTML('beforeend', noteCard(open));
   const card = R.el.querySelector('.noteCard'),
     fresh = card?.querySelector('md-text');
+  if (card) card.read = entry(open.day);
   if (box && fresh && was.dataset.note === open.id && box.value === fresh.value) {
     fresh.replaceWith(box);
     if (writing) box.focus();
@@ -305,7 +308,7 @@ function noteEvents(R, on) {
     if (!card) return;
     const { note, day } = card.dataset,
       words = e.target.value;
-    changeNote(note, day, (p) => (p.text = readNote(day, p).head + (words.trim() && '\n\n' + words)));
+    changeNote(note, day, (p) => (p.text = readNote(day, p).head + (words.trim() && '\n\n' + words)), card.read);
   });
   // The marks lie under the pointer without taking it, so that text below them can be selected. No click may come
   // from an empty place, as pdf.js moves its sign for the end of the text away during it.

@@ -250,6 +250,11 @@ func mergeParts(base, local, remote []Part) []Part {
 		if b >= 0 && (l < 0 && theirs == was || r < 0 && mine == was) {
 			continue
 		}
+		// A comment is nothing without its passage, so a note that one side changed stays whole.
+		if b >= 0 && p.onPaper() && (l < 0 || r < 0) {
+			out = append(out, p)
+			continue
+		}
 		out = append(out, Part{p.ID, pick(was.Title, mine.Title, theirs.Title), mergeText(was.Text, mine.Text, theirs.Text), pick(was.Off, mine.Off, theirs.Off)})
 	}
 	return out

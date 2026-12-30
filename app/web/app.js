@@ -497,9 +497,9 @@ function sameDay(a, b) {
 }
 // The other days on which a note was changed beside its paper: as they are here, and as they were last read or saved.
 const others = new Map();
-function dayDraft(d) {
+function dayDraft(d, read = entry(d)) {
   if (d === selected) return draft;
-  if (!others.has(d)) others.set(d, { now: normalize(entry(d)), base: normalize(entry(d)) });
+  if (!others.has(d)) others.set(d, { now: normalize(read), base: normalize(read) });
   return others.get(d).now;
 }
 const typing = () => document.activeElement?.matches('input,textarea,select,[contenteditable]');
@@ -2169,15 +2169,13 @@ document.addEventListener('contextmenu', (e) => {
   }
   if (native && !e.target.closest('input,textarea,a,[contenteditable]') && getSelection().isCollapsed) e.preventDefault();
 });
-// Copies on their way to the Downloads folder. Closing the window waits for them.
+// Files on their way to the Downloads folder or to a day. Closing the window waits for them.
 const copying = new Set();
-function saveToDownloads(body) {
-  const job = api('download', body)
-    .then((r) => toast('저장했습니다. ' + r.path))
-    .catch((e) => toast(e.message, true))
-    .finally(() => copying.delete(job));
+function copyJob(work) {
+  const job = work.catch((e) => toast(e.message, true)).finally(() => copying.delete(job));
   copying.add(job);
 }
+const saveToDownloads = (body) => copyJob(api('download', body).then((r) => toast('저장했습니다. ' + r.path)));
 document.addEventListener('click', (e) => {
   // A link in a text box is not one of the page.
   const written = e.target.closest?.('.mdA')?.dataset.href;

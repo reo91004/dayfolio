@@ -443,7 +443,8 @@ function pdfReady(R, page) {
   R.el.querySelector('.pdfCount').textContent = '/ ' + R.doc.numPages;
   R.el.querySelector('.pdfPage').disabled = false;
   seekNotes(R);
-  pdfGo(page || prefs.pdfPages?.[R.paper.sha] || 1, false);
+  // A note can be chosen in the list before the paper is there.
+  pdfGo((R.target && theNote(R.target)?.page) || page || prefs.pdfPages?.[R.paper.sha] || 1, false);
 }
 function pdfTurned(R, n) {
   R.el.querySelector('.pdfPage').value = n;
@@ -786,8 +787,8 @@ function pdfQuote(found) {
 // The passages of this paper that the texts of the journal quote.
 const pdfQuotes = (sha) => journalDays().flatMap(([, v]) => dayTexts(v).flatMap(({ text }) => quotesIn(text)).filter((q) => q.sha === sha));
 // Spaces, hyphens, case and ligatures differ between a page and what was written of it. NFKD takes signs apart, so
-// a sign gives the same letters alone as in its text.
-const pdfLetters = (s) => s.normalize('NFKD').toLowerCase().replace(/[\s\u00ad\u2010-\u2012-]/g, '');
+// a sign gives the same letters alone as in its text, and so do capitals: a small sigma depends on its place.
+const pdfLetters = (s) => s.normalize('NFKD').toUpperCase().replace(/[\s\u00ad\u2010-\u2012-]/g, '');
 function pdfMarkAll() {
   if (!reader) return;
   const { pages } = paperMarks();
