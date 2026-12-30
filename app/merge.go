@@ -181,7 +181,7 @@ func indexed[T any](list []T, key func(T) string) ([]string, map[string]T) {
 }
 
 // mergeList keeps what either side added or changed. An item is gone when one side removed it and
-// the other left it alone.
+// the other left it alone. The order is the remote one, unless only the local one changed.
 func mergeList[T comparable](base, local, remote []T, key func(T) string) []T {
 	if slices.Equal(local, remote) || slices.Equal(remote, base) {
 		return append([]T{}, local...)
@@ -189,7 +189,7 @@ func mergeList[T comparable](base, local, remote []T, key func(T) string) []T {
 	if slices.Equal(local, base) {
 		return append([]T{}, remote...)
 	}
-	_, was := indexed(base, key)
+	wasOrder, was := indexed(base, key)
 	mineOrder, mine := indexed(local, key)
 	theirOrder, theirs := indexed(remote, key)
 	out := []T{}
@@ -208,6 +208,16 @@ func mergeList[T comparable](base, local, remote []T, key func(T) string) []T {
 		if _, there := theirs[k]; !there && (!known || mine[k] != old) {
 			out = append(out, mine[k])
 		}
+	}
+	if slices.Equal(theirOrder, wasOrder) {
+		order := map[string]int{}
+		for i, k := range theirOrder { // what was removed here and changed there goes to the end
+			order[k] = len(mineOrder) + i
+		}
+		for i, k := range mineOrder {
+			order[k] = i
+		}
+		slices.SortStableFunc(out, func(a, b T) int { return cmp.Compare(order[key(a)], order[key(b)]) })
 	}
 	return out
 }

@@ -97,9 +97,9 @@ function shown(node, text) {
       level = name.at(-1);
     return skip ? `<h${level}>${inside(node, text, node.from + skip)}</h${level}>` : `<p>${esc(source)}</p>`;
   }
-  if (name === 'OrderedList') return `<ol start="${parseInt(source)}">${inside(node, text)}</ol>`;
+  if (name === 'OrderedList') return `<ol start="${parseInt(source)}" style="--start:${parseInt(source) - 1}">${inside(node, text)}</ol>`;
   if (name === 'ListItem') return `<li${node.getChild('Task') ? ' class="todo"' : ''}>${inside(node, text)}</li>`;
-  if (name === 'Task') return `<p>${inside(node, text)}</p>`;
+  if (name === 'Task') return `<p>${inside(node, text).replace('> ', '>')}</p>`; // the space after the box
   if (name === 'TaskMarker') return `<input type="checkbox" disabled${/x/i.test(source) ? ' checked' : ''}>`;
   if (name === 'HorizontalRule') return '<hr>';
   if (name === 'FencedCode') return `<pre><code>${node.getChildren('CodeText').map((c) => esc(text.slice(c.from, c.to))).join('')}</code></pre>`;
@@ -143,18 +143,22 @@ window.mdTodos = (text = '') => {
 };
 
 // Writing: the same Markdown, decorated.
-class Bullet extends WidgetType {
-  constructor(depth) {
+// A number, or without one the dot of a level. It fills the room up to the text, so the cursor stands there
+// before the first letter.
+class Sign extends WidgetType {
+  constructor(level, number = '') {
     super();
-    this.depth = depth;
+    this.level = level % 3;
+    this.number = number;
   }
   eq(other) {
-    return other.depth === this.depth;
+    return other.level === this.level && other.number === this.number;
   }
   toDOM() {
     const el = document.createElement('span');
-    el.className = 'mdMark';
-    el.textContent = ['•', '◦', '▪'][(this.depth - 1) % 3];
+    el.className = 'mdSign';
+    if (this.number) el.textContent = this.number + '\u00a0';
+    else el.dataset.level = this.level;
     return el;
   }
 }
@@ -264,8 +268,7 @@ function decorate(state, active) {
         add(lineClass('mdLine mdItem' + (done ? ' mdDone' : ''), `--depth:${depth}`), line.from);
         if (lead) starts.set(line.from, start);
         if (task) add(Decoration.replace({ widget: new Check(done) }), from, start);
-        else if (/\d/.test(text[from])) add(mark && Decoration.mark({ class: 'mdMark mdNumber' }), from, start);
-        else add(Decoration.replace({ widget: new Bullet(depth) }), from, start);
+        else add(Decoration.replace({ widget: new Sign(depth - 1, /^\d/.test(text[from]) ? text.slice(mark.from, mark.to) : '') }), from, start);
         if (lead) {
           const spaces = /^[ \t]*/.exec(line.text)[0].length;
           if (spaces && line.from + spaces === from) add(hidden, line.from, from);
@@ -328,7 +331,7 @@ function decorate(state, active) {
       if (/List$/.test(ref.name)) depth--;
     },
   });
-  return { active, starts, shown: Decoration.set(found, true), atoms: Decoration.set(found.filter((r) => r.value.spec.widget || r.value === hidden || r.value.spec.class?.includes('mdNumber')), true) };
+  return { active, starts, shown: Decoration.set(found, true), atoms: Decoration.set(found.filter((r) => r.value.spec.widget || r.value === hidden), true) };
 }
 // While a Hangul syllable is being put together nothing around it may change its looks. macOS does not even call
 // it a composition: it replaces the letter at a position it remembers, and would hit another one.

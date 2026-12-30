@@ -381,7 +381,9 @@ const isTemplate = (x) => x.id.startsWith('template-');
 const itemList = () => (state.sections?.length ? state.sections.filter((x) => !isTemplate(x)) : standardSections);
 // A template names the items of the days that chose it. The day keeps the choice as a part.
 const templates = () => (state.sections || []).filter(isTemplate);
-const templateOf = (v) => templates().find((t) => t.items && partOf(v, t.id));
+// With a text it is one of version 1.9, which took the template for an item.
+const isChoice = (p) => isTemplate(p) && !p.text;
+const templateOf = (v) => templates().find((t) => t.items && v.parts?.some((p) => p.id === t.id && isChoice(p)));
 // The items as a template has them: its own in that order, and the others off.
 function arranged(t) {
   const list = itemList();
@@ -392,7 +394,7 @@ function arranged(t) {
 }
 const sectionList = (v) => arranged(templateOf(v));
 function setTemplate(v, id) {
-  v.parts = v.parts.filter((p) => !isTemplate(p));
+  v.parts = v.parts.filter((p) => !isChoice(p));
   if (id) addPart(v, id).off = true;
 }
 // A label of one's own on a file. Its kind stays ‘other’, which every version knows, and the day keeps the
@@ -406,7 +408,7 @@ const kindChoices = () => [...Object.entries(kinds), ...labels().map((l) => ['la
 function setKind(f, kind) {
   const own = kind.startsWith('label:');
   f.kind = own ? 'other' : kind;
-  draft.parts = draft.parts.filter((p) => p.id !== labelID(f));
+  draft.parts = draft.parts.filter((p) => p.id !== labelID(f) || p.text);
   if (own) Object.assign(addPart(draft, labelID(f)), { title: kind.slice(6), off: true });
 }
 const isText = (id) => !['tasks', 'lectures', 'files'].includes(id);
@@ -421,7 +423,7 @@ function setText(v, k, s) {
   if (k === 'work' || k === 'learn') v[k] = s;
   else addPart(v, k).text = s;
 }
-const titleFor = (id, v) => (v && partOf(v, id)?.title) || itemList().find((x) => x.id === id)?.title || '이름 없는 항목';
+const titleFor = (id, v) => (v && partOf(v, id)?.title) || [...itemList(), ...templates()].find((x) => x.id === id)?.title || '이름 없는 항목';
 const holds = (v, id) =>
   isText(id) ? !!textOf(v, id).trim() : id === 'tasks' ? !!v.tasks?.some((t) => t.text.trim()) : !!v[id]?.length;
 // The sections of a day in their order. One that holds something is always among them.
@@ -458,7 +460,7 @@ function clean(v) {
   const list = sectionList(x),
     named = new Set(x.files.map(labelID));
   x.parts = x.parts.filter((p) =>
-    p.id.startsWith('label-') ? named.has(p.id) : p.title || p.text || p.off || !list.some((s) => s.id === p.id && !s.off),
+    p.id.startsWith('label-') ? named.has(p.id) || p.text : p.title || p.text || p.off || !list.some((s) => s.id === p.id && !s.off),
   );
   return x;
 }
@@ -1060,7 +1062,7 @@ async function sectionsAction(a, v) {
 async function sectionsSave() {
   const { titles, lists } = editing,
     [every, ...own] = lists,
-    shown = shownList();
+    made = shownList().fresh ? shownList() : lists.findLast((t) => t.fresh);
   for (const id in titles) titles[id] = titles[id].trim();
   if (every.rows.some((x) => !titles[x.id])) throw Error('항목 이름을 입력해 주세요.');
   for (const t of own) {
@@ -1070,6 +1072,7 @@ async function sectionsSave() {
     sectionsBox('#templateName');
     throw Error(t.name ? '템플릿에서 보일 항목을 하나 이상 켜 주세요.' : '템플릿 이름을 입력해 주세요.');
   }
+  draft.parts = clean(draft).parts; // what only repeats the list goes with it
   await saveSections(
     every.rows.map(({ id, off }) => ({ id, title: titles[id], off })),
     own.map((t) => ({ id: t.id, title: t.name, off: true, items: t.rows.filter((x) => !x.off).map((x) => x.id).join(' ') })),
@@ -1078,11 +1081,11 @@ async function sectionsSave() {
   // The answer can bring what another window wrote on this day.
   if (!sameDay(entry(selected), draftBase)) resetDraft();
   // A template that was just made is for the day it was made on.
-  if (shown.fresh) {
-    setTemplate(draft, shown.id);
+  if (made) {
+    setTemplate(draft, made.id);
     mark();
     await saveNow();
-    toast(`‘${shown.name}’ 템플릿을 만들고 이 날짜에 적용했습니다.`);
+    toast(`‘${made.name}’ 템플릿을 만들고 이 날짜에 적용했습니다.`);
   }
   if ($('#book')) drawBook();
   refreshCalendar();
@@ -1208,7 +1211,9 @@ async function moveProject(id, parent, before) {
   const ps = state.projects.filter((p) => p.id !== id),
     at = ps.findIndex((p) => p.id === before);
   ps.splice(at < 0 ? ps.length : at, 0, { ...project(id), parent: parent || undefined });
+  const written = reportCustom; // only the order changes, so an edited report stays
   await saveProjects(ps);
+  reportCustom = written;
   if (parent) fold(parent, false);
   closeModal();
   render();
@@ -1736,6 +1741,14 @@ function edge(el) {
     ? { key: 'book', column: home.lastElementChild, way: -1, least: 340, most: desk - 370 }
     : { key: home.matches('.aiHome') ? 'ai' : 'board', column: home.firstElementChild, way: 1, least: 220, most: desk - 390 };
 }
+// The width for screen readers, which read it on focus and after a key.
+function tellWidth(el) {
+  const { column, least, most } = edge(el);
+  el.ariaValueMin = Math.round(least);
+  el.ariaValueMax = Math.round(most);
+  el.ariaValueNow = Math.round(column.offsetWidth);
+}
+document.addEventListener('focusin', (e) => e.target.matches?.('.grip') && tellWidth(e.target));
 function setSize(key, width) {
   (prefs.sizes ||= {})[key] = width;
   document.body.style.setProperty('--' + key, width ? width + 'px' : '');
@@ -1963,6 +1976,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     const { key, column, way, least, most } = edge(e.target);
     setSize(key, between(column.offsetWidth + way * (e.key === 'ArrowLeft' ? -16 : 16), least, most));
+    tellWidth(e.target);
     saveSize(key);
     return;
   }

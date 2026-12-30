@@ -68,6 +68,14 @@ func (db *Store) loadIntegrations() error {
 	if e := readConfig(db.path("sync.json"), &db.journal); e != nil {
 		return e
 	}
+	if db.journal.V < syncFormat {
+		// Version 1.9 dropped days on which only the items were arranged. Nobody removed them.
+		for d, v := range db.journal.Entries {
+			if _, here := db.s.Entries[d]; !here && v.blank() && !v.empty() {
+				db.s.Entries[d] = v
+			}
+		}
+	}
 	db.journal.upgrade()
 	if e := readConfig(db.path("notion-sync.json"), &db.mirror); e != nil {
 		return e

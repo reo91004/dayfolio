@@ -599,11 +599,47 @@ func TestTemplates(t *testing.T) {
 	}
 }
 
-// Versions 1.8.3 to 1.9 keep a template but not its items.
+// Both sides changed something else, and each change stays.
+func TestMergeTemplatesAndOrder(t *testing.T) {
+	list := withTemplate()
+	named, longer := slices.Clone(list), slices.Clone(list)
+	named[6].Title, longer[6].Items = "논문", "own work learn"
+	if got := mergeSections(list, longer, named)[6]; got.Title != "논문" || got.Items != "own work learn" {
+		t.Fatal(got)
+	}
+	ps := []Project{{ID: "a", Name: "가"}, {ID: "b", Name: "나"}, {ID: "c", Name: "다"}}
+	moved, renamed := []Project{ps[2], ps[0], ps[1]}, slices.Clone(ps)
+	renamed[1].Name = "새 이름"
+	for _, got := range [][]Project{mergeProjects(ps, moved, renamed), mergeProjects(ps, renamed, moved)} {
+		if !slices.Equal(got, []Project{ps[2], ps[0], renamed[1]}) {
+			t.Fatal(got)
+		}
+	}
+	// The text was removed here while the title of the item changed there.
+	memo := []Part{{ID: "memo", Text: "지운 글"}}
+	if got := mergeParts(memo, nil, []Part{{ID: "memo", Title: "메모", Text: "지운 글"}}); !slices.Equal(got, []Part{{ID: "memo", Title: "메모"}}) {
+		t.Fatal(got)
+	}
+	// Two templates were chosen for one day.
+	if got := mergeParts(nil, []Part{{ID: paperDay, Off: true}}, []Part{{ID: "template-other", Off: true}}); len(got) != 1 {
+		t.Fatal(got)
+	}
+	// A group is no tag of a day, also when a name in Notion says so.
+	s := State{Projects: []Project{{ID: "group-1", Name: "공부"}, {ID: "p", Name: "실험"}}}
+	if got := applyDay(s, Entry{}, dayLines(s, Entry{}), []string{"공부", "실험"}).Projects; !slices.Equal(got, []string{"p"}) {
+		t.Fatal(got)
+	}
+}
+
+// Versions 1.8.3 to 1.9 keep a template but not its items, and drop a day that has only parts.
 func TestTemplateThroughOldVersion(t *testing.T) {
 	as19 := func(b []byte) []byte { return stripped(b, "items") }
+	const arranged = "2026-07-03"
 	knows := func(d *Store, title string) {
 		t.Helper()
+		if partIn(d.s.Entries[arranged].Parts, paperDay) < 0 {
+			t.Fatal("the day lost its template")
+		}
 		if i := sectionIn(d.s.Sections, paperDay); i < 0 || d.s.Sections[i].Items != "own work" || d.s.Sections[1].Title != title {
 			t.Fatal(d.s.Sections)
 		}
@@ -612,6 +648,7 @@ func TestTemplateThroughOldVersion(t *testing.T) {
 		d.Lock()
 		defer d.Unlock()
 		check(t, d.sections(withTemplate()))
+		check(t, d.entry(arranged, Entry{Parts: []Part{{ID: paperDay, Off: true}}}, ""))
 	}
 	// back19 is what a computer has after it ran 1.9 for a while.
 	back19 := func(d *Store) *Store {
@@ -622,6 +659,8 @@ func TestTemplateThroughOldVersion(t *testing.T) {
 			check(t, json.Unmarshal(as19(b), &v))
 			if name == "sync.json" {
 				v["V"] = 2
+			} else {
+				delete(v["entries"].(map[string]any), arranged)
 			}
 			b, _ = json.Marshal(v)
 			check(t, atom(d.path(name), b))

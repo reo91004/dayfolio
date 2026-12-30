@@ -1156,7 +1156,7 @@ textarea::placeholder {
   margin: 10px 0 2px;
 }
 .task {
-  gap: 9px;
+  gap: 6.5px;
   align-items: flex-start;
 }
 .taskinput {
@@ -1165,8 +1165,11 @@ textarea::placeholder {
   min-width: 0;
   flex: 1;
 }
+/* Box and text stand where a check list in a text has them. */
 div.task input[type='checkbox'] {
-  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+  margin: 3.5px 0 0 3px;
 }
 .task.done .taskinput {
   text-decoration: line-through;
@@ -2739,21 +2742,59 @@ details[open] > summary {
 .md .gap {
   height: 8px;
 }
+/* Every item has its text 1.7em in, and its mark in the middle of the 1.5em before that: a dot, a box or a
+   number. A dot and a box stand 0.36em over the baseline, which is the middle of a Hangul letter. */
 .md :is(ul, ol) {
-  padding-left: 1.6em;
-}
-.md ul {
-  list-style: '•  ';
-}
-.md ul ul {
-  list-style: '◦  ';
-}
-.md li.todo {
+  padding-left: 1.7em;
   list-style: none;
 }
+.md ol {
+  counter-reset: item var(--start);
+}
+.md ol > li {
+  counter-increment: item;
+}
+.mdSign[data-level]::before,
+.md ul > li:not(.todo) > :is(p, h1, h2, h3, h4, h5, h6):first-child::before {
+  content: '';
+  display: inline-block;
+  box-sizing: border-box;
+  width: 0.34em;
+  height: 0.34em;
+  margin: 0 0.78em 0 -1.12em;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 0.19em;
+}
+.mdSign[data-level='1']::before,
+.md :is(ul, ol) ul > li:not(.todo) > :is(p, h1, h2, h3, h4, h5, h6):first-child::before {
+  border: 0.08em solid;
+  background: none;
+}
+.mdSign[data-level='2']::before,
+.md :is(ul, ol) :is(ul, ol) ul > li:not(.todo) > :is(p, h1, h2, h3, h4, h5, h6):first-child::before {
+  border-radius: 0;
+  background: currentColor;
+}
+.mdSign,
+.md ol > li:not(.todo) > :is(p, h1, h2, h3, h4, h5, h6):first-child::before {
+  content: counter(item) '.\00a0';
+  display: inline-block;
+  min-width: 1.7em;
+  margin-left: -1.7em;
+  text-align: center;
+}
+.mdSign[data-level]::before {
+  margin: 0 0.2em 0 0;
+}
+md-text .mdMark input[type],
 .md li.todo > p > input {
-  margin: 0 7px 0 -1.6em;
-  vertical-align: -2px;
+  width: 1.08em;
+  height: 1.08em;
+  margin: 0 0.41em 0 -1.49em;
+  border-radius: 0.3em;
+  background-size: 0.85em;
+  vertical-align: -0.18em;
 }
 .md li.todo:has(> p > input:checked) > p {
   color: var(--muted);
@@ -2878,21 +2919,7 @@ md-text .cm-editor .cm-line {
   padding: 0;
 }
 md-text .cm-editor .mdItem {
-  padding-left: calc(var(--depth) * 1.6em);
-}
-.mdMark {
-  display: inline-block;
-  min-width: 1.6em;
-  margin-left: -1.6em;
-  text-indent: 0.25em;
-}
-.mdNumber,
-.mdMark:has(input) {
-  text-indent: 0;
-}
-.mdMark input {
-  margin: 0;
-  vertical-align: -2px;
+  padding-left: calc(var(--depth) * 1.7em);
 }
 .mdDone {
   color: var(--muted);
@@ -2900,7 +2927,7 @@ md-text .cm-editor .mdItem {
 }
 md-text .cm-editor .mdQuote {
   border-left: 3px solid var(--edge);
-  padding-left: 12px;
+  padding-left: calc(12px + var(--depth, 0) * 1.7em);
 }
 md-text .cm-editor .mdCode {
   background: var(--grey);

@@ -637,7 +637,7 @@ func (x exchange) take(d string, base, got Entry) error {
 
 // applyDay returns the day with the merged text and projects. Parts that did not change stay as they are.
 func applyDay(j State, v Entry, merged dayText, names []string) Entry {
-	old, projects := dayLines(j, v), j.Projects
+	old, projects := dayLines(j, v), slices.DeleteFunc(slices.Clone(j.Projects), isGroup)
 	out := v
 	if !slices.Equal(old[noteWork], merged[noteWork]) {
 		out.Work = strings.Join(merged[noteWork], "\n")
@@ -665,7 +665,7 @@ func rowProjects(names []string, projects []Project) []Project {
 	out := []Project{}
 	for _, n := range names {
 		p := Project{Name: n}
-		if i := slices.IndexFunc(projects, func(p Project) bool { return optionName(p.Name) == n }); i >= 0 {
+		if i := slices.IndexFunc(projects, func(p Project) bool { return optionName(p.Name) == n && !isGroup(p) }); i >= 0 {
 			p.ID = projects[i].ID
 		}
 		out = append(out, p)

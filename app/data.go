@@ -33,6 +33,10 @@ type Project struct {
 	Color  string `json:"color"`
 	Parent string `json:"parent,omitempty"`
 }
+
+// isGroup says that no day can have the project: it only holds others.
+func isGroup(p Project) bool { return strings.HasPrefix(p.ID, "group-") }
+
 type Task struct {
 	Text string `json:"text"`
 	Done bool   `json:"done"`
