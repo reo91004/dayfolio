@@ -2819,6 +2819,10 @@ md-text .cm-editor .mdCode {
 }
 /* A page made larger becomes narrower, so the way back stays and the words go. */
 @container desk (max-width: 699.98px) {
+  .spaceNav [data-count]::after {
+    content: attr(data-count);
+    color: #b8642a;
+  }
   .spaceNav .segment .ic + span,
   .spaceTitle .demoTag,
   .spaceNav > [data-a='refreshSpace'] {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
@@ -323,9 +324,6 @@ func TestSignupApproval(t *testing.T) {
 
 	// At most fifty wait. Old requests vanish when something is saved.
 	_, late := ask("Late")
-	p := h.db.People[late]
-	p.Waiting -= requestAge + 1
-	h.db.People[late] = p
 	for i := 0; !h.db.full(); i++ {
 		k := fmt.Sprint("w", i)
 		h.db.People[k] = Member{ID: k, Nick: k, Waiting: time.Now().Unix()}
@@ -333,6 +331,9 @@ func TestSignupApproval(t *testing.T) {
 	if _, e := do("", signing("pw", HubRequest{Op: "signup", Nick: "Overflow", Secret: id() + id(), Waits: true})); e != errFull {
 		t.Fatal(e)
 	}
+	p := h.db.People[late]
+	p.Waiting -= requestAge + 1
+	h.db.People[late] = p
 	_, e = do(adminToken, HubRequest{Op: "signups", Mode: "off"})
 	check(t, e)
 	if h.db.People[late].ID != "" || h.db.Passwords[late].Rounds != 0 || h.db.People[me].ID == "" {
@@ -453,5 +454,115 @@ func TestAccessCode(t *testing.T) {
 			t.Fatal(shown)
 		}
 		denied(t, d, Request{Op: "get"})
+	}
+}
+
+func TestWhoMayAdminister(t *testing.T) {
+	root, hostToken := t.TempDir(), id()+id()
+	h, e := openHub(root, "Server", hostToken)
+	check(t, e)
+	do := func(token string, q HubRequest) (Obj, error) {
+		out, _, e := h.apply(q, token, strings.NewReader(""))
+		return out, e
+	}
+	must := func(token string, q HubRequest) Obj {
+		t.Helper()
+		out, e := do(token, q)
+		check(t, e)
+		return out
+	}
+	invited := func(nick string) (string, string) {
+		token := id() + id()
+		code := must(hostToken, HubRequest{Op: "invite"})["invite"].(string)
+		return token, must("", HubRequest{Op: "join", Nick: nick, Secret: token, Invite: code})["me"].(string)
+	}
+	ask := func(nick string) (string, string) {
+		token := id() + id()
+		return token, must("", signing("pw", HubRequest{Op: "signup", Nick: nick, Secret: token, Waits: true}))["me"].(string)
+	}
+	host := must(hostToken, HubRequest{Op: "signups", Mode: "on"})["me"].(string)
+	plain, _ := invited("Plain")
+	inviter, inviterID := invited("Inviter")
+	admin, adminID := invited("Admin")
+	must(hostToken, HubRequest{Op: "inviter", Peer: inviterID, Mode: "on"})
+	must(hostToken, HubRequest{Op: "admin", Peer: adminID, Mode: "on"})
+	waiting, waitingID := ask("Waiting")
+	for who, token := range map[string]string{"plain": plain, "inviter": inviter, "waiting": waiting} {
+		for _, q := range []HubRequest{{Op: "approve", Peer: waitingID}, {Op: "refuse", Peer: waitingID}, {Op: "admin", Peer: inviterID, Mode: "on"}, {Op: "inviter", Peer: inviterID, Mode: "on"}, {Op: "recover", Peer: adminID}, {Op: "rename", Name: "x"}, {Op: "access"}, {Op: "cancel-invites"}, {Op: "signups", Mode: "off"}, {Op: "revoke", Peer: adminID}} {
+			if _, e := do(token, q); e == nil {
+				t.Fatal(who, "did", q.Op)
+			}
+		}
+	}
+	// Another administrator cannot shut the server computer out, not even by signing in as its account.
+	for _, q := range []HubRequest{{Op: "admin", Peer: host, Mode: "off"}, {Op: "revoke", Peer: host}, {Op: "refuse", Peer: host}} {
+		if _, e := do(admin, q); e == nil {
+			t.Fatal("locked out by", q.Op)
+		}
+	}
+	as := id() + id()
+	must("", HubRequest{Op: "join", Secret: as, Invite: must(admin, HubRequest{Op: "recover", Peer: host})["invite"].(string)})
+	must(as, HubRequest{Op: "signout"})
+	must(admin, HubRequest{Op: "cancel-invites"})
+	must(hostToken, HubRequest{Op: "get"})
+	// A code dies with the right that made it, also an administrator's.
+	code := must(admin, HubRequest{Op: "invite"})["invite"].(string)
+	must(hostToken, HubRequest{Op: "admin", Peer: adminID, Mode: "off"})
+	if _, e := do("", HubRequest{Op: "join", Nick: "Late", Secret: id() + id(), Invite: code}); e == nil {
+		t.Fatal("a demoted administrator's code works")
+	}
+	// Refusing and revoking stop the token at once, for the journal too.
+	must(plain, HubRequest{Op: "journal"})
+	plainID := h.db.Tokens[digest(plain)]
+	must(hostToken, HubRequest{Op: "revoke", Peer: plainID})
+	must(hostToken, HubRequest{Op: "refuse", Peer: waitingID})
+	for _, token := range []string{plain, waiting} {
+		for _, op := range []string{"get", "journal", "journal-put", "journal-file", "journal-file-put", "journal-drop", "journal-clear"} {
+			if _, _, e := h.apply(HubRequest{Op: op}, token, unread{t}); e != errAccess {
+				t.Fatal(op, e)
+			}
+		}
+	}
+	if _, e := os.Stat(h.vaultDir(plainID)); !os.IsNotExist(e) {
+		t.Fatal("the journal stayed")
+	}
+	// An old request is gone for every purpose before anything is saved.
+	old, oldID := ask("Old")
+	p := h.db.People[oldID]
+	p.Waiting -= requestAge + 1
+	h.db.People[oldID] = p
+	if requests := must(hostToken, HubRequest{Op: "get"})["requests"].([]Member); len(requests) != 0 {
+		t.Fatal(requests)
+	}
+	if _, e := do(old, HubRequest{Op: "get"}); e != errAccess {
+		t.Fatal(e)
+	}
+	if _, e := do(hostToken, HubRequest{Op: "approve", Peer: oldID}); e == nil {
+		t.Fatal("approved an expired request")
+	}
+	ask("Old")
+	// A new device of an administrator sees journal sizes in its first answer.
+	must(hostToken, HubRequest{Op: "journal"})
+	out := must("", HubRequest{Op: "join", Secret: id() + id(), Invite: must(hostToken, HubRequest{Op: "pair"})["invite"].(string)})
+	if out["journals"].(map[string]int64)[host] == 0 {
+		t.Fatal(out["journals"])
+	}
+}
+
+func TestSignInFormKeepsItsServer(t *testing.T) {
+	b, e := newHost("100.64.0.9", "Server")
+	check(t, e)
+	d := fixture(t)
+	call(t, d, Request{Op: "join", Token: remembered(b.Client, "B").encode("")})
+	for _, op := range []string{"login", "signup"} {
+		if _, e := d.roomAPI(context.Background(), Request{Op: op, Host: "100.64.0.8", Nick: "n", Password: "p"}); e == nil || !strings.HasPrefix(e.Error(), "서버가 바뀌었습니다") {
+			t.Fatal(op, e)
+		}
+	}
+	d.sharing.Client = Endpoint{IP: "100.64.0.8", Token: id() + id()}
+	shown, e := d.hostConfig(Request{})
+	check(t, e)
+	if shown["serverName"] != "" || shown["server"] != "" {
+		t.Fatal("the remembered name stands for the connected server", shown)
 	}
 }

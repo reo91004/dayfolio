@@ -15,6 +15,8 @@ const person = (id) => team?.people[id]?.nick || '이전 멤버';
 const roomNow = () => team?.rooms?.[spaceID];
 const myAccount = () => team?.people?.[team.me];
 const canInvite = () => !!(myAccount()?.admin || myAccount()?.inviter);
+// A server up to 1.8.2 sends no name, asks no approval and lets every space owner invite.
+const oldServer = () => team.name === undefined;
 // The administrator's name for the server.
 const spaceName = () => team?.name || '공동 공간';
 const modeTitle = (r) => (r.mode === 'study' ? '스터디' : '프로젝트');
@@ -131,7 +133,7 @@ function onboarding() {
       heading('함께 연구하고 공부한 기록을 공유합니다. 개인 일지와는 따로 저장됩니다.') +
       `<section class="card pad col loginCard"><h2>${esc(h.serverName || '로그인')}</h2>
  ${input('loginName', '닉네임')}${input('loginPass', '비밀번호', '', '', 'password')}
- <div class="flex wrap">${btn('로그인', 'login', '', 'primary')}${btn('가입 신청', 'signupBox')}</div>
+ <div class="flex wrap">${btn('로그인', 'login', '', 'primary', h.server)}${btn('가입 신청', 'signupBox', '', '', h.server)}</div>
  <p class="hint">${esc(h.server)} 서버에 연결합니다. 비밀번호를 잊었다면 서버 관리자에게 코드를 요청하세요.</p></section>
  <div class="flex wrap otherWays">${btn('초대 코드 입력', 'joinBox', '', 'tiny')}${btn('다른 서버', 'otherServer', '', 'tiny')}</div>${netNote()}`
     );
@@ -170,8 +172,9 @@ function passwordBox() {
   );
   $('#newPass').focus();
 }
-async function enter(op, nick, password) {
-  setTeam(await space(op, { nick: $(nick).value.normalize('NFC'), password }));
+// host is the server that the form showed.
+async function enter(op, nick, password, host) {
+  setTeam(await space(op, { nick: $(nick).value.normalize('NFC'), password, host }));
   hostInfo = await api('host');
   closeModal();
   spacesView();
@@ -219,7 +222,9 @@ function adminView() {
         (p.admin ? tag('관리자') : p.inviter ? tag('초대 가능') : '') +
         (p.id === team.host ? tag('서버 컴퓨터') : ''),
       p.id === team.me ? '' : icon('ellipsis', 'memberMenu', p.nick + ' 관리', p.id),
-      `연결된 기기 ${team.devices?.[p.id] || 0}대 · 동기화한 일지 ${team.journals?.[p.id] ? bytes(team.journals[p.id]) : '없음'}`,
+      team.devices
+        ? `연결된 기기 ${team.devices[p.id] || 0}대 · 동기화한 일지 ${team.journals?.[p.id] ? bytes(team.journals[p.id]) : '없음'}`
+        : '',
     );
   return `<div class="col adminPage">${group(
     '가입 신청',
@@ -236,7 +241,11 @@ function adminView() {
       line(
         '가입 신청 받기',
         btn(team.open ? '막기' : '받기', 'signups', '', 'tiny'),
-        team.open ? '접속 코드를 가진 누구나 신청할 수 있고, 관리자가 하나씩 승인합니다.' : '지금은 초대 코드로만 가입할 수 있습니다.',
+        !team.open
+          ? '지금은 초대 코드로만 가입할 수 있습니다.'
+          : oldServer()
+            ? '이 서버는 이전 버전이라 승인 없이 바로 가입됩니다.'
+            : '접속 코드를 가진 누구나 신청할 수 있고, 관리자가 하나씩 승인합니다.',
       ),
     '',
     'requests',
@@ -245,7 +254,7 @@ function adminView() {
     '',
     line('초대 코드', btn('초대 코드 만들기', 'inviteUser', '', 'tiny primary'), '한 사람이 24시간 안에 한 번 씁니다. 승인 없이 바로 참여합니다.') +
       line('접속 코드', btn('접속 코드 복사', 'accessCode', '', 'tiny'), '서버 주소만 담습니다. 만료되지 않으며 단체 대화방에 올려도 됩니다. 받은 사람은 로그인하거나 가입을 신청합니다.') +
-      line('사용 전인 코드 ' + (team.codes || 0) + '개', btn('모두 만료', 'cancelCodes', '', 'tiny danger'), '공간 초대와 내 기기 연결 코드도 포함합니다.'),
+      line('사용 전인 코드' + (team.codes === undefined ? '' : ' ' + team.codes + '개'), btn('모두 만료', 'cancelCodes', '', 'tiny danger'), '공간 초대와 내 기기 연결 코드도 포함합니다.'),
   )}${group(
     '서버',
     '',
@@ -333,6 +342,7 @@ function roomHeading() {
  )}
  ${r ? icon('search', 'roomSearch', '이 공간에서 검색') : ''}${icon('refresh-cw', 'refreshSpace', '새로고침') + icon('settings', 'serverSettings', '서버 연결')}
  ${r && spaceTab === 'log' ? btn(r.people.length + '명', 'members', 'users') : btn('공간 만들기', 'newSpace', 'plus')}</div>${scaleWindow ? zoomer() : ''}<div id="inboxBtn" hidden></div>`;
+  if (waiting) $('#bar [data-v="admin"]').dataset.count = waiting; // shown where the words are hidden
 }
 function roomPicker(button) {
   menu(
@@ -584,10 +594,10 @@ function membersBox() {
   modal(
     '멤버 관리 · ' + r.name,
     `<p class="detail">참여자는 이 공간의 이전 기록과 자료도 볼 수 있습니다.</p>${r.people.map((id) => line(id, id === r.owner ? '<span class="tag">공간 소유자</span>' : own ? btn('내보내기', 'askKick', '', 'tiny danger', id) : '')).join('')}
- ${own ? `<h3 class="subt">친구 추가</h3>${others.map((id) => line(id, btn('공간에 추가', 'askAdd', 'plus', 'tiny', id))).join('') || '<p class="hint">추가할 친구가 없습니다. 이미 같은 서버에 가입했다면 친구 탭에서 먼저 신청하세요.</p>'}${canInvite() ? '' : '<p class="hint">아직 서버에 없는 사람의 초대는 서버 관리자에게 요청하세요.</p>'}` : ''}`,
+ ${own ? `<h3 class="subt">친구 추가</h3>${others.map((id) => line(id, btn('공간에 추가', 'askAdd', 'plus', 'tiny', id))).join('') || '<p class="hint">추가할 친구가 없습니다. 이미 같은 서버에 가입했다면 친구 탭에서 먼저 신청하세요.</p>'}${canInvite() || oldServer() ? '' : '<p class="hint">아직 서버에 없는 사람의 초대는 서버 관리자에게 요청하세요.</p>'}` : ''}`,
     own
       ? btn('친구 보기', 'spaceTab', 'users', '', 'friends') +
-          (canInvite() ? btn('새 사용자 초대 코드', 'inviteRoom', 'ticket', 'primary') : '')
+          (canInvite() || oldServer() ? btn('새 사용자 초대 코드', 'inviteRoom', 'ticket', 'primary') : '')
       : btn('공간 나가기', 'leaveRoom', 'log-out', 'danger'),
   );
 }
@@ -836,13 +846,13 @@ async function spaceActions(a, v, el) {
       break;
     }
     case 'login':
-      await enter('login', '#loginName', $('#loginPass').value.normalize('NFC'));
+      await enter('login', '#loginName', $('#loginPass').value.normalize('NFC'), v);
       break;
     case 'signupBox':
-      signupBox();
+      signupBox(value('#loginName'), btn('신청', 'signup', '', 'primary', v));
       break;
     case 'signup':
-      await enter('signup', '#signName', typedTwice('#signPass'));
+      await enter('signup', '#signName', typedTwice('#signPass'), v);
       // A server from before the approval lets the new member in at once.
       if (!asked) toast('가입했습니다.');
       break;
@@ -862,7 +872,9 @@ async function spaceActions(a, v, el) {
         { mode: team.open ? 'off' : 'on' },
         team.open
           ? '가입 신청을 막았습니다. 초대 코드는 계속 쓸 수 있습니다.'
-          : '가입 신청을 받습니다. 신청은 ‘친구’ 탭에서 승인합니다.',
+          : oldServer()
+            ? '이 서버는 이전 버전이라 승인 없이 바로 가입됩니다.'
+            : '가입 신청을 받습니다. 신청은 ‘서버 관리’에서 승인합니다.',
       );
       break;
     case 'approve':
@@ -1270,7 +1282,12 @@ async function checkRoom() {
       setTeam(fresh);
       spacesView();
     } else if ($('#syncTime')) $('#syncTime').textContent = '최신 기록 확인됨';
-  } catch {
-    if ($('#syncTime')) $('#syncTime').textContent = '연결 대기 중 · 마지막 조회 내용';
+  } catch (e) {
+    // The server answered that this account is gone. What is on the page is no longer ours to show.
+    if (e.message.startsWith('접근할 수 없습니다') && team === previous && !$('#overlay .modal')) {
+      team = null;
+      syncError = e.message;
+      spacesView();
+    } else if ($('#syncTime')) $('#syncTime').textContent = '연결 대기 중 · 마지막 조회 내용';
   }
 }
