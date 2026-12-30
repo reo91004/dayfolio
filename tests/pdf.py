@@ -264,7 +264,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
 
     # The archive uses the same reader over its page.
     p.evaluate("goView('archive')");p.locator('#archive a.grow',has_text='paper.pdf').click();p.locator('#pdfReader.cover .textLayer span').first.wait_for();shot('archive')
-    reader.locator('.pdfMore').click();assert p.locator('.modal.menu [data-pdf]').count()==2;shot('more');p.keyboard.press('Escape');assert reader.count()==1
+    reader.locator('.pdfMore').click();assert p.locator('.modal.menu [data-pdf]').count()==3;shot('more');p.keyboard.press('Escape');assert reader.count()==1
     reader.locator('.pdfClose').click();p.evaluate("goView('home')")
 
     for name,words in (('broken.pdf','손상'),('hollow.pdf','손상'),('locked.pdf','암호')):

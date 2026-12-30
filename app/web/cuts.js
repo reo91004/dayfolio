@@ -239,6 +239,7 @@ function copyDialog() {
   b.removeAttribute('data-a');
   b.onclick = () => {
     b.disabled = true;
+    b.textContent = '만드는 중…';
     copyJob(
       paperCopy(paper, notes)
         .then(async ({ bytes, lost }) => {
