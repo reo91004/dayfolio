@@ -581,7 +581,7 @@ function sharedFile(p, f) {
   if (imageType(f))
     return `<figure class="shot"><button class="shotView" data-view-image="${key}" title="크게 보기" aria-label="${esc(f.name)} 크게 보기"><img data-shared-image="${key}" alt="${esc(f.name)}"></button>
  <figcaption class="flex"><span class="truncate grow hint">${esc(f.name)}</span>${canReply() ? `<button class="btn tiny" data-draw="on:${key}">${ic('pencil', 16)}이어 그리기</button>` : ''}${keep}</figcaption></figure>`;
-  return `<div class="lectureLine flex">${ic('file', 17)}<div class="grow"${!app.demo && isPdf(f.name) ? ` data-shared-pdf="${key}" role="button" tabindex="0"` : ''}><span class="truncate strong">${esc(f.name)}</span><small class="muted">${bytes(+f.size)}</small></div>${keep}</div>`;
+  return `<div class="lectureLine flex">${ic('file', 17)}<div class="grow"${!app.demo && isPaper(f.name) ? ` data-shared-pdf="${key}" role="button" tabindex="0"` : ''}><span class="truncate strong">${esc(f.name)}</span><small class="muted">${bytes(+f.size)}</small></div>${keep}</div>`;
 }
 function sharedPost(p, r, inThread = false) {
   const own = team.me === p.author,

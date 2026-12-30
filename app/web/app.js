@@ -1107,7 +1107,7 @@ function guess(name) {
 function fileLine(d, f, edit) {
   let type = f.name.includes('.') ? f.name.split('.').pop().toLowerCase() : 'file';
   let image = ['png', 'jpeg', 'jpg', 'webp', 'gif'].includes(type);
-  let opened = image || ['md', 'log', 'txt', 'csv', 'pdf'].includes(type);
+  let opened = image || ['md', 'log', 'txt', 'csv', 'pdf', 'docx', 'hwp', 'hwpx'].includes(type);
   return `<div class="fileline"><span class="fileIcon ${type === 'pdf' ? 'pdf' : image ? 'img' : ''}">${image ? `<img alt="" loading="lazy" src="${fileURL(d, f, true)}">` : esc(type.slice(0, 4).toUpperCase())}</span><a class="grow" title="${esc(f.name)}" href="${fileURL(d, f, opened)}" target="_blank" rel="noopener"><span class="sm truncate strong">${esc(f.name)}</span><span class="xs muted">${bytes(f.size)}${app.sync?.missing.includes(f.sha256) ? (f.size > app.sync.limit ? ' · 다른 컴퓨터에만 있음' : ' · 아직 받지 못함') : ''}${esc(linkInfo(f))}${!edit ? ' · ' + esc(kindName(entry(d), f)) : ''}</span></a>
  ${edit ? `<select class="kindSelect" aria-label="자료 분류" data-kind="${f.id}">${kindOptions(kindValue(draft, f), [...kindChoices(), ['+', '새 라벨…']])}</select>` : `<button class="link" ${attrs('day', d)}>${d}</button>`}
  ${edit && isDeck(f.name) ? icon('send', 'postDeck', 'Slack에 전송', f.id, 'small', 15) : ''}<a class="icon small" title="원본 다운로드" href="${fileURL(d, f)}" download>${ic('download', 15)}</a>${edit ? icon('x', 'rmfile', '첨부 해제', f.id, 'small', 15) : ''}</div>`;
