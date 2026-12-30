@@ -26,6 +26,7 @@ const incoming = () =>
   Object.keys(team.people).filter((id) => follows(id, team.me) && !follows(team.me, id)).length;
 const setTeam = (t) => {
   syncError = '';
+  if (!t.waiting) keepOrphans(t);
   asked = t.waiting ? t : null;
   team = asked ? null : t;
   if (asked) return;
@@ -43,6 +44,26 @@ const setTeam = (t) => {
     clearFeed();
   }
 };
+// A reply or an edit whose post is gone keeps its words: they move to that day's own box.
+function keepOrphans(t) {
+  for (const [key, draft] of roomDrafts) {
+    const [user, room, what] = key.split('/'),
+      id = what[1] === ':' && what.slice(2);
+    if (!id || user !== t.me || !t.rooms[room] || t.rooms[room].posts.some((p) => p.id === id)) continue;
+    roomDrafts.delete(key);
+    // An edit that changed nothing has nothing to keep.
+    if (what[0] === 'e' && draft.text === team?.rooms[room]?.posts.find((p) => p.id === id)?.text && !draft.uploads.length && !draft.journal.length && !draft.lectures.length)
+      continue;
+    const day = [user, room, roomDays.get(user + '/' + room) || dayNow()].join('/'),
+      to = roomDrafts.get(day) || blankDraft();
+    to.text = [to.text, draft.text].filter(Boolean).join('\n\n');
+    for (const k of ['uploads', 'journal', 'lectures']) to[k] = [...to[k], ...draft[k]];
+    if (to.text || to.uploads.length || to.journal.length || to.lectures.length) {
+      roomDrafts.set(day, to);
+      toast('글이 삭제되어 쓰던 내용을 날짜의 입력 칸으로 옮겼습니다.');
+    }
+  }
+}
 function clearFeed() {
   actor = '';
   filesOnly = false;
@@ -61,6 +82,7 @@ async function fetchTeam() {
   }
 }
 function firstPage() {
+  threadID = '';
   choosing = false;
   spaceTab = 'log';
   clearFeed();
@@ -301,7 +323,14 @@ function roomDate() {
   if (!roomDays.has(key)) roomDays.set(key, dayNow());
   return roomDays.get(key);
 }
-const draftKey = () => roomKey() + '/' + roomDate();
+// What is written and attached but not sent. `what` is 'new' for the day's box, 'r:' and a post for a
+// reply, or 'e:' and a post for an edit.
+const draftKey = (what = 'new') => roomKey() + '/' + (what === 'new' ? roomDate() : what);
+const blankDraft = (text = '', revision) => ({ text, uploads: [], journal: [], lectures: [], revision });
+let threadID = '', // the post whose thread is open
+  feedScroll = 0;
+// A post is edited in place for as long as its box is kept.
+const isEditing = (id) => roomDrafts.has(draftKey('e:' + id));
 const roomPalette = ['#118677', '#7272ce', '#d99142', '#3f89ca', '#b85f8c', '#748d38'];
 function authorDot(id) {
   const position = roomNow().people.indexOf(id);
@@ -361,6 +390,7 @@ function roomPicker(button) {
 function spacesView() {
   drawSide();
   if (!team) {
+    threadID = '';
     header();
     $('#main').innerHTML = firstAnswer
       ? `<div class="empty waiting" role="status">${ic('loader-circle', 24)}서버에서 기록을 가져오는 중</div>`
@@ -378,8 +408,15 @@ function spacesView() {
       `<section class="card pad firstRoom"><div>${ic('notebook-pen', 34)}<h2>아직 공간이 없습니다</h2><p>공간마다 달력이 하나씩 있고, 멤버가 함께 기록합니다.</p></div><div class="flex wrap center">${btn('프로젝트 만들기', 'newSpace', 'folder-plus', 'primary') + btn('스터디 만들기', 'studySpace', 'graduation-cap')}</div></section>`;
     return;
   }
+  if (threadID && !postByID(threadID)) threadID = '';
+  if (threadID) {
+    $('#main').innerHTML = threadView();
+    updateThread();
+    return;
+  }
   $('#main').innerHTML = teamJournal();
   roomGrass();
+  fillImages();
 }
 function roomGrass() {
   if ($('#miniGrass')) miniGrass(roomData, roomDate().slice(0, 7));
@@ -387,6 +424,7 @@ function roomGrass() {
 function selectRoomDay(d, focus = true) {
   if (!/^[1-9]\d{3}-\d\d-\d\d$/.test(d) || isNaN(+dt(d)) || iso(dt(d)) !== d) return;
   roomDays.set(roomKey(), d);
+  threadID = '';
   closeModal();
   spaceTab = 'log';
   moveDay(spacesView, '#sharedBook');
@@ -403,7 +441,8 @@ function roomJump() {
 }
 function indexRoom(posts) {
   const map = new Map();
-  for (const p of [...posts].sort(
+  // Replies belong to their thread and count nowhere on their own.
+  for (const p of posts.filter((p) => !p.parent).sort(
     (a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created),
   )) {
     if (!map.has(p.date)) map.set(p.date, { posts: [], files: [], authors: [], work: '' });
@@ -429,25 +468,27 @@ function roomSearch() {
 }
 function matchRoom(q) {
   const key = q.trim().toLowerCase();
-  $('#roomResults').innerHTML = roomList(
-    indexRoom(
-      roomNow().posts.filter((p) =>
-        [
-          p.date,
-          person(p.author),
-          p.text,
-          p.ask,
-          p.next,
-          ...(p.files || []).map((f) => f.name),
-          ...(p.lectures || []).map((l) => l.title + ' ' + l.url),
-        ]
-          .join(' ')
-          .toLowerCase()
-          .includes(key),
-      ),
-    ),
-    false,
+  const hits = roomNow().posts.filter((p) =>
+    [
+      p.date,
+      person(p.author),
+      p.text,
+      p.ask,
+      p.next,
+      ...(p.files || []).map((f) => f.name),
+      ...(p.lectures || []).map((l) => l.title + ' ' + l.url),
+    ]
+      .join(' ')
+      .toLowerCase()
+      .includes(key),
   );
+  const replies = key ? hits.filter((p) => p.parent) : [],
+    days = indexRoom(hits);
+  $('#roomResults').innerHTML =
+    (days.size || !replies.length ? roomList(days, false) : '') +
+    (replies.length
+      ? `<div class="card timeline sharedList replyHits">${replies.map((p) => `<button class="menuitem entryLine" ${attrs('openThread', p.parent)}>${listDate(p.date)}<span class="grow"><span class="truncate strong">${esc(plainText(p.text) || p.files?.[0]?.name || '댓글')}</span><span class="truncate xs muted">${esc(person(p.author))} · 댓글</span></span>${ic('chevron-right', 15)}</button>`).join('')}</div>`
+      : '');
 }
 function roomActivity() {
   const r = roomNow();
@@ -458,7 +499,7 @@ function roomActivity() {
         const active = [
           ...new Set(
             r.posts
-              .filter((p) => p.author === id && p.date <= dayNow() && p.date >= offset(dayNow(), -83))
+              .filter((p) => !p.parent && p.author === id && p.date <= dayNow() && p.date >= offset(dayNow(), -83))
               .map((p) => p.date),
           ),
         ];
@@ -526,17 +567,73 @@ function chooseDays() {
   );
 }
 
-function sharedPost(p, r) {
-  const own = team.me === p.author;
-  return `<article class="post">
-   <div class="row gap4"><div class="flex grow"><span class="face" style="--person:${roomPalette[Math.max(0, r.people.indexOf(p.author)) % roomPalette.length]}">${esc(Array.from(person(p.author))[0])}</span><strong class="truncate">${esc(person(p.author))}</strong>${own ? '<span class="tag">나</span>' : ''}<span class="hint">${esc(new Date(p.created).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }))}</span></div>
-   <div class="flex gap4">${own ? icon('pencil', 'editPost', '기록 편집', p.id, 'small', 15) : ''}${own || r.owner === team.me ? icon('trash-2', 'askRemovePost', '공유 기록 삭제', p.id, 'small', 15) : ''}</div></div>
+const repliesOf = (id) => roomNow().posts.filter((p) => p.parent === id);
+// A server that does not know threads would file a reply as an ordinary post.
+const canReply = () => !!team.threads;
+const imageType = (f) => {
+  const ext = /\.(png|jpe?g|gif|webp)$/i.exec(f.name)?.[1].toLowerCase();
+  // shortcut: a larger picture is only a file, as each one shown is fetched whole.
+  return ext && f.size <= 16 << 20 ? 'image/' + ext.replace('jpg', 'jpeg') : '';
+};
+function sharedFile(p, f) {
+  const key = p.id + ':' + f.id,
+    keep = btn('내 일지에 저장', 'takeFile', 'download', 'tiny', key);
+  if (imageType(f))
+    return `<figure class="shot"><button class="shotView" data-view-image="${key}" title="크게 보기" aria-label="${esc(f.name)} 크게 보기"><img data-shared-image="${key}" alt="${esc(f.name)}"></button>
+ <figcaption class="flex"><span class="truncate grow hint">${esc(f.name)}</span>${canReply() ? `<button class="btn tiny" data-draw="on:${key}">${ic('pencil', 16)}이어 그리기</button>` : ''}${keep}</figcaption></figure>`;
+  return `<div class="lectureLine flex">${ic('file', 17)}<div class="grow"${!app.demo && isPdf(f.name) ? ` data-shared-pdf="${key}" role="button" tabindex="0"` : ''}><span class="truncate strong">${esc(f.name)}</span><small class="muted">${bytes(+f.size)}</small></div>${keep}</div>`;
+}
+function sharedPost(p, r, inThread = false) {
+  const own = team.me === p.author,
+    at = new Date(p.created),
+    day = iso(at),
+    time = (day === p.date ? '' : short(day) + ' ') + at.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }),
+    replies = inThread || p.parent ? 0 : repliesOf(p.id).length;
+  const head = `<div class="row gap4"><div class="flex grow"><span class="face" style="--person:${roomPalette[Math.max(0, r.people.indexOf(p.author)) % roomPalette.length]}">${esc(Array.from(person(p.author))[0])}</span><strong class="truncate">${esc(person(p.author))}</strong>${own ? '<span class="tag">나</span>' : ''}<span class="hint">${esc(time)}</span></div>
+   <div class="flex gap4">${own && !isEditing(p.id) && (!p.parent || canReply()) ? icon('pencil', 'editPost', p.parent ? '댓글 편집' : '기록 편집', p.id, 'small', 15) : ''}${own || r.owner === team.me ? icon('trash-2', 'askRemovePost', p.parent ? '댓글 삭제' : '공유 기록 삭제', p.id, 'small', 15) : ''}</div></div>`;
+  const cls = 'post' + (p.parent ? ' reply' : '');
+  if (isEditing(p.id))
+    return `<article class="${cls} editing" data-post="${p.id}">${head}${composer('e:' + p.id, {
+      label: '저장',
+      placeholder: '내용',
+      base: p.text,
+      note: p.files?.length || p.lectures?.length ? '지금 첨부는 그대로 남습니다. 빼려면 글을 지우고 다시 올리세요.' : '',
+    })}</article>`;
+  return `<article class="${cls}" data-post="${p.id}"${inThread || p.parent ? '' : ` data-open="${p.id}"`}>
+   ${head}
    ${p.text ? `<div class="postText md">${md(p.text)}</div>` : ''}
    ${p.ask ? `<p class="postText accentLine"><b>${r.mode === 'study' ? '질문' : '논의할 점'}</b><span>${esc(p.ask)}</span></p>` : ''}
    ${p.next ? `<p class="postText accentLine"><b>다음 할 일</b><span>${esc(p.next)}</span></p>` : ''}
    ${(p.lectures || []).map((l, i) => `<div class="lectureLine flex">${ic('circle-play', 17)}${lectureLink(l)}${icon('bookmark-plus', 'saveSharedLecture', '내 일지에 저장', p.id + ':' + i)}</div>`).join('')}
-   ${(p.files || []).map((f) => `<div class="lectureLine flex">${ic('file', 17)}<div class="grow"${!app.demo && isPdf(f.name) ? ` data-shared-pdf="${p.id}:${f.id}" role="button" tabindex="0"` : ''}><span class="truncate strong">${esc(f.name)}</span><small class="muted">${bytes(+f.size)}</small></div>${btn('내 일지에 저장', 'takeFile', 'download', 'tiny', p.id + ':' + f.id)}</div>`).join('')}
+   ${(p.files || []).map((f) => sharedFile(p, f)).join('')}
+   ${!inThread && !p.parent && (replies || canReply()) ? `<button class="link replyLink" ${attrs('openThread', p.id)}>${ic('messages-square', 15)}${replies ? '댓글 ' + replies + '개' : '댓글 달기'}</button>` : ''}
  </article>`;
+}
+function chips(what) {
+  const d = roomDrafts.get(draftKey(what));
+  if (!d) return '';
+  const chip = (kind, i, mark, name) =>
+    `<span class="chip">${mark}<span class="truncate">${esc(name)}</span><button class="icon small" data-compose="drop" data-v="${kind}:${i}" title="빼기" aria-label="${esc(name)} 빼기">${ic('x', 13)}</button></span>`;
+  return [
+    ...d.uploads.map((f, i) => chip('uploads', i, /^image\/(png|jpeg|gif|webp)$/.test(f.type) ? `<img src="${thumbnail(f)}" alt="">` : ic('file', 15), f.name)),
+    ...d.journal.map((f, i) => chip('journal', i, ic('paperclip', 15), f.name)),
+    ...d.lectures.map((l, i) => chip('lectures', i, ic('circle-play', 15), l.title)),
+  ].join('');
+}
+const previews = new WeakMap();
+function thumbnail(file) {
+  if (!previews.has(file)) previews.set(file, URL.createObjectURL(file));
+  return previews.get(file);
+}
+function composer(what, { label = '올리기', placeholder, base = '', note = '' }) {
+  const d = roomDrafts.get(draftKey(what)),
+    tool = (name, mark, text) => `<button class="link" data-compose="${name}">${ic(mark, 15)}${text}</button>`;
+  return `<div class="composer" data-composer="${what}">
+ <md-text id="${what === 'new' ? 'roomDraft' : what[0] === 'r' ? 'replyDraft' : 'editDraft'}" class="write" aria-label="${esc(placeholder)}" placeholder="${esc(placeholder)}" value="${esc(d ? d.text : base)}"></md-text>
+ <div class="chips">${chips(what)}</div>
+ ${note ? `<p class="hint">${esc(note)}</p>` : ''}
+ <div class="composeBar">${tool('attach', 'paperclip', '파일')}<button class="link" data-draw="${what}">${ic('pencil', 15)}그림</button>${tool('mine', 'import', '내 일지에서 가져오기')}
+ <span class="push flex">${what[0] === 'e' ? '<button class="btn tiny" data-compose="cancel">취소</button>' : ''}${btn(label, 'savePost', 'send', 'primary tiny', what)}</span></div></div>`;
 }
 function teamJournal() {
   const r = roomNow(),
@@ -544,17 +641,15 @@ function teamJournal() {
     shown = d.slice(0, 7);
   const study = r.mode === 'study';
   const posts = r.posts.filter(
-    (p) => (!actor || actor === p.author) && (!filesOnly || p.files?.length || p.lectures?.length),
+    (p) => !p.parent && (!actor || actor === p.author) && (!filesOnly || p.files?.length || p.lectures?.length),
   );
   roomData = indexRoom(posts);
   const rows = roomData.get(d)?.posts || [];
   const filters = `<div class="row wrap roomFilters"><div class="flex"><select aria-label="작성자" id="whoPosts"><option value="">모든 멤버</option>${r.people.map((id) => `<option value="${esc(id)}" ${id === actor ? 'selected' : ''}>${esc(person(id))}</option>`).join('')}</select>
  <label class="flex sm"><input type="checkbox" id="onlyFiles" ${filesOnly ? 'checked' : ''}>자료가 있는 글만</label></div>
  ${actor || filesOnly ? btn('필터 해제', 'clearFeed', 'x', 'tiny') : `<span class="muted sm">${rows.length}건</span>`}</div>`;
-  const controls = `<div class="sharedCompose"><div class="row">${field(study ? '공부한 내용' : '진행 내용')}<span class="hint" id="roomDraftState">${roomDrafts.has(draftKey()) ? '아직 공유 전 · 앱을 닫으면 사라집니다' : '내 초안'}</span></div>
- <md-text id="roomDraft" class="write" aria-label="공동 일지 초안" placeholder="${study ? '공부한 범위, 이해한 것' : '진행한 일, 결과'}" value="${esc(roomDrafts.get(draftKey()))}"></md-text>
- <div class="row wrap"><button class="link" data-a="addRoomMedia">${ic('paperclip', 15)}강의나 파일 추가</button>
- ${btn(roomDrafts.has(draftKey()) ? '공유 전 확인' : '기록 작성', 'compose', 'square-pen', 'soft')}</div></div>`;
+  const controls = `<div class="sharedCompose">${composer('new', { placeholder: '진행한 일이나 의견을 남기세요' })}
+ <span class="hint" id="roomDraftState">${roomDrafts.has(draftKey()) ? unsentNote : ''}</span></div>`;
   const feed = rows.length
     ? rows.map((p) => sharedPost(p, r)).join('')
     : actor || filesOnly
@@ -573,6 +668,255 @@ function teamJournal() {
    <div class="row editorFooter"><span class="flex hint">${ic('users', 15)}${r.people.length}명 참여</span><span class="hint" id="syncTime">${app.demo ? '체험용 공간' : '방금 불러옴'}</span></div>
   </section></div>`;
 }
+const unsentNote = '아직 올리기 전 · 앱을 닫으면 사라집니다';
+
+// A thread takes the whole page: the post, its replies and a box that stays at the bottom.
+function threadView() {
+  const p = postByID(threadID);
+  return `<div class="thread">
+ <div class="threadBar flex"><button class="btn tiny" data-thread="close">${ic('chevron-left', 16)}공동 일지</button><span class="truncate strong">${esc(long(p.date) + ' ' + weekday(p.date))}</span><span class="hint push" id="syncTime"></span></div>
+ <section class="card threadPosts sharedBody" id="threadPosts" aria-label="글과 댓글"></section>
+ <div class="threadFoot">${canReply() ? composer('r:' + p.id, { placeholder: '댓글을 남기세요' }) : '<p class="hint">댓글을 달려면 서버를 새 버전으로 업데이트해야 합니다.</p>'}</div></div>`;
+}
+// Only what changed is replaced, so the box being typed in and the scroll place stay as they are.
+function updateThread() {
+  const box = $('#threadPosts'),
+    r = roomNow(),
+    root = postByID(threadID),
+    replies = repliesOf(threadID),
+    atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 40,
+    old = new Map([...box.children].map((el) => [el.dataset.post, el]));
+  let added = false,
+    at = box.firstElementChild;
+  for (const p of [root, { id: 'count' }, ...replies]) {
+    let el = old.get(p.id);
+    const html =
+      p.id === 'count'
+        ? `<div class="replyCount hint" data-post="count">${replies.length ? '댓글 ' + replies.length + '개' : '아직 댓글이 없습니다'}</div>`
+        : sharedPost(p, r, true);
+    // A post being edited is left alone until its edit ends.
+    if (!el || (el.html !== html && !(isEditing(p.id) && el.classList.contains('editing')))) {
+      const t = document.createElement('template');
+      t.innerHTML = html.trim();
+      const next = t.content.firstChild;
+      next.html = html;
+      added ||= !el && box.childElementCount > 0;
+      if (el) {
+        if (at === el) at = next;
+        el.replaceWith(next);
+      }
+      el = next;
+    }
+    old.delete(p.id);
+    if (el === at) at = at.nextElementSibling;
+    else box.insertBefore(el, at);
+  }
+  for (const el of old.values()) el.remove();
+  fillImages();
+  if (added && atEnd) scrollTo(0, document.documentElement.scrollHeight);
+}
+function openThread(id) {
+  const p = postByID(id);
+  if (!p || p.parent) return;
+  if (!threadID) feedScroll = scrollY;
+  closeModal();
+  spaceTab = 'log';
+  threadID = id;
+  spacesView();
+  scrollTo(0, 0);
+}
+function closeThread() {
+  threadID = '';
+  spacesView();
+  scrollTo(0, feedScroll);
+}
+
+// Pictures of posts, fetched like a shared PDF. One at a time, as the server takes few requests at once.
+const pictures = new Map(); // sha256 -> { url, size }
+let pictureQueue = Promise.resolve();
+function sharedImage(room, post, f) {
+  const job = pictureQueue.then(async () => {
+    if (!pictures.has(f.sha256)) {
+      const { data } = await pdfSource({ size: +f.size, shared: { room, post, file: f } });
+      pictures.set(f.sha256, { url: URL.createObjectURL(new Blob([data], { type: imageType(f) })), size: +f.size });
+      let total = [...pictures.values()].reduce((n, x) => n + x.size, 0);
+      for (const [sha, x] of pictures)
+        if (total > 96 << 20 && sha !== f.sha256) URL.revokeObjectURL(x.url), pictures.delete(sha), (total -= x.size);
+    }
+    return pictures.get(f.sha256).url;
+  });
+  pictureQueue = job.catch(() => {});
+  return job;
+}
+const fileByKey = (key) => {
+  const [post, id] = key.split(':');
+  return { post, file: postByID(post)?.files?.find((f) => f.id === id) };
+};
+function fillImages() {
+  for (const img of $$('img[data-shared-image]:not([src])')) {
+    const { post, file } = fileByKey(img.dataset.sharedImage),
+      seen = file && pictures.get(file.sha256);
+    if (seen) img.src = seen.url;
+    else if (file)
+      sharedImage(spaceID, post, file).then(
+        (url) => (img.src = url),
+        () => (img.alt = '그림을 불러오지 못했습니다 · 눌러서 다시 시도'),
+      );
+  }
+}
+async function viewImage(key) {
+  const room = spaceID,
+    { post, file } = fileByKey(key);
+  if (!file) return;
+  let url;
+  try {
+    url = await sharedImage(room, post, file);
+  } catch (e) {
+    return toast(e.message, true);
+  }
+  fillImages();
+  modal(
+    file.name,
+    `<img class="bigImage" src="${url}" alt="${esc(file.name)}">`,
+    (canReply() ? `<button class="btn" data-draw="on:${key}">${ic('pencil', 16)}이어 그리기</button>` : '') +
+      btn('내 일지에 저장', 'takeFile', 'download', '', key),
+    'imageBox',
+  );
+}
+
+// Adds files and drawings from this computer to a box, within what one post may carry.
+function attachFiles(what, files) {
+  const key = draftKey(what),
+    d = roomDrafts.get(key) || draftStart(what);
+  const all = [...d.uploads, ...files],
+    total = [...all, ...d.journal].reduce((n, f) => n + f.size, 0);
+  if (all.length + d.journal.length > 20 || all.some((f) => f.size > 128 << 20) || total > 256 << 20)
+    return toast('첨부는 20개까지, 파일당 128 MiB, 합계 256 MiB까지 올릴 수 있습니다.', true);
+  d.uploads = all;
+  roomDrafts.set(key, d);
+  showAttached(what);
+}
+const draftStart = (what) => {
+  const p = what[0] === 'e' && postByID(what.slice(2));
+  return p ? blankDraft(p.text, p.created) : blankDraft();
+};
+function showAttached(what) {
+  const box = $(`[data-composer="${what}"]`);
+  if (box) box.querySelector('.chips').innerHTML = chips(what);
+  if (what === 'new' && $('#roomDraftState')) $('#roomDraftState').textContent = roomDrafts.has(draftKey()) ? unsentNote : '';
+}
+// Keeps a box only while it differs from what it began with.
+function keepDraft(what, d) {
+  const base = what[0] === 'e' ? postByID(what.slice(2))?.text : '';
+  // An edit keeps its box, and with it the version it started from, until it is saved or cancelled.
+  if (what[0] !== 'e' && d.text === base && !d.uploads.length && !d.journal.length && !d.lectures.length)
+    roomDrafts.delete(draftKey(what));
+  else roomDrafts.set(draftKey(what), d);
+  showAttached(what);
+}
+// The day a box belongs to, which is also the day whose journal it offers.
+const composerDay = (what) => (what === 'new' ? roomDate() : postByID(what.slice(2)).date);
+function attachMenu(button, what) {
+  const d = roomDrafts.get(draftKey(what)) || draftStart(what);
+  menu(
+    button,
+    '첨부',
+    `<button class="menuitem" data-compose="device">${ic('upload', 17)}이 컴퓨터의 파일</button><div id="sourceChoices" data-for="${what}">${shareChoices(composerDay(what), d)}</div>`,
+    btn('확인', 'close', '', 'primary'),
+    'broad',
+  );
+  $('#overlay .modal').dataset.for = what;
+}
+// The day's journal as one text. It is sent only after it stands in the box.
+function journalText(d) {
+  const mine = normalize(entry(d));
+  return [mine.work, ...dayTexts(mine).filter((t) => t.key !== 'work' && t.text.trim()).map((t) => t.title + '\n' + t.text)]
+    .filter(Boolean)
+    .join('\n\n');
+}
+const devicePicker = Object.assign(document.createElement('input'), { type: 'file', multiple: true, hidden: true, id: 'shareFiles' });
+document.body.append(devicePicker);
+devicePicker.addEventListener('change', () => {
+  attachFiles(devicePicker.dataset.for, [...devicePicker.files]);
+  devicePicker.value = '';
+});
+
+// These change only what is on the page, so they take no waiting screen as actions do.
+document.addEventListener('click', async (e) => {
+  if (locked || view !== 'spaces' || !team) return;
+  const el = e.target.closest('[data-compose], [data-draw], [data-view-image], [data-thread]');
+  if (!el) {
+    const post = e.target.closest('.post[data-open]');
+    // Clicking a post opens its thread, unless something on it was meant or its text is being selected.
+    if (post && !e.target.closest('a, button, input, label, figure, md-text, .lectureLine') && getSelection().isCollapsed) openThread(post.dataset.open);
+    return;
+  }
+  const { compose, draw, viewImage: image } = el.dataset;
+  if (el.dataset.thread) return closeThread();
+  if (image) return viewImage(image);
+  if (draw === 'journal') return;
+  if (draw) {
+    let what = draw,
+      background = null;
+    if (draw.startsWith('on:')) {
+      const key = draw.slice(3),
+        { post, file } = fileByKey(key),
+        p = postByID(post);
+      if (!file) return;
+      try {
+        background = await sharedImage(spaceID, post, file);
+      } catch (x) {
+        return toast(x.message, true);
+      }
+      what = 'r:' + (p.parent || p.id);
+    }
+    const room = spaceID,
+      picture = await drawBoard(background);
+    if (!picture || spaceID !== room) return;
+    if (what[0] === 'r' && threadID !== what.slice(2)) openThread(what.slice(2));
+    attachFiles(what, [picture]);
+    if (what[0] === 'r') $(`[data-composer="${what}"]`)?.scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  const what = el.closest('[data-composer]')?.dataset.composer || el.closest('[data-for]')?.dataset.for;
+  if (compose === 'attach') attachMenu(el, what);
+  else if (compose === 'device') {
+    closeModal();
+    devicePicker.dataset.for = what;
+    devicePicker.click();
+  } else if (compose === 'cancel') {
+    roomDrafts.delete(draftKey(what));
+    spacesView();
+  } else if (compose === 'drop') {
+    const [kind, i] = el.dataset.v.split(':'),
+      d = roomDrafts.get(draftKey(what));
+    d[kind].splice(+i, 1);
+    keepDraft(what, d);
+  } else if (compose === 'mine' || compose === 'mineShare') {
+    const box = compose === 'mine' ? el.closest('[data-composer]').querySelector('md-text') : $('#postText'),
+      text = journalText(compose === 'mine' ? composerDay(what) : postDate);
+    if (!text) return toast('이 날짜의 일지에 쓴 글이 없습니다.');
+    box.value = [box.value, text].filter(Boolean).join('\n\n');
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.focus();
+  }
+});
+// ⌘Enter or Ctrl+Enter sends the box it is pressed in, and Esc leaves a thread.
+document.addEventListener(
+  'keydown',
+  (e) => {
+    if (view !== 'spaces' || locked) return;
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      const send = e.target.closest?.('[data-composer]')?.querySelector('[data-a=savePost]') || e.target.closest?.('.postDialog')?.querySelector('[data-a=savePost]');
+      if (!send) return;
+      e.preventDefault();
+      e.stopPropagation();
+      send.click();
+    } else if (e.key === 'Escape' && threadID && !e.isComposing && !picker && !$('#overlay .modal') && !$('#pdfReader') && !$('.sideOpen'))
+      closeThread();
+  },
+  true,
+);
 function roomBox(peer = '', mode = 'project') {
   modal(
     '공간 만들기',
@@ -600,20 +944,21 @@ function membersBox() {
       : btn('공간 나가기', 'leaveRoom', 'log-out', 'danger'),
   );
 }
-function shareChoices(d) {
+function shareChoices(d, chosen = blankDraft()) {
   const local = normalize(entry(d));
+  const has = (list, same) => (list.some(same) ? 'checked' : '');
   return (
-    `<div class="row wrap"><b>내 일지에서 선택</b>${dayTexts(local).some((t) => t.text) ? btn('본문 불러오기', 'loadMine', '', 'tiny') : ''}</div><p class="hint">선택한 강의의 진도와 메모도 함께 공유됩니다. 파일당 128 MiB, 합계 256 MiB까지 가능합니다.</p>` +
+    `<b>내 일지에서 선택</b><p class="hint">${esc(short(d))}의 첨부와 강의입니다. 고른 강의의 진도와 메모도 함께 공유됩니다.</p>` +
     local.lectures
       .map(
         (l, i) =>
-          `<label class="choice"><input type="checkbox" data-lecture="${i}">${ic('link-2')}<div class="grow"><b>${esc(l.title)}</b><span class="truncate muted sm">${esc(l.url)} · ${esc(l.progress)}</span></div></label>`,
+          `<label class="choice"><input type="checkbox" data-lecture="${i}" ${has(chosen.lectures, (x) => x.url === l.url && x.title === l.title)}>${ic('link-2')}<div class="grow"><b>${esc(l.title)}</b><span class="truncate muted sm">${esc(l.url)} · ${esc(l.progress)}</span></div></label>`,
       )
       .join('') +
     local.files
       .map(
         (f) =>
-          `<label class="choice"><input type="checkbox" data-sharefile="${esc(f.id)}" ${f.size > 134217728 ? 'disabled' : ''}>${ic('paperclip')}<div class="grow"><span class="truncate">${esc(f.name)}</span><small class="muted">${bytes(f.size)}</small></div></label>`,
+          `<label class="choice"><input type="checkbox" data-sharefile="${esc(f.id)}" ${has(chosen.journal, (x) => x.id === f.id)} ${f.size > 134217728 ? 'disabled' : ''}>${ic('paperclip')}<div class="grow"><span class="truncate">${esc(f.name)}</span><small class="muted">${bytes(f.size)}</small></div></label>`,
       )
       .join('') +
     (!local.files.length && !local.lectures.length
@@ -621,23 +966,28 @@ function shareChoices(d) {
       : '')
   );
 }
+function chosenFrom(d) {
+  const local = normalize(entry(d));
+  return {
+    journal: $$('[data-sharefile]:checked').map((x) => local.files.find((f) => f.id === x.dataset.sharefile)),
+    lectures: $$('[data-lecture]:checked').map((x) => local.lectures[+x.dataset.lecture]),
+  };
+}
 const postByID = (id) => roomNow()?.posts.find((p) => p.id === id);
-function postBox(id = '', d = roomDate()) {
-  const r = roomNow(),
-    p = postByID(id),
-    s = r.mode === 'study';
-  postDate = p?.date || d;
+// Sharing from the personal journal: the space and what to send, in one step.
+function shareBox() {
+  postDate = selected;
   modal(
-    p ? '공유 기록 수정' : modeTitle(r) + ' 기록 작성',
+    long(postDate) + ' 기록 공유',
     `<div class="col">
- <div class="shareWarn">${ic('users', 17)}<span><b>${esc(r.name)} · ${r.people.length}명</b><br>멤버와 서버 운영자가 볼 수 있습니다. 개인 일지는 직접 고른 항목만 보냅니다.</span></div>
- ${input('postDate', '기록 날짜', postDate, '', 'date')}
- <div class="control">${s ? '공부한 내용' : '진행 내용'}<md-text id="postText" class="txt" aria-label="${s ? '공부한 내용' : '진행 내용'}" placeholder="${s ? '공부한 범위, 이해한 것' : '진행한 일, 결과'}" value="${esc(p ? p.text : roomDrafts.get(draftKey()))}"></md-text></div>
- ${input('postAsk', s ? '질문' : '논의할 점', p?.ask, '선택 사항') + input('postNext', '다음 할 일', p?.next, '선택 사항')}
- ${p && (p.files?.length || p.lectures?.length) ? '<p class="hint">수정 전의 첨부 자료와 강의는 유지됩니다. 첨부를 제거하려면 글을 삭제한 뒤 다시 작성하세요.</p>' : ''}
- <details><summary>링크 직접 입력</summary><div class="col subt">${input('roomURL', '웹 주소', '', 'https://…', 'url') + input('roomLinkTitle', '링크 제목')}</div></details>
- <div id="sourceChoices">${shareChoices(postDate)}</div></div>`,
-    btn('취소', 'close') + btn(p ? '변경 저장' : '이 공간에 공유', 'savePost', 'send', 'primary', id),
+ <label class="control">공간<select class="txt" id="shareRoom">${Object.values(team.rooms)
+   .map((x) => `<option value="${esc(x.id)}" ${x.id === spaceID ? 'selected' : ''}>${esc(x.name)} · ${x.people.length}명</option>`)
+   .join('')}</select></label>
+ <div class="control"><md-text id="postText" class="txt" aria-label="보낼 글" placeholder="진행한 일이나 의견을 남기세요"></md-text>
+ <button class="link" data-compose="mineShare">${ic('import', 15)}내 일지에서 가져오기</button></div>
+ <div id="sourceChoices">${shareChoices(postDate)}</div>
+ <p class="hint">여기 보이는 글과 고른 항목만 공간 멤버와 서버 운영자에게 보냅니다.</p></div>`,
+    btn('취소', 'close') + btn('올리기', 'savePost', 'send', 'primary', 'share'),
     'postDialog',
   );
 }
@@ -655,18 +1005,20 @@ function takeItem(key, lecture = false) {
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'roomQuery') matchRoom(t.value);
-  if (t.id === 'roomDraft') {
-    if (t.value) roomDrafts.set(draftKey(), t.value);
-    else roomDrafts.delete(draftKey());
-    $('#roomDraftState').textContent = t.value ? '아직 공유 전 · 앱을 닫으면 사라집니다' : '내 초안';
-    $('#sharedBook [data-a=compose]').lastChild.textContent = t.value ? '공유 전 확인' : '기록 작성';
+  const what = t.tagName === 'MD-TEXT' && t.closest('[data-composer]')?.dataset.composer;
+  if (what) {
+    const d = roomDrafts.get(draftKey(what)) || draftStart(what);
+    d.text = t.value;
+    keepDraft(what, d);
   }
 });
 document.addEventListener('change', (e) => {
   const t = e.target;
-  if (t.id === 'postDate' && t.value) {
-    postDate = t.value;
-    $('#sourceChoices').innerHTML = shareChoices(postDate);
+  const what = t.closest?.('#sourceChoices[data-for]')?.dataset.for;
+  if (what) {
+    const d = roomDrafts.get(draftKey(what)) || draftStart(what),
+      picked = chosenFrom(composerDay(what));
+    keepDraft(what, { ...d, ...picked });
   }
   if (['whoPosts', 'onlyFiles'].includes(t.id)) {
     actor = $('#whoPosts').value;
@@ -686,26 +1038,10 @@ async function spaceActions(a, v, el) {
   const r = roomNow(),
     target = { room: spaceID, peer: v };
   switch (a) {
-    case 'shareDay': {
+    case 'shareDay':
       await openSpaces();
-      if (roomNow())
-        modal(
-          '공유할 공간 선택',
-          `<p class="detail">${long(selected)}의 내용 중 공유할 항목을 다음 화면에서 고릅니다.</p>` +
-            Object.values(team.rooms)
-              .map((x) =>
-                info(
-                  x.mode === 'study' ? 'graduation-cap' : 'folder',
-                  x.name,
-                  modeTitle(x) + ' · ' + x.people.length + '명',
-                  'composeFor',
-                  x.id,
-                ),
-              )
-              .join(''),
-        );
+      if (roomNow()) shareBox();
       break;
-    }
     case 'setNickBox':
       modal(
         '닉네임 변경',
@@ -972,6 +1308,7 @@ async function spaceActions(a, v, el) {
       break;
     case 'spaceTab':
       spaceTab = v;
+      threadID = '';
       closeModal();
       spacesView();
       break;
@@ -1069,6 +1406,7 @@ async function spaceActions(a, v, el) {
       roomSearch();
       break;
     case 'roomResult':
+      threadID = '';
       clearFeed();
       selectRoomDay(v);
       break;
@@ -1081,6 +1419,7 @@ async function spaceActions(a, v, el) {
       document.body.classList.remove('sideOpen');
       spaceID = v;
       spaceTab = 'log';
+      threadID = '';
       roomDisplay = 'month';
       clearFeed();
       spacesView();
@@ -1130,79 +1469,29 @@ async function spaceActions(a, v, el) {
       clearFeed();
       await teamChange('leave', target);
       break;
-    case 'composeFor':
-      spaceID = v;
-      spaceTab = 'log';
-      roomDays.set(roomKey(), selected);
-      clearFeed();
-      spacesView();
-      postBox('', selected);
-      break;
-    case 'addRoomMedia':
-    case 'compose':
-      postBox('', roomDate());
-      if (a === 'addRoomMedia') {
-        $('#overlay details').open = true;
-        $('#sourceChoices').scrollIntoView({ block: 'nearest' });
-      } else $('#postText').focus();
+    case 'openThread':
+      openThread(v);
       break;
     case 'editPost':
-      postBox(v);
+      roomDrafts.set(draftKey('e:' + v), draftStart('e:' + v));
+      spacesView();
+      $(`[data-composer="e:${v}"] md-text`).focus();
       break;
-    case 'loadMine': {
-      const mine = normalize(entry(postDate));
-      const more = dayTexts(mine)
-        .filter((t) => t.key !== 'work' && t.key !== 'learn' && t.text.trim())
-        .map((t) => t.title + '\n' + t.text);
-      $('#postText').value = [$('#postText').value, mine.work, ...more].filter(Boolean).join('\n\n');
-      $('#postAsk').value = [$('#postAsk').value, mine.learn].filter(Boolean).join(' ');
-      $('#postText').focus();
-      toast('공유 전 내용을 확인해 주세요.');
+    case 'savePost':
+      await sendPost(v);
       break;
-    }
-    case 'savePost': {
-      const date = value('#postDate');
-      if (!date || date !== postDate) throw Error('날짜를 확인해 주세요.');
-      const local = normalize(entry(date)),
-        prev = postByID(v);
-      const lectures = [
-        ...(prev?.lectures || []),
-        ...$$('[data-lecture]:checked').map((x) => local.lectures[+x.dataset.lecture]),
-      ];
-      const url = value('#roomURL');
-      if (url) {
-        if (!validURL(url)) throw Error('웹 주소를 확인하세요.');
-        lectures.push({ url, title: value('#roomLinkTitle') || new URL(url).hostname, progress: '' });
-      }
-      const files = $$('[data-sharefile]:checked').map((x) => x.dataset.sharefile);
-      const oldDraft = draftKey();
-      const updated = await space('publish', {
-        room: spaceID,
-        date,
-        text: value('#postText'),
-        ask: value('#postAsk'),
-        next: value('#postNext'),
-        post: v,
-        revision: prev?.created,
-        files,
-        lectures,
-      });
-      if (!v) roomDrafts.delete(oldDraft);
-      clearFeed();
-      setTeam(updated);
-      selectRoomDay(date);
-      toast('공동 일지를 저장했습니다.');
-      break;
-    }
-    case 'askRemovePost':
+    case 'askRemovePost': {
+      const replies = repliesOf(v).length;
       confirmBox(
-        '공유 기록을 삭제할까요?',
-        '공동 공간에서 이 글과 첨부 연결을 삭제합니다. 개인 일지와 이미 받은 사본은 유지됩니다.',
+        postByID(v)?.parent ? '댓글을 삭제할까요?' : '공유 기록을 삭제할까요?',
+        (replies ? '댓글 ' + replies + '개도 함께 삭제됩니다. ' : '') +
+          '공동 공간에서 이 글과 첨부 연결을 삭제합니다. 개인 일지와 이미 받은 사본은 유지됩니다.',
         'removePost',
         '삭제',
         v,
       );
       break;
+    }
     case 'removePost':
       await teamChange('remove', { room: spaceID, post: v });
       break;
@@ -1248,13 +1537,73 @@ async function spaceActions(a, v, el) {
   }
   return true;
 }
+async function sendPost(what) {
+  let room = spaceID,
+    date,
+    d,
+    post,
+    parent = '';
+  if (what === 'share') {
+    room = value('#shareRoom');
+    date = postDate;
+    d = { ...blankDraft($('#postText').value), ...chosenFrom(date) };
+  } else {
+    post = what[0] === 'e' ? postByID(what.slice(2)) : undefined;
+    parent = what[0] === 'r' ? what.slice(2) : post?.parent || '';
+    date = what === 'new' ? roomDate() : postByID(what.slice(2)).date;
+    d = roomDrafts.get(draftKey(what)) || draftStart(what);
+  }
+  const key = what === 'share' ? '' : draftKey(what);
+  const meta = {
+    op: 'publish',
+    room,
+    date,
+    parent,
+    text: d.text,
+    // Posts written by older versions keep their question and next step.
+    ask: post?.ask || '',
+    next: post?.next || '',
+    post: post?.id || '',
+    revision: d.revision,
+    files: d.journal.map((f) => f.id),
+    lectures: [...(post?.lectures || []), ...d.lectures],
+  };
+  let updated;
+  if (d.uploads.length) {
+    const form = new FormData();
+    form.append('meta', JSON.stringify(meta));
+    d.uploads.forEach((f) => form.append('file', f, f.name));
+    updated = await api('space', {}, form);
+  } else updated = await space('publish', meta);
+  roomDrafts.delete(key);
+  closeModal();
+  setTeam(updated);
+  if (what === 'share') {
+    spaceID = room;
+    clearFeed();
+    selectRoomDay(date);
+  } else if (what === 'new') {
+    clearFeed();
+    selectRoomDay(date);
+  } else if (what[0] === 'r' && threadID === parent) {
+    const box = $(`[data-composer="${what}"]`);
+    box.querySelector('md-text').value = '';
+    showAttached(what);
+    updateThread();
+    scrollTo(0, document.documentElement.scrollHeight);
+    box.querySelector('md-text').focus();
+  } else spacesView();
+  if (what === 'share') toast('공동 일지에 올렸습니다.');
+}
 // A waiting applicant learns of the approval on coming back to the window.
 window.addEventListener('focus', () => {
   if (asked && view === 'spaces' && !$('#overlay .modal')) loadTeam();
+  else if (threadID && view === 'spaces') watchRoom(0);
 });
 // Refresh only while a connected space is visible. Never replace a form while composing.
 let roomTimer;
-function watchRoom(wait = 15000) {
+// An open thread in the window in use is a conversation, so it looks more often.
+function watchRoom(wait = threadID && document.hasFocus() && !document.hidden ? 4000 : 15000) {
   clearTimeout(roomTimer);
   if (team && !app.demo && view === 'spaces') roomTimer = setTimeout(checkRoom, wait);
 }
@@ -1266,7 +1615,7 @@ async function checkRoom() {
     document.hidden ||
     locked ||
     $('#overlay .modal') ||
-    Date.now() - lastFetched < 12000
+    Date.now() - lastFetched < (threadID ? 3000 : 12000)
   )
     return;
   const previous = team;
@@ -1277,12 +1626,16 @@ async function checkRoom() {
       view !== 'spaces' ||
       team !== previous ||
       $('#overlay .modal') ||
-      typing()
+      // A thread is updated around the box being typed in, a page is drawn anew.
+      (!threadID && typing())
     )
       return;
     if (JSON.stringify(fresh) !== JSON.stringify(team)) {
       setTeam(fresh);
-      spacesView();
+      if (threadID && postByID(threadID) && spaceTab === 'log') {
+        roomHeading();
+        updateThread();
+      } else spacesView();
     } else if ($('#syncTime')) $('#syncTime').textContent = '최신 기록 확인됨';
   } catch (e) {
     // The server answered that this account is gone. What is on the page is no longer ours to show.

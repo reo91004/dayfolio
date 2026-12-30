@@ -49,6 +49,7 @@ type SharedPost struct {
 	Created  string    `json:"created"`
 	Files    []File    `json:"files,omitempty"`
 	Lectures []Lecture `json:"lectures,omitempty"`
+	Parent   string    `json:"parent,omitempty"` // a reply: the post it answers, which is no reply itself
 }
 type Room struct {
 	ID     string       `json:"id"`
@@ -88,6 +89,7 @@ type Hub struct {
 }
 type HubRequest struct {
 	Op, Nick, Room, Peer, Post, Mode, Name, Goal, Invite, Secret string
+	Parent                                                       string
 	Proof, Vault, Push                                           string
 	Key                                                          WrappedKey
 	Since                                                        int64
@@ -260,7 +262,8 @@ func (d HubData) visible(me string) Obj {
 	}
 	// A fixed order, or every refresh would look like a change.
 	slices.SortFunc(requests, func(a, b Member) int { return cmp.Or(cmp.Compare(a.Waiting, b.Waiting), cmp.Compare(a.ID, b.ID)) })
-	out := Obj{"me": me, "people": people, "edges": edges, "rooms": rooms, "name": d.Name, "password": d.Passwords[me].Journal.ID != "", "open": d.Open}
+	out := Obj{"me": me, "people": people, "edges": edges, "rooms": rooms, "name": d.Name, "password": d.Passwords[me].Journal.ID != "", "open": d.Open,
+		"threads": true} // without it the app offers no replies, which an older server would take as posts
 	if d.People[me].Admin {
 		devices, codes, now := map[string]int{}, 0, time.Now().Unix()
 		for _, who := range d.Tokens {
@@ -570,10 +573,24 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 			if len(row.Files) > 20 {
 				return nil, errors.New("게시물당 자료는 20개까지 지원합니다")
 			}
+			// A reply stays in its thread whatever the request says, as older apps send no parent.
+			row.Parent = r.Posts[i].Parent
+			if e := r.thread(&row); e != nil {
+				return nil, e
+			}
 			r.Posts[i] = row
+			for j := range r.Posts {
+				if r.Posts[j].Parent == row.ID {
+					r.Posts[j].Date = row.Date
+				}
+			}
 		} else if empty {
 			return nil, errors.New("공유할 기록이나 자료를 선택하세요")
 		} else {
+			row.Parent = q.Parent
+			if e := r.thread(&row); e != nil {
+				return nil, e
+			}
 			r.Posts = append(r.Posts, row)
 		}
 		d.Rooms[r.ID] = r
@@ -585,7 +602,7 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 		if i < 0 {
 			return nil, errAccess
 		}
-		r.Posts = slices.Delete(r.Posts, i, i+1)
+		r.Posts = slices.DeleteFunc(r.Posts, func(v SharedPost) bool { return v.ID == q.Post || v.Parent == q.Post })
 		d.Rooms[r.ID] = r
 	case "signout":
 		// Signing out of a waiting account withdraws the request.
@@ -633,6 +650,19 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 		out["opened"] = r.ID
 	}
 	return out, nil
+}
+
+// thread gives a reply the date of the post it answers.
+func (r Room) thread(row *SharedPost) error {
+	if row.Parent == "" {
+		return nil
+	}
+	i := slices.IndexFunc(r.Posts, func(v SharedPost) bool { return v.ID == row.Parent && v.Parent == "" })
+	if i < 0 {
+		return errors.New("원래 글이 삭제되어 댓글을 올릴 수 없습니다")
+	}
+	row.Date = r.Posts[i].Date
+	return nil
 }
 func usedFiles(d HubData) map[string]bool {
 	u := map[string]bool{}

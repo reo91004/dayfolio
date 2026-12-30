@@ -582,6 +582,7 @@ async function checkUpdate(auto = false) {
 function unsent() {
   return (
     roomDrafts.size > 0 ||
+    !!$('.drawModal') ||
     $$('#reportText, #overlay :is(textarea, md-text), #overlay input:is([type=text], [type=url]):not(#npSearch)').some(
       (e) => e.value !== e.defaultValue,
     )

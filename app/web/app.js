@@ -478,7 +478,8 @@ async function api(key, body = {}, bin = null, qs = {}) {
     method: 'POST',
     headers: {
       'X-Dayfolio': '1',
-      'Content-Type': bin ? 'application/octet-stream' : 'application/json',
+      // A form sets its own type and boundary.
+      ...(bin instanceof FormData ? {} : { 'Content-Type': bin ? 'application/octet-stream' : 'application/json' }),
     },
     body: bin || JSON.stringify(body),
   });
@@ -824,7 +825,7 @@ function sectionField(x) {
   if (x.id === 'files')
     return `<div class="field"><div class="row wrap">${textTitle(x, draft.files.length)}<div class="flex gap12"><button data-a="reuseBox" class="link">이전 자료에서 고르기</button></div></div>
  <div>${draft.files.map((f) => fileLine(selected, f, true)).join('')}</div>
- <div class="flex zoneRow"><button data-a="upload" class="dropzone"><span>파일을 끌어다 놓거나 <b>눌러서 추가</b></span></button><button data-a="deck" class="dropzone deck" title="${esc(deckStatus(selected))}">발표 PPT</button></div>${slackHint()}</div>`;
+ <div class="flex zoneRow"><button data-a="upload" class="dropzone"><span>파일을 끌어다 놓거나 <b>눌러서 추가</b></span></button><button data-a="deck" class="dropzone deck" title="${esc(deckStatus(selected))}">발표 PPT</button><button data-draw="journal" class="dropzone deck">그림 그리기</button></div>${slackHint()}</div>`;
   const standard = standardSections.find((s) => s.id === x.id)?.title === x.title;
   return `<div class="field ${x.id === 'work' ? 'mainText' : ''}"><div class="row">${textTitle(x)}${x.id !== 'work' || view === 'assistant' ? '' : '<button class="link" data-a="view" data-v="assistant">연구 도우미</button>'}</div><md-text class="write" id="${x.id === 'work' || x.id === 'learn' ? x.id : 'part-' + x.id}" aria-label="${esc(x.title)}" placeholder="${standard ? hints[x.id] : ''}" value="${esc(textOf(draft, x.id))}"></md-text></div>`;
 }

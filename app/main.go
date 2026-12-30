@@ -12,6 +12,7 @@ import (
 	"log"
 	"maps"
 	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"os"
@@ -160,6 +161,8 @@ type Request struct {
 	Days                                                               []string
 	Shared                                                             File
 	Project, Channel, Room, Nick, Mode, Peer, Goal, Next, Link, Post   string
+	Parent                                                             string
+	uploads                                                            []*multipart.FileHeader // files of a post that are not in the journal
 	Files                                                              []string
 	Lectures                                                           []Lecture
 	Auto, Thursday                                                     bool
@@ -179,6 +182,13 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	if key == "upload" || key == "restore" {
 		v.Rev = q.Get("rev")
 		v.Date = q.Get("date")
+	} else if key == "space" && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		// A post with files from this computer. The server removes the temporary copies after the answer.
+		r.Body = http.MaxBytesReader(nil, r.Body, postLimit+1<<20)
+		if r.ParseMultipartForm(1<<20) != nil || json.Unmarshal([]byte(r.FormValue("meta")), &v) != nil || v.Op != "publish" {
+			return nil, errors.New("첨부 파일을 읽지 못했습니다. 합계 256 MiB까지 올릴 수 있습니다")
+		}
+		v.uploads = r.MultipartForm.File["file"]
 	} else if e := json.NewDecoder(io.LimitReader(r.Body, 40<<20)).Decode(&v); e != nil {
 		return nil, errors.New("요청 내용을 확인해 주세요")
 	}
