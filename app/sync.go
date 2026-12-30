@@ -217,15 +217,25 @@ func (db *Store) syncAPI(ctx context.Context, v Request) (Obj, error) {
 	}
 	switch v.Op {
 	case "on":
-		e = db.startSync(ctx, v.Where, v.Password)
+		if e = db.startSync(ctx, v.Where, v.Password); e != nil && v.Where == "google" {
+			// Stays on the page, which then offers to sign in again.
+			db.linkMu.Lock()
+			db.failed["google"] = e.Error()
+			db.linkMu.Unlock()
+			db.changed()
+		}
 	case "off":
+		// A sign-in that is still open would turn it on again.
+		db.stopSignIn("google")
 		e = db.pauseSync()
 	case "now":
 		e = db.syncNow(ctx)
 	case "look":
 		// The window came to the front. The user may have written on another device.
 		db.Lock()
-		if db.journal.On && time.Since(db.sync.tried) > 30*time.Second {
+		if wait := 30*time.Second - time.Since(db.sync.tried); wait > 0 {
+			db.syncSoon(wait)
+		} else if db.journal.On {
 			go db.syncNow(context.Background())
 		}
 		db.Unlock()
@@ -413,6 +423,10 @@ func (db *Store) startSync(ctx context.Context, where, password string) error {
 	if e = db.syncNow(ctx); e != nil {
 		return errors.Join(e, db.pauseSync())
 	}
+	// What an earlier sign-in could not finish is done now.
+	db.linkMu.Lock()
+	delete(db.failed, where)
+	db.linkMu.Unlock()
 	return nil
 }
 

@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         b=desktop('peer')
         d=a.evaluate('selected')
         d2=a.evaluate('offset(selected,-1)')
-        a.fill('#work','비공개 일지 · personal note')
+        a.fill('#work .cm-content','비공개 일지 · personal note')
         click(a,'lecture')
         a.fill('#lectureTitle','선형대수 4강')
         a.fill('#lectureURL','https://example.org/class/4')
@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         click(a,'today')
         click(a,'daymenu')
         click(a,'week')
-        assert '선형대수 4강' in a.input_value('#reportText')
+        assert '선형대수 4강' in a.locator('#reportText').evaluate('e=>e.value')
         click(a,'view','home','#side ')
         a.evaluate("goDate(offset(selected,1))")
         click(a,'resume')
@@ -95,8 +95,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         click(a,'view','home','#side ')
         click(a,'shareDay')
         click(a,'composeFor')
-        assert not a.input_value('#postText')
-        a.fill('#postText','기저와 차원 부분을 읽고 벡터 공간 예제를 정리했습니다.')
+        assert not a.locator('#postText').evaluate('e=>e.value')
+        a.fill('#postText .cm-content','기저와 차원 부분을 읽고 벡터 공간 예제를 정리했습니다.')
         a.fill('#postAsk','두 기저 사이의 변환을 다음 시간에 같이 볼까요?')
         a.fill('#postNext','연습문제 3번 풀이 정리')
         a.check('[data-sharefile]')
@@ -104,7 +104,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         click(a,'savePost')
         click(b,'spaceTab','log')
         click(b,'compose')
-        b.fill('#postText','직교 사영 예제를 풀었습니다. 다음 모임에서 풀이를 공유하겠습니다.')
+        b.fill('#postText .cm-content','직교 사영 예제를 풀었습니다. 다음 모임에서 풀이를 공유하겠습니다.')
         click(b,'savePost')
         assert b.locator('.post').count()==2
         assert 'personal note' not in b.locator('#main').inner_text()
@@ -133,16 +133,16 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         # Selected days, drafts and search results stay in the correct workspace.
         click(b,'roomDay',d2,'.cal ')
         assert b.locator('.post').count()==0
-        b.fill('#roomDraft','이전 날짜의 벡터 공간 기록')
+        b.fill('#roomDraft .cm-content','이전 날짜의 벡터 공간 기록')
         assert '이전 날짜의 벡터 공간 기록' not in (Path(tmp)/'owner/hub/hub.json').read_text()
         click(b,'roomDay',d,'.cal ')
-        assert not b.input_value('#roomDraft') and b.locator('.post').count()==2
+        assert not b.locator('#roomDraft').evaluate('e=>e.value') and b.locator('.post').count()==2
         click(b,'roomDay',d2,'.cal ')
-        assert b.input_value('#roomDraft')=='이전 날짜의 벡터 공간 기록'
+        assert b.locator('#roomDraft').evaluate('e=>e.value')=='이전 날짜의 벡터 공간 기록'
         click(b,'compose')
-        assert b.input_value('#postDate')==d2 and b.input_value('#postText')=='이전 날짜의 벡터 공간 기록'
+        assert b.input_value('#postDate')==d2 and b.locator('#postText').evaluate('e=>e.value')=='이전 날짜의 벡터 공간 기록'
         click(b,'savePost')
-        assert b.locator('.post').count()==1 and not b.input_value('#roomDraft')
+        assert b.locator('.post').count()==1 and not b.locator('#roomDraft').evaluate('e=>e.value')
         click(b,'roomMode','list')
         assert b.locator('.sharedList .entryLine').first.is_visible() and not b.locator('.cal').is_visible()
         click(b,'roomMode','month')

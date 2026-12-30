@@ -56,6 +56,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
       WKUserScript(
         source: "window.print = () => webkit.messageHandlers.print.postMessage(document.title)",
         injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    c.userContentController.add(self, name: "zoom")
     c.userContentController.add(self, name: "bar")
     c.userContentController.addUserScript(
       WKUserScript(
@@ -174,9 +175,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     // It hands over the address of a copy that was already running, then stops.
     if status == 0 && page != nil { return }
     if status == exitRestart {
+      // While this copy runs, the Dock gives a second one an icon of its own, and that icon stays. So the new
+      // version opens after this one is gone.
       let open = Process()
-      open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-      open.arguments = ["-n", Bundle.main.bundlePath]
+      open.executableURL = URL(fileURLWithPath: "/bin/sh")
+      open.arguments = [
+        "-c", "while kill -0 $0 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open -n \"$1\"",
+        String(getpid()), Bundle.main.bundlePath,
+      ]
       try? open.run()
     } else {
       let a = NSAlert()
@@ -265,6 +271,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
 
   func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
     if m.name == "bar" { return barMessage(m.body as? String ?? "") }
+    if m.name == "zoom" {
+      web.pageZoom = m.body as? CGFloat ?? 1
+      return fitBar()
+    }
     let info = NSPrintInfo.shared.copy() as! NSPrintInfo
     info.horizontalPagination = .fit
     info.isVerticallyCentered = false
@@ -274,14 +284,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     op.jobTitle = m.body as? String
     op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
   }
-
-  func zoom(_ z: CGFloat) {
-    web.pageZoom = min(max(z, 0.5), 2)
-    fitBar()
-  }
-  @objc func bigger(_ s: Any?) { zoom(web.pageZoom + 0.1) }
-  @objc func smaller(_ s: Any?) { zoom(web.pageZoom - 0.1) }
-  @objc func actualSize(_ s: Any?) { zoom(1) }
 
   // The identifier of such a menu item is the name of an action in app.js.
   @objc func pageAction(_ i: NSMenuItem) { web.evaluateJavaScript("menuAction('\(i.identifier!.rawValue)')") }
@@ -329,8 +331,7 @@ func menuBar(_ app: App) -> NSMenu {
   ])
   _ = menu("보기", [
     page("오늘", "today", "t"), page("사이드바 보기/가리기", "sidebar", "s", [.command, .control]), .separator(),
-    item("실제 크기", #selector(App.actualSize(_:)), "0", to: app), item("확대", #selector(App.bigger(_:)), "+", to: app),
-    item("축소", #selector(App.smaller(_:)), "-", to: app), .separator(),
+    page("실제 크기", "zoomReset", "0"), page("확대", "zoomIn", "+"), page("축소", "zoomOut", "-"), .separator(),
     item("전체 화면 시작", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
   ])
   NSApp.windowsMenu = menu("윈도우", [

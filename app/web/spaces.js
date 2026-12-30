@@ -262,7 +262,7 @@ function roomHeading() {
    spaceTab,
  )}
  ${r ? icon('search', 'roomSearch', '이 공간에서 검색') : ''}${icon('refresh-cw', 'refreshSpace', '새로고침') + icon('settings', 'serverSettings', '서버 연결')}
- ${r && spaceTab === 'log' ? btn(r.people.length + '명', 'members', 'users') : btn('공간 만들기', 'newSpace', 'plus')}</div><div id="inboxBtn" hidden></div>`;
+ ${r && spaceTab === 'log' ? btn(r.people.length + '명', 'members', 'users') : btn('공간 만들기', 'newSpace', 'plus')}</div>${scaleWindow ? zoomer() : ''}<div id="inboxBtn" hidden></div>`;
 }
 function roomPicker(button) {
   menu(
@@ -302,7 +302,6 @@ function spacesView() {
   }
   $('#main').innerHTML = teamJournal();
   roomGrass();
-  if ($('#roomDraft')?.value) reflow($('#roomDraft'));
 }
 function roomGrass() {
   if ($('#miniGrass')) miniGrass(roomData, roomDate().slice(0, 7));
@@ -459,7 +458,7 @@ function sharedPost(p, r) {
   return `<article class="post">
    <div class="row gap4"><div class="flex grow"><span class="face" style="--person:${roomPalette[Math.max(0, r.people.indexOf(p.author)) % roomPalette.length]}">${esc(Array.from(person(p.author))[0])}</span><strong class="truncate">${esc(person(p.author))}</strong>${own ? '<span class="tag">나</span>' : ''}<span class="hint">${esc(new Date(p.created).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }))}</span></div>
    <div class="flex gap4">${own ? icon('pencil', 'editPost', '기록 편집', p.id, 'small', 15) : ''}${own || r.owner === team.me ? icon('trash-2', 'askRemovePost', '공유 기록 삭제', p.id, 'small', 15) : ''}</div></div>
-   ${p.text ? `<p class="postText">${esc(p.text)}</p>` : ''}
+   ${p.text ? `<div class="postText md">${md(p.text)}</div>` : ''}
    ${p.ask ? `<p class="postText accentLine"><b>${r.mode === 'study' ? '질문' : '논의할 점'}</b><span>${esc(p.ask)}</span></p>` : ''}
    ${p.next ? `<p class="postText accentLine"><b>다음 할 일</b><span>${esc(p.next)}</span></p>` : ''}
    ${(p.lectures || []).map((l, i) => `<div class="lectureLine flex">${ic('circle-play', 17)}${lectureLink(l)}${icon('bookmark-plus', 'saveSharedLecture', '내 일지에 저장', p.id + ':' + i)}</div>`).join('')}
@@ -480,7 +479,7 @@ function teamJournal() {
  <label class="flex sm"><input type="checkbox" id="onlyFiles" ${filesOnly ? 'checked' : ''}>자료가 있는 글만</label></div>
  ${actor || filesOnly ? btn('필터 해제', 'clearFeed', 'x', 'tiny') : `<span class="muted sm">${rows.length}건</span>`}</div>`;
   const controls = `<div class="sharedCompose"><div class="row">${field(study ? '공부한 내용' : '진행 내용')}<span class="hint" id="roomDraftState">${roomDrafts.has(draftKey()) ? '아직 공유 전 · 앱을 닫으면 사라집니다' : '내 초안'}</span></div>
- <textarea id="roomDraft" class="write" rows="2" aria-label="공동 일지 초안" placeholder="${study ? '공부한 범위, 이해한 것' : '진행한 일, 결과'}">${esc(roomDrafts.get(draftKey()))}</textarea>
+ <md-text id="roomDraft" class="write" aria-label="공동 일지 초안" placeholder="${study ? '공부한 범위, 이해한 것' : '진행한 일, 결과'}" value="${esc(roomDrafts.get(draftKey()))}"></md-text>
  <div class="row wrap"><button class="link" data-a="addRoomMedia">${ic('paperclip', 15)}강의나 파일 추가</button>
  ${btn(roomDrafts.has(draftKey()) ? '공유 전 확인' : '기록 작성', 'compose', 'square-pen', 'soft')}</div></div>`;
   const feed = rows.length
@@ -560,7 +559,7 @@ function postBox(id = '', d = roomDate()) {
     `<div class="col">
  <div class="shareWarn">${ic('users', 17)}<span><b>${esc(r.name)} · ${r.people.length}명</b><br>멤버와 서버 운영자가 볼 수 있습니다. 개인 일지는 직접 고른 항목만 보냅니다.</span></div>
  ${input('postDate', '기록 날짜', postDate, '', 'date')}
- <label class="control">${s ? '공부한 내용' : '진행 내용'}<textarea id="postText" class="txt" rows="4" placeholder="${s ? '공부한 범위, 이해한 것' : '진행한 일, 결과'}">${esc(p ? p.text : roomDrafts.get(draftKey()))}</textarea></label>
+ <div class="control">${s ? '공부한 내용' : '진행 내용'}<md-text id="postText" class="txt" aria-label="${s ? '공부한 내용' : '진행 내용'}" placeholder="${s ? '공부한 범위, 이해한 것' : '진행한 일, 결과'}" value="${esc(p ? p.text : roomDrafts.get(draftKey()))}"></md-text></div>
  ${input('postAsk', s ? '질문' : '논의할 점', p?.ask, '선택 사항') + input('postNext', '다음 할 일', p?.next, '선택 사항')}
  ${p && (p.files?.length || p.lectures?.length) ? '<p class="hint">수정 전의 첨부 자료와 강의는 유지됩니다. 첨부를 제거하려면 글을 삭제한 뒤 다시 작성하세요.</p>' : ''}
  <details><summary>링크 직접 입력</summary><div class="col subt">${input('roomURL', '웹 주소', '', 'https://…', 'url') + input('roomLinkTitle', '링크 제목')}</div></details>
@@ -588,7 +587,6 @@ document.addEventListener('input', (e) => {
     else roomDrafts.delete(draftKey());
     $('#roomDraftState').textContent = t.value ? '아직 공유 전 · 앱을 닫으면 사라집니다' : '내 초안';
     $('#sharedBook [data-a=compose]').lastChild.textContent = t.value ? '공유 전 확인' : '기록 작성';
-    reflow(t);
   }
 });
 document.addEventListener('change', (e) => {
@@ -1124,7 +1122,7 @@ async function checkRoom() {
       view !== 'spaces' ||
       team !== previous ||
       $('#overlay .modal') ||
-      document.activeElement?.matches('input,select,textarea')
+      typing()
     )
       return;
     if (JSON.stringify(fresh) !== JSON.stringify(team)) {

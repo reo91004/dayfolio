@@ -75,6 +75,8 @@ type Prefs struct {
 	Folders []Folder `json:"folders"`
 	// Off means the app never asks GitHub for a newer release by itself.
 	NoUpdateCheck bool `json:"noUpdateCheck"`
+	// Zoom is the size of the page in the app's window. Zero means it was never changed.
+	Zoom float64 `json:"zoom,omitempty"`
 }
 type Store struct {
 	sync.Mutex

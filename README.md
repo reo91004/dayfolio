@@ -10,7 +10,7 @@
 [![ci](https://img.shields.io/github/actions/workflow/status/reo91004/dayfolio/ci.yml?branch=main&label=ci)](https://github.com/reo91004/dayfolio/actions/workflows/ci.yml)
 ![platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Ubuntu-native%20window-0b7a62)
 
-[설치](#설치) · [사용 설명서](docs/guide.md) · [공동 공간 서버](docs/server.md) · [개발](docs/development.md)
+[설치](#설치) · [사용 설명서](docs/guide.md) · [공동 공간 서버](docs/server.md) · [개발](docs/development.md) · [개인정보](docs/privacy.md)
 
 </div>
 
@@ -22,7 +22,7 @@ Dayfolio는 하루 단위로 쓰는 연구 일지입니다. 한 일과 질문, �
 
 | 기능 | 내용 |
 | --- | --- |
-| **연구 일지** | 0.5초 뒤 자동 저장, 프로젝트 태그, 내용과 파일명 검색(⌘K · Ctrl+K) |
+| **연구 일지** | 치는 대로 모양이 잡히는 Markdown, 0.5초 뒤 자동 저장, 프로젝트 태그, 내용과 파일명 검색(⌘K · Ctrl+K) |
 | **자료 보관함** | 끌어다 놓아 첨부. 같은 파일은 여러 날에 붙여도 원본 하나만 보관 |
 | **강의 진도** | 링크와 멈춘 위치를 적어 두고 다음 날 이어서 기록 |
 | **보고서와 통계** | 기간과 프로젝트로 주간 미팅 초안을 만들고 Markdown, PDF, Notion으로 내보내기 |
@@ -77,7 +77,7 @@ curl -fsSL https://raw.githubusercontent.com/reo91004/dayfolio/main/install.sh |
 | Claude Code · Codex | ‘연결’ 버튼이 MCP 서버를 등록 | 작업 요약을 초안으로 받기, 허용하면 저장된 일지 읽기. 앱 안에서는 [연구 도우미](docs/guide.md#연구-폴더와-연구-도우미)로 대화 |
 | Git · SSH | 연구 폴더를 여러 개 등록(이 컴퓨터 경로나 SSH 별칭) | 그날의 커밋, 서버의 파일과 초안 가져오기 |
 
-로그인 정보는 macOS 키체인, Windows 암호화 저장소, Linux 보안 저장소에 보관합니다.
+로그인 정보는 macOS 키체인, Windows 암호화 저장소, Linux 보안 저장소에 보관합니다. 무엇이 어디로 가는지는 [개인정보처리방침](docs/privacy.md)에 정리했습니다.
 
 ## 동작 방식
 
@@ -121,4 +121,4 @@ go build -o Dayfolio ./app
 
 ## 오픈소스
 
-[Pretendard](https://github.com/orioncactus/pretendard), [Lucide](https://lucide.dev), [go-webview2](https://github.com/wailsapp/go-webview2), [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)를 사용합니다. 각 라이선스는 [`app/licenses/`](app/licenses)에 있으며 앱의 ‘백업 및 동기화’에서도 볼 수 있습니다.
+[Pretendard](https://github.com/orioncactus/pretendard), [Lucide](https://lucide.dev), [CodeMirror](https://codemirror.net), [go-webview2](https://github.com/wailsapp/go-webview2), [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)를 사용합니다. 각 라이선스는 [`app/licenses/`](app/licenses)에 있으며 앱의 ‘백업 및 동기화’에서도 볼 수 있습니다.

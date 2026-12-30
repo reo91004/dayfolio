@@ -31,6 +31,10 @@ setTimeout(() => fetch('stayed'), 2000)
 if case == "print":
     # Like the app, the page keeps a request open and then asks to print.
     PAGE = "<script>new EventSource('events'); setTimeout(() => print(), 500)</script>%.0s%.0s"
+if case == "zoom":
+    PAGE = """<script>const wide = innerWidth; webkit.messageHandlers.zoom.postMessage(1.5)
+    window.readyToClose = () => Promise.resolve(true)
+    setTimeout(() => fetch('zoom-' + Math.round(10 * wide / innerWidth)), 1000)</script>%.0s%.0s"""
 if case == "stops":
     PAGE = "<script>window.readyToClose = () => Promise.resolve(true)</script>%.0s%.0s"
 class Page(http.server.BaseHTTPRequestHandler):
@@ -145,6 +149,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert p.wait(20) == 0
     wait("processes left:\n" + running(), lambda: not running(), 20)
     print("navigation, user agent, close questions OK")
+
+    p, seen = start("zoom")
+    wait("the page kept its size: " + seen.read_text(), lambda: "/x/zoom-15" in seen.read_text())
+    close()
+    assert p.wait(20) == 0
+    print("page size OK")
 
     p, seen = start("print")
     press("Print", "Escape")

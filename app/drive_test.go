@@ -646,8 +646,15 @@ func TestDriveRefusals(t *testing.T) {
 	if a.journal.On || !strings.Contains(linkOf(a, "google")["error"].(string), "저장 공간") {
 		t.Fatal(linkOf(a, "google"))
 	}
+	// Turning it on fails for the same reason, which stays on the page beside the way to sign in again.
+	a.linkMu.Lock()
+	delete(a.failed, "google")
+	a.linkMu.Unlock()
+	if _, e := a.syncAPI(context.Background(), Request{Op: "on", Where: "google"}); e == nil || linkOf(a, "google")["error"] != e.Error() {
+		t.Fatal(e, linkOf(a, "google"))
+	}
 	g.fail = nil
-	g.signIn(t, a)
+	check(t, a.startSync(context.Background(), "google", ""))
 	if linkOf(a, "google")["error"] != "" {
 		t.Fatal(linkOf(a, "google"))
 	}
@@ -689,6 +696,36 @@ func TestDriveRefusals(t *testing.T) {
 	g.press(t, a)
 	if a.journal.Seq != 2 || len(g.named("root")) != 1 {
 		t.Fatal(a.journal.Seq)
+	}
+}
+
+// Turning syncing off while the user signs in again counts, however late the answer comes.
+func TestDriveOffWhileSigningIn(t *testing.T) {
+	g := fakeGoogle(t)
+	a := computer(t)
+	work(t, a, sample, "글")
+	g.signIn(t, a)
+	off := func() {
+		_, e := a.syncAPI(context.Background(), Request{Op: "off"})
+		check(t, e)
+	}
+	g.fail = func(r *http.Request) (int, string) {
+		if r.URL.Path == "/token" {
+			if e := a.connect(context.Background(), "google"); e == nil {
+				t.Error("a second sign-in took the place of the one being finished")
+			}
+			off()
+		}
+		return 0, ""
+	}
+	changes := make(chan bool, 9)
+	a.changed = func() { changes <- true }
+	g.press(t, a)
+	for range 3 { // taken up, turned off, ended
+		<-changes
+	}
+	if a.journal.On || linkOf(a, "google")["pending"] != false {
+		t.Fatal("turned on again", linkOf(a, "google"))
 	}
 }
 

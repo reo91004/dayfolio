@@ -388,7 +388,19 @@ func opener(target string) error {
 	case "windows":
 		return start("rundll32.exe", "url.dll,FileProtocolHandler", target)
 	default:
-		return start("xdg-open", target)
+		cmd := exec.Command("xdg-open", target)
+		if e := cmd.Start(); e != nil {
+			return e
+		}
+		// It says only at its end that no program could be opened. Without a desktop it stays as long as the program.
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		select {
+		case e := <-done:
+			return e
+		case <-time.After(3 * time.Second):
+			return nil
+		}
 	}
 }
 

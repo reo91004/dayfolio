@@ -126,8 +126,10 @@ function plainNote(l) {
 }
 // Why a connection is not usable yet.
 function linkNote(l) {
+  if (l?.url)
+    return line('브라우저에서 허용을 기다리는 중입니다', btn('주소 복사', 'copyLink', '', 'tiny', l.url), '브라우저가 열리지 않았거나 다른 브라우저를 쓰려면 주소를 복사해 붙여 넣으세요.');
   const t = l?.pending
-    ? '브라우저에서 허용을 기다리는 중입니다.'
+    ? '연결하는 중입니다. 창을 닫지 마세요.'
     : l?.error
       ? l.error
       : l?.expired
@@ -494,7 +496,7 @@ function backupView() {
          '버전 ' + esc(app.version),
          lineSwitch('updateCheck', '새 버전이 나오면 알리기', !prefs.noUpdateCheck, '앱을 열 때와 하루에 한 번 GitHub에서 확인합니다.') +
            line('새 버전 확인', btn('지금 확인', 'checkUpdate', '', 'tiny')),
-         `일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다. 오픈소스 라이선스: ${[['Pretendard.txt', 'Pretendard'], ['Lucide.txt', 'Lucide'], ['go-webview2.txt', 'go-webview2'], ['golang.org-x-sys.txt', 'golang.org/x/sys']].map(([f, n]) => `<a href="${f}" target="_blank">${n}</a>`).join(', ')}`,
+         `일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다. 오픈소스 라이선스: ${[['Pretendard.txt', 'Pretendard'], ['Lucide.txt', 'Lucide'], ['CodeMirror.txt', 'CodeMirror'], ['go-webview2.txt', 'go-webview2'], ['golang.org-x-sys.txt', 'golang.org/x/sys']].map(([f, n]) => `<a href="${f}" target="_blank">${n}</a>`).join(', ')}`,
        )
  }</div>`;
 }
@@ -510,7 +512,7 @@ async function checkUpdate(auto = false) {
 function unsent() {
   return (
     roomDrafts.size > 0 ||
-    $$('#reportText, #overlay textarea, #overlay input:is([type=text], [type=url]):not(#npSearch)').some(
+    $$('#reportText, #overlay :is(textarea, md-text), #overlay input:is([type=text], [type=url]):not(#npSearch)').some(
       (e) => e.value !== e.defaultValue,
     )
   );
@@ -686,7 +688,16 @@ async function connectActions(a, v, el) {
       break;
     }
     case 'link':
-      applyLinks(await api('connect', { where: v }));
+      try {
+        applyLinks(await api('connect', { where: v }));
+      } catch (e) {
+        // The browser may not have opened. The card then offers the address.
+        await syncLinks();
+        throw e;
+      }
+      break;
+    case 'copyLink':
+      await copyText(v);
       break;
     case 'unlink': {
       const r = await api('disconnect', { where: v });

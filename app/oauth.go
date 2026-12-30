@@ -59,6 +59,13 @@ type grant struct {
 	Expires int64  `json:"expires,omitempty"`
 }
 
+// visit is a permission page that was opened in the browser and has not led to an answer yet.
+type visit struct {
+	srv  *http.Server
+	url  string
+	used bool // the answer came and is being dealt with
+}
+
 type accounts struct {
 	// refreshMu serialises everything that reads or replaces a token: a refresh token works once.
 	// Its holder never takes the Store lock.
@@ -66,12 +73,12 @@ type accounts struct {
 	linkMu    sync.Mutex
 	links     map[string]link
 	grants    map[string]grant
-	pending   map[string]*http.Server
+	pending   map[string]*visit
 	failed    map[string]string
 }
 
 func (db *Store) loadLinks() error {
-	db.links, db.grants, db.pending, db.failed = map[string]link{}, map[string]grant{}, map[string]*http.Server{}, map[string]string{}
+	db.links, db.grants, db.pending, db.failed = map[string]link{}, map[string]grant{}, map[string]*visit{}, map[string]string{}
 	return readConfig(db.path("links.json"), &db.links)
 }
 
@@ -101,8 +108,11 @@ func (db *Store) linkInfo() Obj {
 	defer db.linkMu.Unlock()
 	out := Obj{"slackSignIn": slackClientID != "", "slackApp": slackAppURL(), "googleSignIn": googleClientID != ""}
 	for service := range serviceName {
-		l := db.links[service]
-		out[service] = Obj{"method": l.Method, "name": l.Name, "expired": l.Expired, "plain": l.Plain, "page": l.Page, "pageTitle": l.PageTitle, "pending": db.pending[service] != nil, "error": db.failed[service]}
+		l, address := db.links[service], ""
+		if p := db.pending[service]; p != nil && !p.used {
+			address = p.url
+		}
+		out[service] = Obj{"url": address, "method": l.Method, "name": l.Name, "expired": l.Expired, "plain": l.Plain, "page": l.Page, "pageTitle": l.PageTitle, "pending": db.pending[service] != nil, "error": db.failed[service]}
 	}
 	return out
 }
@@ -137,7 +147,7 @@ func (db *Store) stored(service string) (grant, error) {
 		e = json.Unmarshal([]byte(s), &g)
 	}
 	if e != nil {
-		return g, fmt.Errorf("저장된 로그인 정보를 읽지 못했습니다. 연결을 해제한 뒤 다시 연결하세요. %w", e)
+		return g, fmt.Errorf("저장된 로그인 정보를 읽지 못했습니다. 컴퓨터 암호를 묻는 창이 뜨면 입력하고, 그래도 안 되면 다시 로그인하세요. %w", e)
 	}
 	db.use(service, g)
 	return g, nil
@@ -298,37 +308,61 @@ func registerNotion(ctx context.Context, redirect string) (string, error) {
 	return r.ID, nil
 }
 
-// endSignIn reports whether srv was still the waiting sign-in, so its answer counts only once.
-func (db *Store) endSignIn(service string, srv *http.Server) bool {
+// claim reports whether v is still the waiting sign-in, so its answer counts only once.
+func (db *Store) claim(service string, v *visit) bool {
+	db.linkMu.Lock()
+	mine := db.pending[service] == v && !v.used
+	v.used = v.used || mine
+	db.linkMu.Unlock()
+	if mine {
+		db.changed()
+	}
+	return mine
+}
+
+// awaited reports whether nobody stopped the claimed sign-in meanwhile.
+func (db *Store) awaited(service string, v *visit) bool {
 	db.linkMu.Lock()
 	defer db.linkMu.Unlock()
-	if db.pending[service] != srv {
-		return false
+	return db.pending[service] == v
+}
+
+// endSignIn closes a claimed sign-in. The message is empty when it worked.
+func (db *Store) endSignIn(service string, v *visit, message string) {
+	db.linkMu.Lock()
+	if db.pending[service] == v {
+		delete(db.pending, service)
+		db.failed[service] = message
 	}
-	delete(db.pending, service)
-	return true
+	db.linkMu.Unlock()
+	db.changed()
 }
 
 func (db *Store) stopSignIn(service string) {
 	db.linkMu.Lock()
 	defer db.linkMu.Unlock()
-	if srv := db.pending[service]; srv != nil {
-		srv.Close()
+	if v := db.pending[service]; v != nil {
+		v.srv.Close()
 		delete(db.pending, service)
 	}
 	delete(db.failed, service)
-}
-
-func (db *Store) signInFailed(service, message string) {
-	db.linkMu.Lock()
-	db.failed[service] = message
-	db.linkMu.Unlock()
 }
 
 // connect opens the service's permission page and waits for the browser to come back.
 func (db *Store) connect(ctx context.Context, service string) error {
 	if serviceName[service] == "" || service == "slack" && slackClientID == "" || service == "google" && googleClientID == "" {
 		return errors.New("이 연결은 아직 쓸 수 없습니다")
+	}
+	db.linkMu.Lock()
+	open := db.pending[service]
+	busy := open != nil && open.used
+	db.linkMu.Unlock()
+	if busy {
+		return errors.New("연결하는 중입니다. 잠시 기다려 주세요.")
+	}
+	if open != nil {
+		// The page that is open already stays valid as well.
+		return browse(open.url)
 	}
 	db.stopSignIn(service)
 	address := "127.0.0.1:0"
@@ -373,22 +407,20 @@ func (db *Store) connect(ctx context.Context, service string) error {
 	q.Set("code_challenge_method", "S256")
 
 	srv := &http.Server{ReadHeaderTimeout: 10 * time.Second}
+	v := &visit{srv: srv, url: authorize + "?" + q.Encode()}
 	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := r.URL.Query()
 		if r.URL.Path != "/callback" || got.Get("state") != state {
 			answerPage(w, 400, "확인할 수 없는 요청입니다.")
 			return
 		}
-		if !db.endSignIn(service, srv) {
+		if !db.claim(service, v) {
 			answerPage(w, 410, "이미 처리한 로그인입니다.")
 			return
 		}
-		defer func() {
-			db.changed()
-			go srv.Shutdown(context.Background())
-		}()
+		defer func() { go srv.Shutdown(context.Background()) }()
 		if got.Get("error") != "" || got.Get("code") == "" {
-			db.signInFailed(service, "허용하지 않아 연결하지 않았습니다")
+			db.endSignIn(service, v, "허용하지 않아 연결하지 않았습니다")
 			answerPage(w, 200, "연결하지 않았습니다. Dayfolio로 돌아가세요.")
 			return
 		}
@@ -397,33 +429,36 @@ func (db *Store) connect(ctx context.Context, service string) error {
 			form.Set("grant_type", "authorization_code")
 		}
 		e := db.finishSignIn(service, client, form)
-		if e == nil && service == "google" {
+		if e == nil && service == "google" && db.awaited(service, v) {
 			// Signing in is all the user does to start syncing.
 			e = db.startSync(context.Background(), "google", "")
 		}
 		if e != nil {
-			db.signInFailed(service, e.Error())
+			db.endSignIn(service, v, e.Error())
 			answerPage(w, 502, "연결하지 못했습니다. Dayfolio에서 다시 시도하세요.")
 			return
 		}
+		db.endSignIn(service, v, "")
 		answerPage(w, 200, "연결했습니다. Dayfolio로 돌아가세요.")
 	})
 	db.linkMu.Lock()
-	db.pending[service] = srv
+	db.pending[service] = v
 	db.linkMu.Unlock()
 	for _, l := range listeners {
 		go srv.Serve(l)
 	}
 	time.AfterFunc(signInLimit, func() {
-		if db.endSignIn(service, srv) {
+		if db.claim(service, v) {
 			srv.Close()
-			db.signInFailed(service, "5분 안에 허용하지 않아 취소했습니다")
-			db.changed()
+			db.endSignIn(service, v, "5분 안에 허용하지 않아 취소했습니다")
 		}
 	})
-	if e = openURL(authorize + "?" + q.Encode()); e != nil {
-		db.stopSignIn(service)
-		return fmt.Errorf("브라우저를 열지 못했습니다. %w", e)
+	return browse(v.url)
+}
+
+func browse(url string) error {
+	if e := openURL(url); e != nil {
+		return fmt.Errorf("브라우저를 열지 못했습니다. ‘주소 복사’를 누르고 브라우저에 직접 붙여 넣으세요. (%w)", e)
 	}
 	return nil
 }

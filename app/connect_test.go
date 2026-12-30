@@ -263,11 +263,17 @@ func TestNotionSignIn(t *testing.T) {
 	if u.Path != "/authorize" || q.Get("resource") != notionAuth+"/mcp" || q.Get("code_challenge_method") != "S256" || !strings.HasPrefix(q.Get("redirect_uri"), "http://127.0.0.1:") {
 		t.Fatal(u)
 	}
+	// Asked again, the same page opens, so it does not matter in which tab the user agrees.
+	_, e = api(t, db, "connect", Request{Where: "notion"})
+	check(t, e)
+	if again := <-opened; again.String() != u.String() || linkOf(db, "notion")["url"] != u.String() {
+		t.Fatal(again)
+	}
 	if status, _ := answer(t, u, url.Values{"code": {"good-code"}, "state": {"forged"}}); status != 400 || linkOf(db, "notion")["pending"] != true {
 		t.Fatal("a wrong state must be refused and leave the sign-in waiting")
 	}
 	_, page := answer(t, u, url.Values{"error": {"access_denied"}})
-	if l := linkOf(db, "notion"); !strings.Contains(page, "연결하지 않았습니다") || l["pending"] != false || l["method"] != "" || l["error"] == "" || changes != 1 {
+	if l := linkOf(db, "notion"); !strings.Contains(page, "연결하지 않았습니다") || l["pending"] != false || l["method"] != "" || l["error"] == "" || changes != 2 { // taken up, then ended
 		t.Fatal(page, l, changes)
 	}
 	if status, _ := answer(t, u, url.Values{"code": {"good-code"}}); status == 200 {
@@ -474,6 +480,21 @@ func TestLockBlocksConnections(t *testing.T) {
 	}
 	if len(f.calls) != before {
 		t.Fatal("outbound call while locked", f.calls[before:])
+	}
+}
+
+func TestBrowserDoesNotOpen(t *testing.T) {
+	_, db, _ := fakes(t)
+	open := openURL
+	openURL = func(s string) error { return errors.Join(open(s), errors.New("exit status 3")) }
+	if _, e := api(t, db, "connect", Request{Where: "notion"}); e == nil || !strings.Contains(e.Error(), "주소 복사") {
+		t.Fatal(e)
+	}
+	// The page can still be opened by hand.
+	u, e := url.Parse(linkOf(db, "notion")["url"].(string))
+	check(t, e)
+	if _, page := answer(t, u, url.Values{"code": {"good-code"}}); !strings.Contains(page, "연결했습니다.") || linkOf(db, "notion")["method"] != "oauth" {
+		t.Fatal(page)
 	}
 }
 

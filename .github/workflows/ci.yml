@@ -62,6 +62,7 @@ jobs:
       - run: python tests/workflow.py
         env:
           CHECK_GIT: 1
+      - run: python tests/editor.py
       - run: python tests/teams.py
       - run: python tests/login.py
       - name: macOS window

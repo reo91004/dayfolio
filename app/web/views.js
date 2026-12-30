@@ -129,12 +129,26 @@ function statsView() {
     `<div class="card pad"><div class="row"><h3>연간 기록</h3>${scale()}</div><div class="scroll"><div class="yearGrass">${grass(y + '-01-01', y + '-12-31', ds)}</div></div><p class="hint">글, 첨부, 끝낸 할 일이 많을수록 진하게 표시합니다.</p></div>
  <div class="two"><section class="card pad"><h3>월별 기록 일수</h3><div class="bars">${months.map((n, i) => `<button ${attrs('day', y + '-' + pad(i + 1) + '-01')}><b>${n}</b><i style="height:${(135 * n) / Math.max(1, ...months)}px"></i>${i + 1}월</button>`).join('')}</div></section><section class="card pad"><h3>프로젝트별 기록 일수</h3><div class="col barsList">${ps.map((p) => `<div><div class="flex sm">${dot(p)}${esc(p.name)}<b class="push">${p.total}일</b></div><div class="track"><div style="width:${(100 * p.total) / Math.max(ds.length, 1)}%;background:${p.color}"></div></div></div>`).join('')}</div><p class="hint">하루에 프로젝트가 여러 개면 각각 하루로 셉니다.</p></section></div>`;
 }
-const section = (t, s) => (s?.trim() ? `## ${t}\n\n${s.trim()}\n\n` : '');
+const section = (t, s, mark = '##') => (s?.trim() ? `${mark} ${t}\n\n${s.trim()}\n\n` : '');
 function taskText(v) {
   return v.tasks.map((t) => '- [' + (t.done ? 'x' : ' ') + '] ' + t.text).join('\n');
 }
+// Changes every line of a text except those of code and tables.
+function eachLine(text, change, keep = (l) => l) {
+  text = text.trim().replace(/\r\n?|[\u2028\u2029]/g, '\n');
+  const blocks = mdBlocks(text);
+  let at = 0;
+  return text.split('\n').map((l) => {
+    const from = at;
+    at += l.length + 1;
+    return blocks.some(([a, b]) => a < at && from < b) ? keep(l) : change(l);
+  });
+}
 function dailyText(d, level = 1) {
-  const v = normalize(entry(d));
+  const v = normalize(entry(d)),
+    mark = '#'.repeat(level + 1);
+  // Titles inside a text rank below the title of its section.
+  const text = (s) => eachLine(s, (l) => l.replace(/^#+(?= )/, (own) => (mark + own).slice(0, 6))).join('\n');
   return (
     '#'.repeat(level) +
     ' ' +
@@ -144,15 +158,11 @@ function dailyText(d, level = 1) {
     '\n' +
     (v.projects.length ? '\n' + v.projects.map((p) => project(p)?.name).join(' · ') + '\n' : '') +
     '\n' +
-    [
-      section('오늘 한 일', v.work),
-      section('배운 점과 질문', v.learn),
-      section('다음 할 일', taskText(v)),
-      section('강의', v.lectures.map(lectureText).join('\n')),
-      section('첨부 자료', v.files.map((f) => '- [' + kinds[f.kind] + '] ' + f.name).join('\n')),
-    ]
-      .join('')
-      .replace(/^## /gm, level === 1 ? '## ' : '### ')
+    section('오늘 한 일', text(v.work), mark) +
+    section('배운 점과 질문', text(v.learn), mark) +
+    section('다음 할 일', taskText(v), mark) +
+    section('강의', v.lectures.map(lectureText).join('\n'), mark) +
+    section('첨부 자료', v.files.map((f) => '- [' + kinds[f.kind] + '] ' + f.name).join('\n'), mark)
   );
 }
 function weeklyText(ds) {
@@ -166,13 +176,20 @@ function weeklyText(ds) {
       p = v.projects.map((x) => project(x)?.name).join(' · ') || '미분류',
       prefix = d.slice(5).replace('-', '.') + '  ';
     if (!groups.has(p)) groups.set(p, []);
-    let lines = v.work
-      .trim()
-      .split(/\n+/)
-      .map((x) => x.replace(/^\s*[-*>#]+\s*/, '').trim())
-      .filter(Boolean);
-    for (let l of lines) groups.get(p).push('- ' + prefix + l);
-    if (v.learn.trim()) learn.push('- ' + prefix + v.learn.trim());
+    // One item for every line, with the day before it. Code and tables go below the line before them.
+    const items = (text) => {
+      const out = eachLine(
+        text,
+        (l) => {
+          const [, box = '', words] = /^\s*(?:[-*+>#]+\s+)?(\[[ xX]\] )?\s*(.*)$/.exec(l);
+          return words && '- ' + box + prefix + words;
+        },
+        (l) => '  ' + l,
+      ).filter(Boolean);
+      return out[0]?.startsWith(' ') ? ['- ' + prefix.trim(), ...out] : out;
+    };
+    groups.get(p).push(...items(v.work));
+    learn.push(...items(v.learn));
     for (let t of v.tasks) (t.done ? done : todo).push(t.text.trim());
     for (let l of v.lectures) files.push('- ' + prefix + '[강의] ' + lectureText(l).slice(2));
     for (let f of v.files) files.push('- ' + prefix + '[' + kinds[f.kind] + '] ' + f.name);
@@ -239,28 +256,11 @@ function reportBody() {
   $('#reportBody').innerHTML =
     `<div class="row wrap tools"><div class="flex wrap">${btn('복사', 'reportcopy', 'copy')}${btn('Markdown', 'md', 'download')}${btn('Notion', 'reportnotion', 'send')}</div>${btn('PDF로 저장', 'print', 'printer', 'primary')}</div>
  <div class="card pad report"><div class="row wrap"><div><h3>보고서 초안</h3><p class="hint">여기서 고친 내용은 저장되지 않습니다. 나가거나 기간을 바꾸기 전에 복사하거나 PDF로 저장하세요.</p></div>${btn('다시 생성', 'regen', 'rotate-ccw', 'tiny')}</div>
- <textarea class="txt longtext" aria-label="보고서 초안" id="reportText" spellcheck="false">${esc(text.trim())}</textarea>
+ <md-text class="txt longtext" aria-label="보고서 초안" id="reportText" value="${esc(text.trim())}"></md-text>
  <p class="hint">PDF에는 첨부파일 이름만 들어갑니다. 인쇄 창에서 ‘PDF로 저장’을 고르세요.</p></div>`;
 }
 function printReport(text) {
-  const lines = text.trim().split('\n');
-  let html = '<div class="letterhead">Dayfolio 연구 일지</div>';
-  for (let l of lines) {
-    if (l.startsWith('# ')) html += '<h1>' + esc(l.slice(2)) + '</h1>';
-    else if (l.startsWith('## ')) html += '<h2>' + esc(l.slice(3)) + '</h2>';
-    else if (l.startsWith('### ')) html += '<h3>' + esc(l.slice(4)) + '</h3>';
-    else if (l.trim())
-      html +=
-        '<p>' +
-        esc(
-          l
-            .replace(/^- \[x\] /, '[완료] ')
-            .replace(/^- \[ \] /, '[예정] ')
-            .replace(/^- /, '•  '),
-        ) +
-        '</p>';
-  }
-  $('#printing').innerHTML = html;
+  $('#printing').innerHTML = `<div class="letterhead">Dayfolio 연구 일지</div><div class="md">${md(text.trim())}</div>`;
   let prev = document.title;
   document.title = 'Dayfolio_' + reportStart + '_' + reportEnd;
   window.print();

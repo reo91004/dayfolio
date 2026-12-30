@@ -1,0 +1,16 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild editor.js --bundle --minify --format=iife --target=safari16,chrome110 --legal-comments=none --alias:@codemirror/lang-html=./unused.js --alias:@codemirror/autocomplete=./unused.js --outfile=../../app/web/editor.js"
+  },
+  "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
+    "@lezer/markdown": "^1.8.3",
+    "esbuild": "^0.28.2"
+  }
+}
