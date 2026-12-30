@@ -260,16 +260,17 @@ async function keepLecture() {
 async function extraActions(a, v) {
   switch (a) {
     case 'lockBox': {
+      if (app.localOnly) await syncLinks(); // another window can have changed the rules
       // What begins to send by itself is asked about. The rest sends only what is asked for later.
       const sends = [
         app.slack?.auto && '새로 첨부한 PPT를 정해 둔 규칙대로 Slack에 보냅니다.',
-        app.mirror?.on && '일지를 Notion과 다시 동기화합니다.',
+        app.mirror?.on && '일지를 Notion과 동기화합니다.',
       ].filter(Boolean);
       if (app.localOnly && !sends.length) return extraActions('toggleLocal');
       confirmBox(
         app.localOnly ? '외부 연동 잠금 해제' : '외부 연동 잠그기',
         app.localOnly
-          ? '잠금을 풀면 바로 시작합니다. ' + sends.join(' ')
+          ? '잠금을 풀면 켜 둔 자동 전송이 다시 적용됩니다. ' + sends.join(' ')
           : 'Notion과 Slack 전송, 원격 SSH·SFTP, MCP 일지 읽기를 차단합니다. 개인 일지 작성, 로컬 백업, 공동 공간과 직접 여는 웹 링크에는 영향을 주지 않습니다.',
         'toggleLocal',
         app.localOnly ? '잠금 해제' : '잠그기',
@@ -282,7 +283,10 @@ async function extraActions(a, v) {
       const panel = (opener || document.activeElement)?.closest('.ai');
       app.localOnly = (await api('privacy', { write: !app.localOnly })).localOnly;
       closeModal();
-      if (view === 'connect') connectView();
+      if (view === 'connect') {
+        connectView();
+        $('[data-a=lockBox]').focus({ preventScroll: true });
+      }
       if (view === 'assistant') {
         drawAI();
         loadAI();
@@ -390,7 +394,7 @@ async function extraActions(a, v) {
             ' 일지에 ' +
             (currentSlack.mode === 'all'
               ? '일반 첨부를 포함해 새로 올리는 모든 PPT'
-              : '발표 PPT 버튼으로 새로 올린 파일') +
+              : '‘발표 PPT 추가’로 새로 올린 PPT') +
             '를 즉시 전송합니다. 해당 채널의 멤버가 다운로드할 수 있습니다.',
           'applySlack',
           '켜기',

@@ -226,7 +226,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     memo=p.evaluate("textOf(draft,'memo')");assert memo.startswith('> Results were reproduced'),memo
     until("pdfQuotes('"+sha+"').length===3");p.evaluate("()=>{setText(draft,'memo','');$('#part-memo').value='';mark()}");until('saved===version')
     # The item that takes quotes can be chosen, and stays chosen.
-    p.click('#work .cm-content');p.evaluate(choose,[2,'Results','Results']);p.locator('.pdfSel .quoteTo').click();p.locator('[data-to="learn"]').click();until('saved===version')
+    p.click('#work .cm-content');p.evaluate(choose,[2,'Results','Results']);p.locator('.pdfSel .quoteTo').click()
+    # The passage and its bar stay while the menu is open, and when it is closed beside it.
+    kept=lambda:p.locator('.pdfSel').is_visible() and p.evaluate("getSelection().toString()").startswith('Results were');p.wait_for_timeout(100);assert kept();p.mouse.click(300,400);p.locator('#overlay .modal').wait_for(state='detached');p.wait_for_timeout(100);assert kept()
+    p.locator('.pdfSel .quoteTo').click();p.locator('[data-to="learn"]').click();until('saved===version')
     p.click('#work .cm-content');p.evaluate(choose,[2,'Results','Results']);p.locator('.pdfSel .quote').click();until('saved===version')
     assert p.evaluate("$('#learn').value.split('> Results were').length")==3 and 'Results were' not in p.evaluate("$('#work').value")
     p.evaluate(choose,[2,'Results','Results']);p.locator('.pdfSel .quoteTo').click();assert p.locator('[data-to="learn"]').get_attribute('aria-pressed')=='true';p.locator('[data-to=""]').click()
@@ -395,7 +398,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       sha=hashlib.sha256(paper).hexdigest()[:12];line('paper.pdf').click();until('reader.viewer?.pagesCount');field.fill('2');field.press('Enter');p.locator('.page[data-page-number="2"] .textLayer span').first.wait_for()
       p.evaluate(pick,[2,0,'연구',None,'반복한다']);bar.locator('.ask').click();asked.filter(has_text='외부 연동이 잠겨 있습니다').wait_for()
       # It is unlocked on the spot, with the paper and the passage still there. The keys stay in the card, and the day no longer says that a PPT is not sent.
-      p.evaluate("app.slack={auto:true}");asked.locator('[data-a=lockBox]').focus();p.keyboard.press('Enter');p.locator('.modal [data-a=toggleLocal]').click();asked.filter(has_text='비공개로 심사하는 원고').wait_for()
+      p.evaluate("()=>{syncLinks=async()=>{app.slack={auto:true}}}");asked.locator('[data-a=lockBox]').focus();p.keyboard.press('Enter');p.locator('.modal [data-a=toggleLocal]').click();asked.filter(has_text='비공개로 심사하는 원고').wait_for()
       assert p.evaluate("document.activeElement===$('.askCard')&&!$('.slackNote').textContent.includes('잠김')");p.evaluate("app.slack={}");assert p.locator('#cardText').count()==0;shot('askterms')
       # Before it is asked, a passage can be taken along to the conversations.
       asked.locator('[data-ai=consent]').click();p.locator('#cardText').wait_for();assert asked.locator('.aiStart button').all_inner_texts()==['번역','쉽게 설명','근거 찾기'];shot('cardempty')

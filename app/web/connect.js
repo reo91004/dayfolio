@@ -588,7 +588,8 @@ function unsent() {
     !!ai.input.trim() ||
     [...paperTalks.values()].some((P) => !P.info?.scanned && P.chats.some((c) => c.input.trim())) ||
     !!$('.drawModal') ||
-    $$('#reportText, #overlay :is(textarea, md-text), #overlay input:is([type=text], [type=url]):not(#npSearch)').some(
+    [...reportEdits.values()].some((r) => !r.taken) ||
+    $$('#overlay :is(textarea, md-text), #overlay input:is([type=text], [type=url]):not(#npSearch)').some(
       (e) => e.value !== e.defaultValue,
     )
   );

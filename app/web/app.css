@@ -2186,6 +2186,7 @@ details[open] > summary {
 .menu .menuitem {
   padding: 7px 9px;
   border-radius: 6px;
+  outline-offset: -2px;
 }
 .menu .integration + .integration {
   border: 0;
@@ -3613,8 +3614,13 @@ p.aiSteps,
     padding: 0;
   }
 }
-@container desk (max-width: 639.98px) {
+@container desk (max-width: 679.98px) {
   .zoomer .zoomNow {
+    display: none;
+  }
+}
+@container desk (max-width: 639.98px) {
+  .barBtn span {
     display: none;
   }
 }
@@ -3629,7 +3635,6 @@ p.aiSteps,
     background: none;
   }
   .searchbar span,
-  .barBtn span,
   .segment .ic + span,
   .sharedBody .post .tag {
     display: none;

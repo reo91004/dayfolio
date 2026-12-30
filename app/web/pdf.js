@@ -389,7 +389,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
     'mousedown',
     (e) => {
       const bar = el.querySelector('.pdfSel');
-      if (!bar.contains(e.target)) (R.dragging = true), (bar.hidden = true);
+      if (!bar.contains(e.target) && !e.target.closest('#overlay')) (R.dragging = true), (bar.hidden = true);
     },
     { capture: true, signal },
   );
@@ -908,10 +908,15 @@ function quoteBox() {
   return (prefs.quoteTo && boxOf(prefs.quoteTo)) || last || boxOf('learn') || $(textBoxes);
 }
 function pdfQuoteTo(button) {
-  // The dialog may end the selection.
   const found = pdfSelected(),
     row = (id, name) => `<button class="menuitem" data-to="${esc(id)}" aria-pressed="${id === (prefs.quoteTo || '')}"><span class="grow">${esc(name)}</span>${id === (prefs.quoteTo || '') ? ic('check', 15) : ''}</button>`;
   menu(button, '인용할 항목', row('', '마지막에 쓰던 곳') + dayTexts().map((t) => row(t.key, t.title)).join(''));
+  // The passage stays chosen under the menu, with its bar. WebKit drops a selection in what is inert.
+  reader.el.inert = false;
+  getSelection().removeAllRanges();
+  getSelection().addRange(found.range);
+  $('#overlay .veil').onmousedown = (e) => e.preventDefault();
+  $('#overlay [aria-pressed=true]')?.focus({ preventScroll: true });
   $('#overlay .modal').onclick = (e) => {
     const to = e.target.closest('[data-to]')?.dataset.to;
     if (to === undefined) return;

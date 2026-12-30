@@ -169,9 +169,11 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   report=lambda:p.locator('#reportText').evaluate('e=>e.value')
   assert '그래프 점검' in report()
   # A report changed by hand is still there after another one, until it is made anew.
-  p.locator('#reportText .cm-content').click();p.keyboard.type('고친 글');click('reportKind','full');assert '고친 글' not in report();click('reportKind','weekly');assert '고친 글' in report()
+  p.locator('#reportText .cm-content').click();p.keyboard.type('고친 글');click('reportKind','full');assert '고친 글' not in report();assert p.evaluate('unsent()');click('reportKind','weekly');assert '고친 글' in report()
+  p.evaluate("()=>{const was=state.entries;state.entries={};reportBody();state.entries=was}");assert '고친 글' in report()
   p.evaluate("()=>{const was=entry(selected).work;state.entries[selected].work+=' 더';reportBody();state.entries[selected].work=was}");assert '일지가 바뀌었습니다' in p.locator('.report').inner_text()
-  click('regen');assert '고친 글' not in report() and '바뀌었습니다' not in p.locator('.report').inner_text()
+  click('regen');assert '고친 글' not in report() and '바뀌었습니다' not in p.locator('.report').inner_text() and not p.evaluate('unsent()')
+  p.locator('#reportText .cm-content').click();p.keyboard.type('가');assert p.evaluate('unsent()');p.keyboard.press('Backspace');assert not p.evaluate('unsent()')
   click('reportKind','full');p.fill('#rangeStart',dt2);p.fill('#rangeEnd',D);p.locator('#rangeEnd').blur()
   assert '다른 날 기록' in p.locator('#reportText').evaluate('e=>e.value')
   shot('report')

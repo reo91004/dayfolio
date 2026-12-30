@@ -226,10 +226,18 @@ const reportEdits = new Map(),
 let reportMade = '';
 function keepReport(text) {
   const k = reportKey();
-  reportEdits.set(k, { made: reportEdits.get(k)?.made ?? reportMade, text });
+  if (text === reportMade) reportEdits.delete(k);
+  else reportEdits.set(k, { made: reportEdits.get(k)?.made ?? reportMade, text });
+}
+// The report to copy or export. After that the app closes without asking about it.
+function takeReport() {
+  const own = reportEdits.get(reportKey());
+  if (own) own.taken = true;
+  return $('#reportText').value;
 }
 function reportBody() {
   const ds = days().filter((d) => d >= reportStart && d <= reportEnd),
+    own = reportEdits.get(reportKey()),
     head = (tools) =>
       `<div class="row wrap tools">${segment(
         'reportKind',
@@ -239,7 +247,7 @@ function reportBody() {
         ],
         reportKind,
       )}${tools}</div>`;
-  if (!ds.length) {
+  if (!ds.length && !own) {
     $('#reportBody').innerHTML =
       head('') +
       empty(
@@ -253,7 +261,7 @@ function reportBody() {
   const title =
     (reportKind === 'weekly' ? '주간 연구 미팅' : '연구 일지') +
     (filter ? ' · ' + project(filter).name : '');
-  reportMade =
+  reportMade = (
     '# ' +
       title +
       '\n\n' +
@@ -265,12 +273,12 @@ function reportBody() {
       '일    ·    첨부 ' +
       fileCount +
       '개\n\n' +
-      (reportKind === 'weekly' ? weeklyText(ds) : ds.map((d) => dailyText(d, 2)).join('\n'));
-  const own = reportEdits.get(reportKey());
+      (reportKind === 'weekly' ? weeklyText(ds) : ds.map((d) => dailyText(d, 2)).join('\n'))
+  ).trim();
   $('#reportBody').innerHTML =
     head(`<div class="flex wrap">${btn('복사', 'reportcopy', 'copy')}${btn('Markdown', 'md', 'download')}${btn('Notion', 'reportnotion', 'send')}${btn('PDF로 저장', 'print', 'printer', 'primary')}</div>`) +
     `<div class="card pad report"><div class="row"><p class="hint">${own && own.made !== reportMade ? '보고서를 고친 뒤에 일지가 바뀌었습니다. ‘다시 생성’을 누르면 고친 내용을 버리고 지금 일지로 만듭니다.' : '여기서 고친 내용은 앱을 닫으면 사라집니다. 그 전에 복사하거나 PDF로 저장하세요.'}</p><button class="link" data-a="regen" title="고친 내용을 버리고 지금 일지로 만듭니다">${ic('rotate-ccw', 14)}다시 생성</button></div>
- <md-text class="txt longtext" aria-label="보고서 초안" id="reportText" value="${esc((own?.text ?? reportMade).trim())}"></md-text>
+ <md-text class="txt longtext" aria-label="보고서 초안" id="reportText" value="${esc(own?.text ?? reportMade)}"></md-text>
  <p class="hint">PDF에는 첨부파일 이름만 들어갑니다. 인쇄 창에서 ‘PDF로 저장’을 고르세요.</p></div>`;
 }
 function printReport(text) {
@@ -307,13 +315,13 @@ async function otherActions(a, v) {
       reportBody();
       break;
     case 'reportcopy':
-      await copyText($('#reportText').value);
+      await copyText(takeReport());
       break;
     case 'md':
-      download('Dayfolio_' + reportStart + '_' + reportEnd + '.md', $('#reportText').value);
+      download('Dayfolio_' + reportStart + '_' + reportEnd + '.md', takeReport());
       break;
     case 'print':
-      printReport($('#reportText').value);
+      printReport(takeReport());
       break;
     default:
       return false;

@@ -98,9 +98,13 @@ function menu(button, title, body, foot = '', cls = '') {
   const m = $('#overlay .modal');
   m.parentNode.classList.add('clear');
   m.style.maxHeight = innerHeight - 16 + 'px';
-  m.style.top = Math.max(8, Math.min(at.bottom + 5, innerHeight - m.offsetHeight - 8)) + 'px';
+  // Above the button when there is only room there, so that it stays in sight.
+  const below = at.bottom + 5,
+    above = at.top - 5 - m.offsetHeight,
+    up = below + m.offsetHeight + 8 > innerHeight && above >= 8;
+  m.style.top = (up ? above : Math.max(8, Math.min(below, innerHeight - m.offsetHeight - 8))) + 'px';
   m.style.left = Math.max(8, Math.min(at.left, innerWidth - m.offsetWidth - 8)) + 'px';
-  m.style.transformOrigin = `${at.left + at.width / 2 - m.offsetLeft}px 0`;
+  m.style.transformOrigin = `${at.left + at.width / 2 - m.offsetLeft}px ${up ? '100%' : '0'}`;
   appear(m, { opacity: 0, transform: 'scale(.95)' }, 260, lively);
 }
 // Each system draws the choices of a list in its own way, so they open as a menu of the app instead. The
@@ -756,7 +760,7 @@ function barTitle() {
 function header() {
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}
  <h1 class="barTitle">${barTitle()}</h1>
- <button class="searchbar push" data-a="search">${ic('search', 16)}<span>검색</span><kbd class="push">${app.os === 'darwin' ? '⌘' : 'Ctrl'} K</kbd></button>
+ <button class="searchbar push" data-a="search" aria-label="검색">${ic('search', 16)}<span>검색</span><kbd class="push">${app.os === 'darwin' ? '⌘' : 'Ctrl'} K</kbd></button>
  ${scaleWindow ? zoomer() : ''}<div class="flex barTools"><button class="barBtn" id="todoBtn" data-a="todos"></button><div id="inboxBtn">${inboxButton()}</div>
  <button class="barBtn" data-a="import" title="가져오기">${ic('arrow-down-to-line', 17)}<span>가져오기</span></button></div>`;
   countTodos();
@@ -1974,7 +1978,7 @@ document.addEventListener('change', (e) => {
   if (t.dataset.todo) {
     t.closest('.todo').classList.toggle('done', t.checked);
     run(() =>
-      checkTodo(t.dataset.todo, t.checked).catch((e) => {
+      checkTodo(t.dataset.todo, t.checked).then(() => view === 'reports' && reportBody()).catch((e) => {
         todoMenu($('#todoBtn'));
         throw e;
       }),
