@@ -148,16 +148,6 @@ func swap(target, fresh, old string) error {
 	return nil
 }
 
-// replace puts fresh where target is. Of a Mac app only Contents is exchanged: the Dock follows the bundle
-// folder itself, so a new folder can leave a pinned icon behind on the removed one. A Mac that refuses to
-// change the inside of an app still gets the whole folder replaced.
-func replace(target, fresh, old string) error {
-	if filepath.Ext(target) == ".app" && swap(filepath.Join(target, "Contents"), filepath.Join(fresh, "Contents"), old) == nil {
-		return nil
-	}
-	return swap(target, fresh, old+".app")
-}
-
 const updateTemp = ".dayfolio-update-"
 
 func install(ctx context.Context, r Release) error {
@@ -191,7 +181,7 @@ func install(ctx context.Context, r Release) error {
 	if out, e := probe.Output(); e != nil || strings.TrimSpace(string(out)) != r.number() {
 		return errors.New("새 버전을 이 컴퓨터에서 실행할 수 없어 기존 버전을 유지합니다")
 	}
-	if e = replace(target, fresh, filepath.Join(tmp, "old")); e != nil {
+	if e = swap(target, fresh, filepath.Join(tmp, "old")); e != nil {
 		return fmt.Errorf("앱을 교체하지 못했습니다. 새 버전을 직접 설치하세요. %s", r.Page)
 	}
 	return nil
