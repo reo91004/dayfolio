@@ -267,14 +267,14 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   el.id = 'pdfReader';
   el.setAttribute('aria-label', (isPdf(paper.name) ? 'PDF' : '문서') + ' 보기 · ' + paper.name);
   el.innerHTML = `<div class="pdfBar">
-   ${icon('panel-left', '', '목차와 쪽 미리보기', '', 'small pdfSideBtn')}
+   ${icon('files', '', '쪽 미리보기와 목차', '', 'small pdfSideBtn')}
    <span class="grow truncate strong sm pdfName" title="${esc(paper.name)}">${esc(paper.name)}</span>
    <span class="flex pdfPages"><input class="txt pdfPage" inputmode="numeric" aria-label="쪽 번호" value="1" disabled><span class="muted pdfCount">/ –</span></span>
    <span class="flex pdfZoom">${icon('minus', '', '축소', '', 'small out', 15)}<button class="quiet pop pdfScale" title="보기 배율" aria-label="보기 배율" aria-haspopup="dialog"><span>너비</span>${ic('chevrons-up-down', 12)}</button>${icon('plus', '', '확대', '', 'small in', 15)}</span>
    ${icon('search', '', '문서에서 찾기', '', 'small pdfFindBtn')}
-   ${icon('sticky-note', '', '주석과 질문', '', 'small noteToggle')}
+   <button class="barBtn noteToggle" title="주석, 질문, 번역">${ic('sticky-note', 16)}<span>주석·질문·번역</span></button>
+   <button class="barBtn pdfNotes" title="일지 쓰기">${ic('notebook-pen', 16)}<span>일지</span></button>
    ${icon('ellipsis', '', '더 보기', '', 'small pdfMore')}
-   ${icon('notebook-pen', '', '노트 쓰기', '', 'small pdfNotes')}
    ${icon('x', '', '닫기', '', 'small pdfClose')}
   </div>
   <div class="pdfFind" hidden><input type="search" class="txt" aria-label="문서에서 찾기" placeholder="문서에서 찾기" autocomplete="off"><span class="xs muted pdfFound" role="status"></span>
@@ -283,7 +283,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
    <nav class="pdfSide" hidden><div class="segment pdfTabs"><button data-tab="thumbs" class="current"><span>쪽</span></button><button data-tab="outline" disabled><span>목차</span></button></div><div class="pdfThumbs"></div><div class="pdfOutline" hidden></div></nav>
    <div class="pdfWrap"><div class="pdfScroll" tabindex="0"><div class="pdfViewer"></div></div><div class="pdfState"><span class="waiting">${ic('loader-circle', 22)}</span><span class="hint"></span></div></div>
   </div>
-  <section class="paperNotes" aria-label="주석과 질문">
+  <section class="paperNotes" aria-label="주석·질문·번역">
    ${grip.replace('"grip"', '"grip low"').replace('vertical', 'horizontal').replace('너비', '높이')}
    <div class="segment besideTabs"><button data-beside="day"><span>일지</span></button><button data-beside="notes"><span>주석</span></button><button data-beside="ask"><span>질문</span></button><button data-beside="translation"><span>번역</span></button></div>
    ${icon('x', '', '닫기', '', 'small noteShut')}
@@ -389,7 +389,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
     'mousedown',
     (e) => {
       const bar = el.querySelector('.pdfSel');
-      if (!bar.contains(e.target)) (R.dragging = true), (bar.hidden = true);
+      if (!bar.contains(e.target) && !e.target.closest('#overlay')) (R.dragging = true), (bar.hidden = true);
     },
     { capture: true, signal },
   );
@@ -829,7 +829,7 @@ function pdfMore(button) {
     paper.name,
     paper.shared
       ? row('keep', 'download', '내 일지에 저장')
-      : row('outside', 'arrow-up-right', '다른 앱으로 열기') + row('save', 'download', isPdf(paper.name) ? '원본 저장' : '저장') + (isPdf(paper.name) ? row('copy', 'notebook-pen', '내 주석을 넣은 사본 만들기…') : ''),
+      : row('outside', 'arrow-up-right', '다른 앱으로 열기') + row('save', 'download', isPdf(paper.name) ? '원본 저장' : '저장') + (isPdf(paper.name) ? row('copy', 'notebook-pen', '주석 넣은 사본 저장…') : ''),
   );
   $('#overlay .modal').onclick = (e) => {
     const a = e.target.closest('[data-pdf]')?.dataset.pdf;
@@ -908,10 +908,15 @@ function quoteBox() {
   return (prefs.quoteTo && boxOf(prefs.quoteTo)) || last || boxOf('learn') || $(textBoxes);
 }
 function pdfQuoteTo(button) {
-  // The dialog may end the selection.
   const found = pdfSelected(),
     row = (id, name) => `<button class="menuitem" data-to="${esc(id)}" aria-pressed="${id === (prefs.quoteTo || '')}"><span class="grow">${esc(name)}</span>${id === (prefs.quoteTo || '') ? ic('check', 15) : ''}</button>`;
   menu(button, '인용할 항목', row('', '마지막에 쓰던 곳') + dayTexts().map((t) => row(t.key, t.title)).join(''));
+  // The passage stays chosen under the menu, with its bar. WebKit drops a selection in what is inert.
+  reader.el.inert = false;
+  getSelection().removeAllRanges();
+  getSelection().addRange(found.range);
+  $('#overlay .veil').onmousedown = (e) => e.preventDefault();
+  $('#overlay [aria-pressed=true]')?.focus({ preventScroll: true });
   $('#overlay .modal').onclick = (e) => {
     const to = e.target.closest('[data-to]')?.dataset.to;
     if (to === undefined) return;

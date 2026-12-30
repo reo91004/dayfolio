@@ -226,7 +226,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     memo=p.evaluate("textOf(draft,'memo')");assert memo.startswith('> Results were reproduced'),memo
     until("pdfQuotes('"+sha+"').length===3");p.evaluate("()=>{setText(draft,'memo','');$('#part-memo').value='';mark()}");until('saved===version')
     # The item that takes quotes can be chosen, and stays chosen.
-    p.click('#work .cm-content');p.evaluate(choose,[2,'Results','Results']);p.locator('.pdfSel .quoteTo').click();p.locator('[data-to="learn"]').click();until('saved===version')
+    p.click('#work .cm-content');p.evaluate(choose,[2,'Results','Results']);p.locator('.pdfSel .quoteTo').click()
+    # The passage and its bar stay while the menu is open, and when it is closed beside it.
+    kept=lambda:p.locator('.pdfSel').is_visible() and p.evaluate("getSelection().toString()").startswith('Results were');p.wait_for_timeout(100);assert kept();p.mouse.click(300,400);p.locator('#overlay .modal').wait_for(state='detached');p.wait_for_timeout(100);assert kept()
+    p.locator('.pdfSel .quoteTo').click();p.locator('[data-to="learn"]').click();until('saved===version')
     p.click('#work .cm-content');p.evaluate(choose,[2,'Results','Results']);p.locator('.pdfSel .quote').click();until('saved===version')
     assert p.evaluate("$('#learn').value.split('> Results were').length")==3 and 'Results were' not in p.evaluate("$('#work').value")
     p.evaluate(choose,[2,'Results','Results']);p.locator('.pdfSel .quoteTo').click();assert p.locator('[data-to="learn"]').get_attribute('aria-pressed')=='true';p.locator('[data-to=""]').click()
@@ -281,7 +284,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     written=lambda d=day:(until('saved===version'),p.evaluate("async d=>((await api('status')).state.entries[d]?.parts||[]).filter(onPaper).map(p=>[p.title,p.text])",d))[1]
     spot=lambda t,page=1:f'> {t}\n> [twice.pdf {page}쪽](#pdf-{sha}-{page}'
     # The second of the same words on the page is marked at once, and the day gets the paper.
-    p.evaluate(pick,[1,1,'We align']);assert bar.locator('button:visible').all_inner_texts()==['표시','주석','가리기','질문','번역','인용','','복사'];bar.locator('.mark').click()
+    p.evaluate(pick,[1,1,'We align']);bar.locator('.mark').wait_for();assert bar.locator('button:visible').all_inner_texts()==['표시','주석','가리기','질문','번역','인용','','복사'];bar.locator('.mark').click()
     assert written()==[['핵심',spot('We align the traces.')+'-2)']],written()
     where=p.evaluate("['.pdfMarks [data-note]'].concat([0,2].map(i=>`.page[data-page-number='1'] .textLayer span:nth-of-type(${i+1})`)).map(s=>$(s).getBoundingClientRect().top)");assert where[0]-where[1]>20,where
     # It is as wide as its words, whatever fonts stand for those of the paper.
@@ -372,7 +375,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     assert p.evaluate("()=>{const was=reader.paper,day=draft.files.find(f=>f.id===was.id),f={...day,id:'other',name:'다른 이름.pdf'};state.entries['2020-01-01']={files:[f]};reader.paper=journalPaper('2020-01-01',f);const n=[paperHere().name];reader.paper={...reader.paper,id:'gone'};n.push(paperHere().name);delete state.entries['2020-01-01'];reader.paper=was;return n}")==['다른 이름.pdf','twice.pdf']
     # The copy has the marks for other programs, and pictures over what is covered. The file itself is as before.
     # It is made from an attachment that is there, also when the one that was opened is gone.
-    p.evaluate("()=>{Object.assign(reader.paper,{id:'gone',url:'gone'})}");reader.locator('.pdfMore').click();p.locator('[data-pdf=copy]').click();p.locator('.modal',has_text='표시와 메모 3개, 가린 부분 1개, 내 말 1개').wait_for();shot('copy')
+    p.evaluate("()=>{Object.assign(reader.paper,{id:'gone',url:'gone'})}");reader.locator('.pdfMore').click();p.locator('[data-pdf=copy]').click();p.locator('.modal',has_text='표시와 주석 3개, 가린 부분 1개, 내 말 1개').wait_for();shot('copy')
     with p.expect_download() as d:p.locator('.modal .btn.primary').click()
     assert unicodedata.normalize('NFC',d.value.suggested_filename)=='twice (내 주석).pdf',d.value.suggested_filename;p.locator('.modal').wait_for(state='detached')
     marks,ink=p.evaluate('''async b=>{const task=pdfLoad(await pdfLib(),{data:Uint8Array.from(atob(b),c=>c.charCodeAt(0))}),doc=await task.promise,marks=[],ink={};
@@ -394,10 +397,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       def send(text):ask.fill(text);ask.press('Enter')
       sha=hashlib.sha256(paper).hexdigest()[:12];line('paper.pdf').click();until('reader.viewer?.pagesCount');field.fill('2');field.press('Enter');p.locator('.page[data-page-number="2"] .textLayer span').first.wait_for()
       p.evaluate(pick,[2,0,'연구',None,'반복한다']);bar.locator('.ask').click();asked.filter(has_text='외부 연동이 잠겨 있습니다').wait_for()
-      p.evaluate("api('privacy',{write:false}).then(r=>{app.localOnly=r.localOnly;drawTalks()})");asked.filter(has_text='비공개로 심사하는 원고').wait_for();assert p.locator('#cardText').count()==0;shot('askterms')
+      # It is unlocked on the spot, with the paper and the passage still there. The keys stay in the card, and the day no longer says that a PPT is not sent.
+      p.evaluate("()=>{syncLinks=async()=>{app.slack={auto:true}}}");asked.locator('[data-a=lockBox]').focus();p.keyboard.press('Enter');p.locator('.modal [data-a=toggleLocal]').click();asked.filter(has_text='비공개로 심사하는 원고').wait_for()
+      assert p.evaluate("document.activeElement===$('.askCard')&&!$('.slackNote').textContent.includes('잠김')");p.evaluate("app.slack={}");assert p.locator('#cardText').count()==0;shot('askterms')
       # Before it is asked, a passage can be taken along to the conversations.
       asked.locator('[data-ai=consent]').click();p.locator('#cardText').wait_for();assert asked.locator('.aiStart button').all_inner_texts()==['번역','쉽게 설명','근거 찾기'];shot('cardempty')
-      asked.locator('[data-ai=keepTalk]').click();ask.wait_for();assert asked.count()==0 and p.locator('.aiStart button').count()==3 and p.locator('.aiAbout').inner_text().split('\n')[-1]=='2쪽';shot('askempty')
+      assert asked.locator('[data-ai=keepTalk]').inner_text()=='질문으로 옮기기';asked.locator('[data-ai=keepTalk]').click();ask.wait_for();assert asked.count()==0 and p.locator('.aiStart button').count()==3 and p.locator('.aiAbout').inner_text().split('\n')[-1]=='2쪽';shot('askempty')
       # The Enter that ends Hangul composition does not send, and Escape leaves the box and not the paper.
       # The box grows with what is typed, and shrinks again.
       tall=ask.bounding_box()['height'];ask.fill('한 줄\n두 줄\n세 줄');assert ask.bounding_box()['height']>tall+30 and p.evaluate('unsent()');ask.fill('');assert not p.evaluate('unsent()');assert ask.bounding_box()['height']==tall
@@ -494,21 +499,21 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       (bin/'go').touch();until("talksOf(reader.paper.sha).chats.every(c=>!c.live)");assert p.locator('.talkList .waiting').count()==0 and p.evaluate("$('#talkTerm')===box&&document.activeElement===box")
       p.evaluate(pick,[2,0,'연구',None,'반복한다']);bar.locator('.ask').click();p.locator('#cardText').fill('쓰던 카드');talks.filter(has_text='기다려 카드').locator('[data-ai=goto]').click();ask.wait_for();assert '기다려 카드' in p.locator('[data-ai=talks]').inner_text()
       # Moved before it is asked, it takes the place of nothing that is being written.
-      ask.fill('다른 말');asked.locator('[data-ai=keepTalk]').click();until("$('#askText').value==='쓰던 카드'");assert '새 대화' in p.locator('[data-ai=talks]').inner_text() and p.locator('.aiAbout').count()==1
+      ask.fill('다른 말');asked.locator('[data-ai=keepTalk]').click();until("$('#askText').value==='쓰던 카드'");assert '이전 대화' in p.locator('[data-ai=talks]').inner_text() and p.locator('.aiAbout').count()==1
       chats();talks.filter(has_text='기다려 카드').locator('[data-ai=goto]').click();assert ask.input_value()=='다른 말'
       # Of the same word asked about in two places, the list leads to the one that was asked about.
       assert p.evaluate("()=>{const P=talksOf(reader.paper.sha),c=newTalk();c.messages=[1,3].map(nth=>({role:'you',text:'어디',page:2,passage:'re',nth}));P.chats.push(c);const y=[0,1].map(at=>{reader.target=c.messages[at];pdfGo(2);return $$('.pdfMarks .hot').length+' '+$('.pdfMarks .hot').getBoundingClientRect().left});P.chats.pop();return y[0][0]+y[1][0]+(y[0]!==y[1])}")=='11true'
 
       # A page in Korean: on demand, once, and there again after a restart. It follows the page.
-      turned=p.locator('.paperTranslation');p.locator('.besideTabs [data-beside=translation]').click();turned.filter(has_text='2쪽을 한국어로').wait_for();shot('translate');had=len(told());turned.locator('[data-ai=translate]').click()
+      turned=p.locator('.paperTranslation');p.locator('.besideTabs [data-beside=translation]').click();turned.filter(has_text='2쪽 번역하기').wait_for();shot('translate');had=len(told());turned.locator('[data-ai=translate]').click()
       turned.locator('.md b',has_text='옮김').wait_for();until("!$('[data-ai=translateStop]')");assert '연구 방법' in turned.inner_text() and len(told())==had+1 and '3 쪽의 실험 결과' in told()[-1].split('--- after the page')[1] and 'You answer questions' not in told()[-1];shot('translated')
       # The original of a term stands back, an index stands low, and a footnote is no italics. Citations and code stay.
       assert turned.locator('.term').all_inner_texts()==['[alignment]','[note]'] and turned.locator('sub').text_content()=='_{ℤ,x^{2}}' and turned.locator('sub sup').count()==1 and turned.locator('.aside').inner_text()=='¹ 각주[note]의 p값' and turned.locator('.md :not(.aside) > i').count()==0 and '[12]와 등[18]을' in turned.inner_text() and turned.locator('code').inner_text()=='a[b]'
-      turned.locator('[data-turn]',has_text='다음 쪽').click();turned.filter(has_text='3쪽을 한국어로').wait_for();field.fill('2');field.press('Enter');turned.filter(has_text='옮김').wait_for()
+      turned.locator('[data-turn]',has_text='다음 쪽').click();turned.filter(has_text='3쪽 번역하기').wait_for();field.fill('2');field.press('Enter');turned.filter(has_text='옮김').wait_for()
       p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();turned.filter(has_text='옮김').wait_for();assert len(told())==had+1
       turned.locator('[data-ai=translate]').click();until("!$('[data-ai=translateStop]')");assert len(told())==had+2
       # It is made with what was chosen when it was asked for. What cannot be stored, or was stopped, is still shown.
-      kept=tmp/'data/assistant/papers'/sha/'translation-ko.json';kept.unlink();kept.mkdir();field.fill('3');field.press('Enter');turned.filter(has_text='3쪽을 한국어로').wait_for()
+      kept=tmp/'data/assistant/papers'/sha/'translation-ko.json';kept.unlink();kept.mkdir();field.fill('3');field.press('Enter');turned.filter(has_text='3쪽 번역하기').wait_for()
       p.evaluate("()=>{const words=paperText;talksOf(reader.paper.sha).info.text=false;window.paperText=async()=>{translator.effort='max';window.paperText=words;return true}}")
       with p.expect_request(lambda r:'"translate":true' in (r.post_data or '')) as sent:turned.locator('[data-ai=translate]').click()
       assert '"effort":"low"' in sent.value.post_data,sent.value.post_data
@@ -516,7 +521,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       # Another try that is refused leaves it, and the tool that would get the page is named beside the button.
       p.evaluate("()=>{const words=paperText;talksOf(reader.paper.sha).info.text=false;window.paperText=async()=>{window.paperText=words;throw Error('안 됨')}}");assert 'Claude Code' in turned.locator('.aiHead').inner_text()
       turned.locator('[data-ai=translate]').click();p.locator('.toast.err',has_text='안 됨').click();turned.locator('.aiNote',has_text='저장하지 못했습니다').wait_for();assert '옮김' in turned.inner_text()
-      kept.rmdir();p.evaluate("sha=>(talksOf(sha).info.text=true)&&api('assistant',{op:'text',paper:sha,pages:['','','셋','넷','기다려','','','']})",sha);(bin/'go').unlink();field.fill('4');field.press('Enter');turned.filter(has_text='4쪽을 한국어로').locator('[data-ai=translate]').click()
+      kept.rmdir();p.evaluate("sha=>(talksOf(sha).info.text=true)&&api('assistant',{op:'text',paper:sha,pages:['','','셋','넷','기다려','','','']})",sha);(bin/'go').unlink();field.fill('4');field.press('Enter');turned.filter(has_text='4쪽 번역하기').locator('[data-ai=translate]').click()
       turned.filter(has_text='기다리는 중').locator('[data-ai=translateStop]').click();turned.locator('.aiNote',has_text='중지했습니다').wait_for();assert '기다리는 중' in turned.inner_text() and not kept.exists()
       p.locator('.besideTabs [data-beside=day]').click();reader.locator('.pdfClose').click();until('!prefs.paperTab')
 

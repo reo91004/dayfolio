@@ -75,11 +75,7 @@ function metrics(rows) {
 }
 function archiveView() {
   $('#main').innerHTML =
-    heading(
-      '같은 파일을 여러 날에 첨부해도 한 번만 저장합니다.',
-      btn(short(selected) + '에 첨부', 'upload', 'paperclip', 'soft'),
-    ) +
-    `<div class="row wrap tools">${segment('kind', [['', '', '전체'], ...kindChoices().map(([k, v]) => [k, '', esc(v)])], archKind)}<div class="searchBox flex">${ic('search', 16)}<input type="search" id="aq" aria-label="자료 검색" value="${esc(query)}" placeholder="파일명 또는 날짜"></div></div><section class="card pad" id="archive"></section>`;
+    `<div class="row wrap tools">${segment('kind', [['', '', '전체'], ...kindChoices().map(([k, v]) => [k, '', esc(v)])], archKind)}<div class="searchBox flex">${ic('search', 16)}<input type="search" id="aq" aria-label="자료 검색" value="${esc(query)}" placeholder="파일명 또는 날짜"></div>${btn(short(selected) + '에 첨부', 'upload', 'paperclip')}</div><section class="card pad" id="archive"></section>`;
   drawArchive();
 }
 function drawArchive() {
@@ -219,29 +215,45 @@ function weeklyText(ds) {
 }
 function reportsView() {
   $('#main').innerHTML =
-    heading(
-      '고른 기간의 일지를 모아 보고서 초안을 만듭니다.',
-      segment(
+    `<div class="row wrap gap12 tools"><div class="flex wrap"><div class="range"><input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="시작일" id="rangeStart" value="${reportStart}">–<input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="종료일" id="rangeEnd" value="${reportEnd}"></div>
+ <select class="txt" id="reportProject" aria-label="프로젝트"><option value="">모든 프로젝트</option>${projectOptions(filter)}</select></div>
+ <div class="flex">${btn('지난주', 'range', '', 'tiny', 'prev')}${btn('이번 주', 'range', '', 'tiny', 'week')}${btn('이번 달', 'range', '', 'tiny', 'month')}</div></div><div id="reportBody"></div>`;
+  reportBody();
+}
+// Reports changed by hand, by what they are about, with the text that was there before. They last until the app is closed.
+const reportEdits = new Map(),
+  reportKey = () => [reportKind, reportStart, reportEnd, filter].join();
+let reportMade = '';
+function keepReport(text) {
+  const k = reportKey();
+  if (text === reportMade) reportEdits.delete(k);
+  else reportEdits.set(k, { made: reportEdits.get(k)?.made ?? reportMade, text });
+}
+// The report to copy or export. After that the app closes without asking about it.
+function takeReport() {
+  const own = reportEdits.get(reportKey());
+  if (own) own.taken = true;
+  return $('#reportText').value;
+}
+function reportBody() {
+  const ds = days().filter((d) => d >= reportStart && d <= reportEnd),
+    own = reportEdits.get(reportKey()),
+    head = (tools) =>
+      `<div class="row wrap tools">${segment(
         'reportKind',
         [
           ['weekly', 'presentation', '주간 미팅'],
           ['full', 'book-open', '일지 모음'],
         ],
         reportKind,
-      ),
-    ) +
-    `<div class="card pad row wrap gap12"><div class="flex wrap"><div class="range"><input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="시작일" id="rangeStart" value="${reportStart}">–<input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="종료일" id="rangeEnd" value="${reportEnd}"></div>
- <select class="txt" id="reportProject" aria-label="프로젝트"><option value="">모든 프로젝트</option>${projectOptions(filter)}</select></div>
- <div class="flex">${btn('지난주', 'range', '', 'tiny', 'prev')}${btn('이번 주', 'range', '', 'tiny', 'week')}${btn('이번 달', 'range', '', 'tiny', 'month')}</div></div><div id="reportBody"></div>`;
-  reportBody();
-}
-function reportBody() {
-  const ds = days().filter((d) => d >= reportStart && d <= reportEnd);
-  if (!ds.length) {
-    $('#reportBody').innerHTML = empty(
-      reportStart > reportEnd ? '시작일이 종료일보다 늦습니다.' : '이 기간에 작성한 기록이 없습니다.',
-      '기간이나 프로젝트를 바꿔 보세요.',
-    );
+      )}${tools}</div>`;
+  if (!ds.length && !own) {
+    $('#reportBody').innerHTML =
+      head('') +
+      empty(
+        reportStart > reportEnd ? '시작일이 종료일보다 늦습니다.' : '이 기간에 작성한 기록이 없습니다.',
+        '기간이나 프로젝트를 바꿔 보세요.',
+      );
     return;
   }
   const vs = ds.map((d) => normalize(entry(d))),
@@ -249,8 +261,7 @@ function reportBody() {
   const title =
     (reportKind === 'weekly' ? '주간 연구 미팅' : '연구 일지') +
     (filter ? ' · ' + project(filter).name : '');
-  const text =
-    reportCustom ||
+  reportMade = (
     '# ' +
       title +
       '\n\n' +
@@ -262,11 +273,12 @@ function reportBody() {
       '일    ·    첨부 ' +
       fileCount +
       '개\n\n' +
-      (reportKind === 'weekly' ? weeklyText(ds) : ds.map((d) => dailyText(d, 2)).join('\n'));
+      (reportKind === 'weekly' ? weeklyText(ds) : ds.map((d) => dailyText(d, 2)).join('\n'))
+  ).trim();
   $('#reportBody').innerHTML =
-    `<div class="row wrap tools"><div class="flex wrap">${btn('복사', 'reportcopy', 'copy')}${btn('Markdown', 'md', 'download')}${btn('Notion', 'reportnotion', 'send')}</div>${btn('PDF로 저장', 'print', 'printer', 'primary')}</div>
- <div class="card pad report"><div class="row wrap"><div><h3>보고서 초안</h3><p class="hint">여기서 고친 내용은 저장되지 않습니다. 나가거나 기간을 바꾸기 전에 복사하거나 PDF로 저장하세요.</p></div>${btn('다시 생성', 'regen', 'rotate-ccw', 'tiny')}</div>
- <md-text class="txt longtext" aria-label="보고서 초안" id="reportText" value="${esc(text.trim())}"></md-text>
+    head(`<div class="flex wrap">${btn('복사', 'reportcopy', 'copy')}${btn('Markdown', 'md', 'download')}${btn('Notion', 'reportnotion', 'send')}${btn('PDF로 저장', 'print', 'printer', 'primary')}</div>`) +
+    `<div class="card pad report"><div class="row"><p class="hint">${own && own.made !== reportMade ? '보고서를 고친 뒤에 일지가 바뀌었습니다. ‘다시 생성’을 누르면 고친 내용을 버리고 지금 일지로 만듭니다.' : '여기서 고친 내용은 앱을 닫으면 사라집니다. 그 전에 복사하거나 PDF로 저장하세요.'}</p><button class="link" data-a="regen" title="고친 내용을 버리고 지금 일지로 만듭니다">${ic('rotate-ccw', 14)}다시 생성</button></div>
+ <md-text class="txt longtext" aria-label="보고서 초안" id="reportText" value="${esc(own?.text ?? reportMade)}"></md-text>
  <p class="hint">PDF에는 첨부파일 이름만 들어갑니다. 인쇄 창에서 ‘PDF로 저장’을 고르세요.</p></div>`;
 }
 function printReport(text) {
@@ -288,7 +300,6 @@ async function otherActions(a, v) {
       break;
     case 'reportKind':
       reportKind = v;
-      reportCustom = '';
       reportsView();
       break;
     case 'range': {
@@ -296,22 +307,21 @@ async function otherActions(a, v) {
       reportStart = v === 'month' ? t.slice(0, 7) + '-01' : offset(monday(t), v === 'prev' ? -7 : 0);
       reportEnd =
         v === 'month' ? offset(plusMonth(t.slice(0, 7), 1) + '-01', -1) : offset(reportStart, 6);
-      reportCustom = '';
       reportsView();
       break;
     }
     case 'regen':
-      reportCustom = '';
+      reportEdits.delete(reportKey());
       reportBody();
       break;
     case 'reportcopy':
-      await copyText($('#reportText').value);
+      await copyText(takeReport());
       break;
     case 'md':
-      download('Dayfolio_' + reportStart + '_' + reportEnd + '.md', $('#reportText').value);
+      download('Dayfolio_' + reportStart + '_' + reportEnd + '.md', takeReport());
       break;
     case 'print':
-      printReport($('#reportText').value);
+      printReport(takeReport());
       break;
     default:
       return false;
@@ -338,7 +348,7 @@ function countTodos() {
     list = openTodos(),
     n = list.length;
   if (!b) return;
-  b.innerHTML = ic('list-todo', 18) + (n ? `<span>${n}</span>` : '');
+  b.innerHTML = ic('list-todo', 17) + '<span>할 일</span>' + (n ? `<b>${n}</b>` : '');
   b.title = b.ariaLabel = `남은 할 일 ${n}개`;
   if (!$('#overlay .todos')) return;
   $('#overlay .todos h2').textContent = b.title;
@@ -360,7 +370,7 @@ function todoMenu(button) {
         day = d;
         return `${head}<div class="todo"><input type="checkbox" aria-label="완료" data-todo="${i}"><button ${attrs('day', d)}>${esc(plainText('- [ ] ' + text) || text)}</button></div>`;
       })
-      .join('') || '<p class="hint">남은 할 일이 없습니다.</p>',
+      .join('') || '<p class="hint none">남은 할 일이 없습니다.</p>',
     '',
     'broad todos',
   );

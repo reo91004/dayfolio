@@ -237,7 +237,7 @@ async function drawBoard(background = null) {
 const bookWithoutDrawing = drawBook;
 drawBook = (...args) => {
   bookWithoutDrawing(...args);
-  $('#book .zoneRow')?.insertAdjacentHTML('beforeend', '<button data-draw="journal" class="dropzone deck">그림 그리기</button>');
+  $('#book .zoneRow > .flex')?.insertAdjacentHTML('beforeend', `<button data-draw="journal" class="link">${ic('pencil', 14)}그림 그리기</button>`);
 };
 // A click of its own, so that no waiting screen covers the board.
 document.addEventListener('click', async (e) => {
