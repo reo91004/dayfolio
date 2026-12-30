@@ -95,7 +95,22 @@ cd packaging/pdf && npm ci --ignore-scripts && npm run build
 
 버전을 올릴 때는 두 가지를 확인하세요. PDF.js 6은 Safari 18 이상만 지원해 macOS 13의 창에서 돌지 않을 수 있어 5.x를 씁니다. 5.6.83부터 6.2.108 미만에는 [GHSA-hq66-cqwq-w95j](https://github.com/advisories/GHSA-hq66-cqwq-w95j)가 있어 5.5.207에 둡니다.
 
-[pdf.js](../app/web/pdf.js)가 미리보기 카드와 읽기 화면을 그리며, PDF를 처음 볼 때 `pdfjs`를 불러옵니다. 창을 닫으면 그 문서의 워커도 끝납니다. WebAssembly는 `pdfjs/worker.js`의 CSP만 허용합니다.
+[pdf.js](../app/web/pdf.js)가 미리보기 카드와 읽기 화면을 그리며, PDF를 처음 볼 때 `pdfjs`를 불러옵니다. 창을 닫으면 그 문서의 워커도 끝납니다. WebAssembly는 `pdfjs/worker.js`와 `documents/hwp.js`의 CSP만 허용합니다.
+
+### Word와 한글 문서 보기
+
+[app/web/documents](../app/web/documents)는 [docx-preview](https://github.com/VolodymyrBaydalka/docxjs)와 [rhwp](https://github.com/edwardkim/rhwp)를 [packaging/documents](../packaging/documents)에서 묶은 것이며 저장소에 함께 둡니다. 라이선스 파일 [documents.txt](../app/licenses/documents.txt)도 같은 명령이 만듭니다.
+
+```sh
+cd packaging/documents && npm ci --ignore-scripts && npm run build
+```
+
+rhwp는 0.8.7에 둡니다. 0.9.0부터 PDF 가져오기가 들어가 WebAssembly가 11.8 MB에서 30.3 MB로 커졌고, 2026-12-30까지 공개된 보안 문제는 0.8.7에 모두 고쳐져 있습니다. 버전을 올릴 때는 [보안 권고](https://github.com/edwardkim/rhwp/security/advisories)를 먼저 확인하고, npm 패키지에 없는 [rhwp-third-party.md](../packaging/documents/rhwp-third-party.md)도 같은 버전의 것으로 바꾸세요.
+
+[documents.js](../app/web/documents.js)가 [pdf.js](../app/web/pdf.js)의 읽기 화면에 문서의 쪽을 그립니다. 받은 문서는 믿지 않습니다.
+
+- 한글 문서는 워커가 읽고, 쪽마다 SVG 그림을 만듭니다. `<img>`로 보여 주므로 그 안의 스크립트와 외부 주소는 동작하지 않습니다. 그림 위에 투명한 글자를 겹쳐 고르고 복사합니다. 한 번에 60초를 넘기면 워커를 끝냅니다.
+- Word 문서는 화면과 같은 스레드에서 그립니다. docx-preview가 만든 요소 가운데 정해 둔 태그와 속성만 남긴 뒤 화면에 넣습니다. 큰 문서가 창을 멈추지 않도록, 먼저 압축을 풀며 크기를 재고 한도(`docxMost`)를 넘으면 열지 않습니다.
 
 ### 명령
 
@@ -132,6 +147,7 @@ python3 -m playwright install chromium
 DAYFOLIO_BIN="$PWD/Dayfolio" CHECK_GIT=1 python3 tests/workflow.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/editor.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/pdf.py
+DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/documents.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/teams.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/headless.py
 python3 tests/update.py
@@ -148,6 +164,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 | [workflow.py](../tests/workflow.py) | 일지, 첨부, 보고서, 백업 등 개인 일지의 흐름 |
 | [editor.py](../tests/editor.py) | Markdown 글 상자, 보고서로 옮긴 글, 화면 크기 버튼 |
 | [pdf.py](../tests/pdf.py) | PDF 미리보기, 읽기 화면, 인용. `BROWSER_ENGINE=webkit`이면 WebKit으로 확인합니다. |
+| [documents.py](../tests/documents.py) | Word와 한글 문서의 읽기 화면, 인용, 악성 문서와 손상된 문서. WebKit은 위와 같이 확인합니다. |
 | [teams.py](../tests/teams.py) | 두 사용자와 서버 하나로 공동 공간 사용 |
 | [headless.py](../tests/headless.py) | 화면 없는 서버의 실행, 관리자 기기 연결, 재시작. `HUB_IP`에 이 컴퓨터의 NetBird 주소를 넣으면 실제 망을 시험합니다. |
 | [update.py](../tests/update.py) | 로컬 릴리스 서버로 실행 중인 앱과 서버를 실제로 교체 |
@@ -169,7 +186,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 2. 같은 번호의 태그를 올립니다.
 
    ```sh
-   git tag v1.10.0 && git push origin v1.10.0
+   git tag v1.11.0 && git push origin v1.11.0
    ```
 
 [release.yml](../.github/workflows/release.yml)이 태그와 `version`이 같은지 확인하고, 테스트한 뒤 모든 설치 파일을 만들어 릴리스로 게시합니다. 설치된 앱은 최신 릴리스를 확인하고, GitHub가 기록한 SHA-256과 맞는 파일만 설치합니다.
@@ -282,6 +299,8 @@ Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날
 | [sync.js](../app/web/sync.js) | 동기화 설정과 로그인 창 |
 | [assistant.js](../app/web/assistant.js) | 연구 도우미의 대화 화면 |
 | [pdf.js](../app/web/pdf.js) | PDF 미리보기와 읽기 화면 |
+| [draw.js](../app/web/draw.js) | 그림판 |
+| [documents.js](../app/web/documents.js) | Word와 한글 문서의 쪽 |
 
 ### 창과 배포
 
@@ -294,4 +313,4 @@ Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날
 | [dayfolio_remote.py](../packaging/dayfolio_remote.py) | 원격 Linux 서버용 초안 전용 MCP 서버 |
 | [preview.py](../packaging/preview.py), [preview.js](../packaging/preview.js) | 체험판 |
 
-글꼴 Pretendard Variable, 아이콘 Lucide, 글 상자에 쓰는 CodeMirror, PDF.js의 라이선스는 [app/licenses/](../app/licenses)에 있습니다.
+글꼴 Pretendard Variable, 아이콘 Lucide, 글 상자에 쓰는 CodeMirror, PDF.js, 문서를 읽는 docx-preview와 rhwp의 라이선스는 [app/licenses/](../app/licenses)에 있습니다.

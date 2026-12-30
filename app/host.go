@@ -5,10 +5,12 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -550,7 +552,7 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 	if v.Op == "signout" && len(cfg.Key) > 0 {
 		return nil, errAccess
 	}
-	q := HubRequest{Op: v.Op, Nick: v.Nick, Room: v.Room, Peer: v.Peer, Post: v.Post, Mode: v.Mode, Name: v.Title, Goal: v.Goal, Date: v.Date, Text: v.Text, Ask: v.Ask, Next: v.Next, Days: v.Days, Lectures: v.Lectures, Secret: v.Revision}
+	q := HubRequest{Op: v.Op, Nick: v.Nick, Room: v.Room, Peer: v.Peer, Post: v.Post, Mode: v.Mode, Name: v.Title, Goal: v.Goal, Date: v.Date, Parent: v.Parent, Text: v.Text, Ask: v.Ask, Next: v.Next, Days: v.Days, Lectures: v.Lectures, Secret: v.Revision, Replies: v.Replies}
 	var key journalKey
 	if v.Op == "password" {
 		db.Lock()
@@ -563,7 +565,7 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 			return nil, e
 		}
 	}
-	var files []*os.File
+	var files []io.Closer
 	var parts []io.Reader
 	var total int64
 	defer func() {
@@ -572,7 +574,7 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 		}
 	}()
 	if v.Op == "publish" {
-		if len(v.Files) > 20 {
+		if len(v.Files)+len(v.uploads) > 20 {
 			return nil, errors.New("게시물에 파일을 최대 20개까지 선택하세요")
 		}
 		for _, key := range v.Files {
@@ -591,6 +593,31 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 			parts = append(parts, io.LimitReader(src, f.Size))
 			f.ID = ""
 			q.Files = append(q.Files, f)
+		}
+		for _, u := range v.uploads {
+			src, e := u.Open()
+			if e != nil {
+				return nil, e
+			}
+			files = append(files, src)
+			sum := sha256.New()
+			n, e := io.Copy(sum, src)
+			if e == nil {
+				_, e = src.Seek(0, io.SeekStart)
+			}
+			if e != nil {
+				return nil, e
+			}
+			if n > shareFileLimit || total+n > postLimit {
+				return nil, errors.New("자료를 확인하세요. 하나당 128 MiB, 합계 256 MiB까지 공유합니다")
+			}
+			f := File{Name: safeName(u.Filename), Kind: "other", Size: n, SHA: hex.EncodeToString(sum.Sum(nil))}
+			// The server refuses the same content twice.
+			if !slices.ContainsFunc(q.Files, func(x File) bool { return x.SHA == f.SHA }) {
+				total += n
+				q.Files = append(q.Files, f)
+				parts = append(parts, src)
+			}
 		}
 	}
 	if v.Op == "download" {

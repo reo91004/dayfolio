@@ -12,6 +12,7 @@ import (
 	"log"
 	"maps"
 	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"os"
@@ -95,8 +96,8 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if key == "" {
 		key = "index.html"
 	}
-	// Only pdf.js has folders of its own.
-	if !fs.ValidPath(key) || strings.Contains(key, "/") && !strings.HasPrefix(key, "pdfjs/") {
+	// Only pdf.js and the readers of other documents have folders of their own.
+	if !fs.ValidPath(key) || strings.Contains(key, "/") && !strings.HasPrefix(key, "pdfjs/") && !strings.HasPrefix(key, "documents/") {
 		http.NotFound(w, r)
 		return
 	}
@@ -104,13 +105,20 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(key, ".txt") {
 		dir = "licenses/"
 	}
+	// This one is embedded compressed, at a third of its size.
+	if key == "documents/hwp.wasm" {
+		key += ".gz"
+		w.Header().Set("Content-Type", "application/wasm")
+		w.Header().Set("Content-Encoding", "gzip")
+	}
 	data, e := assets.ReadFile(dir + key)
 	if e != nil {
 		http.NotFound(w, r)
 		return
 	}
-	// pdf.js decodes scanned pages with WebAssembly, in its worker and nowhere else.
-	if key == "pdfjs/worker.js" {
+	// pdf.js decodes scanned pages with WebAssembly, and Hangul documents are read with it. Both do so in a
+	// worker, and it is allowed nowhere else.
+	if key == "pdfjs/worker.js" || key == "documents/hwp.js" {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'")
 	}
 	if key == "font.woff2" {
@@ -120,7 +128,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // viewable lists the attachments that open directly. Everything else is only downloaded.
-var viewable = map[string]string{".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8", ".csv": "text/plain; charset=utf-8"}
+var viewable = map[string]string{".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".hwp": "application/x-hwp", ".hwpx": "application/hwp+zip", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8", ".csv": "text/plain; charset=utf-8"}
 
 func (a *App) serveFile(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -160,6 +168,9 @@ type Request struct {
 	Days                                                               []string
 	Shared                                                             File
 	Project, Channel, Room, Nick, Mode, Peer, Goal, Next, Link, Post   string
+	Parent                                                             string
+	Replies                                                            int
+	uploads                                                            []*multipart.FileHeader // files of a post that are not in the journal
 	Files                                                              []string
 	Lectures                                                           []Lecture
 	Auto, Thursday                                                     bool
@@ -179,6 +190,13 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	if key == "upload" || key == "restore" {
 		v.Rev = q.Get("rev")
 		v.Date = q.Get("date")
+	} else if key == "space" && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		// A post with files from this computer. The server removes the temporary copies after the answer.
+		r.Body = http.MaxBytesReader(nil, r.Body, postLimit+1<<20)
+		if r.ParseMultipartForm(1<<20) != nil || json.Unmarshal([]byte(r.FormValue("meta")), &v) != nil || v.Op != "publish" {
+			return nil, errors.New("첨부 파일을 읽지 못했습니다. 합계 256 MiB까지 올릴 수 있습니다")
+		}
+		v.uploads = r.MultipartForm.File["file"]
 	} else if e := json.NewDecoder(io.LimitReader(r.Body, 40<<20)).Decode(&v); e != nil {
 		return nil, errors.New("요청 내용을 확인해 주세요")
 	}
