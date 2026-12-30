@@ -117,19 +117,22 @@ func TestPaperMemory(t *testing.T) {
 	if out, _ := recall(s.memos(paperSHA), told); !strings.Contains(out, "because") || strings.Contains(out, "saved") || strings.Count(out, "\n- ") != 1 {
 		t.Fatal(out)
 	}
-	// The first kinds take the room, and the last one that fits in part is cut.
+	// The first kinds take the room. What has none comes with the next question, and nothing twice.
 	long := Entry{}
 	for n := range 5 {
 		long.Parts = append(long.Parts, paperNote(n, "답변", answer+strings.Repeat("가", 1400)), paperNote(10+n, "핵심", quote("mark", n+1)))
 	}
 	memos := State{Entries: map[string]Entry{"2026-12-30": long}}.memos(paperSHA)
 	first, told := recall(memos, nil)
-	if n := strings.Count(first, "\n- "); n != 5 || len(told) != 5 || !strings.HasSuffix(first, "가…\n\n") || strings.Contains(first, "mark") || len([]rune(first)) > memoMost+200 {
+	if n := strings.Count(first, "\n- "); n != 9 || len(told) != 9 || strings.Count(first, "답변") != 4 || len([]rune(first)) > memoMost+200 {
 		t.Fatal(n, len(told), len([]rune(first)))
 	}
-	// What had no room comes next, and nothing twice.
-	if next, told := recall(memos, told); strings.Count(next, "\n- ") != 5 || strings.Contains(next, "가") || len(told) != 10 {
+	if next, told := recall(memos, told); strings.Count(next, "\n- ") != 1 || strings.Count(next, "가") != 1400 || len(told) != 10 {
 		t.Fatal(next)
+	}
+	// Only one that would never fit is cut.
+	if out, _ := recall([]memo{{"a", strings.Repeat("가", 7000)}}, nil); strings.Count(out, "가") != memoMost-1 || !strings.Contains(out, "가…") {
+		t.Fatal(len([]rune(out)))
 	}
 }
 

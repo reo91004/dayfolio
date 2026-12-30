@@ -117,7 +117,7 @@ async function sendAsk(text) {
       c.about ||= about;
     }
     // Another conversation keeps what is selected in it.
-    if (shown() || info.scanned) drawAsk();
+    if (shown() || (info.scanned && reader?.paper.sha === paper.sha)) drawAsk();
   }
 }
 // The button beside a selected passage: the next question is about it.

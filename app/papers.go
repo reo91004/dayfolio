@@ -149,11 +149,10 @@ func recall(memos []memo, told map[string]string) (string, map[string]string) {
 		}
 		r := []rune(m.text)
 		if len(r) > left {
-			if left < 200 {
-				left = 0
+			if text != "" {
 				continue
 			}
-			r = append(r[:left-1], '…')
+			r = append(r[:left-1], '…') // it would never fit
 		}
 		left -= len(r)
 		text += "- " + string(r) + "\n"

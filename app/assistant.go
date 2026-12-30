@@ -227,7 +227,7 @@ func (db *Store) toolArgs(ctx context.Context, tool, path, config string, subjec
 		args = append(args, "-c", c)
 	}
 	// This one opens any picture on the computer. A version of Codex without the switch would stop at its name.
-	if known, e := runTool(ctx, path, "features", "list"); e == nil && strings.Contains(known, "view_image ") {
+	if known, e := runTool(ctx, path, "features", "list"); e != nil || strings.Contains(known, "view_image ") {
 		args = append(args, "-c", "features.view_image=false")
 	}
 	return append(args, "-"), nil
