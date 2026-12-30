@@ -803,15 +803,15 @@ function dateBanner(d, tools) {
   return `<div class="banner">${art}<div class="bannerInfo"><div class="flex year">${d.slice(0, 4)}년 ${d === dayNow() ? '<span class="tag">오늘</span>' : ''}</div><h2>${short(d)}<span>${weekday(d)}</span></h2></div>${tools}</div>`;
 }
 const hints = { work: '진행한 일, 결과', learn: '새로 안 것, 남은 질문' };
-function textTitle(x) {
-  return `<button class="fieldTitle titleBtn" data-a="title" data-v="${x.id}" title="항목 바꾸기"><span>${esc(x.title)}</span>${ic('pencil', 13)}</button>`;
+function textTitle(x, count = 0) {
+  return `<button class="fieldTitle titleBtn" data-a="title" data-v="${x.id}" title="항목 바꾸기"><span>${esc(x.title)}${count ? ` · ${count}` : ''}</span>${ic('pencil', 13)}</button>`;
 }
 function sectionField(x) {
   if (x.id === 'tasks')
     return `<div class="field"><div class="row">${textTitle(x)}${icon('plus', 'taskadd', '할 일 추가', '', 'small', 17)}</div><div class="tasks" id="tasks"></div></div>`;
   if (x.id === 'lectures') return studyField(textTitle(x));
   if (x.id === 'files')
-    return `<div class="field"><div class="row wrap"><div class="flex">${textTitle(x)}${draft.files.length ? `<span class="fieldTitle">· ${draft.files.length}</span>` : ''}</div><div class="flex gap12"><button data-a="reuseBox" class="link">이전 자료에서 고르기</button></div></div>
+    return `<div class="field"><div class="row wrap">${textTitle(x, draft.files.length)}<div class="flex gap12"><button data-a="reuseBox" class="link">이전 자료에서 고르기</button></div></div>
  <div>${draft.files.map((f) => fileLine(selected, f, true)).join('')}</div>
  <div class="flex zoneRow"><button data-a="upload" class="dropzone"><span>파일을 끌어다 놓거나 <b>눌러서 추가</b></span></button><button data-a="deck" class="dropzone deck" title="${esc(deckStatus(selected))}">발표 PPT</button></div>${slackHint()}</div>`;
   const standard = standardSections.find((s) => s.id === x.id)?.title === x.title;

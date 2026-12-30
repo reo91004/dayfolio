@@ -2224,6 +2224,8 @@ details[open] > summary {
 }
 .roomFilters select {
   max-width: 148px;
+  margin-left: -9px;
+  text-align-last: left;
 }
 .sharedCompose {
   padding: 15px 0 17px;
