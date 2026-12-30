@@ -95,8 +95,8 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if key == "" {
 		key = "index.html"
 	}
-	// Only pdf.js has folders of its own.
-	if !fs.ValidPath(key) || strings.Contains(key, "/") && !strings.HasPrefix(key, "pdfjs/") {
+	// Only pdf.js and the readers of other documents have folders of their own.
+	if !fs.ValidPath(key) || strings.Contains(key, "/") && !strings.HasPrefix(key, "pdfjs/") && !strings.HasPrefix(key, "documents/") {
 		http.NotFound(w, r)
 		return
 	}
@@ -104,13 +104,20 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(key, ".txt") {
 		dir = "licenses/"
 	}
+	// This one is embedded compressed, at a third of its size.
+	if key == "documents/hwp.wasm" {
+		key += ".gz"
+		w.Header().Set("Content-Type", "application/wasm")
+		w.Header().Set("Content-Encoding", "gzip")
+	}
 	data, e := assets.ReadFile(dir + key)
 	if e != nil {
 		http.NotFound(w, r)
 		return
 	}
-	// pdf.js decodes scanned pages with WebAssembly, in its worker and nowhere else.
-	if key == "pdfjs/worker.js" {
+	// pdf.js decodes scanned pages with WebAssembly, and Hangul documents are read with it. Both do so in a
+	// worker, and it is allowed nowhere else.
+	if key == "pdfjs/worker.js" || key == "documents/hwp.js" {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'")
 	}
 	if key == "font.woff2" {
@@ -120,7 +127,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // viewable lists the attachments that open directly. Everything else is only downloaded.
-var viewable = map[string]string{".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8", ".csv": "text/plain; charset=utf-8"}
+var viewable = map[string]string{".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".hwp": "application/x-hwp", ".hwpx": "application/hwp+zip", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8", ".csv": "text/plain; charset=utf-8"}
 
 func (a *App) serveFile(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()

@@ -2,6 +2,7 @@
 // Papers inside the app: a first look under the pointer, and a reader beside the day. Mozilla pdf.js
 // (app/web/pdfjs, built by packaging/pdf) is loaded when the first PDF is shown. A quote in the journal is
 // all that is kept of a highlight: `[name.pdf 3쪽](#pdf-<12 of its sha256>-3)` under the quoted lines.
+// Word and Hangul documents open in the same reader. documents.js draws them.
 let pdfLibrary = null;
 function pdfLib() {
   return (pdfLibrary ||= (async () => {
@@ -34,6 +35,7 @@ function pdfLoad(lib, source) {
 
 // A paper is a file of the journal (date, id) or of a shared post (room, post, file).
 const isPdf = (name) => /\.pdf$/i.test(name);
+const isPaper = (name) => /\.(pdf|docx|hwpx?)$/i.test(name);
 function journalPaper(date, f) {
   return { name: f.name, size: f.size, sha: (f.sha256 || f.id).slice(0, 12), date, id: f.id, url: fileURL(date, f, true) };
 }
@@ -41,11 +43,11 @@ function journalPaper(date, f) {
 const journalDays = () => [[selected, draft], ...Object.entries(state.entries).filter(([d]) => d !== selected)];
 function paperBySha(sha) {
   for (const [d, v] of journalDays()) {
-    const f = (v.files || []).find((f) => isPdf(f.name) && (f.sha256 || f.id).startsWith(sha));
+    const f = (v.files || []).find((f) => isPaper(f.name) && (f.sha256 || f.id).startsWith(sha));
     if (f) return journalPaper(d, f);
   }
 }
-// What an element of the page stands for, if it shows or names a PDF.
+// What an element of the page stands for, if it shows or names a paper.
 function paperAt(target) {
   const el = target.closest?.('a[href], [data-shared-pdf]');
   if (!el || app?.demo) return;
@@ -60,7 +62,7 @@ function paperAt(target) {
     id = u.searchParams.get('id'),
     v = journalDays().find(([d]) => d === date)?.[1],
     f = v?.files?.find((f) => f.id === id);
-  return f && isPdf(f.name) ? { el, paper: journalPaper(date, f) } : undefined;
+  return f && isPaper(f.name) ? { el, paper: journalPaper(date, f) } : undefined;
 }
 
 // Files of a shared space come over a slow relay, so the last ones stay in memory.
@@ -220,7 +222,7 @@ document.addEventListener('pointerover', (e) => {
   if (e.pointerType !== 'mouse' || e.buttons || locked) return;
   if (peek?.card?.contains(e.target)) return;
   const found = paperAt(e.target);
-  if (found) peekSoon(found);
+  if (found && isPdf(found.paper.name)) peekSoon(found);
   else if (peek) peekLeaving();
 });
 document.documentElement.addEventListener('pointerleave', peekLeaving);
@@ -228,7 +230,7 @@ let pdfReturning = false;
 document.addEventListener('focusin', (e) => {
   if (!pdfReturning && e.target.matches?.(':focus-visible')) {
     const found = paperAt(e.target);
-    if (found) peekSoon(found);
+    if (found && isPdf(found.paper.name)) peekSoon(found);
   }
 });
 document.addEventListener('focusout', (e) => peek?.el === e.target && peekLeaving());
@@ -249,7 +251,7 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
   closePdf();
   const el = document.createElement('aside');
   el.id = 'pdfReader';
-  el.setAttribute('aria-label', 'PDF 보기 · ' + paper.name);
+  el.setAttribute('aria-label', (isPdf(paper.name) ? 'PDF' : '문서') + ' 보기 · ' + paper.name);
   el.innerHTML = `<div class="pdfBar">
    ${icon('panel-left', '', '목차와 쪽 미리보기', '', 'small pdfSideBtn')}
    <span class="grow truncate strong sm pdfName" title="${esc(paper.name)}">${esc(paper.name)}</span>
@@ -271,7 +273,7 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
   const back = document.createElement('button');
   back.id = 'pdfBack';
   back.className = 'btn primary';
-  back.innerHTML = ic('file-text', 16) + '논문으로';
+  back.innerHTML = ic('file-text', 16) + (isPdf(paper.name) ? '논문으로' : '문서로');
   pdfOwn(el);
   document.body.append(el, back);
   const R = (reader = { el, back, paper, from, view, quoted, stop: new AbortController(), box: el.querySelector('.pdfScroll') });
@@ -359,9 +361,11 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
   R.box.focus({ preventScroll: true });
 
   const state = el.querySelector('.pdfState');
+  const progress = (part) => (state.lastElementChild.textContent = `받는 중 ${Math.round(part * 100)}%`);
   try {
+    if (!isPdf(paper.name)) return await docShow(R, page, progress);
     const lib = await pdfLib(),
-      source = await pdfSource(paper, signal, (part) => (state.lastElementChild.textContent = `받는 중 ${Math.round(part * 100)}%`));
+      source = await pdfSource(paper, signal, progress);
     if (reader !== R) return;
     R.task = pdfLoad(lib, source);
     R.doc = await R.task.promise;
@@ -384,19 +388,11 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
     links.setViewer(viewer);
     bus.on('pagesinit', () => {
       viewer.currentScaleValue = 'page-width';
-      state.remove();
-      el.querySelector('.pdfCount').textContent = '/ ' + R.doc.numPages;
-      el.querySelector('.pdfPage').disabled = false;
-      pdfGo(page || prefs.pdfPages?.[paper.sha] || 1, false);
+      pdfReady(R, page);
       if (!el.querySelector('.pdfFind').hidden) pdfSearch('');
       if (!el.querySelector('.pdfSide').hidden) pdfSide(false);
     });
-    bus.on('pagechanging', ({ pageNumber }) => {
-      el.querySelector('.pdfPage').value = pageNumber;
-      pdfCurrentThumb(pageNumber);
-      clearTimeout(R.saving);
-      R.saving = setTimeout(pdfRemember, 1000);
-    });
+    bus.on('pagechanging', ({ pageNumber }) => pdfTurned(R, pageNumber));
     bus.on('scalechanging', ({ scale }) => (el.querySelector('.pdfScale').textContent = Math.round(scale * 100) + '%'));
     bus.on('textlayerrendered', ({ pageNumber }) => pdfMark(pageNumber));
     bus.on('pagerendered', ({ pageNumber }) => pdfMark(pageNumber));
@@ -422,6 +418,19 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
     pdfOwn(state);
     state.querySelector('button').onclick = () => (paper.shared ? pdfKeep() : pdfOutside());
   }
+}
+// The first page is there: the reader goes to the one that was asked for, or where it was left.
+function pdfReady(R, page) {
+  R.el.querySelector('.pdfState').remove();
+  R.el.querySelector('.pdfCount').textContent = '/ ' + R.doc.numPages;
+  R.el.querySelector('.pdfPage').disabled = false;
+  pdfGo(page || prefs.pdfPages?.[R.paper.sha] || 1, false);
+}
+function pdfTurned(R, n) {
+  R.el.querySelector('.pdfPage').value = n;
+  pdfCurrentThumb(n);
+  clearTimeout(R.saving);
+  R.saving = setTimeout(pdfRemember, 1000);
 }
 function closePdf() {
   const R = reader;
@@ -494,7 +503,7 @@ function pdfKeys(e) {
   const mod = e.metaKey || e.ctrlKey,
     within = R.el.contains(document.activeElement),
     step = { '+': 'increaseScale', '=': 'increaseScale', '-': 'decreaseScale' }[e.key];
-  if (mod && !e.altKey && e.code === 'KeyF' && !e.shiftKey) pdfFindOpen();
+  if (mod && !e.altKey && e.code === 'KeyF' && !e.shiftKey && isPdf(R.paper.name)) pdfFindOpen();
   else if (mod && within && step) R.viewer?.[step]();
   else if (mod && within && e.key === '0') R.viewer && (R.viewer.currentScaleValue = 'page-width');
   else if (e.key === 'Escape' && !picker && (within || document.activeElement === document.body)) {
@@ -510,7 +519,7 @@ const appMenu = window.menuAction;
 window.menuAction = (a) => {
   const R = reader;
   if (!R || locked || $('#overlay .modal')) return appMenu(a);
-  if (a === 'search') return pdfFindOpen();
+  if (a === 'search' && isPdf(R.paper.name)) return pdfFindOpen();
   if (a in zoomSteps && R.el.contains(document.activeElement) && R.viewer) {
     if (zoomSteps[a] > 0) R.viewer.increaseScale();
     else if (zoomSteps[a] < 0) R.viewer.decreaseScale();
@@ -665,7 +674,7 @@ function pdfSelected() {
   if (!reader || sel.isCollapsed || !sel.rangeCount) return;
   const range = sel.getRangeAt(0),
     start = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement,
-    page = start.closest('.textLayer') && reader.box.contains(start) && start.closest('.page');
+    page = start.closest('.textLayer, .docText') && reader.box.contains(start) && start.closest('.page');
   const text = page && pdfClean(sel.toString());
   return text ? { text, page: +page.dataset.pageNumber, rects: range.getClientRects() } : undefined;
 }
@@ -701,7 +710,9 @@ function pdfQuote() {
     name = paper.name.replace(/[[\]\\`*~]/g, ' '),
     // What Markdown would read as marks is written as the paper has it.
     passage = found.text.replace(/[\\`*~[\]]/g, '\\$&').replace(/^([#>+-])/, '\\$1').replace(/^(\d+)([.)])/, '$1\\$2'),
-    quote = `> ${passage}\n> [${name} ${found.page}쪽](#pdf-${paper.sha}-${found.page})\n`;
+    // Word keeps no pages in its files, so those of the reader need not be the ones that Word shows.
+    where = /\.docx$/i.test(paper.name) ? name : `${name} ${found.page}쪽`,
+    quote = `> ${passage}\n> [${where}](#pdf-${paper.sha}-${found.page})\n`;
   const { view: editor } = box,
     { doc, selection } = editor.state,
     at = doc.lineAt(field ? selection.main.head : doc.length),
@@ -738,11 +749,16 @@ function pdfQuotes(sha) {
 // Spaces, hyphens, case and ligatures differ between a page and what was written of it.
 const pdfLetters = (s) => s.normalize('NFKC').toLowerCase().replace(/[\s\u00ad\u2010-\u2012-]/g, '');
 function pdfMarkAll() {
-  reader?.box.querySelectorAll('.page').forEach((p) => pdfMark(+p.dataset.pageNumber));
+  if (!reader) return;
+  const quoted = new Set(pdfQuotes(reader.paper.sha).map((q) => q.page));
+  reader.box.querySelectorAll('.page').forEach((p) => {
+    const n = +p.dataset.pageNumber;
+    if (quoted.has(n) || p.querySelector('.pdfMarks')) pdfMark(n);
+  });
 }
 function pdfMark(n) {
   const page = reader?.box.querySelector(`.page[data-page-number="${n}"]`),
-    layer = page?.querySelector('.textLayer');
+    layer = page?.querySelector('.textLayer, .docText');
   if (!layer) return;
   page.querySelector('.pdfMarks')?.remove();
   const quotes = pdfQuotes(reader.paper.sha).filter((q) => q.page === n);
@@ -783,7 +799,7 @@ function pdfMark(n) {
   }
 }
 
-// A click on a PDF, or on a link to a page of one, opens the reader instead of another program.
+// A click on a paper, or on a link to a page of one, opens the reader instead of another program.
 document.addEventListener(
   'click',
   (e) => {
@@ -800,7 +816,7 @@ document.addEventListener(
       e.stopPropagation();
       const [, sha, page] = /^#pdf-([0-9a-f]{12})-(\d+)$/.exec(link.dataset.href || link.getAttribute('href')) || [],
         paper = sha && paperBySha(sha);
-      if (!paper) return toast('이 컴퓨터의 일지에 없는 PDF입니다.', true);
+      if (!paper) return toast('이 컴퓨터의 일지에 없는 문서입니다.', true);
       // The line above the link says which of the passages on the page it is.
       const above = (link.closest('.cm-line')?.previousElementSibling || link.closest('p')?.previousElementSibling)?.textContent;
       if (link.closest('#overlay')) closeModal();
