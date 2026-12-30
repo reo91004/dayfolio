@@ -29,6 +29,7 @@ type JournalSync struct {
 	Projects []Project
 	Sections []Section
 	Entries  map[string]Entry
+	Plain    map[string]bool // days, and "" for the lists, whose copy there carries no format
 	// Requests without an answer yet. Each may still have changed the server's copy.
 	Sent []journalPush
 	// iCloud Drive: this computer's name there, and which versions its days include.
@@ -63,7 +64,20 @@ func (s JournalSync) copy() JournalSync {
 	if s.Days == nil {
 		s.Days = map[string]cloudDay{}
 	}
+	if s.Plain = maps.Clone(s.Plain); s.Plain == nil {
+		s.Plain = map[string]bool{}
+	}
 	return s
+}
+
+// format is what an item is sent with. One that 1.8.2 could have written, on top of a copy without
+// the format, goes without it too, so that a computer that knows more still completes it.
+func format(unmarked bool, v journalItem) int {
+	old := len(v.Entry.Parts) == 0 && len(v.Sections) == 0 && !slices.ContainsFunc(v.Projects, func(p Project) bool { return p.Parent != "" })
+	if unmarked && old {
+		return 0
+	}
+	return itemFormat
 }
 
 // upgrade makes what an older version remembered be fetched again. That version dropped fields from
@@ -675,6 +689,7 @@ func (db *Store) pull(ctx context.Context, at journalChain) error {
 		// What an old version dropped comes back from here. The server's copy still lacks it, so it is
 		// remembered as it is there and goes up again.
 		full := restore(v.journalItem, journalItem{Projects: n.Projects, Sections: n.Sections, Entry: n.Entries[v.Date]})
+		s.Plain[v.Date] = v.V < itemFormat
 		if v.Date == "" {
 			base, sections := s.Projects, s.Sections
 			if arrived {
@@ -758,7 +773,8 @@ func (db *Store) push(ctx context.Context, at journalChain) (sent, late bool, e 
 	list := db.unsent()
 	push, refs, body := id(), []VaultRef{}, []byte{}
 	for i, v := range list {
-		list[i].V, v.V = itemFormat, itemFormat
+		v.V = format(s.Plain[v.Date], v)
+		list[i].V = v.V
 		b, _ := json.Marshal(v)
 		name := key.itemName(v.Date)
 		b = key.seal(name, b)
@@ -796,7 +812,7 @@ func (db *Store) push(ctx context.Context, at journalChain) (sent, late bool, e 
 		if !ok {
 			continue
 		}
-		s.Seqs[name] = n
+		s.Seqs[name], s.Plain[v.Date] = n, v.V < itemFormat
 		if v.Date == "" {
 			s.Projects, s.Sections = v.Projects, v.Sections
 		} else {

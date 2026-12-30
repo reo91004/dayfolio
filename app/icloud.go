@@ -249,7 +249,7 @@ func fold(list []cloudRecord, device string, untouched []Project) cloudRecord {
 	for _, v := range list {
 		out.Base = bases(out.Base, v.Base)
 	}
-	out.Item.V = itemFormat
+	out.Item.V = format(len(marked) == 0, out.Item)
 	return out
 }
 
@@ -507,7 +507,7 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 			got.Base = bases(got.Base, []cloudVersion{{got.VV, got.Item}})
 		}
 		got.Base = latestBases(got.Base, found[date])
-		got.V = itemFormat
+		got.V = got.Item.V
 		s.Days[date] = got.cloudDay
 		if date == "" {
 			n.Projects, s.Projects = got.Item.Projects, got.Item.Projects
@@ -540,9 +540,9 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 	dir := filepath.Join(cloudFolder, copyID, s.Device)
 	for date, day := range s.Days {
 		name := dayName(date)
-		item := journalItem{Date: date, Entry: s.Entries[date], V: itemFormat}
+		item := journalItem{Date: date, Entry: s.Entries[date], V: day.V}
 		if date == "" {
-			item = journalItem{Projects: s.Projects, Sections: s.Sections, V: itemFormat}
+			item = journalItem{Projects: s.Projects, Sections: s.Sections, V: day.V}
 		}
 		// A file of its own that cannot be read is written again.
 		if r, there := found[date][s.Device+"/"+name]; there && maps.Equal(r.VV, day.VV) && bytes.Equal(content(r.Item), content(item)) {

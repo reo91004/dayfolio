@@ -529,7 +529,7 @@ func (db *Store) compact(ctx context.Context) error {
 	}
 	ch := driveChange{Push: id(), Full: true, Pushes: s.Chain.Pushes, Items: map[string][]byte{}}
 	for _, v := range list {
-		v.V = itemFormat
+		v.V = format(s.Plain[v.Date], v)
 		b, _ := json.Marshal(v)
 		name := s.Key.itemName(v.Date)
 		ch.Items[name] = s.Key.seal(name, b)
