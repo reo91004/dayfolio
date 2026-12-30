@@ -427,6 +427,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert '손자 프로젝트의 기록' in p.locator('#reportText').evaluate('e=>e.value')
   # The list closes when the page scrolls, also when that is still on its way from the click's own scrolling.
   p.locator('#reportProject').scroll_into_view_if_needed();p.wait_for_timeout(300)
+  p.evaluate("toast('알림')");assert p.evaluate("()=>{const r=$('#reportProject').getBoundingClientRect(),e=$('#toasts');e.style.cssText=`top:${r.top}px;left:${r.left+20}px;transform:none`;return document.elementFromPoint(r.left+30,r.top+10).id}")=='reportProject'  # A notice does not take the click.
   p.locator('#reportProject').click();assert p.locator('#picker [role=option]').nth(4).inner_text().endswith('센서 보정과 잡음 측정 실험')
   if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/tree-picker.png')
   p.keyboard.press('Escape')

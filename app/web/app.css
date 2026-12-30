@@ -1444,6 +1444,12 @@ div.task input[type='checkbox'] {
   gap: 8px;
   width: max-content;
   max-width: 90vw;
+  /* A notice lies over the tool row. What is below it stays clickable. */
+  pointer-events: none;
+}
+.toast.err,
+.toast button {
+  pointer-events: auto;
 }
 .toast button {
   flex: none;
