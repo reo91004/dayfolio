@@ -473,7 +473,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	if v.Paper != "" {
 		pages, e := paperPages(a.root, v.Paper)
 		if e != nil {
-			fail(errors.New("논문의 글자를 읽지 못했습니다. 논문을 다시 열고 보내세요"))
+			fail(errors.New("논문의 글자를 읽지 못했습니다. 다시 보내 주세요"))
 			return
 		}
 		a.Lock()

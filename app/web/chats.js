@@ -104,7 +104,8 @@ async function sendAsk(text) {
       );
     }
   } catch (e) {
-    if (e.unsent) sent = false;
+    // One reason can be that the words are gone, as they are when the file was deleted and attached again.
+    if (e.unsent) sent = info.text = false;
     if (e.name !== 'AbortError') toast(e.message, true);
     else if (sent) c.messages.push({ ...live.message, note: '중지했습니다' });
   } finally {
@@ -176,7 +177,8 @@ async function dropTalk(id) {
 function rememberAnswer(text) {
   const paper = paperBySha(reader.paper.sha);
   text = text.trim();
-  if (!paper || paperMarks().notes.some((n) => !n.text && n.comment === text)) return toast('이미 기억한 답변입니다.');
+  if (!paper) return toast('내 일지에 없는 논문입니다.', true);
+  if (paperMarks().notes.some((n) => !n.text && n.comment === text)) return toast('이미 기억한 답변입니다.');
   addNote(paper, savedAnswer, `> [${linkName(paper)}](#pdf-${paper.sha}-1)\n\n${text}`);
   notesChanged();
   toast('주석에 ‘답변’으로 저장했습니다. 다음 질문부터 참고합니다.');
