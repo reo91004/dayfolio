@@ -350,11 +350,17 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	if x := translate(2); !strings.Contains(x, `"t":"done"`) || do(Request{})["translated"].(map[int]string)[2] == "" {
 		t.Fatal(x)
 	}
-	if args := read("---.args"); strings.Contains(args, "mcp-config\n/") || strings.Contains(args, "allowedTools") || !strings.Contains(args, "--strict-mcp-config") || !strings.Contains(args, "--effort\nlow") {
+	if args := read("---.args"); strings.Contains(args, "mcp-config\n/") || strings.Contains(args, "allowedTools") || !strings.Contains(args, "--strict-mcp-config") || !strings.Contains(args, "--effort\nlow") || !strings.Contains(args, "--system-prompt\n") || strings.Contains(read("a.args"), "--system-prompt") {
 		t.Fatal(args)
 	}
 	if in := read("---.in"); !strings.Contains(in, "--- the page ---\ntwo\n") || !strings.Contains(in, "not to be translated ---\none\n") || strings.Contains(in, "remember this") {
 		t.Fatal(in)
+	}
+
+	// A sentence about a long page is not its translation.
+	do(Request{Op: "text", Pages: []string{"one", strings.Repeat("many words ", 100)}})
+	if x := translate(2); !strings.Contains(x, "너무 짧아") || !strings.Contains(do(Request{})["translated"].(map[int]string)[2], "(p. 1)") {
+		t.Fatal(x)
 	}
 
 	// When the file leaves the journal its words go, too, and a translation on its way does not come back.

@@ -14,6 +14,8 @@
   --edge: #b7c3c0;
   --grey: #f6f8f8;
   --press: rgb(20 45 42 / 7%);
+  /* The shadow of what lies over the page for a moment: menus, cards and the bar by a passage. */
+  --lift: 0 0 0 0.5px rgb(16 45 41 / 22%), 0 2px 6px rgb(16 45 41 / 7%), 0 12px 32px rgb(16 45 41 / 15%);
   /* The top bar is the title bar on macOS. There the window sets the room that its buttons take. */
   --bar: 52px;
   --lights: 0px;
@@ -21,6 +23,10 @@
 }
 * {
   box-sizing: border-box;
+}
+/* Below an open paper the page does not scroll. */
+html:has(#main[inert]) {
+  overflow: hidden;
 }
 html {
   /* Only sideways: up and down, the WebKit of a macOS window would then not scroll the page at all. */
@@ -762,8 +768,12 @@ kbd {
   width: 100%;
   opacity: 0;
 }
+.pop:has(select[aria-expanded='true']) {
+  background: var(--press);
+}
 .pop:has(select:focus-visible:not(.clicked, [aria-expanded='true'])) {
-  box-shadow: 0 0 0 3px rgb(10 117 99 / 18%);
+  background: var(--pale);
+  color: var(--accent);
 }
 .filterPill {
   display: flex;
@@ -1649,7 +1659,7 @@ md-text.txt:focus-within,
 select:focus-visible,
 .searchBox:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgb(10 117 99 / 18%);
+  box-shadow: 0 0 0 3px rgb(10 117 99 / 11%);
 }
 select:is(.clicked, [aria-expanded='true']) {
   border-color: transparent;
@@ -2027,9 +2037,7 @@ details[open] > summary {
   background: none;
 }
 .modal.menu {
-  box-shadow:
-    0 0 0 0.5px rgb(16 45 41 / 18%),
-    0 8px 26px rgb(16 45 41 / 17%);
+  box-shadow: var(--lift);
   position: absolute;
   width: 230px;
   padding: 5px;
@@ -3076,9 +3084,9 @@ details[open] > summary {
   flex-wrap: nowrap;
   gap: 0;
   width: min(100%, 300px);
-  margin-top: 12px;
-  padding: 4px;
-  border-radius: 11px;
+  margin-top: 14px;
+  padding: 5px;
+  border-radius: 12px;
   background: var(--grey);
 }
 .aiEmpty .aiStart .quiet {
@@ -3089,24 +3097,32 @@ details[open] > summary {
   font-size: 13px;
 }
 .msg {
-  margin-bottom: 16px;
-  font-size: 13.5px;
-  line-height: 1.65;
+  margin-bottom: 20px;
+  font-size: 14px;
+  line-height: 1.72;
+}
+.msg .md p {
+  line-height: inherit;
 }
 .msg.you {
   width: fit-content;
   max-width: 86%;
   margin-left: auto;
   padding: 7px 13px;
-  border-radius: 15px;
-  background: var(--press);
+  border-radius: 14px;
+  background: #eff3f2;
+  line-height: 1.6;
   white-space: pre-wrap;
 }
 .aiActs {
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
-  margin: 5px -7px 0;
+  margin: 6px -7px 0;
+}
+.aiActs .quiet {
+  font-size: 12px;
+  color: var(--muted);
 }
 /* Markdown, being read (.md) and being written (md-text). Both must look the same. */
 .md > :first-child {
@@ -3260,17 +3276,19 @@ md-text .mdMark input[type],
   overflow-x: auto;
   padding: 4px 0;
 }
+/* As in a paper: lines between the rows only. */
 .md table {
   border-collapse: collapse;
   overflow-wrap: normal;
 }
 .md :is(td, th) {
-  border: 1px solid var(--line);
-  padding: 3px 9px;
+  border-bottom: 1px solid var(--line);
+  padding: 5px 18px 5px 0;
   text-align: left;
+  vertical-align: baseline;
 }
 .md th {
-  background: var(--grey);
+  border-color: var(--edge);
 }
 md-text {
   display: flex;
@@ -3399,15 +3417,16 @@ p.aiSteps,
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 4px 6px 6px;
-  border: 1px solid var(--edge);
-  border-radius: 16px;
+  padding: 5px 7px 7px;
+  border: 1px solid #d3dbd9;
+  border-radius: 14px;
   background: white;
-  box-shadow: 0 1px 4px rgb(16 45 41 / 7%);
+  box-shadow: 0 1px 2px rgb(16 45 41 / 5%);
+  transition: border-color 0.15s;
   cursor: text;
 }
-.aiForm:focus-within {
-  border-color: var(--accent);
+.ai:not(.askCard) > .aiForm:has(textarea:focus) {
+  border-color: #8fb8ae;
 }
 .aiAbove {
   flex: 0 1 auto;
@@ -3429,18 +3448,23 @@ p.aiSteps,
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 2px 0;
-  padding: 5px 5px 5px 8px;
-  border-radius: 10px;
+  margin: 1px 0 2px;
+  padding: 6px 6px 6px 9px;
+  border-radius: 9px;
   background: var(--grey);
   font-size: 12.5px;
+  line-height: 1.55;
   cursor: default;
 }
 .aiBar {
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 2px;
+}
+.aiBar .pop {
+  font-size: 12px;
+  color: var(--muted);
 }
 /* Round, and grey until there is something to send. */
 .aiSend {
@@ -3889,6 +3913,9 @@ body.pdfSplit #main {
   /* A line of an answer is never too long to read. */
   padding: 0 max(16px, 50% - 380px) 12px;
 }
+.paperTranslation .aiHead > .flex {
+  gap: 2px;
+}
 /* Below the paper there is little height, so the names stand beside the tabs. */
 #pdfReader.cover .paperNotes :is(.aiHead, .noteHead) {
   position: absolute;
@@ -3919,7 +3946,7 @@ body.pdfSplit #main {
   width: min(392px, 100% - 16px);
   height: auto;
   gap: 6px;
-  padding: 7px 10px 10px 16px;
+  padding: 7px 14px 0;
 }
 .askCard .aiHead > :first-child,
 .paperTranslation .aiHead > b {
@@ -3951,10 +3978,18 @@ body.pdfSplit #main {
 }
 .askCard .msg {
   margin-bottom: 10px;
+  font-size: 13.5px;
 }
+/* The card itself is the field: a line parts what is typed from what was said. */
 .askCard .aiForm {
   flex: none;
-  margin-left: -6px;
+  margin: 0 -14px;
+  padding: 7px 8px 8px;
+  border: solid var(--line);
+  border-width: 1px 0 0;
+  border-radius: 0 0 12px 12px;
+  background: none;
+  box-shadow: none;
 }
 /* All conversations: the name of each, with what was asked further on below it. */
 .talkBar {
@@ -4029,16 +4064,67 @@ body.pdfSplit #main {
 /* A page that an answer names is a small button in its line. */
 [data-turn] {
   display: inline-block;
-  padding: 0 6px;
-  border-radius: 6px;
-  background: var(--pale);
+  padding: 0 5px;
+  border-radius: 5px;
+  background: #edf6f3;
   color: var(--accent);
-  font-size: 0.86em;
-  font-weight: 560;
-  line-height: 1.55;
+  font-size: 0.84em;
+  font-weight: 540;
+  line-height: 1.5;
 }
 [data-turn]:hover {
   background: #d2ebe2;
+}
+/* A page in Korean is read like a page: larger, with air between the lines and the parts. */
+.paperTranslation .reply {
+  max-width: 680px;
+  margin: 0 auto 24px;
+  font-size: 15px;
+  line-height: 1.8;
+}
+.paperTranslation .md {
+  text-wrap: pretty;
+}
+.paperTranslation .md .gap {
+  height: 14px;
+}
+.paperTranslation .md li ~ li {
+  margin-top: 5px;
+}
+.paperTranslation .md :is(h1, h2, h3, h4, h5, h6) {
+  margin: 14px 0 0;
+  font-size: 16px;
+  letter-spacing: -0.012em;
+}
+.paperTranslation .md h1 {
+  font-size: 20px;
+}
+.paperTranslation .md h2 {
+  font-size: 18px;
+}
+.paperTranslation .md > :first-child {
+  margin-top: 0;
+}
+.term {
+  margin: 0 0.08em 0 0.1em;
+  color: var(--muted);
+  font-size: 0.84em;
+  font-weight: 420;
+  letter-spacing: 0;
+}
+.md :is(sub, sup) {
+  font-size: 0.72em;
+  line-height: 0;
+}
+/* Captions and footnotes */
+.md .aside {
+  color: var(--muted);
+  font-size: 0.87em;
+  line-height: 1.7;
+}
+.paperTranslation .md > :not(.aside, .gap) + .gap + .aside {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
 }
 .aiPassage {
   display: -webkit-box;
@@ -4052,6 +4138,8 @@ body.pdfSplit #main {
 }
 /* In the field for the question, where there is little room */
 .aiAbout .aiPassage {
+  padding-left: 0;
+  border: 0;
   -webkit-line-clamp: 2;
 }
 .noteFilter {
@@ -4065,9 +4153,13 @@ body.pdfSplit #main {
   max-width: 100%;
   border-radius: 6px;
 }
-:is(.noteFilter, .noteLabels) [aria-pressed='true'] {
-  box-shadow: 0 0 0 1.5px currentColor;
-  color: var(--tone, var(--accent));
+/* Only the chosen label has a ground. */
+:is(.noteFilter, .noteLabels) [aria-pressed='false'] .tag {
+  background: none;
+  color: #4d5e60;
+}
+:is(.noteFilter, .noteLabels) [data-label]:hover {
+  background: var(--press);
 }
 :is(.noteFilter, .noteLabels) .tag {
   display: flex;
@@ -4128,13 +4220,17 @@ body.pdfSplit #main {
 .askCard {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 7px 10px 11px 13px;
   background: white;
-  border-radius: 11px;
-  box-shadow:
-    0 0 0 0.5px rgb(16 45 41 / 20%),
-    0 8px 24px rgb(16 45 41 / 18%);
+  border-radius: 12px;
+}
+.noteCard {
+  gap: 8px;
+  padding: 7px 10px 11px 14px;
+}
+.noteCard,
+.askCard,
+.pdfSel {
+  box-shadow: var(--lift);
 }
 .noteCard > .flex:first-child {
   gap: 2px;
@@ -4154,24 +4250,57 @@ body.pdfSplit #main {
 .noteLabels {
   gap: 5px;
 }
+/* The card itself is the field. */
 .noteCard md-text.txt {
   min-height: 62px;
   max-height: 34vh;
   margin: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
   font-size: 14px;
+  line-height: 1.65;
 }
+/* One bar, with a line between what is written on the paper, what is asked, and what is taken away. */
 .pdfSel {
   position: absolute;
   z-index: 7; /* over an open card */
   display: flex;
-  gap: 4px;
   padding: 4px;
   background: white;
-  border-radius: 9px;
+  border-radius: 10px;
   white-space: nowrap;
-  box-shadow:
-    0 0 0 0.5px rgb(16 45 41 / 20%),
-    0 8px 24px rgb(16 45 41 / 22%);
+}
+.pdfSel .quiet {
+  display: flex;
+  height: 28px;
+  padding: 0 8px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.pdfSel .ic {
+  color: #4d5e60;
+}
+.pdfSel .mark .ic {
+  color: var(--tone);
+}
+.pdfSel > :not([hidden]) ~ :is(.ask, .quote, .copy) {
+  position: relative;
+  margin-left: 9px;
+}
+.pdfSel > :not([hidden]) ~ :is(.ask, .quote, .copy)::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  height: 16px;
+  border-left: 1px solid var(--line);
+}
+.pdfSel .quote {
+  padding-right: 4px;
+}
+.pdfSel .quoteTo {
+  padding: 0 5px;
 }
 #pdfPeek {
   position: fixed;
@@ -4180,9 +4309,7 @@ body.pdfSplit #main {
   padding: 8px;
   background: white;
   border-radius: 12px;
-  box-shadow:
-    0 0 0 0.5px rgb(16 45 41 / 20%),
-    0 14px 40px rgb(16 45 41 / 24%);
+  box-shadow: var(--lift);
 }
 .pdfPeekPage {
   display: flex;

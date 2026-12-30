@@ -80,7 +80,7 @@ if '기다려' in prompt.splitlines()[-1]:
   while not os.path.exists(here+'/go'):time.sleep(.05)
   say(' 끝')
 elif '--mcp-config' not in sys.argv:
-  say('# 번역\n\n'+prompt.split('--- the page ---\n')[1].splitlines()[0]+' **옮김**')
+  say('# 번역\n\n'+prompt.split('--- the page ---\n')[1].splitlines()[0]+' **옮김**\n\n정렬[alignment]은 [12]와 등[18]을 따라 D_{ℤ,x}로 한다. `a[b]`\n\n*¹ 각주[note]의 말*')
 else:
   c=json.load(open(sys.argv[sys.argv.index('--mcp-config')+1]))['mcpServers']['dayfolio']
   calls=[('tools/list',{}),('tools/call',{'name':'read_pages','arguments':{'from':1,'to':2}}),('tools/call',{'name':'search_paper','arguments':{'query':'실험 결과'}})]
@@ -359,6 +359,9 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       # The Enter that ends Hangul composition does not send, and Escape leaves the box and not the paper.
       # The box grows with what is typed, and shrinks again.
       tall=ask.bounding_box()['height'];ask.fill('한 줄\n두 줄\n세 줄');assert ask.bounding_box()['height']>tall+30 and p.evaluate('unsent()');ask.fill('');assert not p.evaluate('unsent()');assert ask.bounding_box()['height']==tall
+      # Who chooses with the mouse goes on writing, and holding a key does not frame the list. The page below the paper does not scroll.
+      p.locator('#askEffort').click();p.keyboard.press('Meta');assert p.locator('#askEffort.clicked').count()==1;p.locator('#askEffort').click();p.locator('#picker .menuitem',has_text='추론 낮음').click();assert p.evaluate("document.activeElement===$('#askText')") and '추론 낮음' in p.locator('.paperAsk .aiBar').inner_text()
+      scrolls="getComputedStyle(document.documentElement).overflowY!=='hidden'";assert not p.evaluate(scrolls);p.locator('.besideTabs [data-beside=day]').click();assert p.evaluate(scrolls);p.locator('.besideTabs [data-beside=ask]').click()
       ask.fill('무엇을 고정했나?');ask.evaluate("e=>e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true}))");assert p.locator('.paperAsk .msg').count()==0
       ask.press('Escape');assert reader.count()==1 and p.evaluate("document.activeElement===$('.pdfScroll')");ask.press('Enter')
       answers.first.wait_for();until("!$('.paperAsk [data-ai=stop]')");assert p.locator('.aiAbout').count()==0 and '연구 방법' in p.locator('.msg.you .aiPassage').inner_text()
@@ -447,6 +450,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       # A page in Korean: on demand, once, and there again after a restart. It follows the page.
       turned=p.locator('.paperTranslation');p.locator('.besideTabs [data-beside=translation]').click();turned.filter(has_text='2쪽을 한국어로').wait_for();shot('translate');had=len(told());turned.locator('[data-ai=translate]').click()
       turned.locator('.md b',has_text='옮김').wait_for();until("!$('[data-ai=translateStop]')");assert '연구 방법' in turned.inner_text() and len(told())==had+1 and '3 쪽의 실험 결과' in told()[-1].split('--- after the page')[1] and 'You answer questions' not in told()[-1];shot('translated')
+      # The original of a term stands back, an index stands low, and a footnote is no italics. Citations and code stay.
+      assert turned.locator('.term').all_inner_texts()==['[alignment]','[note]'] and turned.locator('sub').inner_text()=='ℤ,x' and turned.locator('.aside').inner_text()=='¹ 각주[note]의 말' and turned.locator('.md i').count()==0 and '[12]와 등[18]을' in turned.inner_text() and turned.locator('code').inner_text()=='a[b]'
       field.fill('3');field.press('Enter');turned.filter(has_text='3쪽을 한국어로').wait_for();field.fill('2');field.press('Enter');turned.filter(has_text='옮김').wait_for()
       p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();turned.filter(has_text='옮김').wait_for();assert len(told())==had+1
       turned.locator('[data-ai=translate]').click();until("!$('[data-ai=translateStop]')");assert len(told())==had+2

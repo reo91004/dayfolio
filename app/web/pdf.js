@@ -293,7 +293,17 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
    <div class="ai paperTranslation"></div>
   </section>
   ${grip}
-  <div class="pdfSel" hidden>${btn('표시', '', 'highlighter', 'tiny mark')}${btn('주석', '', 'sticky-note', 'tiny note')}${btn('질문', '', 'messages-square', 'tiny ask')}${btn('번역', '', 'languages', 'tiny korean')}${btn('인용', '', 'notebook-pen', 'tiny quote')}${icon('chevron-down', '', '인용할 항목 고르기', '', 'small quoteTo', 15)}${btn('복사', '', 'copy', 'tiny copy')}</div>`;
+  <div class="pdfSel" role="toolbar" aria-label="고른 문장" hidden>${[
+    ['mark', 'highlighter', '표시'],
+    ['note', 'sticky-note', '주석'],
+    ['ask', 'messages-square', '질문'],
+    ['korean', 'languages', '번역'],
+    ['quote', 'notebook-pen', '인용'],
+    ['quoteTo', 'chevron-down', '', 'title="인용할 항목 고르기" aria-label="인용할 항목 고르기"'],
+    ['copy', 'copy', '복사'],
+  ]
+    .map(([name, n, t, more = '']) => `<button class="quiet ${name}" ${more}>${ic(n, t ? 15 : 13)}${t}</button>`)
+    .join('')}</div>`;
   const back = document.createElement('button');
   back.id = 'pdfBack';
   back.className = 'btn primary';
@@ -858,6 +868,7 @@ function pdfSelection() {
   bar.querySelectorAll('.quote, .quoteTo').forEach((b) => (b.hidden = reader.view !== 'home' || !!reader.paper.shared));
   bar.querySelectorAll('.mark, .note').forEach((b) => (b.hidden = !paperBySha(reader.paper.sha)));
   bar.querySelectorAll('.ask, .korean').forEach((b) => (b.hidden = !isPdf(reader.paper.name) || !paperBySha(reader.paper.sha)));
+  bar.style.setProperty('--tone', noteColor(lastLabel()));
   bar.querySelector('.mark').title = `‘${lastLabel()}’ 라벨로 표시합니다`;
   bar.querySelector('.quote').title = `‘${quoteBox()?.getAttribute('aria-label') || '일지'}’에 넣습니다`;
   const rect = last,
