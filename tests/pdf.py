@@ -247,6 +247,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.evaluate(pick,[1,1,'We align']);assert bar.locator('button:visible').all_inner_texts()==['표시','주석','인용','','복사'];bar.locator('.mark').click()
     assert written()==[['핵심',spot('We align the traces.')+'-2)']],written()
     where=p.evaluate("['.pdfMarks [data-note]'].concat([0,2].map(i=>`.page[data-page-number='1'] .textLayer span:nth-of-type(${i+1})`)).map(s=>$(s).getBoundingClientRect().top)");assert where[0]-where[1]>20,where
+    # It is as wide as its words, whatever fonts stand for those of the paper.
+    wide=p.evaluate("(async()=>{const pg=await reader.doc.getPage(1),{items}=await pg.getTextContent();return $('.pdfMarks [data-note]').getBoundingClientRect().width/$('.page').clientWidth*pg.view[2]/items.find(i=>i.str.startsWith('We align')).width})()");assert .98<wide<1.03,wide
     until("entry(selected).files?.[0]?.name==='twice.pdf'&&draft.files.length===1&&$('#book .fileline')");assert note.count()==0
     # A note is written beside its passage. A key that belongs to the input method does not close it.
     p.evaluate(pick,[1,0,'A *star*']);bar.locator('.note').click();note.wait_for();p.keyboard.type('첫 줄\n- [ ] 확인');note.locator('[data-label="질문"]').click()

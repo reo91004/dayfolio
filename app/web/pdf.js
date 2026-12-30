@@ -399,6 +399,9 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
         imageResourcesPath: 'pdfjs/images/',
         abortSignal: signal,
       });
+    // pdf.js measures text without a language unless the paper names one. In that of the page the same font names can
+    // stand for other fonts, and what is selected or marked would end beside its words.
+    R.box.firstElementChild.lang = 'und';
     Object.assign(R, { bus, links, viewer, find });
     links.setViewer(viewer);
     bus.on('pagesinit', () => {
