@@ -307,15 +307,22 @@ function noteEvents(R, on) {
       words = e.target.value;
     changeNote(note, day, (p) => (p.text = readNote(day, p).head + (words.trim() && '\n\n' + words)));
   });
-  // The marks lie under the pointer without taking it, so that text below them can be selected.
-  R.box.addEventListener('click', (e) => {
-    if (!getSelection().isCollapsed || e.target.closest('a, .noteSign')) return;
+  // The marks lie under the pointer without taking it, so that text below them can be selected. No click may come
+  // from an empty place, as pdf.js moves its sign for the end of the text away during it.
+  let pressed = null;
+  R.box.addEventListener('mousedown', (e) => (pressed = e.button ? null : e));
+  R.box.addEventListener('mouseup', (e) => {
+    if (!pressed || Math.hypot(e.clientX - pressed.clientX, e.clientY - pressed.clientY) > 3 || e.target.closest('a, .noteSign')) return;
     const hit = [...R.box.querySelectorAll('.pdfMarks [data-note]')].findLast((m) => {
       const b = m.getBoundingClientRect();
       return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
     });
-    if (hit) openNote(hit.dataset.note);
-    else if (R.note && !R.listed) openNote('');
+    // What was selected is let go of only after this.
+    setTimeout(() => {
+      if (reader !== R || !getSelection().isCollapsed) return;
+      if (hit) openNote(hit.dataset.note);
+      else if (R.note && !R.listed) openNote('');
+    });
   });
 }
 function closeNote() {
