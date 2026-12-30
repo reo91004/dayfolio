@@ -108,3 +108,35 @@ func TestCloudRecordOfOldVersion(t *testing.T) {
 		t.Fatal(a.s.Projects, vv, a.journal.Days[""].VV)
 	}
 }
+
+// 1.8.2 reads a day without titles and writes it back under the clock it got.
+func TestCloudTitlesAndOldVersion(t *testing.T) {
+	fakeCloud(t)
+	a := newMac(t)
+	a.on(t)
+	write(t, a.Store, sample, func(v *Entry) { v.Work, v.WorkTitle, v.LearnTitle = "x", "실험 기록", "읽은 것" })
+	a.sync(t)
+	own := filepath.Join(a.dir, a.journal.Chain.Root, a.journal.Device, dayName(sample))
+	key := cloudKey(a.journal.Chain.Root)
+	sealed, e := os.ReadFile(own)
+	check(t, e)
+	plain, e := key.open("icloud", sealed)
+	check(t, e)
+	var r cloudRecord
+	check(t, json.Unmarshal(plain, &r))
+	r.Item.Entry.WorkTitle, r.Item.Entry.LearnTitle = "", ""
+	for i := range r.Base {
+		r.Base[i].Item.Entry.WorkTitle, r.Base[i].Item.Entry.LearnTitle = "", ""
+	}
+	b, _ := json.Marshal(r)
+	check(t, atom(filepath.Join(a.dir, a.journal.Chain.Root, id(), dayName(sample)), key.seal("icloud", b)))
+	vv := a.journal.Days[sample].VV
+	for range 3 {
+		a.sync(t)
+	}
+	now, e := os.ReadFile(own)
+	check(t, e)
+	if v := a.s.Entries[sample]; v.WorkTitle != "실험 기록" || v.LearnTitle != "읽은 것" || v.Work != "x" || !a.journal.Days[sample].VV.within(vv) || !slices.Equal(now, sealed) {
+		t.Fatal(v, vv, a.journal.Days[sample].VV)
+	}
+}

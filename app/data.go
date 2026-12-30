@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -52,10 +54,13 @@ type Entry struct {
 	Lectures []Lecture `json:"lectures,omitempty"`
 	Work     string    `json:"work"`
 	Learn    string    `json:"learn"`
-	Tasks    []Task    `json:"tasks"`
-	Projects []string  `json:"projects"`
-	Files    []File    `json:"files"`
-	Updated  string    `json:"updated"`
+	// The day's own titles of the two texts. Empty means the standard one.
+	WorkTitle  string   `json:"workTitle,omitempty"`
+	LearnTitle string   `json:"learnTitle,omitempty"`
+	Tasks      []Task   `json:"tasks"`
+	Projects   []string `json:"projects"`
+	Files      []File   `json:"files"`
+	Updated    string   `json:"updated"`
 }
 type State struct {
 	Version  int              `json:"version"`
@@ -80,6 +85,9 @@ type Prefs struct {
 	Zoom float64 `json:"zoom,omitempty"`
 	// PDFPages is the page at which each PDF was left, by the start of its sha256.
 	PDFPages map[string]int `json:"pdfPages,omitempty"`
+	// WorkTitle and LearnTitle are what new days on this computer call the two texts.
+	WorkTitle  string `json:"workTitle,omitempty"`
+	LearnTitle string `json:"learnTitle,omitempty"`
 }
 type Store struct {
 	sync.Mutex
@@ -149,6 +157,12 @@ func safeName(n string) string {
 	return n
 }
 func validKind(k string) bool { return k == "paper" || k == "note" || k == "result" || k == "other" }
+
+const badTitle = "제목은 한 줄, 40자까지 쓸 수 있습니다"
+
+func validTitle(s string) bool {
+	return utf8.RuneCountInString(s) <= 40 && !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' })
+}
 func (s State) validate() error {
 	if (s.Version != 1 && s.Version != 2) || s.Entries == nil || s.Projects == nil || !ident.MatchString(s.Rev) {
 		return errors.New("지원하지 않는 일지 형식입니다")
@@ -165,6 +179,9 @@ func (s State) validate() error {
 	for d, v := range s.Entries {
 		if !validDate(d) {
 			return errors.New("잘못된 날짜입니다")
+		}
+		if !validTitle(v.WorkTitle) || !validTitle(v.LearnTitle) {
+			return errors.New(badTitle)
 		}
 		for _, p := range v.Projects {
 			if !ids[p] {
@@ -275,7 +292,7 @@ func (db *Store) preferences(p Prefs) error {
 	// Writing on into the page chosen before would surprise.
 	if db.mirror.On && pageID(p.Notion) != db.mirror.Page {
 		e = db.notionOff()
-		db.noting.note = "고른 페이지를 바꿔 일지 맞추기를 껐습니다. 새 페이지에 맞추려면 다시 켜세요."
+		db.noting.note = "고른 페이지를 바꿔 일지 동기화를 껐습니다. 새 페이지와 동기화하려면 다시 켜세요."
 	}
 	return e
 }
@@ -347,6 +364,7 @@ func (db *Store) entry(d string, v Entry, accepted string) error {
 		n.Accepted = append(n.Accepted, accepted)
 	}
 	v.Updated = time.Now().Format(time.RFC3339)
+	v.WorkTitle, v.LearnTitle = strings.TrimSpace(v.WorkTitle), strings.TrimSpace(v.LearnTitle)
 	n.put(d, v)
 	if e := db.commit(n); e != nil {
 		return e
@@ -406,7 +424,7 @@ func noteMD(d string, v Entry, s State, paths map[string]string) string {
 			b.WriteString(p.Name + "  ")
 		}
 	}
-	fmt.Fprintf(&b, "\n\n## 오늘 한 일\n\n%s\n\n## 배운 점과 질문\n\n%s\n\n## 다음 할 일\n\n", v.Work, v.Learn)
+	fmt.Fprintf(&b, "\n\n## %s\n\n%s\n\n## %s\n\n%s\n\n## 다음 할 일\n\n", cmp.Or(v.WorkTitle, "오늘 한 일"), v.Work, cmp.Or(v.LearnTitle, "배운 점과 질문"), v.Learn)
 	for _, t := range v.Tasks {
 		x := " "
 		if t.Done {

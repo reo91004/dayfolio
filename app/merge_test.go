@@ -101,3 +101,31 @@ func FuzzMergeText(f *testing.F) {
 		}
 	})
 }
+
+func TestTitles(t *testing.T) {
+	titled := func(s string) Entry { return Entry{Work: "x", WorkTitle: s, LearnTitle: s} }
+	for _, c := range [][4]string{{"a", "b", "a", "b"}, {"a", "a", "c", "c"}, {"a", "b", "c", "c"}, {"a", "b", "", ""}, {"", "b", "", "b"}} {
+		if m := mergeEntry(titled(c[0]), titled(c[1]), titled(c[2])); m.WorkTitle != c[3] || m.LearnTitle != c[3] {
+			t.Fatal(c, m)
+		}
+	}
+	if sameEntry(titled("a"), titled("b")) || !(Entry{WorkTitle: "a", LearnTitle: "b"}).blank() {
+		t.Fatal("titles")
+	}
+	md := noteMD(sample, Entry{Work: "w", Learn: "l", WorkTitle: "실험 기록"}, State{}, nil)
+	if !strings.Contains(md, "## 실험 기록\n\nw") || !strings.Contains(md, "## 배운 점과 질문\n\nl") {
+		t.Fatal(md)
+	}
+	db := fixture(t)
+	db.Lock()
+	defer db.Unlock()
+	check(t, db.entry(sample, Entry{Work: "w", WorkTitle: "  " + strings.Repeat("가", 40) + " "}, ""))
+	if db.s.Entries[sample].WorkTitle != strings.Repeat("가", 40) {
+		t.Fatal(db.s.Entries[sample])
+	}
+	for _, bad := range []string{strings.Repeat("가", 41), "두\n줄", "탭\t칸", "a\u2028b"} {
+		if db.entry(sample, Entry{Work: "w", LearnTitle: bad}, "") == nil {
+			t.Fatalf("%q", bad)
+		}
+	}
+}

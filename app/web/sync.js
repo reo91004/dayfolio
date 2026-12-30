@@ -12,7 +12,7 @@ function syncPanel() {
     waiting = s.missing.length,
     large = s.on ? oversized() : 0,
     google = s.where === 'google';
-  const problem = s.error ? line(s.on ? '맞추지 못했습니다' : '동기화가 꺼졌습니다', '', esc(s.error)) : '';
+  const problem = s.error ? line(s.on ? '동기화하지 못했습니다' : '동기화가 꺼졌습니다', '', esc(s.error)) : '';
   if (!s.on)
     return group(
       '내 기기끼리 동기화',
@@ -29,7 +29,7 @@ function syncPanel() {
               signedIn(g) ? esc(g.name) : '브라우저에서 허용하면 바로 켜집니다. 올려 둔 일지가 있으면 합칩니다.',
             ) + linkNote(g)
           : '') +
-        (s.icloud ? line('iCloud Drive', btn('켜기', 'syncCloud', '', 'tiny'), '로그인 없이, 같은 Apple 계정을 쓰는 Mac끼리 맞춥니다.') : '') +
+        (s.icloud ? line('iCloud Drive', btn('켜기', 'syncCloud', '', 'tiny'), '로그인 없이, 같은 Apple 계정을 쓰는 Mac끼리 동기화합니다.') : '') +
         line('공동 공간 서버', btn('켜기', 'syncOn', '', 'tiny'), '공동 공간과 같은 계정을 씁니다.'),
       `지금은 이 컴퓨터에만 저장합니다. 켜면 같은 계정을 쓰는 내 다른 컴퓨터에서도 같은 일지를 쓸 수 있고, 각 컴퓨터에 전체 일지가 남아 인터넷이 없어도 됩니다. ${app.links?.googleSignIn ? 'Google Drive에서는 이 앱만 쓰는 숨은 공간에 저장하며 내 Google 계정으로만 열 수 있습니다. ' : ''}${s.icloud ? 'iCloud Drive에서는 Dayfolio 폴더에 저장하며, 내 Apple 계정에 접근할 수 있으면 열 수 있습니다. ' : ''}공동 공간 서버에는 비밀번호로 암호화해 올리므로 서버 운영자도 읽을 수 없습니다. ${plainNote(g)}`,
       'googleCard',
@@ -38,21 +38,21 @@ function syncPanel() {
     ? short(iso(new Date(s.last))) +
       ' ' +
       new Date(s.last).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) +
-      '에 맞췄습니다.'
-    : '아직 맞추지 못했습니다.';
+      '에 동기화했습니다.'
+    : '아직 동기화하지 못했습니다.';
   return group(
     '내 기기끼리 동기화',
     '켜짐',
     line(
       syncPlace(s.where),
-      btn('끄기', 'syncOff', '', 'tiny') + btn('지금 맞추기', 'syncNow', '', 'tiny'),
+      btn('끄기', 'syncOff', '', 'tiny') + btn('지금 동기화', 'syncNow', '', 'tiny'),
       (google && g.name ? esc(g.name) + ' · ' : '') + last,
     ) +
       problem +
       (google ? linkNote(g) : '') +
       // Also when the stored sign-in cannot be read: after a restart the keyring of Linux may stay locked.
       (google && (g.expired || s.error) ? lineTools(btn('Google로 다시 로그인', 'link', '', 'tiny' + (g.expired ? ' primary' : ''), 'google')) : '') +
-      (s.waiting ? line('iCloud에서 내려받는 중', '', `파일 ${s.waiting}개. 잠시 뒤 ‘지금 맞추기’를 누르세요.`) : '') +
+      (s.waiting ? line('iCloud에서 내려받는 중', '', `파일 ${s.waiting}개. 잠시 뒤 ‘지금 동기화’를 누르세요.`) : '') +
       (waiting ? line('받는 중인 첨부 파일', '', waiting + '개') : '') +
       (large ? line('올리지 않은 첨부 파일', '', `${bytes(s.limit)}가 넘는 파일 ${large}개는 처음 첨부한 컴퓨터에만 있습니다.`) : '') +
       line('보관된 사본', btn('지우기', 'syncClear', '', 'tiny danger', s.where), '모든 내 컴퓨터에서 동기화가 꺼집니다.'),
@@ -146,7 +146,7 @@ async function syncActions(a, v) {
       await api('sync', { op: 'now' });
       await reloadData();
       render();
-      toast('일지를 맞췄습니다.');
+      toast('일지를 동기화했습니다.');
       break;
     case 'syncOff':
       app.sync = (await api('sync', { op: 'off' })).sync;

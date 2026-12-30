@@ -147,28 +147,28 @@ function mirrorRows(l) {
       : '';
   if (!m.on)
     return (
-      (m.note ? line('일지 맞추기 꺼짐', '', esc(m.note)) : '') +
+      (m.note ? line('일지 동기화 꺼짐', '', esc(m.note)) : '') +
       (signedIn(l)
         ? line(
-            '일지 맞추기',
-            btn('이 페이지에 연구 일지 맞추기', 'mirrorAsk', '', 'primary tiny'),
+            '일지 동기화',
+            btn('이 페이지와 연구 일지 동기화', 'mirrorAsk', '', 'primary tiny'),
             '고른 페이지에 데이터베이스를 만들고 하루를 한 줄씩 둡니다.',
           ) + one
         : '')
     );
   const last = m.last
-      ? new Date(m.last).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) + '에 맞췄습니다.'
-      : '아직 맞추지 못했습니다.',
+      ? new Date(m.last).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) + '에 동기화했습니다.'
+      : '아직 동기화하지 못했습니다.',
     open = m.url?.startsWith('https://')
       ? ` <a target="_blank" rel="noopener" href="${esc(m.url)}">Notion에서 열기</a>`
       : '';
   return (
     line(
-      '일지 맞추기 켜짐',
-      btn('끄기', 'mirrorOff', '', 'tiny') + btn('지금 맞추기', 'mirrorNow', '', 'tiny'),
-      (m.busy ? '맞추는 중입니다.' : last) + open,
+      '일지 동기화 켜짐',
+      btn('끄기', 'mirrorOff', '', 'tiny') + btn('지금 동기화', 'mirrorNow', '', 'tiny'),
+      (m.busy ? '동기화하는 중입니다.' : last) + open,
     ) +
-    (m.error ? line('맞추지 못했습니다', '', esc(m.error)) : '') +
+    (m.error ? line('동기화하지 못했습니다', '', esc(m.error)) : '') +
     (m.note ? line('일부를 쓰지 않았습니다', '', esc(m.note)) : '') +
     one
   );
@@ -738,7 +738,7 @@ async function connectActions(a, v, el) {
         '연구 일지를 Notion과 맞출까요?',
         `일지 ${Object.keys(state.entries).length}일을 ‘${l?.page === prefs.notion ? l.pageTitle : '고른 페이지'}’ 안의 ‘Dayfolio 연구 일지’ 데이터베이스에 씁니다. 데이터베이스가 없으면 새로 만들고, 있으면 합칩니다. 그 밖의 Notion 내용은 고치지 않습니다.`,
         'mirrorOn',
-        '맞추기 시작',
+        '동기화 시작',
         '',
         false,
       );
@@ -752,7 +752,7 @@ async function connectActions(a, v, el) {
       if (op === 'on') closeModal();
       applyMirror(r.mirror);
       redraw('notion');
-      if (op !== 'now') toast(op === 'on' ? '맞추기를 켰습니다.' : '맞추기를 껐습니다. 양쪽 글은 그대로 있습니다.');
+      if (op !== 'now') toast(op === 'on' ? '동기화를 켰습니다.' : '동기화를 껐습니다. 양쪽 글은 그대로 있습니다.');
       break;
     }
     case 'link':

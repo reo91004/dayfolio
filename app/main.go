@@ -281,6 +281,10 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		} else if e := validFolders(p.Folders); e != nil {
 			return nil, e
 		}
+		p.WorkTitle, p.LearnTitle = strings.TrimSpace(p.WorkTitle), strings.TrimSpace(p.LearnTitle)
+		if !validTitle(p.WorkTitle) || !validTitle(p.LearnTitle) {
+			return nil, errors.New(badTitle)
+		}
 		p.Last = a.p.Last
 		if err := a.preferences(p); err != nil {
 			return nil, err

@@ -285,9 +285,9 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.evaluate("""app.localOnly=false;app.links.notion={method:'oauth',name:'내 워크스페이스',page:'x',pageTitle:'연구 노트'};prefs.notion='x';goView('connect')""")
   click('mirrorAsk');assert '일지 '+str(len(state()['entries']))+'일' in p.locator('#overlay .detail').inner_text();click('close')
   p.evaluate("""applyMirror({on:true,busy:false,url:'https://www.notion.so/x',last:new Date().toISOString(),error:'Notion에 연결할 수 없습니다',note:''})""")
-  exists('지금 맞추기');exists('맞추지 못했습니다');assert p.get_by_text('한 컴퓨터에서만 켜세요').count()==0
+  exists('지금 동기화');exists('동기화하지 못했습니다');assert p.get_by_text('한 컴퓨터에서만 켜세요').count()==0
   p.evaluate("app.sync.on=true;redraw('notion')");exists('한 컴퓨터에서만 켜세요')
-  assert p.locator('#side [aria-label="Notion 맞추기를 확인하세요"]').count()<=1
+  assert p.locator('#side [aria-label="Notion 동기화를 확인하세요"]').count()<=1
   for width in (480,756,960,1440):
    p.set_viewport_size({'width':width,'height':860})
    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
@@ -340,6 +340,63 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert {x['id']:x.get('parent') for x in state()['projects']}[leaf]=='experiment' and count('experiment')==str(before+1)
   assert not errors,errors
   print('Project tree OK')
+  # ‘연구 일지’ shows every project's days, a project at the left only its own.
+  X,Y=[str(first+datetime.timedelta(days=i)) for i in range(3) if first+datetime.timedelta(days=i)!=date][:2]
+  click('projectadd');p.fill('#pname','달력');click('projectsave');k=pid('달력')
+  p.evaluate("async([x,y,k])=>{for(const[d,projects]of[[x,[k]],[y,[]]])state=(await api('save',{rev:state.rev,date:d,base:normalize(entry(d)),entry:{...normalize(),work:'달력 시험',projects}})).state;resetDraft();render()}",[X,Y,k])
+  current=lambda:p.evaluate("[...document.querySelectorAll('#side [aria-current]')].map(e=>e.dataset.a+':'+e.dataset.v)")
+  click('filter',k,'#side ');assert p.evaluate('selected')==X and current()==['filter:'+k]
+  assert p.locator('#bar .ofCalendar').inner_text().split()==['달력','달력']
+  cell=lambda d:p.locator('.cal [data-v="'+d+'"]')
+  assert cell(X).locator('.snip').count()==1 and cell(Y).locator('.snip').count()==0 and p.locator('#book .outside').count()==0
+  click('day',Y,'.cal ');assert p.evaluate('filter')==k
+  exists('‘달력’에 없는 날의 기록입니다');shot('calendar-project')
+  p.set_viewport_size({'width':640,'height':860});shot('calendar-project-640')
+  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+  p.set_viewport_size({'width':1440,'height':940})
+  assert state()['entries'][Y]['projects']==[]
+  click('tagfilter');p.locator('#book .outside').wait_for(state='detached');saved()
+  assert state()['entries'][Y]['projects']==[k] and cell(Y).locator('.snip').count()==1
+  click('view','stats');assert p.evaluate('filter')==k
+  click('view','home','#side ');assert p.evaluate('filter')=='' and current()==['view:home']
+  click('filter',k,'#side ');p.evaluate('d=>goDate(d)',D);assert p.evaluate('filter')==''
+  print('Project calendar OK')
+  # Own titles: for one day, and as the default of new days.
+  def rename(k,text,default=None):
+   click('title',k,'#book ');p.fill('#titleText',text)
+   if default is not None:p.set_checked('#titleDefault',default)
+   p.press('#titleText','Enter');p.locator('#overlay .modal').wait_for(state='detached');p.locator('.lock').wait_for(state='detached')
+  def title(k):return p.locator('#book [data-a=title][data-v='+k+']').inner_text()
+  def go(d):p.evaluate("d=>run(()=>goDate(d))",d);p.locator('.lock').wait_for(state='detached')
+  def day(d):return state()['entries'].get(d,{})
+  p.fill('#work .cm-content','제목 시험');p.fill('#learn .cm-content','원래 있던 배움');saved()
+  p.locator('#book [data-a=title][data-v=work]').hover();shot('title-hover')
+  click('title','work','#book ');shot('title-menu');p.keyboard.press('Escape')
+  rename('work','실험 기록')
+  assert day(D)['workTitle']=='실험 기록' and title('work')=='실험 기록'
+  assert p.locator('#work .cm-content').get_attribute('aria-label')=='실험 기록'
+  assert '## 실험 기록\n' in p.evaluate('dailyText(selected)')
+  E,F=[str(date+datetime.timedelta(days=i)) for i in (400,401)]
+  go(E);rename('learn','읽은 것',True)
+  assert E not in state()['entries'] and title('learn')=='읽은 것'
+  assert json.loads((home/'data/settings.json').read_text())['learnTitle']=='읽은 것'
+  p.fill('#learn .cm-content','- [ ] 제목 아래 할 일');saved()
+  assert day(E)['learnTitle']=='읽은 것'
+  go(F);assert title('learn')=='읽은 것';rename('learn','다른 제목',True)
+  go(E);assert title('learn')=='읽은 것'
+  go(D);assert title('learn')=='배운 점과 질문' and 'learnTitle' not in day(D)
+  click('todos');p.locator('.todo',has_text='제목 아래 할 일').locator('input').check();p.locator('.lock').wait_for(state='detached')
+  assert day(E)['learn']=='- [x] 제목 아래 할 일' and day(E)['learnTitle']=='읽은 것'
+  p.keyboard.press('Escape')
+  go(F);click('title','learn','#book ');click('titlereset','learn');assert title('learn')=='배운 점과 질문' and F not in state()['entries']
+  assert not json.loads((home/'data/settings.json').read_text()).get('learnTitle')
+  go(E);p.fill('#learn .cm-content','');p.wait_for_timeout(900);assert E not in state()['entries']
+  go(D);click('title','work','#book ');click('titlereset','work');assert title('work')=='오늘 한 일' and 'workTitle' not in day(D)
+  rename('work','아주 긴 제목을 마흔 글자 가까이 적어서 좁은 화면을 확인합니다')
+  p.set_viewport_size({'width':640,'height':860});shot('title-long-640')
+  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+  assert not errors,errors
+  print('Own titles OK')
   if sys.platform!='win32':
    # Moving the journal folder and iCloud Drive, on a computer of its own: DAYFOLIO_HOME would forbid moving.
    user=(home/'user').resolve()

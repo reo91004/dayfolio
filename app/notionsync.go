@@ -1085,7 +1085,7 @@ func (db *Store) notionNow(ctx context.Context) error {
 			}
 		}
 		if refused > 0 {
-			notes = append(notes, fmt.Sprintf("Notion이 프로젝트를 받지 않아 %d일은 글만 맞췄습니다. 껐다 켜면 다시 시도합니다.", refused))
+			notes = append(notes, fmt.Sprintf("Notion이 프로젝트를 받지 않아 %d일은 글만 동기화했습니다. 껐다 켜면 다시 시도합니다.", refused))
 		}
 		if len(x.skipped) > 0 {
 			notes = append(notes, fmt.Sprintf("Notion 페이지가 너무 길거나 읽지 못하는 블록이 있어 %d일은 Notion에 쓰지 않았습니다 · %s", len(x.skipped), strings.Join(x.skipped[:min(len(x.skipped), 3)], ", ")))

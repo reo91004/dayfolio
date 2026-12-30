@@ -160,8 +160,8 @@ function dailyText(d, level = 1) {
     '\n' +
     (v.projects.length ? '\n' + v.projects.map((p) => project(p)?.name).join(' · ') + '\n' : '') +
     '\n' +
-    section('오늘 한 일', text(v.work), mark) +
-    section('배운 점과 질문', text(v.learn), mark) +
+    section(v.workTitle || sections.work, text(v.work), mark) +
+    section(v.learnTitle || sections.learn, text(v.learn), mark) +
     section('다음 할 일', taskText(v), mark) +
     section('강의', v.lectures.map(lectureText).join('\n'), mark) +
     section('첨부 자료', v.files.map((f) => '- [' + kinds[f.kind] + '] ' + f.name).join('\n'), mark)
@@ -222,7 +222,7 @@ function reportsView() {
         reportKind,
       ),
     ) +
-    `<div class="card pad row wrap gap12"><div class="flex wrap"><input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="시작일" id="rangeStart" value="${reportStart}">–<input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="종료일" id="rangeEnd" value="${reportEnd}">
+    `<div class="card pad row wrap gap12"><div class="flex wrap"><div class="range"><input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="시작일" id="rangeStart" value="${reportStart}">–<input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="종료일" id="rangeEnd" value="${reportEnd}"></div>
  <select class="txt" id="reportProject" aria-label="프로젝트"><option value="">모든 프로젝트</option>${projectOptions(filter)}</select></div>
  <div class="flex">${btn('지난주', 'range', '', 'tiny', 'prev')}${btn('이번 주', 'range', '', 'tiny', 'week')}${btn('이번 달', 'range', '', 'tiny', 'month')}</div></div><div id="reportBody"></div>`;
   reportBody();

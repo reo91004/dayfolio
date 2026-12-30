@@ -133,6 +133,8 @@ api = async function (key, b = {}, bin = null, q = {}) {
       delete db.entries[b.date];
     else db.entries[b.date] = v;
     if (b.accept) demoItems = demoItems.filter((x) => x.id !== b.accept);
+  } else if (key === 'prefs') {
+    return { settings: Object.assign(prefs, b.prefs) };
   } else if (key === 'dismiss') {
     demoItems = demoItems.filter((x) => x.id !== b.id);
   } else throw Error('데스크톱 앱에서 사용할 수 있는 기능입니다.');
