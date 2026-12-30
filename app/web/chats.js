@@ -6,9 +6,9 @@ const paperTalks = new Map(); // by paper: what is known about it, its conversat
 const newTalk = (tool = '') => ({ id: uid(), tool, messages: [], input: '', about: null, live: null });
 const blankTalk = (c) => !c.messages.length && !c.input && !c.about && !c.broken;
 const paperStarters = [
-  ['요약', '이 논문이 푸는 문제, 방법, 결과를 처음 읽는 사람도 알 수 있게 요약해 줘.'],
-  ['핵심 기여와 한계', '이 논문의 핵심 기여와 한계를 나누어 정리해 줘. 저자가 밝힌 한계와 네가 본 한계를 구분해 줘.'],
-  ['이해에 필요한 배경지식', '이 논문을 이해하려면 먼저 알아야 할 개념을 골라, 논문의 어디에서 쓰이는지와 함께 설명해 줘.'],
+  ['요약', '이 논문이 푸는 문제, 방법, 결과를 처음 읽는 사람도 알 수 있게 요약해 줘.', 'file-text'],
+  ['핵심 기여와 한계', '이 논문의 핵심 기여와 한계를 나누어 정리해 줘. 저자가 밝힌 한계와 네가 본 한계를 구분해 줘.', 'lightbulb'],
+  ['이해에 필요한 배경지식', '이 논문을 이해하려면 먼저 알아야 할 개념을 골라, 논문의 어디에서 쓰이는지와 함께 설명해 줘.', 'graduation-cap'],
 ];
 
 function talksOf(sha) {
@@ -53,11 +53,14 @@ function drawAsk() {
     pages: doc?.numPages || Infinity,
     tools,
     consent: info.consent,
-    head: `<button class="btn tiny grow talks" data-ai="talks" aria-haspopup="dialog"><span class="grow truncate">${esc(talkName(c))}</span>${ic('chevron-down', 14)}</button>${aiTools('askTool', tools, c.tool, c.live)}${icon('plus', '', '새 대화', '', 'small', 16).replace('data-a=""', 'data-ai="new"')}`,
-    hint: '논문을 읽고 답하며, 근거가 있는 쪽을 함께 알려 줍니다. 내 주석과 기억한 답변도 참고합니다.',
+    head: `<button class="quiet" data-ai="talks" aria-haspopup="dialog" title="이 논문의 대화"><b class="truncate">${esc(talkName(c))}</b>${ic('chevron-down', 13)}</button>${newTalkButton(c)}`,
+    pick: aiTools('askTool', tools, c.tool, c.live),
+    title: '이 논문에 대해 물어보세요',
+    ask: '이 논문에 대해 질문하기',
+    hint: '답변에 붙는 쪽 번호를 누르면 논문이 그 쪽으로 넘어갑니다. 내 주석과 기억한 답변도 참고합니다.',
     terms: '질문하면 논문의 파일 이름과 글자, 이 논문에 쓴 주석, 이 대화가 고른 도구의 AI 서비스(Anthropic 또는 OpenAI)로 전송됩니다. 도구를 바꾸면 그때까지의 대화도 새 도구로 갑니다. 비공개로 심사하는 원고에는 쓰지 마세요.',
     starters: c.messages.length ? [] : paperStarters,
-    about: c.about && `<div class="aiAbout"><span class="grow truncate">${esc(c.about.passage)}</span><span class="xs muted">${c.about.page}쪽</span>${icon('x', '', '고른 문장 빼기', '', 'small', 13).replace('data-a=""', 'data-ai="unquote"')}</div>`,
+    about: c.about && `<div class="aiAbout"><span class="aiPassage grow">${esc(c.about.passage)}</span><span class="xs muted">${c.about.page}쪽</span>${icon('x', '', '고른 문장 빼기', '', 'small', 13).replace('data-a=""', 'data-ai="unquote"')}</div>`,
   });
 }
 // The words of a paper, page by page, for the tool. They are taken from the file once, in a worker of their own, so
@@ -145,15 +148,14 @@ function talkMenu(button, P) {
   menu(
     button,
     '이 논문의 대화',
-    `<button class="menuitem" data-talk="">${ic('plus', 15)}새 대화</button>` +
-      shown
-        .map((c) => {
-          const i = P.chats.indexOf(c);
-          return `<div class="flex"><button class="menuitem grow ${c === P.open ? 'on' : ''}" data-talk="${i}" ${c === P.open ? 'aria-current="true"' : ''}><span class="grow"><span class="truncate">${esc(talkName(c))}</span><small class="muted">${toolLabel[c.tool] || ''}${c.live ? ' · 답변을 받는 중' : ''}</small></span></button>${
+    shown
+      .map(
+        (c) =>
+          `<div class="flex talk"><button class="menuitem grow" data-talk="${P.chats.indexOf(c)}" ${c === P.open ? 'aria-current="true"' : ''}>${ic('check', 14)}<span class="grow"><span class="truncate">${esc(talkName(c))}</span><small class="muted">${toolLabel[c.tool] || ''}${c.live ? ' · 답변을 받는 중' : ''}</small></span></button>${
             c.live ? `<span class="waiting">${ic('loader-circle', 15)}</span>` : c.messages.length || c.broken ? icon('trash-2', 'talkdrop', '대화 삭제', c.id, 'small', 15) : ''
-          }</div>`;
-        })
-        .join(''),
+          }</div>`,
+      )
+      .join(''),
     '',
     'broad',
   );
@@ -161,8 +163,7 @@ function talkMenu(button, P) {
     const i = e.target.closest('[data-talk]')?.dataset.talk;
     if (i === undefined) return;
     closeModal();
-    if (i) openTalk(P, P.chats[i]);
-    else addTalk(P);
+    openTalk(P, P.chats[i]);
   };
 }
 async function dropTalk(id) {
@@ -205,6 +206,8 @@ async function askAction(b, v) {
     case 'unquote':
       c.about = null;
       return openTalk(P, c);
+    case 'copy':
+      return copyText(aiChosen(b, c.messages[v].text));
     case 'keep':
       return preview({ source: '논문 질문', text: aiChosen(b, c.messages[v].text) });
     case 'remember':

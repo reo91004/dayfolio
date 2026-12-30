@@ -343,8 +343,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       sha=hashlib.sha256(paper).hexdigest()[:12];line('paper.pdf').click();until('reader.viewer?.pagesCount');field.fill('2');field.press('Enter');p.locator('.page[data-page-number="2"] .textLayer span').first.wait_for()
       p.evaluate(pick,[2,0,'연구',None,'반복한다']);bar.locator('.ask').click();p.locator('.paperAsk',has_text='외부 연동이 잠겨 있습니다').wait_for()
       p.evaluate("api('privacy',{write:false}).then(r=>{app.localOnly=r.localOnly;drawAsk()})");p.locator('.paperAsk',has_text='비공개로 심사하는 원고').wait_for();assert ask.count()==0;shot('askterms')
-      p.locator('.paperAsk [data-ai=consent]').click();ask.wait_for();assert p.locator('.aiStart .btn').count()==3 and p.locator('.aiAbout').inner_text().split('\n')[-1]=='2쪽';shot('askempty')
+      p.locator('.paperAsk [data-ai=consent]').click();ask.wait_for();assert p.locator('.aiStart button').count()==3 and p.locator('.aiAbout').inner_text().split('\n')[-1]=='2쪽';shot('askempty')
       # The Enter that ends Hangul composition does not send, and Escape leaves the box and not the paper.
+      # The box grows with what is typed, and shrinks again.
+      tall=ask.bounding_box()['height'];ask.fill('한 줄\n두 줄\n세 줄');assert ask.bounding_box()['height']>tall+30;ask.fill('');assert ask.bounding_box()['height']==tall
       ask.fill('무엇을 고정했나?');ask.evaluate("e=>e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true}))");assert p.locator('.paperAsk .msg').count()==0
       ask.press('Escape');assert reader.count()==1 and p.evaluate("document.activeElement===$('.pdfScroll')");ask.press('Enter')
       answers.first.wait_for();until("!$('.paperAsk [data-ai=stop]')");assert p.locator('.aiAbout').count()==0 and '연구 방법' in p.locator('.msg.you .aiPassage').inner_text()
@@ -366,21 +368,21 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       assert '[답변] 연구 방법' in told()[4] and '기다려' not in told()[4]
       for n in ('둘','셋'):p.locator('.paperAsk [data-ai=new]').click();send('기다려 '+n);p.locator('#askAnswer',has_text='기다리는 중').wait_for()
       p.locator('.paperAsk [data-ai=new]').click();send('넷');p.locator('.toast.err',has_text='한 번에 세 개까지').click();assert ask.input_value()=='넷' and p.locator('.paperAsk .msg').count()==0 and len(told())==7;ask.fill('')
-      chats();assert p.locator('.modal [data-talk]').count()==7 and p.locator('.modal .waiting').count()==3;p.wait_for_timeout(300);shot('askmenu');p.keyboard.press('Escape')
+      chats();assert p.locator('.modal [data-talk]').count()==6 and p.locator('.modal .waiting').count()==3;p.wait_for_timeout(300);shot('askmenu');p.keyboard.press('Escape')
       for n in ('둘','셋'):chats();p.locator('.modal [data-talk]',has_text='기다려 '+n).click();p.locator('.paperAsk [data-ai=stop]').click();p.locator('.paperAsk .aiNote',has_text='중지했습니다').wait_for()
       chats();assert p.locator('.modal .waiting').count()==1
       p.locator('.modal [data-talk]',has_text='기다려 하나').click();assert ask.input_value()=='쓰던 말' and p.locator('#askAnswer').inner_text().startswith('기다리는 중')
       # It goes on while its paper is closed. The words of a scan are missing, which is said before anything is sent.
-      reader.locator('.pdfClose').click();line('scan.pdf').click();p.locator('.paperAsk .aiStart .btn').first.click();p.locator('.paperAsk',has_text='글자가 없는 PDF입니다').wait_for();assert len(told())==7;(bin/'go').touch()
+      reader.locator('.pdfClose').click();line('scan.pdf').click();p.locator('.paperAsk .aiStart button').first.click();p.locator('.paperAsk',has_text='글자가 없는 PDF입니다').wait_for();assert len(told())==7;(bin/'go').touch()
       p.wait_for_timeout(300);reader.locator('.pdfClose').click();line('paper.pdf').click();until("$('.paperAsk .msg.reply')?.innerText.includes('기다리는 중 끝')");assert ask.input_value()=='쓰던 말'
       # Below 900 px it is in the sheet, and it is all there after a restart.
       p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for();reader.locator('.noteToggle').click();ask.wait_for();assert p.locator('.besideTabs button:visible').all_inner_texts()==['주석','질문'];shot('ask750')
       p.set_viewport_size(dict(width=1280,height=860));p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();ask.wait_for();assert '기다려 하나' in p.locator('[data-ai=talks]').inner_text() and answers.count()==1
       chats();row=p.locator('.modal .flex',has=p.locator('[data-talk]',has_text='무엇을 고정했나?'));row.locator('[data-a=talkdrop]').click();p.locator('.modal [data-a=talkdropped]').click();p.locator('.modal').wait_for(state='detached')
-      chats();assert p.locator('.modal [data-talk]').count()==5 and len(list((tmp/'data/assistant/papers'/sha).glob('chat-*.json')))==4;p.keyboard.press('Escape')
+      chats();assert p.locator('.modal [data-talk]').count()==4 and len(list((tmp/'data/assistant/papers'/sha).glob('chat-*.json')))==4;p.keyboard.press('Escape')
       # What is chosen in one conversation stays when another one is answered, and a starter leaves what was being typed.
       (bin/'go').unlink();p.locator('.paperAsk [data-ai=new]').click();send('기다려 넷');p.locator('#askAnswer',has_text='기다리는 중').wait_for()
-      p.locator('.paperAsk [data-ai=new]').click();ask.fill('쓰던 질문');p.locator('.paperAsk .aiStart .btn').first.click();until("$$('.paperAsk .msg.reply').length===1&&!$('.paperAsk [data-ai=stop]')");assert ask.input_value()=='쓰던 질문'
+      p.locator('.paperAsk [data-ai=new]').click();ask.fill('쓰던 질문');p.locator('.paperAsk .aiStart button').first.click();until("$$('.paperAsk .msg.reply').length===1&&!$('.paperAsk [data-ai=stop]')");assert ask.input_value()=='쓰던 질문'
       p.evaluate("getSelection().selectAllChildren($('.msg.reply .md b'))");(bin/'go').touch();until("talksOf(reader.paper.sha).chats.every(c=>!c.live)");assert '연구 방법' in p.evaluate('getSelection().toString()')
       p.locator('.besideTabs [data-beside=day]').click();reader.locator('.pdfClose').click();until('!prefs.paperTab')
 

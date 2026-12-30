@@ -12,9 +12,9 @@ const ai = {
 };
 const toolLabel = { claude: 'Claude Code', codex: 'Codex' };
 const starters = [
-  ['오늘 한 일 정리', '화면에 열린 날짜에 이 프로젝트에서 한 일을 Git 커밋과 최근에 바뀐 파일에서 찾아 정리하고, 일지 초안으로 제안해 줘.'],
-  ['이 프로젝트 설명', '이 프로젝트가 무엇을 하는지, 구조와 실행 방법을 파일을 읽고 설명해 줘.'],
-  ['최근 결과 같이 보기', '최근에 바뀐 실험 결과 파일을 찾아 읽고, 무엇이 나왔는지와 확인할 점을 정리해 줘.'],
+  ['오늘 한 일 정리', '화면에 열린 날짜에 이 프로젝트에서 한 일을 Git 커밋과 최근에 바뀐 파일에서 찾아 정리하고, 일지 초안으로 제안해 줘.', 'calendar-check'],
+  ['이 프로젝트 설명', '이 프로젝트가 무엇을 하는지, 구조와 실행 방법을 파일을 읽고 설명해 줘.', 'folder-open'],
+  ['최근 결과 같이 보기', '최근에 바뀐 실험 결과 파일을 찾아 읽고, 무엇이 나왔는지와 확인할 점을 정리해 줘.', 'chart-no-axes-column'],
 ];
 
 function aiDraft(id) {
@@ -23,66 +23,90 @@ function aiDraft(id) {
     ? `<div class="aiDraft"><div class="grow"><b>일지 초안 · ${esc(p.date)}</b><small>${esc(p.text.slice(0, 200))}</small></div>${btn('일지에 넣기', 'review', '', 'tiny primary', p.id)}</div>`
     : '<p class="hint">일지 초안은 처리했습니다.</p>';
 }
-// What was read for an answer, in words for the pages of a paper.
-const stepWords = (s) => s.replace(/^read_pages (\d+)-(\d+)$/, (_, a, b) => (a === b ? a : a + '–' + b) + '쪽').replace(/^search_paper /, '찾기: ');
+// What was read for an answer, in words.
+const stepLabel = { list_files: '파일 목록', read_file: '파일', search_text: '찾기', git_log: '커밋 기록', git_show: '커밋', read_journal: '일지', search_paper: '찾기' };
+const stepWords = (s) => s.replace(/^read_pages (\d+)-(\d+)$/, (_, a, b) => (a === b ? a : a + '–' + b) + '쪽 읽음').replace(/^\w+/, (t) => stepLabel[t] || t);
 const turnTo = (n, label) => `<button class="link" data-turn="${n}">${label}</button>`;
-// An answer names pages as (p. 3). Each that the paper has turns to it. Links and tags stay as they are.
+// An answer names pages as (p. 3) or (p. 4, 6-7). Each that the paper has becomes a button that turns to it. Links and
+// tags stay as they are.
 const pageLinks = (html, pages) =>
-  html.replace(/<a\b[^]*?<\/a>|<[^>]*>|\(pp?\.\s?\d+(?:\s?[-–,]\s?(?:pp?\.\s?)?\d+)*\)/g, (s) =>
-    s[0] === '<' ? s : `<span class="turns">${s.replace(/(?:pp?\.\s?)?(\d+)/g, (t, n) => (+n && +n <= pages ? turnTo(+n, t) : t))}</span>`,
-  );
+  html.replace(/<a\b[^]*?<\/a>|<[^>]*>|\(pp?\.\s?\d+(?:\s?[-–,]\s?(?:pp?\.\s?)?\d+)*\)/g, (s) => {
+    if (s[0] === '<') return s;
+    const named = s.slice(1, -1).replace(/pp?\.\s?/g, '').replace(/\s?-\s?/g, '–').split(/\s?,\s?/),
+      there = (t) => +parseInt(t) > 0 && parseInt(t) <= pages;
+    return named.some(there) ? named.map((t) => (there(t) ? turnTo(parseInt(t), 'p. ' + t) : 'p. ' + t)).join(' ') : s;
+  });
 // pages is how many the paper has, in a conversation about one.
 function aiMessage(m, i, pages) {
   if (m.role === 'you') return `<div class="msg you">${m.passage ? `<span class="aiPassage">${esc(m.passage)}</span>${turnTo(m.page, m.page + '쪽')}\n` : ''}${esc(m.text)}</div>`;
-  const steps = m.steps?.length
-    ? `<details class="aiSteps"><summary>읽은 것 ${m.steps.length}건</summary>${m.steps.map((s) => `<div>${esc(stepWords(s))}</div>`).join('')}</details>`
-    : '';
-  return `<div class="msg reply">${steps}<div class="md">${pages ? pageLinks(md(m.text || ''), pages) : md(m.text || '')}</div>
+  const steps = (m.steps || []).map((x) => esc(stepWords(x))),
+    act = (name, n, t) => `<button class="quiet" data-ai="${name}" data-v="${i}">${ic(n, 14)}${t}</button>`,
+    read =
+      steps.length > 1
+        ? `<details class="aiSteps"><summary>${ic('book-open', 14)}읽은 것 ${steps.length}건${ic('chevron-right', 12)}</summary>${steps.map((x) => `<div>${x}</div>`).join('')}</details>`
+        : steps.length && `<p class="aiSteps">${ic('book-open', 14)}${steps[0]}</p>`;
+  return `<div class="msg reply">${read || ''}<div class="md">${pages ? pageLinks(md(m.text || ''), pages) : md(m.text || '')}</div>
  ${m.note ? `<p class="aiNote">${esc(m.note)}</p>` : ''}${(m.drafts || []).map(aiDraft).join('')}
- ${m.text && i !== undefined ? `<span class="flex">${pages ? `<button class="link" data-ai="remember" data-v="${i}">기억하기</button>` : ''}<button class="link" data-ai="keep" data-v="${i}">일지에 넣기</button></span>` : ''}</div>`;
+ ${m.text && i !== undefined ? `<div class="aiActs">${act('copy', 'copy', '복사')}${pages ? act('remember', 'bookmark-plus', '기억하기') : ''}${act('keep', 'notebook-pen', '일지에 넣기')}</div>` : ''}</div>`;
 }
 function aiLive({ message: m }, pages) {
-  return aiMessage(m, undefined, pages) + `<p class="hint flex waiting" role="status">${ic('loader-circle', 15)}${m.steps.length ? esc(stepWords(m.steps.at(-1))) + ' · ' : ''}답변을 받는 중…</p>`;
+  return aiMessage(m, undefined, pages) + `<p class="hint flex waiting" role="status">${ic('loader-circle', 14)}답변을 받는 중…</p>`;
 }
 // Part of an answer can be marked, and then only that part is taken.
 function aiChosen(b, text) {
   const marked = getSelection();
   return marked.toString().trim() && b.closest('.msg').contains(marked.anchorNode) ? marked.toString() : text;
 }
+// A list without a frame. The <select> lies unseen over the words, so that they take only the room they need.
 function aiSelect(id, label, options, value, off) {
-  return `<select class="txt" id="${id}" aria-label="${label}" ${off ? 'disabled' : ''}>${options.map(([v, t]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  return `<span class="quiet pop"><span class="truncate">${esc(options.find(([v]) => v === value)?.[1] || label)}</span>${ic('chevrons-up-down', 12)}<select id="${id}" aria-label="${label}" ${off ? 'disabled' : ''}>${options.map(([v, t]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></span>`;
 }
 const aiTools = (id, tools, value, off) => (tools.length ? aiSelect(id, '도구', tools.map((t) => [t, toolLabel[t]]), value, off) : '');
 const toolsIn = (info) => Object.keys(toolLabel).filter((t) => info.tools[t]);
+// As tall as what is written in it, up to eight lines.
+function fitText(text) {
+  text.style.height = 'auto';
+  text.style.height = Math.min(text.scrollHeight, 176) + 'px';
+}
+// A conversation in which nothing was said yet is a new one itself.
+const newTalkButton = (c) => (c.messages?.length || c.broken ? `<button class="quiet" data-ai="new" ${c.off ? 'disabled' : ''}>${ic('square-pen', 15)}새 대화</button>` : '');
 // A conversation: c.name starts the ids of its parts, c.live is the answer on its way in it, and c.off tells that
 // another one holds up the next question.
 function drawTalk(box, c) {
   const next = document.createElement('div'),
     old = box.querySelector('.aiLog'),
     // Who reads further up stays there when the answer ends.
-    at = old && !c.live && box.talk === c.id && old.scrollHeight - old.scrollTop - old.clientHeight > 40 ? old.scrollTop : 1e9,
+    at = old && !c.live && box.talk === c.id && old.scrollHeight - old.scrollTop - old.clientHeight > 40 ? old.scrollTop : c.messages.length ? 1e9 : 0,
     off = c.live || c.off ? 'disabled' : '',
+    ready = c.tools.length && c.consent && !c.broken,
+    start =
+      ready && !c.live && c.starters.length
+        ? `<div class="aiStart">${c.starters.map(([t, , n], i) => `<button class="quiet" data-ai="starter" data-v="${i}" ${off}>${ic(n, 15)}${t}</button>`).join('')}</div>`
+        : '',
     log = c.messages.map((m, i) => aiMessage(m, i, c.pages)).join('') + (c.live ? `<div id="${c.name}Answer">${aiLive(c.live, c.pages)}</div>` : '');
   next.innerHTML = `<div class="aiHead">${c.head}</div>
- <div class="aiLog" id="${c.name}Log">${log || (c.broken ? '' : `<p class="hint">${c.hint}</p>`)}</div>
+ <div class="aiLog" id="${c.name}Log">${log ? log + start : ready ? `<div class="aiEmpty"><b>${c.title}</b><p class="hint">${c.hint}</p>${start}</div>` : ''}</div>
  ${
    c.broken
      ? `<p class="aiNote">${esc(c.broken)}</p>`
      : !c.tools.length
        ? '<p class="aiNote">Claude Code나 Codex를 찾지 못했습니다. 하나를 설치하고 터미널에서 로그인한 뒤 앱을 다시 여세요.</p>'
        : !c.consent
-         ? `<div class="aiConsent"><p>${c.terms}</p><button class="btn primary" data-ai="consent">시작하기</button></div>`
-         : `<div class="aiStart">${c.starters.map(([t], i) => `<button class="btn tiny" data-ai="starter" data-v="${i}" ${off}>${t}</button>`).join('')}${c.about || ''}</div>
- <div class="aiForm"><textarea class="txt" id="${c.name}Text" rows="2" aria-label="도우미에게 보낼 말" placeholder="Enter로 보내기, Shift+Enter로 줄 바꿈">${esc(c.input)}</textarea>${
-   c.live ? '<button class="btn" data-ai="stop">중지</button>' : `<button class="btn primary" data-ai="send" ${off}>보내기</button>`
- }</div>`
+         ? `<div class="aiConsent"><b>시작하기 전에</b><p>${c.terms}</p><button class="btn primary" data-ai="consent">시작하기</button></div>`
+         : `<div class="aiForm"><div class="aiAbove">${c.about || ''}</div><textarea id="${c.name}Text" rows="1" aria-label="도우미에게 보낼 말" placeholder="${c.ask}">${esc(c.input)}</textarea><div class="aiBar">${c.pick}${
+             c.live
+               ? `<button class="aiSend" data-ai="stop" title="중지" aria-label="중지">${ic('square', 14)}</button>`
+               : `<button class="aiSend" data-ai="send" title="보내기 (Enter)" aria-label="보내기" ${off}>${ic('arrow-up', 17)}</button>`
+           }</div></div>`
  }`;
   // The box for typing stays where it is. A new one would move the cursor and break off a Hangul syllable.
-  const text = box.querySelector('textarea');
+  let text = box.querySelector('textarea');
   if (text && next.querySelector('textarea')) {
-    for (const part of ['.aiHead', '.aiLog', '.aiStart', '.aiForm .btn']) box.querySelector(part).replaceWith(next.querySelector(part));
+    for (const part of ['.aiHead', '.aiLog', '.aiAbove', '.aiBar']) box.querySelector(part).replaceWith(next.querySelector(part));
     if (text.value !== c.input) text.value = c.input;
   } else box.replaceChildren(...next.childNodes);
+  text = box.querySelector('textarea');
+  if (text) fitText(text);
   box.talk = c.id;
   box.querySelector('.aiLog').scrollTop = at;
 }
@@ -147,7 +171,10 @@ function drawAI() {
     input: ai.input,
     live: ai.live?.folder === ai.folder && ai.live,
     off: ai.live,
-    head: `${aiSelect('aiFolder', '연구 폴더', prefs.folders.map((f) => [f.id, f.name]), ai.folder, ai.live)}${aiTools('aiTool', tools, ai.tool, ai.live)}<button class="btn tiny" data-ai="new" ${ai.live ? 'disabled' : ''}>새 대화</button>`,
+    head: aiSelect('aiFolder', '연구 폴더', prefs.folders.map((f) => [f.id, f.name]), ai.folder, ai.live) + newTalkButton({ ...info, off: ai.live }),
+    pick: aiTools('aiTool', tools, ai.tool, ai.live),
+    title: '이 폴더에 대해 물어보세요',
+    ask: '이 폴더에 대해 질문하기',
     hint: '폴더를 읽고 설명하거나 일지 쓰기를 돕습니다. 파일을 고치거나 실행하지 않습니다.',
     terms: '도우미는 고른 폴더와 저장된 일지를 읽을 수 있습니다. 읽은 내용과 열어 둔 날짜는 고른 도구의 AI 서비스(Anthropic 또는 OpenAI)로 전송됩니다.',
     starters,
@@ -201,6 +228,7 @@ async function sendAI(text) {
   }
 }
 document.addEventListener('click', async (e) => {
+  if (e.target.matches('.aiForm, .aiBar')) return e.target.closest('.aiForm').querySelector('textarea').focus();
   const b = e.target.closest('[data-ai]');
   if (!b || locked) return;
   const v = b.dataset.v;
@@ -214,6 +242,9 @@ document.addEventListener('click', async (e) => {
       break;
     case 'stop':
       ai.live?.abort.abort();
+      break;
+    case 'copy':
+      copyText(aiChosen(b, ai.info.messages[v].text));
       break;
     case 'keep':
       preview({ source: '연구 도우미', text: aiChosen(b, ai.info.messages[v].text), project: project(prefs.folders.find((f) => f.id === ai.folder)?.project)?.name });
@@ -230,6 +261,7 @@ document.addEventListener('click', async (e) => {
   }
 });
 document.addEventListener('change', (e) => {
+  if (e.target.matches('.pop select')) e.target.parentNode.firstChild.textContent = e.target.selectedOptions[0].text;
   if (e.target.id === 'aiTool') ai.tool = e.target.value;
   if (e.target.id === 'aiFolder') {
     ai.folder = e.target.value;
@@ -241,6 +273,7 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'aiText') ai.input = e.target.value;
+  if (e.target.matches('.aiForm textarea')) fitText(e.target);
 });
 document.addEventListener('keydown', (e) => {
   // The Enter that ends Hangul composition must not send.
