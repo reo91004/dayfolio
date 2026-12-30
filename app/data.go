@@ -94,6 +94,8 @@ type Prefs struct {
 	QuoteTo string `json:"quoteTo,omitempty"`
 	// PaperTab is what stands beside a paper: its notes, the questions about it (ask), or the day when empty.
 	PaperTab string `json:"paperTab,omitempty"`
+	// PaperFit is how a paper is sized when it opens: text, page-width or page-fit. Empty means the width.
+	PaperFit string `json:"paperFit,omitempty"`
 }
 type Store struct {
 	sync.Mutex
