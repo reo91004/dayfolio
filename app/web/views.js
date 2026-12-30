@@ -314,7 +314,8 @@ async function otherActions(a, v) {
 const openBox = /^([\s>]*(?:[-*+]|\d+[.)])\s+\[) \]\s+(.*\S)/;
 function textTodos(text = '') {
   if (!text.includes('[ ]')) return [];
-  const blocks = mdBlocks(text);
+  // Runs for every day at each save, so only a text that can hold code or a table is parsed.
+  const blocks = /```|~~~|\|/.test(text) ? mdBlocks(text) : [];
   let at = 0;
   return text.split('\n').flatMap((l) => {
     const from = at,
@@ -340,6 +341,8 @@ function countTodos() {
   if (!b) return;
   b.innerHTML = ic('list-todo', 18) + (n ? `<span>${n}</span>` : '');
   b.title = b.ariaLabel = `남은 할 일 ${n}개`;
+  const head = $('.modal.todos h2');
+  if (head) head.textContent = b.title;
 }
 function todoMenu(button) {
   const list = openTodos();
@@ -371,10 +374,16 @@ async function checkTodo(v, done) {
     mark();
     return saveNow();
   }
+  const x = normalize(entry(d));
+  change(x);
   await queue(async () => {
-    const x = normalize(entry(d));
-    change(x);
     state = (await api('save', { date: d, entry: x, base: normalize(entry(d)) })).state;
   });
   countTodos();
+  // What another window wrote came along: the places in the menu moved, or the open day is an old one.
+  if (!sameDay(entry(d), x)) todoMenu($('#todoBtn'));
+  if (!sameDay(entry(selected), draftBase)) {
+    elsewhere = true;
+    refresh();
+  }
 }

@@ -93,7 +93,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     for name in ('오늘 글','오늘 일','본문 일','둘째','목록 일'):done(name)
     assert p.inner_text('#todoBtn').strip()=='' and p.evaluate('d=>state.entries[d]',other)['work']=='글\n- [x] 본문 **일**\n- [x] 끝\n```\n- [ ] 코드\n```\n1. [x] 둘째'
     assert all(t['done'] for d in (day,other) for t in p.evaluate('d=>state.entries[d].tasks',d)) and p.evaluate('d=>state.entries[d].work',day)=='- [x] 오늘 글'
-    done('둘째');assert p.inner_text('#todoBtn').strip()=='1' # a slip is taken back at once
+    done('둘째');assert p.inner_text('#todoBtn').strip()=='1' and p.locator('.modal.todos h2').text_content()=='남은 할 일 1개' # a slip is taken back at once
+    # Another window put a line before it meanwhile: the menu is made again, and nothing else is overwritten.
+    p.evaluate("async d=>{const v=normalize(entry(d));await api('save',{date:d,entry:{...v,work:'새 첫 줄 x\\n'+v.work},base:v})}",other)
+    done('둘째');assert p.locator('.todos .todo').count()==0;now=p.evaluate('d=>state.entries[d].work',other);assert now.startswith('새 첫 줄 x\n글\n') and now.endswith('1. [x] 둘째'),now
+    p.keyboard.press('Escape');p.evaluate("async d=>{const v=normalize(entry(d));state=(await api('save',{date:d,entry:{...v,work:v.work.replace('[x] 둘째','[ ] 둘째')},base:v})).state;countTodos()}",other);p.click('#todoBtn')
     p.locator('.todos .todo button',has_text='둘째').click();assert p.evaluate('selected')==other and p.locator('#overlay .modal').count()==0
 
     # The size of the page: the buttons and the keys, kept for the next start.

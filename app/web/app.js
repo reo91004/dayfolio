@@ -1230,7 +1230,12 @@ document.addEventListener('change', (e) => {
   }
   if (t.dataset.todo) {
     t.closest('.todo').classList.toggle('done', t.checked);
-    run(() => checkTodo(t.dataset.todo, t.checked));
+    run(() =>
+      checkTodo(t.dataset.todo, t.checked).catch((e) => {
+        todoMenu($('#todoBtn'));
+        throw e;
+      }),
+    );
   }
   if (t.dataset.kind) {
     let f = draft.files.find((x) => x.id === t.dataset.kind);

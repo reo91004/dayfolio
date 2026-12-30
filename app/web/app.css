@@ -539,21 +539,21 @@ kbd {
   font-weight: 475;
   color: var(--muted);
 }
-.todo {
+.todos .todo {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   padding: 0 9px;
   border-radius: 6px;
 }
-.todo:hover {
+.todos .todo:hover {
   background: var(--press);
 }
-div.todo input[type='checkbox'] {
+.todos .todo input[type='checkbox'] {
   flex: none;
   margin-top: 7px;
 }
-.todo button {
+.todos .todo button {
   flex: 1;
   padding: 5px 0;
   text-align: left;
@@ -561,7 +561,7 @@ div.todo input[type='checkbox'] {
   line-height: 20px;
   overflow-wrap: anywhere;
 }
-.todo.done button {
+.todos .todo.done button {
   text-decoration: line-through;
   color: var(--muted);
 }
