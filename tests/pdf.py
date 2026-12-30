@@ -361,7 +361,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       tall=ask.bounding_box()['height'];ask.fill('한 줄\n두 줄\n세 줄');assert ask.bounding_box()['height']>tall+30 and p.evaluate('unsent()');ask.fill('');assert not p.evaluate('unsent()');assert ask.bounding_box()['height']==tall
       # Who chooses with the mouse goes on writing, and holding a key does not frame the list. The page below the paper does not scroll.
       p.locator('#askEffort').click();p.keyboard.press('Meta');assert p.locator('#askEffort.clicked').count()==1;p.locator('#askEffort').click();p.locator('#picker .menuitem',has_text='추론 낮음').click();assert p.evaluate("document.activeElement===$('#askText')") and '추론 낮음' in p.locator('.paperAsk .aiBar').inner_text()
-      scrolls="getComputedStyle(document.documentElement).overflowY!=='hidden'";assert not p.evaluate(scrolls);p.locator('.besideTabs [data-beside=day]').click();assert p.evaluate(scrolls);p.locator('.besideTabs [data-beside=ask]').click()
+      # The body is locked, as by a dialog: with the root locked too, the top bar would leave its place while a dialog is open.
+      scrolls="getComputedStyle(document.body).overflowY!=='hidden'";assert not p.evaluate(scrolls) and p.evaluate("getComputedStyle(document.documentElement).overflowY")=='visible';p.locator('.besideTabs [data-beside=day]').click();assert p.evaluate(scrolls);p.locator('.besideTabs [data-beside=ask]').click()
       ask.fill('무엇을 고정했나?');ask.evaluate("e=>e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true}))");assert p.locator('.paperAsk .msg').count()==0
       ask.press('Escape');assert reader.count()==1 and p.evaluate("document.activeElement===$('.pdfScroll')");ask.press('Enter')
       answers.first.wait_for();until("!$('.paperAsk [data-ai=stop]')");assert p.locator('.aiAbout').count()==0 and '연구 방법' in p.locator('.msg.you .aiPassage').inner_text()

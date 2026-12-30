@@ -24,8 +24,8 @@
 * {
   box-sizing: border-box;
 }
-/* Below an open paper the page does not scroll. */
-html:has(#main[inert]) {
+/* Below an open paper the page does not scroll. It is the body that a dialog locks, too. */
+body:has(#main[inert]) {
   overflow: hidden;
 }
 html {
