@@ -479,6 +479,12 @@ function clean(v) {
 const blank = (v) =>
   ![v?.work, v?.learn, ...(v?.parts || []).map((p) => p.text)].join('').trim() &&
   !['tasks', 'projects', 'lectures', 'files'].some((k) => v?.[k]?.length);
+// A day that is deleted keeps the notes on papers and the papers they are on.
+const emptied = (d, v) =>
+  normalize({
+    parts: v.parts?.filter((p) => onPaper(p) || p.id.startsWith('label-')),
+    files: v.files?.filter((f) => notesIn(d, v).some((n) => materialID(f).startsWith(n.sha))),
+  });
 const writtenDays = () => Object.keys(state.entries).filter((d) => !blank(entry(d)));
 function sameDay(a, b) {
   const plain = (v) => {
@@ -1252,10 +1258,14 @@ function fold(id, on) {
   (prefs.folded ||= {})[id] = on;
   savePrefs({ folded: { [id]: on } }).catch((e) => toast(e.message, true));
 }
+// The days on which this is the only project.
+const onlyIn = (id) => Object.keys(state.entries).filter((d) => entry(d).projects?.join() === id);
 async function projectSave(v, del, pick, group) {
   let ps = state.projects.slice(),
     p;
   if (del) {
+    if ($('#withDays')?.checked)
+      for (const d of onlyIn(v)) state = (await api('save', { date: d, entry: emptied(d, entry(d)), base: entry(d) })).state;
     const up = project(v).parent;
     ps = ps.filter((p) => p.id !== v).map((p) => (p.parent === v ? { ...p, parent: up } : p));
     if (filter === v) filter = '';
@@ -1604,10 +1614,7 @@ async function action(a, v, el) {
       break;
     }
     case 'clearentry':
-      draft = normalize({
-        parts: draft.parts.filter((p) => onPaper(p) || p.id.startsWith('label-')),
-        files: draft.files.filter((f) => notesIn(selected, draft).some((n) => materialID(f).startsWith(n.sha))),
-      });
+      draft = emptied(selected, draft);
       version++;
       await saveNow();
       closeModal();
@@ -1644,18 +1651,28 @@ async function action(a, v, el) {
     case 'projectdown':
       await moveProject(v, project(v).parent, siblings(v)[a === 'projectup' ? 0 : 2]);
       break;
-    case 'projectdelete':
+    case 'projectdelete': {
+      await saveNow();
+      const days = Object.values(state.entries).filter((x) => x.projects?.includes(v)).length,
+        own = onlyIn(v).length;
       confirmBox(
         isGroup(v) ? '분류 삭제' : '프로젝트 삭제',
         (isGroup(v)
           ? project(v).name + ' 분류를 삭제합니다. 일지는 바뀌지 않습니다.'
-          : project(v).name + ' 태그를 모든 날짜에서 제거합니다. 일지 내용과 첨부파일은 유지됩니다.') +
+          : `${project(v).name} 태그를 모든 날짜에서 제거합니다. 일지 내용과 첨부파일은 ${own ? '아래에서 고를 때만 지웁니다' : '유지됩니다'}.`) +
           (tree(v).length ? ' 그 아래 프로젝트는 한 단계 위로 옮깁니다.' : ''),
         'projectremove',
         '삭제',
         v,
       );
+      if (!own) break;
+      $('#overlay .detail').insertAdjacentHTML(
+        'afterend',
+        `<label class="choice withDays"><input type="checkbox" id="withDays"><span class="grow"><b>일지 ${own}일도 함께 삭제</b><small>이 프로젝트만 붙은 날의 기록과 첨부파일을 지웁니다. ${days > own ? `다른 프로젝트도 붙은 ${days - own}일, ` : ''}논문에 쓴 주석과 그 논문은 남깁니다. 되돌릴 수 없습니다.</small></span></label>`,
+      );
+      $('#withDays').onchange = (e) => ($('#overlay .warn').textContent = e.target.checked ? `일지 ${own}일과 함께 삭제` : '삭제');
       break;
+    }
     case 'projectsave':
     case 'projectremove':
     case 'projectselect':
@@ -2123,33 +2140,52 @@ document.addEventListener('dragstart', (e) => {
 });
 document.addEventListener('dragend', () => (dropMark(), (dragged = '')));
 document.addEventListener('dragover', (e) => {
-  if (dragged) {
-    const place = dropPlace(e);
-    if (place) e.preventDefault();
-    dropMark(place);
-  } else if (e.dataTransfer.types.includes('Files')) {
-    e.preventDefault();
-    if (!$('#overlay .modal')) $('#book')?.classList.add('drag');
-  }
-});
-document.addEventListener('dragleave', (e) => {
-  if (!e.relatedTarget) $('#book')?.classList.remove('drag');
+  if (!dragged) return;
+  const place = dropPlace(e);
+  if (place) e.preventDefault();
+  dropMark(place);
 });
 document.addEventListener('drop', (e) => {
   e.preventDefault();
-  if (dragged) {
-    const place = dropPlace(e),
-      id = dragged;
-    dragged = '';
-    if (place) run(() => moveProject(id, place.parent, place.before));
-    return;
-  }
-  $('#book')?.classList.remove('drag');
-  if (view === 'home' && !$('#overlay .modal')) {
-    uploadKind = '';
-    uploads(e.dataTransfer.files, !!e.target.closest('[data-a=deck]'));
-  }
+  if (!dragged) return;
+  const place = dropPlace(e),
+    id = dragged;
+  dragged = '';
+  if (place) run(() => moveProject(id, place.parent, place.before));
 });
+// Files from outside go to the day beside them, wherever they are let go. The place that takes them is marked,
+// and a line names the day, which may be scrolled away or under a paper.
+let filesOver = null;
+const isDeckZone = (e) => !!e.target.closest?.('[data-a=deck]');
+function fileMark(e) {
+  const on = !!e && !!$('#book') && !$('#overlay .modal'),
+    deck = on && isDeckZone(e);
+  $('#book')?.classList.toggle('drag', on);
+  $('#book [data-a=upload]')?.classList.toggle('over', on && !deck);
+  $('#book [data-a=deck]')?.classList.toggle('over', deck);
+  if (!on) return $('#dropNote')?.remove();
+  if (!$('#dropNote')) $('#toasts').insertAdjacentHTML('beforeend', '<div id="dropNote" class="toast"></div>');
+  const text = `놓으면 ${short(selected)}${deck ? ' 발표 PPT로' : '에'} 첨부합니다`;
+  if ($('#dropNote').textContent !== text) $('#dropNote').textContent = text;
+}
+const outside = (listen) => (e) => !dragged && e.dataTransfer?.types.includes('Files') && listen(e);
+// WebKit never says where a drag went, so it has left only when no other element took it over.
+document.addEventListener('dragenter', outside((e) => (filesOver = e.target)));
+document.addEventListener('dragleave', outside((e) => e.target === filesOver && fileMark()));
+document.addEventListener('dragover', outside((e) => (e.preventDefault(), fileMark(e))));
+// Before the text editor, which would write the contents of a text file into the journal.
+document.addEventListener(
+  'drop',
+  outside((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    fileMark();
+    if (!$('#book') || $('#overlay .modal')) return;
+    uploadKind = '';
+    uploads(e.dataTransfer.files, isDeckZone(e));
+  }),
+  true,
+);
 window.addEventListener('beforeunload', (e) => {
   if (locked || version !== saved) {
     e.preventDefault();

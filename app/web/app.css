@@ -1239,7 +1239,8 @@ div.task input[type='checkbox'] {
   border-radius: 9px;
   padding: 8px;
 }
-.dropzone:hover {
+.dropzone:hover,
+.dropzone.over {
   border-color: #11a88d;
   background: #eef9f6;
 }
@@ -1247,9 +1248,17 @@ div.task input[type='checkbox'] {
   font-weight: 590;
   color: var(--accent);
 }
+.dropzone.over {
+  border: 2px solid var(--accent);
+  padding: 7px;
+}
 .book.drag {
-  outline: 2px dashed var(--accent);
-  outline-offset: 4px;
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+#dropNote {
+  justify-self: center;
+  pointer-events: none;
 }
 .fileline {
   display: flex;
@@ -1451,6 +1460,20 @@ div.task input[type='checkbox'] {
 }
 .choice {
   padding-left: calc(10px + var(--depth, 0) * 20px);
+}
+.withDays {
+  align-items: flex-start;
+  margin-top: 14px;
+  background: var(--grey);
+}
+.withDays input {
+  margin-top: 2px !important;
+}
+.withDays small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--muted);
 }
 .groupName,
 .groupName:hover {

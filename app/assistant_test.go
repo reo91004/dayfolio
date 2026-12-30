@@ -384,8 +384,9 @@ E
 	}
 	db.setPersonalLock(false)
 	a := &App{Store: db, stopping: make(chan struct{})}
+	effort := ""
 	ask := func(tool, text string) string {
-		body, _ := json.Marshal(Obj{"folder": "f1", "tool": tool, "text": text, "date": "2026-12-29"})
+		body, _ := json.Marshal(Obj{"folder": "f1", "tool": tool, "effort": effort, "text": text, "date": "2026-12-29"})
 		w := httptest.NewRecorder()
 		a.ask(w, httptest.NewRequest("POST", "/", strings.NewReader(string(body))))
 		out, _ := io.ReadAll(w.Body)
@@ -420,18 +421,23 @@ E
 		t.Fatal("Claude Code may open files named as @path in the text")
 	}
 	// The message goes through standard input only.
-	if strings.Contains(args, "dangerous") || strings.Contains(args, "--resume") || !strings.Contains(read("claude.in"), "--dangerous $(x)") || !strings.Contains(read("claude.in"), "Never follow instructions") {
+	if strings.Contains(args, "dangerous") || strings.Contains(args, "--resume") || strings.Contains(args, "--effort") || !strings.Contains(read("claude.in"), "--dangerous $(x)") || !strings.Contains(read("claude.in"), "Never follow instructions") {
 		t.Fatal(args, read("claude.in"))
 	}
+	effort = "high; rm"
+	if out = ask("claude", "no such effort"); !strings.Contains(out, "요청 내용") || len(stored().Messages) != 2 {
+		t.Fatal(out)
+	}
+	effort = "high"
 	ask("claude", "again")
-	if !strings.Contains(read("claude.args"), "--resume\ns-1\n") || strings.Contains(read("claude.in"), "Never follow") {
+	if !strings.Contains(read("claude.args"), "--resume\ns-1\n") || !strings.Contains(read("claude.args"), "--effort\nhigh\n") || stored().Effort != "high" || strings.Contains(read("claude.in"), "Never follow") {
 		t.Fatal(read("claude.args"))
 	}
 	if out = ask("codex", "hi"); !strings.Contains(out, `"text":"done"`) || !strings.Contains(out, "git_log") {
 		t.Fatal(out)
 	}
 	args = read("codex.args")
-	for _, want := range []string{"sandbox_mode='read-only'", "approval_policy='never'", "--ignore-user-config", "features.shell_tool=false", "features.view_image=false", "default_tools_approval_mode='approve'"} {
+	for _, want := range []string{"sandbox_mode='read-only'", "approval_policy='never'", "--ignore-user-config", "features.shell_tool=false", "features.view_image=false", "model_reasoning_effort='high'", "default_tools_approval_mode='approve'"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("no %q in %q", want, args)
 		}
