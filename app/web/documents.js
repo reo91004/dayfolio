@@ -40,7 +40,7 @@ async function docShow(R, page, progress) {
 
   // The pages keep their size on paper and are scaled as one. The sheet around them has the size that is seen.
   let scale = 1,
-    fits = true,
+    fits = R.zoom,
     now = 1;
   const list = [...pages.children],
     size = () => {
@@ -58,18 +58,25 @@ async function docShow(R, page, progress) {
       pages.style.transform = `scale(${scale})`;
       size();
       if (box.scrollTop > sheet.offsetTop) box.scrollTo(left, top);
-      el.querySelector('.pdfScale').textContent = Math.round(scale * 100) + '%';
+      pdfPercent(el, scale);
     },
-    zoom = (by, origin) => ((fits = false), resize(scale * by, origin)),
-    fit = () => box.clientWidth && resize((box.clientWidth - 24) / pages.offsetWidth);
+    zoom = (by, origin) => ((fits = ''), resize(scale * by, origin)),
+    fit = () => {
+      const tall = fits === 'page-fit' ? (box.clientHeight - 24) / list[now - 1].offsetHeight : Infinity;
+      if (box.clientWidth) resize(Math.min((box.clientWidth - 24) / pages.offsetWidth, tall));
+    };
   // What the reader's buttons and keys use of pdf.js's viewer.
   R.viewer = {
     increaseScale: () => zoom(1.1),
     decreaseScale: () => zoom(1 / 1.1),
     updateScale: ({ scaleFactor, origin }) => zoom(scaleFactor, origin),
-    set currentScaleValue(_) {
-      fits = true;
-      fit();
+    get currentScaleValue() {
+      return fits || String(scale);
+    },
+    set currentScaleValue(value) {
+      fits = +value ? '' : value;
+      if (fits) fit();
+      else resize(+value);
     },
     get currentPageNumber() {
       return now;
@@ -85,7 +92,7 @@ async function docShow(R, page, progress) {
   R.fit = new ResizeObserver(() => (fits ? fit() : size()));
   R.fit.observe(box);
   R.fit.observe(pages);
-  fit();
+  pdfRefit(R);
   box.addEventListener(
     'scroll',
     () => {

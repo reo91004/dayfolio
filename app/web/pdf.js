@@ -269,7 +269,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
    ${icon('panel-left', '', '목차와 쪽 미리보기', '', 'small pdfSideBtn')}
    <span class="grow truncate strong sm pdfName" title="${esc(paper.name)}">${esc(paper.name)}</span>
    <span class="flex pdfPages"><input class="txt pdfPage" inputmode="numeric" aria-label="쪽 번호" value="1" disabled><span class="muted pdfCount">/ –</span></span>
-   <span class="flex pdfZoom">${icon('minus', '', '축소', '', 'small out', 15)}<button class="pdfScale" title="너비에 맞춤">너비</button>${icon('plus', '', '확대', '', 'small in', 15)}</span>
+   <span class="flex pdfZoom">${icon('minus', '', '축소', '', 'small out', 15)}<button class="quiet pop pdfScale" title="보기 배율" aria-label="보기 배율" aria-haspopup="dialog"><span>너비</span>${ic('chevrons-up-down', 12)}</button>${icon('plus', '', '확대', '', 'small in', 15)}</span>
    ${icon('search', '', '문서에서 찾기', '', 'small pdfFindBtn')}
    ${icon('sticky-note', '', '주석과 질문', '', 'small noteToggle')}
    ${icon('ellipsis', '', '더 보기', '', 'small pdfMore')}
@@ -300,6 +300,8 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   pdfOwn(el);
   document.body.append(el, back);
   const R = (reader = { el, back, paper, from, view, quoted, places: new Map(), stop: new AbortController(), box: el.querySelector('.pdfScroll') });
+  R.zoom = pdfFits[prefs.paperFit] ? prefs.paperFit : 'page-width';
+  if (R.zoom === 'text' && !isPdf(paper.name)) R.zoom = 'page-width';
   const on = (sel, type, fn) => el.querySelector(sel).addEventListener(type, fn);
   noteEvents(R, on);
   on('.pdfClose', 'click', closePdf);
@@ -319,7 +321,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   on('.pdfPage', 'focus', (e) => e.target.select());
   on('.out', 'click', () => R.viewer?.decreaseScale());
   on('.in', 'click', () => R.viewer?.increaseScale());
-  on('.pdfScale', 'click', () => R.viewer && (R.viewer.currentScaleValue = 'page-width'));
+  on('.pdfScale', 'click', (e) => R.viewer && pdfScaleMenu(e.currentTarget));
   on('.pdfFindBtn', 'click', pdfFindOpen);
   on('.pdfFind input', 'input', () => pdfSearch(''));
   on('.pdfFind input', 'keydown', (e) => e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && pdfSearch('again', e.shiftKey));
@@ -378,7 +380,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   );
   document.addEventListener('mouseup', chosen, { signal });
   document.addEventListener('keyup', chosen, { signal });
-  R.box.addEventListener('scroll', () => (pdfSelection(), placeNote()), { passive: true }); // these go with their passage
+  R.box.addEventListener('scroll', () => (pdfAlign(R), pdfSelection(), placeNote()), { passive: true }); // these go with their passage
   // Quotes and notes that are written or removed while the paper is open show at once.
   let redraw = 0;
   document.addEventListener('input', (e) => e.target.matches?.('md-text') && (clearTimeout(redraw), (redraw = setTimeout(notesChanged, 300))), { signal });
@@ -402,9 +404,10 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
     R.task = pdfLoad(lib, source);
     R.doc = await R.task.promise;
     await R.doc.getPage(1); // a damaged file may fail only here, and the viewer would wait for ever
+    if (R.zoom === 'text') R.edges = await pdfEdges(R.doc, page || prefs.pdfPages?.[paper.sha] || 1);
     if (reader !== R) return;
     const bus = new lib.EventBus(),
-      links = new lib.PDFLinkService({ eventBus: bus, externalLinkTarget: 2, externalLinkRel: 'noopener noreferrer nofollow' }),
+      links = new lib.PDFLinkService({ eventBus: bus, externalLinkTarget: 2, externalLinkRel: 'noopener noreferrer nofollow', ignoreDestinationZoom: true }),
       find = new lib.PDFFindController({ eventBus: bus, linkService: links }),
       viewer = new lib.PDFViewer({
         container: R.box,
@@ -422,13 +425,13 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
     Object.assign(R, { bus, links, viewer, find });
     links.setViewer(viewer);
     bus.on('pagesinit', () => {
-      viewer.currentScaleValue = 'page-width';
+      pdfRefit(R);
       pdfReady(R, page);
       if (!el.querySelector('.pdfFind').hidden) pdfSearch('');
       if (!el.querySelector('.pdfSide').hidden) pdfSide(false);
     });
     bus.on('pagechanging', ({ pageNumber }) => pdfTurned(R, pageNumber));
-    bus.on('scalechanging', ({ scale }) => (el.querySelector('.pdfScale').textContent = Math.round(scale * 100) + '%'));
+    bus.on('scalechanging', ({ scale }) => (pdfPercent(el, scale), pdfAlign(R)));
     bus.on('textlayerrendered', ({ pageNumber }) => pdfMark(pageNumber));
     bus.on('pagerendered', ({ pageNumber }) => pdfMark(pageNumber));
     const count = ({ matchesCount: m, state: s }) => {
@@ -440,9 +443,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
     links.setDocument(R.doc);
     pdfOutline(R);
     // The paper keeps its fit when the window or the notes beside it change size.
-    R.fit = new ResizeObserver(() => {
-      if (R.box.clientWidth && viewer.currentScaleValue === 'page-width') viewer.currentScaleValue = 'page-width';
-    });
+    R.fit = new ResizeObserver(() => (!R.fitted || pdfFitting(R)) && pdfRefit(R));
     R.fit.observe(R.box);
   } catch (e) {
     if (reader !== R) return;
@@ -453,6 +454,83 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
     pdfOwn(state);
     state.querySelector('button').onclick = () => (paper.shared ? pdfKeep() : pdfOutside());
   }
+}
+// How the paper is sized until it is sized by hand. The choice is kept for the next one.
+const pdfFits = { text: '본문에 맞추기', 'page-width': '창 너비에 맞추기', 'page-fit': '한 쪽 전체 보기' };
+const pdfUnit = 96 / 72, // pixels of a point at 100 %
+  pdfMargin = 14; // beside the text, room for the sign of a note
+const pdfFitting = (R) => !!R.fitted && R.viewer?.currentScaleValue === R.fitted;
+const pdfPercent = (el, scale) => (el.querySelector('.pdfScale span').textContent = Math.round(scale * 100) + '%');
+// The left and right end, in points, of the text on the pages around n. Nothing for a scan.
+async function pdfEdges(doc, n) {
+  const lefts = [],
+    rights = [];
+  const first = Math.max(1, Math.min(n - 2, doc.numPages - 4));
+  let paper = 0;
+  for (let i = first; i <= Math.min(doc.numPages, first + 4); i++) {
+    const page = await doc.getPage(i),
+      view = page.getViewport({ scale: 1 });
+    paper = Math.max(paper, view.width);
+    for (const { str, transform: [a, b, , , e, f], width } of (await page.getTextContent()).items) {
+      const [x, y] = view.convertToViewportPoint(e, f),
+        [x2, y2] = view.convertToViewportPoint(e + a, f + b);
+      // Text that runs up or down, as the stamp of arXiv, is not the body, and neither is what lies off the page.
+      if (!str.trim() || x2 <= x || Math.abs(y2 - y) > (x2 - x) * 0.05 || x < 0 || x + width > view.width) continue;
+      lefts.push(x);
+      rights.push(x + width);
+    }
+  }
+  const rare = Math.floor(lefts.length * 0.005);
+  const left = lefts.sort((a, b) => a - b)[rare],
+    right = rights.sort((a, b) => b - a)[rare];
+  // shortcut: text narrower than a third of the page is taken for page numbers on a scan, not for a body.
+  if (right - left > paper / 3) return [left, right];
+}
+// Sizes the paper as chosen. A paper without text takes the width of the window.
+function pdfRefit(R) {
+  if (!R.box.clientWidth) return;
+  R.viewer.update?.(); // the place that is kept is the one on the screen now
+  R.fitted = R.zoom !== 'text' ? R.zoom : R.edges ? String((R.box.clientWidth - 2 * pdfMargin) / (R.edges[1] - R.edges[0]) / pdfUnit) : 'page-width';
+  R.viewer.currentScaleValue = R.fitted;
+  pdfAlign(R);
+}
+// While the text fills the window it stays there: no scrolling sideways, and what pdf.js moves is moved back.
+// shortcut: a page wider than the measured ones is cut off at the right until another fit is chosen.
+function pdfAlign(R) {
+  const on = R.zoom === 'text' && !!R.edges && pdfFitting(R),
+    page = on && R.box.querySelector(`.page[data-page-number="${R.viewer.currentPageNumber}"]`);
+  R.box.classList.toggle('textFit', on);
+  if (!page) return ['--cut-left', '--cut-right'].forEach((v) => R.box.style.removeProperty(v));
+  const cut = R.edges[0] * R.viewer.currentScale * pdfUnit - pdfMargin,
+    to = page.offsetLeft + page.clientLeft + cut;
+  if (Math.abs(R.box.scrollLeft - to) > 1) R.box.scrollLeft = to;
+  // The signs of notes stay in what is seen of the margins.
+  R.box.style.setProperty('--cut-left', cut + 'px');
+  R.box.style.setProperty('--cut-right', page.clientWidth - cut - R.box.clientWidth + 'px');
+}
+function pdfScaleMenu(button) {
+  const R = reader,
+    now = pdfFitting(R) ? R.zoom : button.textContent.trim(),
+    row = (value, label, is = value) =>
+      `<button class="menuitem" data-scale="${value}" ${is === now ? 'aria-current="true"' : ''}>${ic('check', 14)}${label}</button>`;
+  const fits = Object.entries(pdfFits).filter(([v]) => v !== 'text' || isPdf(R.paper.name));
+  menu(
+    button,
+    '보기 배율',
+    `<div class="ticks">${fits.map(([v, label]) => row(v, label)).join('')}</div>`,
+    `<div class="ticks grow">${[75, 100, 125, 150, 200].map((n) => row(n / 100, n + '%', n + '%')).join('')}</div>`,
+  );
+  $('#overlay .modal').onclick = async (e) => {
+    const value = e.target.closest('[data-scale]')?.dataset.scale;
+    if (!value) return;
+    closeModal();
+    if (!pdfFits[value]) return (R.viewer.currentScaleValue = value);
+    if (value === 'text') R.edges = await pdfEdges(R.doc, R.viewer.currentPageNumber);
+    if (reader !== R) return;
+    R.zoom = prefs.paperFit = value;
+    savePrefs({ paperFit: value }).catch((x) => toast(x.message, true));
+    pdfRefit(R);
+  };
 }
 // The first page is there: the reader goes to the one that was asked for, or where it was left.
 function pdfReady(R, page) {
@@ -555,7 +633,7 @@ function pdfKeys(e) {
     step = { '+': 'increaseScale', '=': 'increaseScale', '-': 'decreaseScale' }[e.key];
   if (mod && !e.altKey && e.code === 'KeyF' && !e.shiftKey && isPdf(R.paper.name)) pdfFindOpen();
   else if (mod && within && step) R.viewer?.[step]();
-  else if (mod && within && e.key === '0') R.viewer && (R.viewer.currentScaleValue = 'page-width');
+  else if (mod && within && e.key === '0') R.viewer && pdfRefit(R);
   else if (e.key === 'Escape' && !picker && (within || document.activeElement === document.body)) {
     if (document.activeElement.id === 'askText') R.box.focus({ preventScroll: true });
     else if (!R.el.querySelector('.pdfSel').hidden) pdfUnselect();
@@ -575,7 +653,7 @@ window.menuAction = (a) => {
   if (a in zoomSteps && R.el.contains(document.activeElement) && R.viewer) {
     if (zoomSteps[a] > 0) R.viewer.increaseScale();
     else if (zoomSteps[a] < 0) R.viewer.decreaseScale();
-    else R.viewer.currentScaleValue = 'page-width';
+    else pdfRefit(R);
     return;
   }
   appMenu(a);
@@ -898,7 +976,7 @@ function noteSign(n, r, base, page) {
   sign.title = plainText(n.comment);
   sign.setAttribute('aria-label', `주석 · ${n.label}`);
   sign.innerHTML = ic('sticky-note', 13);
-  sign.style.cssText = `--tone:${noteColor(n.label)};${side}:${1 + near * 3}%;top:${top}%`;
+  sign.style.cssText = `--tone:${noteColor(n.label)};${side}:max(${1 + near * 3}%, calc(var(--cut-${side}, -100%) + ${near * 3}%));top:${top}%`;
   return sign;
 }
 
