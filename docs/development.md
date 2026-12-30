@@ -85,6 +85,18 @@ cd packaging/editor && npm ci --ignore-scripts && npm run build
 
 `<md-text>` 요소 하나와 함수 두 개를 만듭니다. `md(글)`은 Markdown을 HTML로, `plainText(글)`은 앞부분을 기호 없이 돌려줍니다. 한글을 치는 동안에는 주변의 모양을 바꾸지 않습니다. macOS는 조합 이벤트 없이 기억한 위치의 글자를 바꿔 넣으므로, 그 사이 기호가 숨으면 다른 글자를 지웁니다. WebKitGTK에서는 조합을 끝낸 바로 뒤의 Enter를 CodeMirror가 버리므로 그 표시를 지웁니다.
 
+### PDF 보기
+
+[app/web/pdfjs](../app/web/pdfjs)는 Mozilla [PDF.js](https://github.com/mozilla/pdf.js)의 legacy 빌드를 [packaging/pdf](../packaging/pdf)에서 묶은 것이며 저장소에 함께 둡니다. 라이선스 파일 [pdfjs.txt](../app/licenses/pdfjs.txt)도 같은 명령이 만듭니다.
+
+```sh
+cd packaging/pdf && npm ci --ignore-scripts && npm run build
+```
+
+버전을 올릴 때는 두 가지를 확인하세요. PDF.js 6은 Safari 18 이상만 지원해 macOS 13의 창에서 돌지 않을 수 있어 5.x를 씁니다. 5.6.83부터 6.2.108 미만에는 [GHSA-hq66-cqwq-w95j](https://github.com/advisories/GHSA-hq66-cqwq-w95j)가 있어 5.5.207에 둡니다.
+
+[pdf.js](../app/web/pdf.js)가 미리보기 카드와 읽기 화면을 그리며, PDF를 처음 볼 때 `pdfjs`를 불러옵니다. 창을 닫으면 그 문서의 워커도 끝납니다. WebAssembly는 `pdfjs/worker.js`의 CSP만 허용합니다.
+
 ### 명령
 
 | 명령 | 하는 일 |
@@ -119,6 +131,7 @@ python3 -m pip install playwright
 python3 -m playwright install chromium
 DAYFOLIO_BIN="$PWD/Dayfolio" CHECK_GIT=1 python3 tests/workflow.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/editor.py
+DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/pdf.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/teams.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/headless.py
 python3 tests/update.py
@@ -134,6 +147,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 | --- | --- |
 | [workflow.py](../tests/workflow.py) | 일지, 첨부, 보고서, 백업 등 개인 일지의 흐름 |
 | [editor.py](../tests/editor.py) | Markdown 글 상자, 보고서로 옮긴 글, 화면 크기 버튼 |
+| [pdf.py](../tests/pdf.py) | PDF 미리보기, 읽기 화면, 인용. `BROWSER_ENGINE=webkit`이면 WebKit으로 확인합니다. |
 | [teams.py](../tests/teams.py) | 두 사용자와 서버 하나로 공동 공간 사용 |
 | [headless.py](../tests/headless.py) | 화면 없는 서버의 실행, 관리자 기기 연결, 재시작. `HUB_IP`에 이 컴퓨터의 NetBird 주소를 넣으면 실제 망을 시험합니다. |
 | [update.py](../tests/update.py) | 로컬 릴리스 서버로 실행 중인 앱과 서버를 실제로 교체 |
@@ -267,6 +281,7 @@ Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날
 | [spaces.js](../app/web/spaces.js) | 공동 공간 화면 |
 | [sync.js](../app/web/sync.js) | 동기화 설정과 로그인 창 |
 | [assistant.js](../app/web/assistant.js) | 연구 도우미의 대화 화면 |
+| [pdf.js](../app/web/pdf.js) | PDF 미리보기와 읽기 화면 |
 
 ### 창과 배포
 
@@ -279,4 +294,4 @@ Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날
 | [dayfolio_remote.py](../packaging/dayfolio_remote.py) | 원격 Linux 서버용 초안 전용 MCP 서버 |
 | [preview.py](../packaging/preview.py), [preview.js](../packaging/preview.js) | 체험판 |
 
-글꼴 Pretendard Variable, 아이콘 Lucide, 글 상자에 쓰는 CodeMirror의 라이선스는 [app/licenses/](../app/licenses)에 있습니다.
+글꼴 Pretendard Variable, 아이콘 Lucide, 글 상자에 쓰는 CodeMirror, PDF.js의 라이선스는 [app/licenses/](../app/licenses)에 있습니다.

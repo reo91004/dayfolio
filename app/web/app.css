@@ -2877,6 +2877,319 @@ md-text .cm-editor .mdCode {
     flex-basis: 100%;
   }
 }
+/* Papers: the reader beside the day or over the page, and the first look under the pointer */
+#pdfReader {
+  position: fixed;
+  top: var(--bar);
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: white;
+  border-right: 1px solid var(--line);
+}
+body.pdfSplit #main {
+  max-width: none;
+  margin: 0 0 0 var(--pdf);
+}
+.pdfSplit .home {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pdfSplit .board {
+  display: none;
+}
+#pdfReader.away {
+  visibility: hidden;
+}
+#pdfReader:not(.notesBelow) .pdfNotes,
+#pdfBack,
+#pdfReader:not(.away) + #pdfBack {
+  display: none;
+}
+#pdfReader.away + #pdfBack {
+  display: flex;
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 20;
+  box-shadow: 0 6px 20px rgb(16 45 41 / 24%);
+}
+.pdfBar,
+.pdfFind {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.pdfBar {
+  container: pdfbar / inline-size;
+}
+.pdfBar > * {
+  flex: none;
+}
+.pdfBar .pdfName {
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+}
+.pdfPages {
+  gap: 5px;
+  margin: 0 6px 0 auto;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+#pdfReader .pdfPage {
+  width: 44px;
+  margin: 0;
+  padding: 2px 4px;
+  text-align: center;
+}
+.pdfZoom {
+  gap: 0;
+  margin-right: 6px;
+}
+.pdfScale {
+  min-width: 44px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+#pdfReader .pdfFind input {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 9px;
+}
+.pdfFound {
+  min-width: 62px;
+  text-align: center;
+}
+.pdfFind .prev .ic {
+  transform: rotate(180deg);
+}
+.pdfBody {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.pdfWrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: #eef1f1;
+}
+.pdfScroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.pdfScroll:focus-visible {
+  outline: 0;
+}
+.pdfViewer .page {
+  margin: 12px auto;
+  border: 0;
+  background: white;
+  box-shadow: 0 1px 5px rgb(16 45 41 / 16%);
+}
+.pdfViewer .page::after {
+  display: none !important;
+}
+.pdfState {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+}
+.pdfState.failed b {
+  color: var(--ink);
+  font-weight: 600;
+}
+#pdfReader.failed :is(.pdfSideBtn, .pdfPages, .pdfZoom, .pdfFindBtn) {
+  visibility: hidden;
+}
+.pdfSide {
+  display: flex;
+  flex-direction: column;
+  width: 164px;
+  flex: none;
+  min-height: 0;
+  background: var(--grey);
+  border-right: 1px solid var(--line);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.pdfTabs {
+  margin: 8px auto;
+  flex: none;
+}
+.pdfTabs button:disabled {
+  opacity: 0.4;
+}
+.pdfThumbs,
+.pdfOutline {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px 8px 12px;
+}
+.pdfThumb {
+  display: block;
+  width: 100%;
+  padding: 6px 0 2px;
+  border-radius: 8px;
+}
+.pdfThumb span {
+  display: block;
+  width: 110px;
+  margin: 0 auto;
+  background: white;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.pdfThumb canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pdfThumb small {
+  color: var(--muted);
+}
+.pdfThumb.current {
+  background: var(--press);
+}
+.pdfThumb.current span {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.pdfOutline .menuitem {
+  width: 100%;
+  padding: 5px 6px 5px calc(6px + var(--depth) * 11px);
+  font-size: 12.5px;
+  text-align: left;
+  border-radius: 6px;
+}
+.pdfMarks {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  opacity: 0.42;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+.pdfMarks i {
+  position: absolute;
+  background: #ffd43b;
+  border-radius: 2px;
+}
+.pdfMarks i.hot {
+  background: #ff9a1f;
+}
+.pdfSel {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: white;
+  border-radius: 9px;
+  white-space: nowrap;
+  box-shadow:
+    0 0 0 0.5px rgb(16 45 41 / 20%),
+    0 8px 24px rgb(16 45 41 / 22%);
+}
+#pdfPeek {
+  position: fixed;
+  z-index: 60;
+  width: 280px;
+  padding: 8px;
+  background: white;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 0.5px rgb(16 45 41 / 20%),
+    0 14px 40px rgb(16 45 41 / 24%);
+}
+.pdfPeekPage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 180px;
+  padding: 0;
+  background: #eef1f1;
+  border-radius: 7px;
+  overflow: hidden;
+}
+.pdfPeekPage canvas {
+  display: block;
+  height: auto;
+  max-width: 100%;
+  background: white;
+}
+.pdfPeekPage .hint {
+  padding: 12px;
+}
+.pdfPeekPage .waiting .ic {
+  color: var(--muted);
+}
+.pdfPeekFoot {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 2px 0;
+  font-variant-numeric: tabular-nums;
+}
+.pdfPeekFoot .grow {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-right: 4px;
+}
+.pdfPeekAt {
+  min-width: 38px;
+  text-align: center;
+}
+[data-shared-pdf]:hover .strong {
+  color: var(--accent);
+}
+a[href^='#pdf-'] {
+  text-decoration: underline;
+}
+@container pdfbar (max-width: 520px) {
+  .pdfBar .pdfName {
+    visibility: hidden;
+    padding: 0;
+  }
+  .pdfPages {
+    margin-right: 0;
+  }
+  .pdfScale {
+    min-width: 40px;
+  }
+}
+@container pdfbar (max-width: 400px) {
+  .pdfZoom .icon {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .pdfSide {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 4;
+    box-shadow: 8px 0 24px rgb(16 45 41 / 16%);
+  }
+}
 @media (max-width: 560px) {
   .veil {
     padding: 9px;
@@ -2906,6 +3219,9 @@ md-text .cm-editor .mdCode {
     size: A4;
     margin: 19mm 19mm 21mm;
   }
+  #pdfReader,
+  #pdfBack,
+  #pdfPeek,
   #shell,
   #toasts,
   #overlay,

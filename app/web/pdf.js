@@ -1,0 +1,775 @@
+'use strict';
+// Papers inside the app: a first look under the pointer, and a reader beside the day. Mozilla pdf.js
+// (app/web/pdfjs, built by packaging/pdf) is loaded when the first PDF is shown. A quote in the journal is
+// all that is kept of a highlight: `[name.pdf 3쪽](#pdf-<12 of its sha256>-3)` under the quoted lines.
+let pdfLibrary = null;
+function pdfLib() {
+  return (pdfLibrary ||= (async () => {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = 'pdfjs/view.css';
+    document.head.append(css);
+    const lib = await import('./pdfjs/view.js');
+    lib.GlobalWorkerOptions.workerSrc = 'pdfjs/worker.js';
+    return lib;
+  })());
+}
+// Every document gets a worker of its own, which ends with it. A file is read in the parts that are shown.
+function pdfLoad(lib, source) {
+  // The worker fetches these, and an address without the start would be taken from the worker's own folder.
+  const at = (dir) => new URL(`pdfjs/${dir}/`, location.href).href;
+  return lib.getDocument({
+    ...source,
+    cMapUrl: at('cmaps'),
+    cMapPacked: true,
+    standardFontDataUrl: at('standard_fonts'),
+    iccUrl: at('iccs'),
+    wasmUrl: at('wasm'),
+    isEvalSupported: false,
+    disableAutoFetch: true,
+    disableStream: true,
+    rangeChunkSize: 1 << 18,
+  });
+}
+
+// A paper is a file of the journal (date, id) or of a shared post (room, post, file).
+const isPdf = (name) => /\.pdf$/i.test(name);
+function journalPaper(date, f) {
+  return { name: f.name, size: f.size, sha: (f.sha256 || f.id).slice(0, 12), date, id: f.id, url: fileURL(date, f, true) };
+}
+// Every attachment of the journal, with what is being written on the open day in its place.
+const journalDays = () => [[selected, draft], ...Object.entries(state.entries).filter(([d]) => d !== selected)];
+function paperBySha(sha) {
+  for (const [d, v] of journalDays()) {
+    const f = (v.files || []).find((f) => isPdf(f.name) && (f.sha256 || f.id).startsWith(sha));
+    if (f) return journalPaper(d, f);
+  }
+}
+// What an element of the page stands for, if it shows or names a PDF.
+function paperAt(target) {
+  const el = target.closest?.('a[href], [data-shared-pdf]');
+  if (!el || app?.demo) return;
+  if (el.dataset.sharedPdf) {
+    const [post, id] = el.dataset.sharedPdf.split(':'),
+      f = postByID(post)?.files.find((f) => f.id === id);
+    return f && { el, paper: { name: f.name, size: +f.size, sha: f.sha256.slice(0, 12), shared: { room: spaceID, post, file: f } } };
+  }
+  const u = new URL(el.href);
+  if (u.origin !== location.origin || !u.pathname.endsWith('/file') || !u.searchParams.get('view')) return;
+  const date = u.searchParams.get('date'),
+    id = u.searchParams.get('id'),
+    v = journalDays().find(([d]) => d === date)?.[1],
+    f = v?.files?.find((f) => f.id === id);
+  return f && isPdf(f.name) ? { el, paper: journalPaper(date, f) } : undefined;
+}
+
+// Files of a shared space come over a slow relay, so the last ones stay in memory.
+const fetched = new Map(),
+  keepBytes = 64 << 20;
+async function pdfSource(paper, signal, progress) {
+  if (!paper.shared) return { url: paper.url };
+  const { room, post, file } = paper.shared;
+  let data = fetched.get(file.sha256);
+  if (!data) {
+    const res = await fetch('api/peek', {
+      method: 'POST',
+      headers: { 'X-Dayfolio': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ room, post, peer: file.id, shared: file }),
+      signal,
+    });
+    if (!res.ok) throw Error((await res.json()).error);
+    data = new Uint8Array(paper.size);
+    let got = 0;
+    for (const reader = res.body.getReader(); ; ) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      data.set(value, got);
+      got += value.length;
+      progress?.(got / paper.size);
+    }
+    const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    if (sha !== file.sha256) throw Error('공유 자료가 변경되었거나 누락되었습니다');
+    if (data.length <= keepBytes) {
+      fetched.set(file.sha256, data);
+      let total = [...fetched.values()].reduce((a, x) => a + x.length, 0);
+      for (const [k, x] of fetched) if (total > keepBytes) fetched.delete(k), (total -= x.length);
+    }
+  }
+  return { data: data.slice() }; // pdf.js takes the bytes over
+}
+function pdfProblem(e) {
+  if (e?.name === 'PasswordException') return '암호가 걸린 PDF라서 여기서는 볼 수 없습니다.';
+  if (e?.name === 'InvalidPDFException') return 'PDF를 읽지 못했습니다. 파일이 손상되었을 수 있습니다.';
+  if (e?.name === 'ResponseException' || e?.name === 'MissingPDFException') return '이 컴퓨터에 없는 파일입니다. 동기화가 끝나면 다시 열어 보세요.';
+  return e?.message || 'PDF를 열지 못했습니다.';
+}
+
+// Buttons made by the app's helpers name an action of the page, which these do not have.
+const pdfOwn = (el) => el.querySelectorAll('[data-a]').forEach((b) => b.removeAttribute('data-a'));
+
+// The first look: a card beside the file while the pointer rests on it, or while it has the keyboard focus.
+let peek = null;
+const smallShared = 2 << 20;
+function peekSoon(found) {
+  if (peek?.el === found.el) return clearTimeout(peek.leaving);
+  peekEnd();
+  const s = found.paper.shared;
+  if (s && found.paper.size > smallShared && !fetched.has(s.file.sha256)) return;
+  found.el.removeAttribute('title'); // the system's tooltip would lie over the card
+  peek = { ...found, page: 1, stop: new AbortController() };
+  peek.wait = setTimeout(peekShow, 350, peek);
+}
+function peekEnd() {
+  if (!peek) return;
+  const p = peek;
+  peek = null;
+  clearTimeout(p.wait);
+  clearTimeout(p.leaving);
+  p.stop.abort();
+  p.render?.cancel();
+  p.task?.destroy();
+  p.card?.remove();
+}
+function peekLeaving() {
+  if (!peek) return;
+  if (!peek.card) return peekEnd();
+  clearTimeout(peek.leaving);
+  peek.leaving = setTimeout(peekEnd, 180);
+}
+async function peekShow(p) {
+  if (!p.el.isConnected || document.querySelector('#overlay .modal')) return peekEnd();
+  const card = (p.card = document.createElement('div'));
+  card.id = 'pdfPeek';
+  card.innerHTML = `<button class="pdfPeekPage" title="열기" aria-label="${esc(p.paper.name)} 열기"><span class="waiting">${ic('loader-circle', 20)}</span></button>
+  <div class="pdfPeekFoot"><span class="grow"><span class="truncate strong sm">${esc(p.paper.name)}</span><span class="xs muted">${bytes(p.paper.size)}<span class="pdfPeekCount"></span></span></span>
+  ${icon('chevron-left', '', '이전 쪽', '', 'small back', 15)}<span class="xs muted pdfPeekAt"></span>${icon('chevron-right', '', '다음 쪽', '', 'small on', 15)}</div>`;
+  pdfOwn(card);
+  document.body.append(card);
+  peekPlace(p);
+  appear(card, { opacity: 0, transform: 'scale(.97)' }, 220);
+  card.onpointerenter = () => clearTimeout(p.leaving);
+  card.onpointerleave = peekLeaving;
+  card.onmousedown = (e) => e.preventDefault(); // typing goes on
+  card.querySelector('.pdfPeekPage').onclick = () => openPdf(p.paper, { page: p.page, from: p.el });
+  card.querySelector('.back').onclick = () => peekTurn(p, -1);
+  card.querySelector('.on').onclick = () => peekTurn(p, 1);
+  let turned = 0;
+  card.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      if (e.timeStamp - turned > 250 && Math.abs(e.deltaY) > 3) (turned = e.timeStamp), peekTurn(p, Math.sign(e.deltaY));
+    },
+    { passive: false },
+  );
+  try {
+    const lib = await pdfLib(),
+      source = await pdfSource(p.paper, p.stop.signal);
+    if (peek !== p) return;
+    p.task = pdfLoad(lib, source);
+    p.doc = await p.task.promise;
+    if (peek !== p) return;
+    card.querySelector('.pdfPeekCount').textContent = ` · ${p.doc.numPages}쪽`;
+    await peekDraw(p);
+  } catch (e) {
+    if (peek === p) card.querySelector('.pdfPeekPage').innerHTML = `<span class="hint">${esc(pdfProblem(e))}</span>`;
+  }
+}
+function peekTurn(p, step) {
+  const to = p.page + step;
+  if (!p.doc || to < 1 || to > p.doc.numPages) return;
+  p.page = to;
+  peekDraw(p).catch(() => {});
+}
+async function peekDraw(p) {
+  const n = p.page,
+    page = await p.doc.getPage(n);
+  if (peek !== p || n !== p.page) return;
+  const size = page.getViewport({ scale: 1 }),
+    fit = Math.min(264 / size.width, 340 / size.height),
+    view = page.getViewport({ scale: fit * devicePixelRatio }),
+    canvas = document.createElement('canvas');
+  canvas.width = view.width;
+  canvas.height = view.height;
+  canvas.style.width = size.width * fit + 'px';
+  p.render?.cancel();
+  p.render = page.render({ canvas, viewport: view });
+  await p.render.promise;
+  p.card.querySelector('.pdfPeekPage').replaceChildren(canvas);
+  p.card.querySelector('.pdfPeekAt').textContent = `${n} / ${p.doc.numPages}`;
+  peekPlace(p);
+}
+// Beside the file, on the side with more room, and inside the window.
+function peekPlace(p) {
+  const at = p.el.getBoundingClientRect(),
+    w = p.card.offsetWidth,
+    h = p.card.offsetHeight;
+  let left = at.left - w - 10,
+    top = at.top + at.height / 2 - h / 2;
+  if (left < 8) left = at.right + 10;
+  if (left + w > innerWidth - 8) {
+    left = Math.min(at.left, innerWidth - w - 8);
+    top = at.bottom + h + 8 < innerHeight ? at.bottom + 4 : at.top - h - 4;
+  }
+  p.card.style.left = Math.max(8, left) + 'px';
+  p.card.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + 'px';
+}
+document.addEventListener('pointerover', (e) => {
+  if (e.pointerType !== 'mouse' || e.buttons || locked) return;
+  if (peek?.card?.contains(e.target)) return;
+  const found = paperAt(e.target);
+  if (found) peekSoon(found);
+  else if (peek) peekLeaving();
+});
+document.documentElement.addEventListener('pointerleave', peekLeaving);
+document.addEventListener('focusin', (e) => {
+  if (e.target.matches?.(':focus-visible')) {
+    const found = paperAt(e.target);
+    if (found) peekSoon(found);
+  }
+});
+document.addEventListener('focusout', (e) => peek?.el === e.target && peekLeaving());
+document.addEventListener('keydown', (e) => e.key !== 'Tab' && peekEnd(), true);
+document.addEventListener('input', peekEnd, true); // an input method may send no key
+addEventListener('scroll', (e) => peek && !peek.card?.contains(e.target) && peekEnd(), true);
+
+// The reader. It lies beside the day in a wide window and covers the page otherwise.
+let reader = null;
+async function openPdf(paper, { page = 0, quoted = '', from = document.activeElement } = {}) {
+  peekEnd();
+  if (reader?.paper.sha === paper.sha) {
+    reader.el.classList.remove('away');
+    reader.quoted = quoted;
+    if (page) pdfGo(page, true);
+    return;
+  }
+  closePdf();
+  const el = document.createElement('aside');
+  el.id = 'pdfReader';
+  el.setAttribute('aria-label', 'PDF 보기 · ' + paper.name);
+  el.innerHTML = `<div class="pdfBar">
+   ${icon('panel-left', '', '목차와 쪽 미리보기', '', 'small pdfSideBtn')}
+   <span class="grow truncate strong sm pdfName" title="${esc(paper.name)}">${esc(paper.name)}</span>
+   <span class="flex pdfPages"><input class="txt pdfPage" inputmode="numeric" aria-label="쪽 번호" value="1" disabled><span class="muted pdfCount">/ –</span></span>
+   <span class="flex pdfZoom">${icon('minus', '', '축소', '', 'small out', 15)}<button class="pdfScale" title="너비에 맞춤">너비</button>${icon('plus', '', '확대', '', 'small in', 15)}</span>
+   ${icon('search', '', '문서에서 찾기', '', 'small pdfFindBtn')}
+   ${icon('ellipsis', '', '더 보기', '', 'small pdfMore')}
+   ${icon('notebook-pen', '', '노트 쓰기', '', 'small pdfNotes')}
+   ${icon('x', '', '닫기', '', 'small pdfClose')}
+  </div>
+  <div class="pdfFind" hidden><input type="search" class="txt" aria-label="문서에서 찾기" placeholder="문서에서 찾기" autocomplete="off"><span class="xs muted pdfFound" role="status"></span>
+   ${icon('chevron-down', '', '이전 결과', '', 'small prev', 15)}${icon('chevron-down', '', '다음 결과', '', 'small next', 15)}${icon('x', '', '찾기 닫기', '', 'small done', 15)}</div>
+  <div class="pdfBody">
+   <nav class="pdfSide" hidden><div class="segment pdfTabs"><button data-tab="thumbs" class="current"><span>쪽</span></button><button data-tab="outline" disabled><span>목차</span></button></div><div class="pdfThumbs"></div><div class="pdfOutline" hidden></div></nav>
+   <div class="pdfWrap"><div class="pdfScroll" tabindex="0"><div class="pdfViewer"></div></div><div class="pdfState"><span class="waiting">${ic('loader-circle', 22)}</span><span class="hint"></span></div></div>
+  </div>
+  <div class="pdfSel" hidden>${btn('일지에 인용', '', 'notebook-pen', 'tiny quote')}${btn('복사', '', 'copy', 'tiny copy')}</div>`;
+  const back = document.createElement('button');
+  back.id = 'pdfBack';
+  back.className = 'btn primary';
+  back.innerHTML = ic('file-text', 16) + '논문으로';
+  pdfOwn(el);
+  document.body.append(el, back);
+  const R = (reader = { el, back, paper, from, view, quoted, stop: new AbortController(), box: el.querySelector('.pdfScroll') });
+  const on = (sel, type, fn) => el.querySelector(sel).addEventListener(type, fn);
+  on('.pdfClose', 'click', closePdf);
+  on('.pdfNotes', 'click', () => el.classList.add('away'));
+  back.onclick = () => el.classList.remove('away');
+  on('.pdfMore', 'click', (e) => pdfMore(e.currentTarget));
+  on('.pdfSideBtn', 'click', () => pdfSide(!el.querySelector('.pdfSide').hidden));
+  on('.pdfTabs', 'click', (e) => {
+    const tab = e.target.closest('[data-tab]')?.dataset.tab;
+    if (!tab) return;
+    el.querySelectorAll('.pdfTabs button').forEach((b) => b.classList.toggle('current', b.dataset.tab === tab));
+    el.querySelector('.pdfThumbs').hidden = tab !== 'thumbs';
+    el.querySelector('.pdfOutline').hidden = tab !== 'outline';
+  });
+  on('.pdfPage', 'change', (e) => pdfGo(parseInt(e.target.value, 10) || R.viewer.currentPageNumber));
+  on('.pdfPage', 'keydown', (e) => e.key === 'Enter' && (e.target.blur(), R.box.focus({ preventScroll: true })));
+  on('.pdfPage', 'focus', (e) => e.target.select());
+  on('.out', 'click', () => R.viewer?.decreaseScale());
+  on('.in', 'click', () => R.viewer?.increaseScale());
+  on('.pdfScale', 'click', () => R.viewer && (R.viewer.currentScaleValue = 'page-width'));
+  on('.pdfFindBtn', 'click', pdfFindOpen);
+  on('.pdfFind input', 'input', () => pdfSearch(''));
+  on('.pdfFind input', 'keydown', (e) => e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && pdfSearch('again', e.shiftKey));
+  on('.prev', 'click', () => pdfSearch('again', true));
+  on('.next', 'click', () => pdfSearch('again', false));
+  on('.done', 'click', pdfFindClose);
+  on('.pdfSel', 'mousedown', (e) => e.preventDefault()); // the selection stays
+  on('.quote', 'click', pdfQuote);
+  on('.copy', 'click', async () => {
+    const text = pdfSelected()?.text;
+    if (!text) return;
+    await navigator.clipboard.writeText(text);
+    toast('복사했습니다.');
+    el.querySelector('.pdfSel').hidden = true;
+  });
+  // A jump inside the paper is pdf.js's business. The app would open its address in the browser.
+  el.addEventListener('click', (e) => {
+    const a = e.target.closest('.annotationLayer a');
+    if (a && !/^(https?|mailto):/i.test(a.getAttribute('href') || '')) e.preventDefault(), e.stopPropagation();
+  });
+  // A pinch or Ctrl and the wheel size the paper, not the app.
+  el.addEventListener(
+    'wheel',
+    (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      R.viewer?.updateScale({ scaleFactor: Math.exp(-Math.max(-25, Math.min(25, e.deltaY)) / 120), origin: [e.clientX, e.clientY], drawingDelay: 250 });
+    },
+    { passive: false },
+  );
+  let pinched = 1; // Safari tells a pinch this way
+  el.addEventListener('gesturestart', (e) => (e.preventDefault(), (pinched = 1)));
+  el.addEventListener('gesturechange', (e) => {
+    e.preventDefault();
+    R.viewer?.updateScale({ scaleFactor: e.scale / pinched, origin: [e.clientX, e.clientY], drawingDelay: 250 });
+    pinched = e.scale;
+  });
+  const signal = R.stop.signal;
+  document.addEventListener('keydown', pdfKeys, { capture: true, signal });
+  const chosen = () => setTimeout(pdfSelection);
+  document.addEventListener('mouseup', chosen, { signal });
+  document.addEventListener('keyup', chosen, { signal });
+  R.box.addEventListener('scroll', pdfSelection, { passive: true }); // the toolbar goes with its passage
+  // Quotes that are written or removed while the paper is open show at once.
+  let redraw = 0;
+  document.addEventListener('input', (e) => e.target.matches?.('md-text') && (clearTimeout(redraw), (redraw = setTimeout(pdfMarkAll, 300))), { signal });
+  // Another view ends the reading.
+  R.views = new MutationObserver(() => view !== R.view && closePdf());
+  R.views.observe($('#main'), { childList: true });
+  R.sizes = new ResizeObserver(pdfPlace);
+  R.sizes.observe($('#desk'));
+  pdfPlace();
+  if (el.classList.contains('cover')) appear(el, { opacity: 0, transform: 'translateY(8px)' }, 260);
+  R.box.focus({ preventScroll: true });
+
+  const state = el.querySelector('.pdfState');
+  try {
+    const lib = await pdfLib(),
+      source = await pdfSource(paper, signal, (part) => (state.lastElementChild.textContent = `받는 중 ${Math.round(part * 100)}%`));
+    if (reader !== R) return;
+    R.task = pdfLoad(lib, source);
+    R.doc = await R.task.promise;
+    if (reader !== R) return;
+    const bus = new lib.EventBus(),
+      links = new lib.PDFLinkService({ eventBus: bus, externalLinkTarget: 2, externalLinkRel: 'noopener noreferrer nofollow' }),
+      find = new lib.PDFFindController({ eventBus: bus, linkService: links }),
+      viewer = new lib.PDFViewer({
+        container: R.box,
+        viewer: R.box.firstElementChild,
+        eventBus: bus,
+        linkService: links,
+        findController: find,
+        annotationEditorMode: -1,
+        imageResourcesPath: 'pdfjs/images/',
+        abortSignal: signal,
+      });
+    Object.assign(R, { bus, links, viewer, find });
+    links.setViewer(viewer);
+    bus.on('pagesinit', () => {
+      viewer.currentScaleValue = 'page-width';
+      state.remove();
+      el.querySelector('.pdfCount').textContent = '/ ' + R.doc.numPages;
+      el.querySelector('.pdfPage').disabled = false;
+      pdfGo(page || prefs.pdfPages?.[paper.sha] || 1, false);
+    });
+    bus.on('pagechanging', ({ pageNumber }) => {
+      el.querySelector('.pdfPage').value = pageNumber;
+      pdfCurrentThumb(pageNumber);
+      clearTimeout(R.saving);
+      R.saving = setTimeout(pdfRemember, 1000);
+    });
+    bus.on('scalechanging', ({ scale }) => (el.querySelector('.pdfScale').textContent = Math.round(scale * 100) + '%'));
+    bus.on('textlayerrendered', ({ pageNumber }) => pdfMark(pageNumber));
+    bus.on('pagerendered', ({ pageNumber }) => pdfMark(pageNumber));
+    const count = ({ matchesCount: m, state: s }) => {
+      el.querySelector('.pdfFound').textContent = m.total ? `${m.current} / ${m.total}` : s === 1 ? '결과 없음' : '';
+    };
+    bus.on('updatefindmatchescount', count);
+    bus.on('updatefindcontrolstate', count);
+    viewer.setDocument(R.doc);
+    links.setDocument(R.doc);
+    pdfOutline(R);
+    // The paper keeps its fit when the window or the notes beside it change size.
+    R.fit = new ResizeObserver(() => {
+      if (R.box.clientWidth && viewer.currentScaleValue === 'page-width') viewer.currentScaleValue = 'page-width';
+    });
+    R.fit.observe(R.box);
+  } catch (e) {
+    if (reader !== R) return;
+    if (e?.name !== 'PasswordException') console.warn(e);
+    el.classList.add('failed');
+    state.classList.add('failed');
+    state.innerHTML = `<b>${esc(pdfProblem(e))}</b>${paper.shared ? btn('내 일지에 저장', '', 'download', 'primary') : btn('다른 앱으로 열기', '', 'arrow-up-right', 'primary')}`;
+    pdfOwn(state);
+    state.querySelector('button').onclick = () => (paper.shared ? pdfKeep() : pdfOutside());
+  }
+}
+function closePdf() {
+  const R = reader;
+  if (!R) return;
+  clearTimeout(R.saving);
+  pdfRemember();
+  reader = null;
+  R.stop.abort();
+  R.views.disconnect();
+  R.sizes.disconnect();
+  R.fit?.disconnect();
+  R.thumbs?.disconnect();
+  R.viewer?.setDocument(null);
+  R.links?.setDocument(null);
+  R.task?.destroy();
+  R.el.remove();
+  R.back.remove();
+  document.body.classList.remove('pdfSplit');
+  if (view === 'home') fitBoard();
+  if (R.from?.isConnected) R.from.focus({ preventScroll: true });
+}
+// Where the paper was left, kept with the settings: the window itself forgets everything when it closes.
+function pdfRemember() {
+  const R = reader;
+  if (!R?.viewer) return;
+  const n = R.viewer.currentPageNumber;
+  if ((prefs.pdfPages?.[R.paper.sha] || 1) !== n) savePrefs({ pdfPages: { [R.paper.sha]: n } }).catch(() => {});
+}
+function pdfPlace() {
+  const R = reader;
+  if (!R) return;
+  const desk = $('#desk').getBoundingClientRect(),
+    split = view === 'home' && desk.width >= 900,
+    notes = Math.round(Math.max(380, Math.min(desk.width * 0.4, 540)));
+  document.body.classList.toggle('pdfSplit', split);
+  R.el.classList.toggle('cover', !split);
+  R.el.classList.toggle('notesBelow', view === 'home' && !split);
+  if (view !== 'home' || split) R.el.classList.remove('away');
+  R.el.style.left = desk.left + 'px';
+  R.el.style.width = (split ? desk.width - notes : desk.width) + 'px';
+  document.body.style.setProperty('--pdf', desk.width - notes + 'px');
+}
+function pdfGo(n, smooth) {
+  const R = reader;
+  if (!R?.viewer) return;
+  n = Math.max(1, Math.min(n, R.doc.numPages));
+  R.viewer.currentPageNumber = n;
+  R.el.querySelector('.pdfPage').value = n;
+  if (R.quoted) {
+    R.seek = n;
+    pdfMark(n);
+  }
+}
+function pdfKeys(e) {
+  const R = reader;
+  if (!R || e.isComposing || e.keyCode === 229 || locked || $('#overlay .modal')) return;
+  const mod = e.metaKey || e.ctrlKey,
+    within = R.el.contains(document.activeElement),
+    step = { '+': 'increaseScale', '=': 'increaseScale', '-': 'decreaseScale' }[e.key];
+  if (mod && !e.altKey && e.code === 'KeyF' && !e.shiftKey) pdfFindOpen();
+  else if (mod && within && step) R.viewer?.[step]();
+  else if (mod && within && e.key === '0') R.viewer && (R.viewer.currentScaleValue = 'page-width');
+  else if (e.key === 'Escape' && !picker && (within || document.activeElement === document.body)) {
+    if (!R.el.querySelector('.pdfSel').hidden) R.el.querySelector('.pdfSel').hidden = true;
+    else if (!R.el.querySelector('.pdfFind').hidden) pdfFindClose();
+    else closePdf();
+  } else return;
+  e.preventDefault();
+  e.stopPropagation();
+}
+// The same keys from the menu bar of the macOS window.
+const appMenu = window.menuAction;
+window.menuAction = (a) => {
+  const R = reader;
+  if (!R || locked || $('#overlay .modal')) return appMenu(a);
+  if (a === 'search') return pdfFindOpen();
+  if (a in zoomSteps && R.el.contains(document.activeElement) && R.viewer) {
+    if (zoomSteps[a] > 0) R.viewer.increaseScale();
+    else if (zoomSteps[a] < 0) R.viewer.decreaseScale();
+    else R.viewer.currentScaleValue = 'page-width';
+    return;
+  }
+  appMenu(a);
+};
+const appClose = window.readyToClose;
+window.readyToClose = async () => {
+  pdfRemember();
+  return appClose();
+};
+function pdfFindOpen() {
+  const bar = reader.el.querySelector('.pdfFind');
+  reader.el.classList.remove('away');
+  bar.hidden = false;
+  const field = bar.querySelector('input');
+  field.focus();
+  field.select();
+  if (field.value) pdfSearch('');
+}
+function pdfSearch(type, back = false) {
+  const query = reader.el.querySelector('.pdfFind input').value;
+  reader.bus?.dispatch('find', { source: null, type, query, caseSensitive: false, entireWord: false, highlightAll: true, findPrevious: back, matchDiacritics: false });
+  if (!query) reader.el.querySelector('.pdfFound').textContent = '';
+}
+function pdfFindClose() {
+  reader.el.querySelector('.pdfFind').hidden = true;
+  reader.bus?.dispatch('findbarclose', { source: null });
+  reader.box.focus({ preventScroll: true });
+}
+function pdfSide(hide) {
+  const side = reader.el.querySelector('.pdfSide');
+  side.hidden = hide;
+  if (!hide && !reader.thumbs && reader.doc) pdfThumbs(reader);
+  if (!hide) pdfCurrentThumb(reader.viewer?.currentPageNumber);
+}
+// Small pages are drawn while they are in sight and dropped when they leave it.
+async function pdfThumbs(R) {
+  const list = R.el.querySelector('.pdfThumbs'),
+    size = (await R.doc.getPage(1)).getViewport({ scale: 1 });
+  if (reader !== R || R.thumbs) return;
+  list.innerHTML = Array.from(
+    { length: R.doc.numPages },
+    (_, i) => `<button class="pdfThumb" data-page="${i + 1}" aria-label="${i + 1}쪽"><span style="aspect-ratio:${size.width}/${size.height}"></span><small>${i + 1}</small></button>`,
+  ).join('');
+  list.onclick = (e) => {
+    const b = e.target.closest('[data-page]');
+    if (b) pdfGo(+b.dataset.page);
+  };
+  const drawing = new Map();
+  R.thumbs = new IntersectionObserver(
+    (seen) =>
+      seen.forEach(async ({ target, isIntersecting }) => {
+        const n = +target.dataset.page,
+          box = target.firstElementChild;
+        drawing.get(n)?.cancel();
+        drawing.delete(n);
+        if (!isIntersecting) return box.replaceChildren();
+        const page = await R.doc.getPage(n).catch(() => null);
+        if (!page || reader !== R) return;
+        const full = page.getViewport({ scale: 1 }),
+          viewport = page.getViewport({ scale: (120 * devicePixelRatio) / full.width }),
+          canvas = document.createElement('canvas');
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        box.style.aspectRatio = `${full.width}/${full.height}`;
+        const task = page.render({ canvas, viewport });
+        drawing.set(n, task);
+        task.promise.then(
+          () => box.replaceChildren(canvas),
+          () => {},
+        );
+      }),
+    { root: list, rootMargin: '200px' },
+  );
+  list.querySelectorAll('.pdfThumb').forEach((b) => R.thumbs.observe(b));
+  pdfCurrentThumb(R.viewer.currentPageNumber);
+}
+function pdfCurrentThumb(n) {
+  const list = reader.el.querySelector('.pdfThumbs');
+  list.querySelector('.current')?.classList.remove('current');
+  const b = list.querySelector(`[data-page="${n}"]`);
+  b?.classList.add('current');
+  if (b && !reader.el.querySelector('.pdfSide').hidden) b.scrollIntoView({ block: 'nearest' });
+}
+async function pdfOutline(R) {
+  const items = await R.doc.getOutline();
+  if (reader !== R || !items?.length) return;
+  const list = R.el.querySelector('.pdfOutline'),
+    all = [];
+  const rows = (items, depth) =>
+    items.map((item) => `<button class="menuitem" style="--depth:${depth}" data-item="${all.push(item) - 1}">${esc(item.title)}</button>` + rows(item.items || [], depth + 1)).join('');
+  list.innerHTML = rows(items, 0);
+  list.onclick = (e) => {
+    const item = all[e.target.closest('[data-item]')?.dataset.item];
+    if (item?.dest) R.links.goToDestination(item.dest);
+    else if (item?.url) pdfLink(item.url);
+  };
+  R.el.querySelector('[data-tab=outline]').disabled = false;
+}
+function pdfLink(url) {
+  if (native) api('open', { link: url }).catch((e) => toast(e.message, true));
+  else window.open(url, '_blank', 'noopener,noreferrer');
+}
+function pdfOutside() {
+  const { date, id, url } = reader.paper;
+  if (native) api('open', { date, id, view: '1' }).catch((e) => toast(e.message, true));
+  else window.open(url, '_blank', 'noopener');
+}
+function pdfKeep() {
+  const { post, file } = reader.paper.shared;
+  takeItem(post + ':' + file.id);
+}
+function pdfMore(button) {
+  const { paper } = reader,
+    row = (a, name, label) => `<button class="menuitem" data-pdf="${a}">${ic(name, 16)}${label}</button>`;
+  menu(
+    button,
+    paper.name,
+    paper.shared ? row('keep', 'download', '내 일지에 저장') : row('outside', 'arrow-up-right', '다른 앱으로 열기') + row('save', 'download', '저장'),
+  );
+  $('#overlay .modal').onclick = (e) => {
+    const a = e.target.closest('[data-pdf]')?.dataset.pdf;
+    if (!a) return;
+    closeModal();
+    if (a === 'keep') pdfKeep();
+    if (a === 'outside') pdfOutside();
+    if (a === 'save') {
+      if (native) saveToDownloads({ date: paper.date, id: paper.id });
+      else Object.assign(document.createElement('a'), { href: paper.url.replace('&view=1', ''), download: paper.name }).click();
+    }
+  };
+}
+
+// The selected passage as one line: ligatures as letters, and words that a line end cut whole again.
+const pdfClean = (s) =>
+  s
+    .replace(/[\ufb00-\ufb06]/g, (c) => c.normalize('NFKC'))
+    .replace(/(\p{L})[-\u00ad\u2010]\s*\n\s*(\p{Ll})/gu, '$1$2')
+    .replace(/\u00ad/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+function pdfSelected() {
+  const sel = getSelection();
+  if (!reader || sel.isCollapsed || !sel.rangeCount) return;
+  const range = sel.getRangeAt(0),
+    start = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement,
+    page = start.closest('.textLayer') && reader.box.contains(start) && start.closest('.page');
+  const text = page && pdfClean(sel.toString());
+  return text ? { text, page: +page.dataset.pageNumber, rects: range.getClientRects() } : undefined;
+}
+function pdfSelection() {
+  if (!reader) return;
+  const bar = reader.el.querySelector('.pdfSel'),
+    found = pdfSelected(),
+    last = found?.rects[found.rects.length - 1],
+    shown = reader.box.getBoundingClientRect();
+  bar.hidden = !found || last.bottom < shown.top || last.top > shown.bottom;
+  if (bar.hidden) return;
+  bar.querySelector('.quote').hidden = reader.view !== 'home' || !!reader.paper.shared;
+  const rect = last,
+    at = reader.el.getBoundingClientRect();
+  bar.style.left = Math.max(8, Math.min(rect.right - at.left - bar.offsetWidth / 2, at.width - bar.offsetWidth - 8)) + 'px';
+  bar.style.top = (rect.bottom + bar.offsetHeight + 8 < innerHeight ? rect.bottom + 6 : found.rects[0].top - bar.offsetHeight - 6) - at.top + 'px';
+}
+// Where the cursor was last written, for the next quote.
+let pdfField = '';
+document.addEventListener('focusin', (e) => {
+  const box = e.target.closest?.('md-text#work, md-text#learn');
+  if (box) pdfField = box.id;
+});
+function pdfQuote() {
+  const found = pdfSelected(),
+    box = $('#' + (pdfField || 'learn'));
+  if (!found || !box) return;
+  const { paper } = reader,
+    name = paper.name.replace(/[[\]\\`*~]/g, ' '),
+    // What Markdown would read as marks is written as the paper has it.
+    passage = found.text.replace(/[\\`*~[\]]/g, '\\$&').replace(/^([#>+-])/, '\\$1').replace(/^(\d+)([.)])/, '$1\\$2'),
+    quote = `> ${passage}\n> [${name} ${found.page}쪽](#pdf-${paper.sha}-${found.page})\n`;
+  const { view: editor } = box,
+    { doc, selection } = editor.state,
+    line = doc.lineAt(pdfField ? selection.main.head : doc.length),
+    empty = !line.text.trim(),
+    from = empty ? line.from : line.to,
+    above = empty ? (line.number > 1 ? doc.line(line.number - 1).text : '') : line.text,
+    insert = (empty ? (/^\s*>/.test(above) ? '\n' : '') : '\n\n') + quote;
+  editor.dispatch({ changes: { from, to: line.to, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true, userEvent: 'input' });
+  getSelection().removeAllRanges();
+  reader.el.querySelector('.pdfSel').hidden = true;
+  toast('일지에 인용했습니다.');
+}
+// The passages of this paper that the journal quotes: the quoted lines above each link to it.
+function pdfQuotes(sha) {
+  const out = [];
+  for (const [, v] of journalDays())
+    for (const text of [v.work, v.learn]) {
+      let lines = [];
+      for (const line of (text || '').split('\n')) {
+        const quoted = /^\s*>\s?(.*)$/.exec(line)?.[1];
+        const ref = quoted !== undefined && /\]\(#pdf-([0-9a-f]{12})-(\d+)\)/.exec(quoted);
+        if (quoted !== undefined && !ref) lines.push(quoted);
+        else {
+          if (ref && ref[1] === sha && lines.length) out.push({ page: +ref[2], text: lines.join(' ').replace(/\\(?=[!-/:-@[-`{-~])/g, '') });
+          lines = [];
+        }
+      }
+    }
+  return out;
+}
+// Spaces, hyphens, case and ligatures differ between a page and what was written of it.
+const pdfLetters = (s) => s.normalize('NFKC').toLowerCase().replace(/[\s\u00ad\u2010-\u2012-]/g, '');
+function pdfMarkAll() {
+  reader?.box.querySelectorAll('.page').forEach((p) => pdfMark(+p.dataset.pageNumber));
+}
+function pdfMark(n) {
+  const page = reader?.box.querySelector(`.page[data-page-number="${n}"]`),
+    layer = page?.querySelector('.textLayer');
+  if (!layer) return;
+  page.querySelector('.pdfMarks')?.remove();
+  const quotes = pdfQuotes(reader.paper.sha).filter((q) => q.page === n);
+  if (!quotes.length) return;
+  // The page's letters, and the place of each in its text layer.
+  let text = '';
+  const places = [],
+    walk = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  for (let node; (node = walk.nextNode()); )
+    for (let i = 0; i < node.data.length; i++)
+      for (const c of pdfLetters(node.data[i])) (text += c), places.push([node, i]);
+  const marks = document.createElement('div'),
+    base = page.getBoundingClientRect(),
+    hint = pdfLetters(reader.quoted || '');
+  marks.className = 'pdfMarks';
+  let jump;
+  for (const q of quotes) {
+    const want = pdfLetters(q.text),
+      at = want ? text.indexOf(want) : -1;
+    if (at < 0) continue;
+    const range = document.createRange(),
+      [end, i] = places[at + want.length - 1];
+    range.setStart(...places[at]);
+    range.setEnd(end, i + 1);
+    const hot = reader.seek === n && (!hint || want.includes(hint) || hint.includes(want));
+    for (const r of range.getClientRects()) {
+      if (r.width < 1 || r.width > base.width * 0.98) continue;
+      const m = document.createElement('i');
+      if (hot) (m.className = 'hot'), (jump ||= m);
+      m.style.cssText = `left:${((r.left - base.left) / base.width) * 100}%;top:${((r.top - base.top) / base.height) * 100}%;width:${(r.width / base.width) * 100}%;height:${(r.height / base.height) * 100}%`;
+      marks.append(m);
+    }
+  }
+  page.append(marks);
+  if (jump) {
+    reader.seek = 0;
+    jump.scrollIntoView({ block: 'center' });
+  }
+}
+
+// A click on a PDF, or on a link to a page of one, opens the reader instead of another program.
+document.addEventListener(
+  'click',
+  (e) => {
+    if (locked || app?.demo || e.button) return;
+    const link = e.target.closest?.('.mdA[data-href^="#pdf-"], a[href^="#pdf-"]');
+    let found;
+    if (link) {
+      e.preventDefault();
+      e.stopPropagation();
+      const [, sha, page] = /^#pdf-([0-9a-f]{12})-(\d+)$/.exec(link.dataset.href || link.getAttribute('href')) || [],
+        paper = sha && paperBySha(sha);
+      if (!paper) return toast('이 컴퓨터의 일지에 없는 PDF입니다.', true);
+      // The line above the link says which of the passages on the page it is.
+      const above = (link.closest('.cm-line')?.previousElementSibling || link.closest('p')?.previousElementSibling)?.textContent;
+      if (link.closest('#overlay')) closeModal();
+      openPdf(paper, { page: +page, quoted: above || ' ' });
+    } else if ((found = paperAt(e.target))) {
+      e.preventDefault();
+      e.stopPropagation();
+      const from = found.el;
+      if (from.closest('#overlay')) closeModal();
+      openPdf(found.paper, { from });
+    }
+  },
+  true,
+);
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-shared-pdf]')) e.preventDefault(), e.target.click();
+});
