@@ -582,6 +582,8 @@ async function checkUpdate(auto = false) {
 function unsent() {
   return (
     roomDrafts.size > 0 ||
+    !!ai.input.trim() ||
+    [...paperTalks.values()].some((P) => !P.info?.scanned && P.chats.some((c) => c.input.trim())) ||
     !!$('.drawModal') ||
     $$('#reportText, #overlay :is(textarea, md-text), #overlay input:is([type=text], [type=url]):not(#npSearch)').some(
       (e) => e.value !== e.defaultValue,
@@ -601,7 +603,7 @@ let moveTo;
 // The new program on the same address, so this window only has to reload.
 async function applyUpdate() {
   if (unsent())
-    throw Error('공유하지 않은 초안이나 고친 보고서가 있습니다. 공유하거나 복사한 뒤 업데이트하세요.');
+    throw Error('공유하지 않은 초안, 보내지 않은 질문, 고친 보고서 중 남은 것이 있습니다. 보내거나 복사하고 지운 뒤 업데이트하세요.');
   const r = await api('update', { write: true });
   if (!r.restarting) {
     toast('이미 최신 버전입니다.');
@@ -654,7 +656,7 @@ async function connectActions(a, v, el) {
       moveConfirm(await api('folder', { op: 'check', path: value('#movePath') }));
       break;
     case 'moveGo': {
-      if (unsent()) throw Error('공유하지 않은 초안이나 고친 보고서가 있습니다. 공유하거나 복사한 뒤 옮기세요.');
+      if (unsent()) throw Error('공유하지 않은 초안, 보내지 않은 질문, 고친 보고서 중 남은 것이 있습니다. 보내거나 복사하고 지운 뒤 옮기세요.');
       $('.lock').innerHTML = `<div class="spinner">${ic('loader-circle', 20)}일지를 옮기고 있습니다.</div>`;
       const r = await api('folder', { op: 'move', path: moveTo });
       closeModal();

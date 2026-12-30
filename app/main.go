@@ -535,6 +535,7 @@ func run(root string, noOpen bool) error {
 	defer listener.Close()
 	app := &App{Store: db, parent: shell && resume == "", host: listener.Addr().String(), prefix: prefix, windows: map[chan struct{}]bool{}, last: time.Now(), left: make(chan struct{}, 1), stopping: make(chan struct{}), restart: make(chan struct{}, 1)}
 	db.changed = app.notify
+	app.dropOldTemps()
 	go db.syncNow(context.Background())
 	go db.notionNow(context.Background())
 	u := "http://" + app.host + app.prefix

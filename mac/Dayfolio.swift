@@ -217,7 +217,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
       if !ready {
         let q = NSAlert()
         q.messageText = "저장하지 않은 내용이 있습니다"
-        q.informativeText = "지금 종료하면 공유하지 않은 초안이나 저장 중인 내용이 사라집니다."
+        q.informativeText = "지금 종료하면 공유하지 않은 초안, 보내지 않은 질문, 저장 중인 내용이 사라집니다."
         q.addButton(withTitle: "계속 쓰기")
         q.addButton(withTitle: "종료").hasDestructiveAction = true
         if q.runModal() == .alertFirstButtonReturn {

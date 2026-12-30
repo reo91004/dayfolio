@@ -24,7 +24,7 @@ function aiDraft(id) {
     : '<p class="hint">일지 초안은 처리했습니다.</p>';
 }
 // What was read for an answer, in words.
-const stepLabel = { list_files: '파일 목록', read_file: '파일', search_text: '찾기', git_log: '커밋 기록', git_show: '커밋', read_journal: '일지', search_paper: '찾기' };
+const stepLabel = { list_files: '파일 목록', read_file: '파일', search_text: '찾기', git_log: '커밋 기록', git_show: '커밋', read_journal: '일지', search_paper: '찾기', read_chats: '다른 대화 보기' };
 const stepWords = (s) => s.replace(/^read_pages (\d+)-(\d+)$/, (_, a, b) => (a === b ? a : a + '–' + b) + '쪽 읽기').replace(/^\w+/, (t) => stepLabel[t] || t);
 const turnTo = (n, label) => `<button class="link" data-turn="${n}">${label}</button>`;
 // An answer names pages as (p. 3) or (p. 4, 6-7). Each that the paper has becomes a button that turns to it. Links and
@@ -66,6 +66,12 @@ const aiTools = (id, tools, value, off) => (tools.length ? aiSelect(id, '도구'
 const aiEfforts = Object.entries({ '': '기본', low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음', max: '최대' }).map(([v, t]) => [v, '추론 ' + t]);
 const aiEffort = (id, tools, value, off) => (tools.length ? aiSelect(id, '추론 강도', aiEfforts, value, off) : '');
 const toolsIn = (info) => Object.keys(toolLabel).filter((t) => info.tools[t]);
+const toolOf = (info) => [prefs.askTool, 'claude', 'codex'].find((t) => info.tools[t]) || '';
+// What stands in the place of the box for typing until a question can be sent.
+const aiBefore = (tools, terms) =>
+  tools.length
+    ? `<div class="aiConsent"><b>시작하기 전에</b><p>${terms}</p><button class="btn primary" data-ai="consent">시작하기</button></div>`
+    : '<p class="aiNote">Claude Code나 Codex를 찾지 못했습니다. 하나를 설치하고 터미널에서 로그인한 뒤 앱을 다시 여세요.</p>';
 const atEnd = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 40;
 // The box is as tall as what is written in it, up to eight lines, and only words can be sent.
 function fitForm(form) {
@@ -95,15 +101,13 @@ function drawTalk(box, c) {
         : '',
     log = c.messages.map((m, i) => aiMessage(m, i, c.pages)).join('') + (c.live ? `<div id="${c.name}Answer">${aiLive(c.live, c.pages)}</div>` : '');
   next.innerHTML = `<div class="aiHead">${c.head}</div>
- <div class="aiLog" id="${c.name}Log">${log ? log + start : ready ? `<div class="aiEmpty"><b>${c.title}</b><p class="hint">${c.hint}</p>${start}</div>` : ''}</div>
+ <div class="aiLog" id="${c.name}Log">${log ? log + start : ready ? `<div class="aiEmpty">${c.title ? `<b>${c.title}</b><p class="hint">${c.hint}</p>` : ''}${start}</div>` : ''}</div>
  ${
    c.broken
      ? `<p class="aiNote">${esc(c.broken)}</p>`
-     : !c.tools.length
-       ? '<p class="aiNote">Claude Code나 Codex를 찾지 못했습니다. 하나를 설치하고 터미널에서 로그인한 뒤 앱을 다시 여세요.</p>'
-       : !c.consent
-         ? `<div class="aiConsent"><b>시작하기 전에</b><p>${c.terms}</p><button class="btn primary" data-ai="consent">시작하기</button></div>`
-         : `<div class="aiForm"><div class="aiAbove">${c.about || ''}</div><textarea id="${c.name}Text" rows="1" aria-label="도우미에게 보낼 말" placeholder="${c.ask}">${esc(c.input)}</textarea><div class="aiBar">${c.pick}${
+     : !c.tools.length || !c.consent
+       ? aiBefore(c.tools, c.terms)
+       : `<div class="aiForm"><div class="aiAbove">${c.about || ''}</div><textarea id="${c.name}Text" rows="1" aria-label="도우미에게 보낼 말" placeholder="${c.ask}">${esc(c.input)}</textarea><div class="aiBar">${c.pick}${
              c.live
                ? `<button class="aiSend" data-ai="stop" title="중지" aria-label="중지">${ic('square', 14)}</button>`
                : `<button class="aiSend" data-ai="send" title="보내기 (Enter)" aria-label="보내기" data-off="${off}">${ic('arrow-up', 17)}</button>`
@@ -114,6 +118,7 @@ function drawTalk(box, c) {
   if (text && next.querySelector('textarea')) {
     for (const part of ['.aiHead', '.aiLog', '.aiAbove', '.aiBar']) box.querySelector(part).replaceWith(next.querySelector(part));
     if (text.value !== c.input) text.value = c.input;
+    text.placeholder = c.ask;
   } else box.replaceChildren(...next.childNodes);
   if (box.querySelector('.aiForm')) fitForm(box.querySelector('.aiForm'));
   box.talk = c.id;
@@ -128,7 +133,7 @@ function drawAnswer(name, live, pages) {
     open = el.querySelector('details')?.open;
   el.innerHTML = aiLive(live, pages);
   if (open) el.querySelector('details').open = true;
-  if (bottom) log.scrollTop = 1e9;
+  if (bottom && name !== 'translation') log.scrollTop = 1e9; // a translation is read from its start
 }
 // Sends a question and fills live.message as the answer arrives. Returns the finished message. An error that is
 // marked as unsent came before the tool got anything.
@@ -203,7 +208,7 @@ async function loadAI() {
     if (folder !== ai.folder) return;
     ai.info = info;
     // While an answer is on its way, the stored conversation already ends with the question.
-    ai.tool = [ai.tool, info.tool, 'claude', 'codex'].find((t) => info.tools[t]) || '';
+    ai.tool = [ai.tool, info.tool].find((t) => info.tools[t]) || toolOf(info);
     ai.effort ??= info.effort;
     drawAI();
   } catch (e) {
@@ -293,8 +298,7 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   // The Enter that ends Hangul composition must not send.
-  if (!['aiText', 'askText'].includes(e.target.id) || e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+  if (!e.target.matches('.aiForm textarea') || e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
   e.preventDefault();
-  if (e.target.id === 'aiText') sendAI(ai.input);
-  else sendAsk(e.target.value);
+  e.target.closest('.aiForm').querySelector('[data-ai=send]')?.click();
 });

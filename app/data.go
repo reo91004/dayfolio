@@ -92,8 +92,12 @@ type Prefs struct {
 	Sizes  map[string]int  `json:"sizes,omitempty"`
 	// QuoteTo is the item that takes quotes from papers, or empty for the one written in last.
 	QuoteTo string `json:"quoteTo,omitempty"`
-	// PaperTab is what stands beside a paper: its notes, the questions about it (ask), or the day when empty.
+	// PaperTab is what stands beside a paper: its notes, the questions about it (ask), its translation, or the day when
+	// empty.
 	PaperTab string `json:"paperTab,omitempty"`
+	// AskTool and AskEffort are what a question about a paper was last asked with.
+	AskTool   string `json:"askTool,omitempty"`
+	AskEffort string `json:"askEffort,omitempty"`
 	// PaperFit is how a paper is sized when it opens: text, page-width or page-fit. Empty means the width.
 	PaperFit string `json:"paperFit,omitempty"`
 }

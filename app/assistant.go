@@ -32,6 +32,7 @@ type message struct {
 	Text    string   `json:"text"`
 	Passage string   `json:"passage,omitempty"` // of the paper that a question is about, with its page
 	Page    int      `json:"page,omitempty"`
+	Nth     int      `json:"nth,omitempty"`    // which of the same words on that page
 	Note    string   `json:"note,omitempty"`   // why the answer ended early
 	Steps   []string `json:"steps,omitempty"`  // what was read for it
 	Drafts  []string `json:"drafts,omitempty"` // journal drafts queued while answering
@@ -45,13 +46,15 @@ type chat struct {
 	Told     map[string]string `json:"told,omitempty"` // the notes on its paper that the session knows
 }
 
-// The key of a conversation is the id of its research folder, or papers/<paper>/chat-<id>.
+// The key of a conversation is the id of its research folder, or that of talkKey.
 func (db *Store) chatFile(key string) string {
 	return db.path("assistant", filepath.FromSlash(key)+".json")
 }
 
-func (db *Store) loadChat(key string) (c chat, e error) {
-	b, e := os.ReadFile(db.chatFile(key))
+func (db *Store) loadChat(key string) (chat, error) { return readChat(db.chatFile(key)) }
+
+func readChat(path string) (c chat, e error) {
+	b, e := os.ReadFile(path)
 	if os.IsNotExist(e) {
 		return c, nil
 	}
@@ -137,19 +140,25 @@ func (a *App) stopAnswers() {
 	}
 }
 
-// earlier is the recent part of a conversation, for a session that does not know it.
-func earlier(messages []message) string {
-	text := ""
+// transcript is the last part of a conversation, with at most each bytes of one message and most of all. The last
+// message is always in it.
+func transcript(messages []message, each, most int) (text string) {
 	for i := len(messages) - 1; i >= 0; i-- {
 		m := about(messages[i].Passage, messages[i].Page) + messages[i].Text
-		if len(m) > 2000 {
-			m = strings.ToValidUTF8(m[:2000], "") + "…"
+		if len(m) > each {
+			m = strings.ToValidUTF8(m[:each], "") + "…"
 		}
-		if len(text)+len(m) > 8000 {
+		if text != "" && len(text)+len(m) > most {
 			break
 		}
 		text = map[string]string{"you": "User", "ai": "Assistant"}[messages[i].Role] + ": " + m + "\n" + text
 	}
+	return text
+}
+
+// earlier hands a conversation over to a session that does not know it.
+func earlier(messages []message) string {
+	text := transcript(messages, 2000, 8000)
 	if text == "" {
 		return ""
 	}
@@ -181,7 +190,8 @@ func toml(s string) string {
 
 // toolArgs builds the command for one message. The message itself goes to standard input, so no text of
 // the user is ever on a command line. Built-in tools are switched off where the tool allows it. subject
-// says what this program's MCP server shows, and config names its file for Claude Code.
+// says what this program's MCP server shows, or nothing for a message without tools, and config names its file for
+// Claude Code.
 func (db *Store) toolArgs(ctx context.Context, tool, path, config string, subject []string, session, effort string) ([]string, error) {
 	exe, e := engineExecutable()
 	if e != nil {
@@ -191,16 +201,19 @@ func (db *Store) toolArgs(ctx context.Context, tool, path, config string, subjec
 	// Tools do not pass every variable on, and ssh needs the agent's.
 	agent := os.Getenv("SSH_AUTH_SOCK")
 	if tool == "claude" {
-		server := Obj{"command": exe, "args": mcp}
-		if agent != "" {
-			server["env"] = Obj{"SSH_AUTH_SOCK": agent}
+		args := []string{"-p", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
+		if subject != nil {
+			server := Obj{"command": exe, "args": mcp}
+			if agent != "" {
+				server["env"] = Obj{"SSH_AUTH_SOCK": agent}
+			}
+			b, _ := json.Marshal(Obj{"mcpServers": Obj{"dayfolio": server}})
+			config = db.path("assistant", filepath.FromSlash(config)+".mcp.json")
+			if e = atom(config, b); e != nil {
+				return nil, e
+			}
+			args = append(args, "--mcp-config", config, "--allowedTools", "mcp__dayfolio")
 		}
-		b, _ := json.Marshal(Obj{"mcpServers": Obj{"dayfolio": server}})
-		config = db.path("assistant", filepath.FromSlash(config)+".mcp.json")
-		if e = atom(config, b); e != nil {
-			return nil, e
-		}
-		args := []string{"-p", "--tools", "", "--strict-mcp-config", "--mcp-config", config, "--allowedTools", "mcp__dayfolio", "--setting-sources", "", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
 		if session != "" {
 			args = append(args, "--resume", session)
 		}
@@ -219,18 +232,22 @@ func (db *Store) toolArgs(ctx context.Context, tool, path, config string, subjec
 	}
 	// The user's config.toml is left out: it may add servers and tools that write.
 	args = append(args, "--json", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules")
-	for _, c := range []string{
+	set := []string{
 		"sandbox_mode='read-only'", "approval_policy='never'", "web_search='disabled'",
 		"features.shell_tool=false", "features.unified_exec=false", "features.apps=false", "features.plugins=false",
 		"features.multi_agent=false", "features.browser_use=false", "features.computer_use=false",
 		"features.image_generation=false", "features.hooks=false", "features.goals=false", "features.sleep_tool=false", "agents.enabled=false",
-		"mcp_servers.dayfolio.command=" + toml(exe),
-		"mcp_servers.dayfolio.args=[" + strings.Join(quoted, ",") + "]",
-		"mcp_servers.dayfolio.env_vars=['SSH_AUTH_SOCK']",
-		"mcp_servers.dayfolio.required=true",
-		// Without this every call of the only server is cancelled for want of an approval.
-		"mcp_servers.dayfolio.default_tools_approval_mode='approve'",
-	} {
+	}
+	if subject != nil {
+		set = append(set,
+			"mcp_servers.dayfolio.command="+toml(exe),
+			"mcp_servers.dayfolio.args=["+strings.Join(quoted, ",")+"]",
+			"mcp_servers.dayfolio.env_vars=['SSH_AUTH_SOCK']",
+			"mcp_servers.dayfolio.required=true",
+			// Without this every call of the only server is cancelled for want of an approval.
+			"mcp_servers.dayfolio.default_tools_approval_mode='approve'")
+	}
+	for _, c := range set {
 		args = append(args, "-c", c)
 	}
 	if effort != "" {
@@ -421,18 +438,23 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	var v struct {
 		Folder, Paper, Chat, Name, Tool, Effort, Text, Date, Passage string
-		Page                                                         int
+		Page, Nth                                                    int
+		Temp                                                         bool // a question by its passage, which is not kept for long
+		Translate                                                    bool // the page, instead of a question
 	}
 	// The whole body is read: only then does the server notice that the window gave up, which is how 중지 works.
 	body, e := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if e != nil || json.Unmarshal(body, &v) != nil || strings.TrimSpace(v.Text) == "" || toolNames[v.Tool] == "" || !slices.Contains(efforts, v.Effort) || !validDate(v.Date) ||
-		v.Paper == "" && !ident.MatchString(v.Folder) || v.Paper != "" && (!paperID.MatchString(v.Paper) || !ident.MatchString(v.Chat)) {
+	if e != nil || json.Unmarshal(body, &v) != nil || strings.TrimSpace(v.Text) == "" && !v.Translate || toolNames[v.Tool] == "" || !slices.Contains(efforts, v.Effort) || !validDate(v.Date) ||
+		v.Paper == "" && !ident.MatchString(v.Folder) || v.Paper != "" && (!paperID.MatchString(v.Paper) || !v.Translate && !ident.MatchString(v.Chat)) {
 		fail(errors.New("요청 내용을 확인해 주세요"))
 		return
 	}
 	key, config, consent, subject := v.Folder, v.Folder, "consent", []string{"--folder", v.Folder, "--tool", v.Tool, "--read"}
 	if v.Paper != "" {
-		key, config, consent, subject = "papers/"+v.Paper+"/chat-"+v.Chat, "papers/"+v.Paper+"/paper", "consent-papers", []string{"--paper", v.Paper}
+		key, config, consent, subject = talkKey(v.Paper, v.Chat, v.Temp), "papers/"+v.Paper+"/paper", paperConsent, []string{"--paper", v.Paper}
+		if v.Translate {
+			key = fmt.Sprintf("papers/%s/page-%d", v.Paper, v.Page)
+		}
 	}
 	if _, e := os.Stat(a.path("assistant", consent)); e != nil {
 		fail(errors.New("처음에는 ‘시작하기’를 눌러 주세요"))
@@ -481,6 +503,24 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	flush := http.NewResponseController(w)
+	enc := json.NewEncoder(w)
+	emit := func(o Obj) {
+		w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
+		if enc.Encode(o) == nil {
+			flush.Flush()
+		}
+	}
+	if v.Translate {
+		out := &reply{message: message{Role: "ai"}, emit: emit}
+		if e := a.translate(ctx, v.Paper, v.Page, v.Tool, path, v.Effort, out); e != nil {
+			fail(e)
+			return
+		}
+		emit(Obj{"t": "done", "message": out.message, "items": a.waiting()})
+		return
+	}
+
 	var folder Folder
 	var kept []memo
 	brief, turn := "", ""
@@ -525,20 +565,12 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	history := c.Messages
-	c.Messages = append(c.Messages, message{Role: "you", Text: v.Text, Passage: v.Passage, Page: v.Page})
+	c.Messages = append(c.Messages, message{Role: "you", Text: v.Text, Passage: v.Passage, Page: v.Page, Nth: v.Nth})
 	if e = a.saveChat(key, c); e != nil {
 		fail(e)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
-	flush := http.NewResponseController(w)
-	enc := json.NewEncoder(w)
-	emit := func(o Obj) {
-		if enc.Encode(o) == nil {
-			flush.Flush()
-		}
-	}
 	drafts := func() (ids []string) {
 		for _, s := range inbox(a.root, nil) {
 			if s.Source == draftSource(v.Tool, folder) {
@@ -574,14 +606,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	if e == nil {
 		c.Told = told
 	}
-	switch {
-	case errors.Is(e, context.Canceled):
-		out.Note = "중지했습니다"
-	case errors.Is(e, context.DeadlineExceeded):
-		out.Note = "15분이 지나 중지했습니다. 질문을 나눠 다시 보내세요"
-	case e != nil:
-		out.Note = e.Error()
-	case restarted:
+	if out.Note = ended(e); e == nil && restarted {
 		out.Note = "도구가 이전 세션을 찾지 못해, 최근 대화를 넘기고 새로 시작했습니다"
 	}
 	for _, id := range drafts() {
@@ -593,8 +618,24 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	if e = a.saveChat(key, c); e != nil {
 		out.Note = e.Error()
 	}
+	emit(Obj{"t": "done", "message": out.message, "items": a.waiting()})
+}
+
+// ended says why an answer ended early.
+func ended(e error) string {
+	switch {
+	case e == nil:
+		return ""
+	case errors.Is(e, context.Canceled):
+		return "중지했습니다"
+	case errors.Is(e, context.DeadlineExceeded):
+		return "15분이 지나 중지했습니다. 질문을 나눠 다시 보내세요"
+	}
+	return e.Error()
+}
+
+func (a *App) waiting() []Suggestion {
 	a.Lock()
-	items := inbox(a.root, a.s.Accepted)
-	a.Unlock()
-	emit(Obj{"t": "done", "message": out.message, "items": items})
+	defer a.Unlock()
+	return inbox(a.root, a.s.Accepted)
 }

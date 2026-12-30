@@ -140,20 +140,23 @@ function onePage() {
   getSelection().setBaseAndExtent(found.range.startContainer, found.range.startOffset, found.layer, found.layer.childNodes.length);
   return pdfSelected() || void toast('한 쪽 안에서 문장을 골라 주세요.', true);
 }
+// Which of the same words on its page a passage is.
+function nthOf({ layer, text: words, range }) {
+  const { text, places } = pageLetters(layer),
+    want = pdfLetters(words),
+    start = places.findIndex(([node, i]) => range.comparePoint(node, i) >= 0);
+  let nth = 0;
+  for (let at = -1; want && (at = text.indexOf(want, at + 1)) >= 0 && at <= start; ) nth++;
+  return Math.max(1, nth);
+}
 // Marks the selected passage. write opens the note to write in it.
 function newNote(write) {
   const R = reader,
     paper = paperBySha(R.paper.sha);
   if (!paper) return;
   const found = onePage();
-  if (!found) return;
-  const { text, places } = pageLetters(found.layer),
-    want = pdfLetters(found.text),
-    start = places.findIndex(([node, i]) => found.range.comparePoint(node, i) >= 0);
-  if (!want) return;
-  let nth = 0;
-  for (let at = -1; (at = text.indexOf(want, at + 1)) >= 0 && at <= start; ) nth++;
-  const head = pdfPassage(paper, found, Math.max(1, nth)),
+  if (!found || !pdfLetters(found.text)) return;
+  const head = pdfPassage(paper, found, nthOf(found)),
     same = paperMarks().notes.find((n) => n.head === head);
   const id = same?.id || addNote(paper, lastLabel(), head);
   pdfUnselect();
@@ -201,6 +204,7 @@ function labelNote(id, label) {
 function openNote(id, go = false) {
   const R = reader,
     n = id && theNote(id);
+  if (n && R.card && !R.listed) closeCard();
   R.note = n ? id : '';
   drawNotes(true);
   if (!n?.text || !go) return;
@@ -249,21 +253,22 @@ function drawNotes(now = false) {
     fresh.replaceWith(box);
     if (writing) box.focus();
   } else if (card && !R.listed) appear(card, { opacity: 0, transform: 'scale(.97)' }, 200);
-  pdfOwn(R.el);
+  R.el.querySelectorAll('.noteList, .noteCard').forEach(pdfOwn);
   if (card && R.listed) card.scrollIntoView({ block: 'nearest' });
   placeNote();
 }
-// The card stays by its passage, and at the edge of the paper when that is out of sight.
 function placeNote() {
   const card = reader?.el.querySelector(':scope > .noteCard');
-  if (!card) return;
+  if (card) stayBy(card, [...reader.box.querySelectorAll(`.pdfMarks [data-note="${reader.note}"]`)].map((m) => m.getBoundingClientRect()));
+}
+// A card stays by its passage, and at the edge of the paper when that is out of sight.
+function stayBy(card, marks, below) {
   const el = reader.el.getBoundingClientRect(),
     shown = reader.box.getBoundingClientRect(),
-    marks = reader.box.querySelectorAll(`.pdfMarks [data-note="${reader.note}"]`),
-    first = marks[0]?.getBoundingClientRect() || { left: shown.right, top: shown.top },
-    last = marks[marks.length - 1]?.getBoundingClientRect() || { bottom: shown.top },
-    below = last.bottom + 8 + card.offsetHeight < shown.bottom - 8,
-    top = below ? last.bottom + 8 : first.top - card.offsetHeight - 8;
+    first = marks[0] || { left: shown.right, top: shown.top },
+    last = marks.at(-1) || { bottom: shown.top };
+  below ??= last.bottom + 8 + card.offsetHeight < shown.bottom - 8;
+  const top = below ? last.bottom + 8 : first.top - card.offsetHeight - 8;
   card.style.left = Math.max(8, Math.min(first.left, shown.right - card.offsetWidth - 8) - el.left) + 'px';
   card.style.top = Math.max(shown.top + 8, Math.min(top, shown.bottom - card.offsetHeight - 8)) - el.top + 'px';
 }
@@ -300,7 +305,11 @@ function noteEvents(R, on) {
     const at = (s) => e.target.closest(s),
       id = at('[data-note]')?.dataset.note,
       label = at('[data-label]')?.dataset.label;
-    if (at('.noteFilter') && label !== undefined) (R.label = label), drawNotes(true);
+    const talk = at('.noteSign[data-talk]');
+    if (talk) {
+      const P = talksOf(R.paper.sha);
+      showTalk(P, P.chats.find((c) => c.id === talk.dataset.talk), +talk.dataset.at);
+    } else if (at('.noteFilter') && label !== undefined) (R.label = label), drawNotes(true);
     else if (at('.noteRow')) openNote(id, true);
     else if (at('.noteSign')) openNote(id);
     else if (!at('.noteCard')) return;
