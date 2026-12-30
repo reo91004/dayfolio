@@ -93,6 +93,7 @@ type HubRequest struct {
 	Proof, Vault, Push                                           string
 	Key                                                          WrappedKey
 	Since                                                        int64
+	Replies                                                      int  // to a post that is removed, as the app showed them
 	Waits                                                        bool // the app knows that a sign-up waits for approval
 	Items                                                        []VaultRef
 	hashed                                                       Password
@@ -601,6 +602,16 @@ func (d *HubData) change(me string, q HubRequest) (Obj, error) {
 		i := slices.IndexFunc(r.Posts, func(v SharedPost) bool { return v.ID == q.Post && (v.Author == me || owner) })
 		if i < 0 {
 			return nil, errAccess
+		}
+		// Nobody removes what others wrote without having been told, as in an older app or when a reply came just now.
+		replies := 0
+		for _, v := range r.Posts {
+			if v.Parent == q.Post {
+				replies++
+			}
+		}
+		if replies > q.Replies {
+			return nil, errors.New("이 글에 새 댓글이 있습니다. 앱을 업데이트하거나 댓글을 확인한 뒤 다시 지우세요")
 		}
 		r.Posts = slices.DeleteFunc(r.Posts, func(v SharedPost) bool { return v.ID == q.Post || v.Parent == q.Post })
 		d.Rooms[r.ID] = r

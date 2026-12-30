@@ -2646,6 +2646,9 @@ details[open] > summary {
   white-space: nowrap;
   font-size: 12px;
 }
+.sharedBody .composer p.hint {
+  white-space: normal;
+}
 .sharedBody .postText {
   font-size: 15px;
   line-height: 1.65;

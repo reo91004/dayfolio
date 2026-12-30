@@ -69,7 +69,8 @@ func TestThreads(t *testing.T) {
 		t.Fatal("reply kept")
 	}
 	call(t, friend, Request{Op: "publish", Room: room, Date: sample, Parent: root.ID, Text: "again"})
-	call(t, h, Request{Op: "remove", Room: room, Post: root.ID})
+	denied(t, h, Request{Op: "remove", Room: room, Post: root.ID, Replies: 1}) // the second reply was not shown yet
+	call(t, h, Request{Op: "remove", Room: room, Post: root.ID, Replies: 2})
 	if len(posts()) != 0 {
 		t.Fatal("replies kept", posts())
 	}
