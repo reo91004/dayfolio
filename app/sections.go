@@ -222,10 +222,11 @@ func restore(v, known journalItem) journalItem {
 		return v
 	}
 	if v.Date != "" {
-		v.Entry.Parts = known.Entry.Parts
+		// An upgraded computer may have added some of its own since.
+		v.Entry.Parts = mergeParts(nil, v.Entry.Parts, known.Entry.Parts)
 		return v
 	}
-	v.Projects, v.Sections = slices.Clone(v.Projects), known.Sections
+	v.Projects, v.Sections = slices.Clone(v.Projects), mergeSections(nil, v.Sections, known.Sections)
 	for i, p := range v.Projects {
 		if j := slices.IndexFunc(known.Projects, func(k Project) bool { return k.ID == p.ID }); j >= 0 {
 			v.Projects[i].Parent = cmp.Or(p.Parent, known.Projects[j].Parent)

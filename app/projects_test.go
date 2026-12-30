@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math/rand"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -111,7 +112,7 @@ func asOld(b []byte) []byte {
 	strip = func(v any) {
 		switch v := v.(type) {
 		case map[string]any:
-			for _, k := range []string{"parent", "parts", "Sections", "V"} {
+			for _, k := range []string{"parent", "parts", "sections", "Sections", "V"} {
 				delete(v, k)
 			}
 			for _, x := range v {
@@ -275,4 +276,282 @@ func TestCloudOldVersionJoins(t *testing.T) {
 	b.on(t)
 	settle(t, a, b)
 	kept(t, b.Store)
+}
+
+// downgraded is the computer after 1.8.2 rewrote what it keeps and this version opened it again.
+func downgraded(t *testing.T, d *Store) *Store {
+	t.Helper()
+	waitFiles(d)
+	d.Lock()
+	if d.sync.timer != nil {
+		d.sync.timer.Stop()
+	}
+	d.Unlock()
+	for _, name := range []string{"journal.json", "sync.json"} {
+		b, e := os.ReadFile(d.path(name))
+		check(t, e)
+		check(t, os.WriteFile(d.path(name), asOld(b), 0600))
+	}
+	return reopened(t, d)
+}
+
+func reopened(t *testing.T, d *Store) *Store {
+	t.Helper()
+	d, e := openStore(d.root)
+	check(t, e)
+	t.Cleanup(func() { _ = d.pauseSync(); d.sync.text.Lock(); d.sync.files.Lock() })
+	return d
+}
+
+// A memo removed on this version travels, unlike one an old version dropped.
+func dropMemo(t *testing.T, d *Store) {
+	t.Helper()
+	write(t, d, sample, func(v *Entry) { v.Parts = v.Parts[1:] })
+}
+
+func TestUpgradedLaterSyncKeepsText(t *testing.T) {
+	g := fakeGoogle(t)
+	a, b := computer(t), computer(t)
+	filledAll(t, a)
+	_, e := api(t, a, "connect", Request{Where: "google"})
+	check(t, e)
+	answer(t, <-g.opened, url.Values{"code": {"good-code"}})
+	waitFiles(a)
+	g.signIn(t, b)
+	exchangeAll(t, a, b)
+	kept(t, b)
+	b = downgraded(t, b)
+	write(t, b, sample, func(v *Entry) { v.Work = "올린 뒤에 고친 글" })
+	exchangeAll(t, b, a)
+	kept(t, a)
+	kept(t, b)
+	same(t, a, b)
+	seq := b.journal.Seq
+	exchangeAll(t, a, b)
+	if b.journal.Seq != seq || len(a.unsent())+len(b.unsent()) != 0 || a.s.Entries[sample].Work != "올린 뒤에 고친 글" {
+		t.Fatal(seq, b.journal.Seq, a.unsent(), b.unsent())
+	}
+	// A start of this version does not fetch everything again.
+	if b = reopened(t, b); b.journal.Seq != seq {
+		t.Fatal("fetched again", b.journal.Seq)
+	}
+	dropMemo(t, a)
+	exchangeAll(t, a, b)
+	if v := b.s.Entries[sample]; len(v.Parts) != 1 || v.Parts[0].ID != "work" {
+		t.Fatal(v)
+	}
+}
+
+func TestUpgradedLaterCloudKeepsText(t *testing.T) {
+	fakeCloud(t)
+	a, b := newMac(t), newMac(t)
+	filledAll(t, a.Store)
+	a.on(t)
+	deliver(t, rand.New(rand.NewSource(1)), a, b, 1, 0)
+	b.on(t)
+	settle(t, a, b)
+	kept(t, b.Store)
+	// 1.8.2 also wrote b's own files.
+	key := cloudKey(b.journal.Chain.Root)
+	own, e := filepath.Glob(filepath.Join(b.dir, b.journal.Chain.Root, b.journal.Device, "*"))
+	check(t, e)
+	for _, name := range own {
+		sealed, e := os.ReadFile(name)
+		check(t, e)
+		plain, e := key.open("icloud", sealed)
+		check(t, e)
+		check(t, atom(name, key.seal("icloud", asOld(plain))))
+	}
+	b.Store = downgraded(t, b.Store)
+	write(t, b.Store, sample, func(v *Entry) { v.Work = "올린 뒤에 고친 글" })
+	b.sync(t)
+	deliver(t, rand.New(rand.NewSource(1)), b, a, 1, 0)
+	a.sync(t)
+	kept(t, a.Store)
+	kept(t, b.Store)
+	settle(t, a, b)
+	kept(t, a.Store)
+	files := func() (all string) {
+		names, e := filepath.Glob(filepath.Join(b.dir, b.journal.Chain.Root, "*", "*"))
+		check(t, e)
+		for _, name := range names {
+			data, e := os.ReadFile(name)
+			check(t, e)
+			all += name + string(data)
+		}
+		return all
+	}
+	before := files()
+	b.sync(t)
+	if files() != before || a.s.Entries[sample].Work != "올린 뒤에 고친 글" {
+		t.Fatal("written again", a.s.Entries[sample])
+	}
+	dropMemo(t, a.Store)
+	settle(t, a, b)
+	if v := b.s.Entries[sample]; len(v.Parts) != 1 || v.Parts[0].ID != "work" {
+		t.Fatal(v)
+	}
+}
+
+// The old version edits and sends a day, and after the upgrade the computer does so before the others have synced.
+func TestOldPushThenUpgradeKeepsText(t *testing.T) {
+	m := &memory{items: map[string]VaultItem{}, key: cloudKey("test")}
+	a, b := computer(t), computer(t)
+	filledAll(t, a)
+	m.with(t, a)
+	m.sync(t, a)
+	m.with(t, b)
+	m.sync(t, b)
+	work(t, b, sample, "옛 버전에서 쓴 글")
+	m.sync(t, b)
+	m.old(t, sample, func(*journalItem) {}) // as 1.8.2 sent it
+	b = downgraded(t, b)
+	write(t, b, sample, func(v *Entry) { v.Work = "올린 뒤에 고친 글" })
+	m.sync(t, b)
+	m.sync(t, a)
+	m.sync(t, b)
+	for _, d := range []*Store{a, b} {
+		kept(t, d)
+		if d.s.Entries[sample].Work != "올린 뒤에 고친 글" {
+			t.Fatal(d.s.Entries[sample])
+		}
+	}
+	if m.sync(t, a) || m.sync(t, b) {
+		t.Fatal("sent again")
+	}
+}
+
+func TestUpgradedWithoutParts(t *testing.T) {
+	m := &memory{items: map[string]VaultItem{}, key: cloudKey("test")}
+	a, b := computer(t), computer(t)
+	work(t, a, sample, "x")
+	work(t, a, "2026-07-02", "y")
+	m.with(t, a)
+	m.sync(t, a)
+	m.with(t, b)
+	m.sync(t, b)
+	a, b = downgraded(t, a), downgraded(t, b)
+	round := func() {
+		m.sync(t, a)
+		m.sync(t, b)
+		m.sync(t, a)
+		same(t, a, b)
+		seq := m.seq
+		if m.sync(t, b) || m.sync(t, a) || m.seq != seq {
+			t.Fatal("sent again", a.unsent(), b.unsent())
+		}
+	}
+	round()
+	work(t, a, sample, "고침")
+	work(t, b, "2026-07-02", "")
+	round()
+	if len(b.s.Entries) != 1 || b.s.Entries[sample].Work != "고침" {
+		t.Fatal(b.s.Entries)
+	}
+	// A part added to a day whose copy had no format, and removed again.
+	write(t, b, sample, func(v *Entry) { v.Parts = []Part{{ID: "memo", Title: "메모", Text: "글"}} })
+	round()
+	if len(a.s.Entries[sample].Parts) != 1 {
+		t.Fatal(a.s.Entries[sample])
+	}
+	write(t, b, sample, func(v *Entry) { v.Parts = nil })
+	round()
+	if len(a.s.Entries[sample].Parts) != 0 {
+		t.Fatal(a.s.Entries[sample])
+	}
+}
+
+// oldFiles rewrites what 1.8.2 would have written into the computer's own folder.
+func oldFiles(t *testing.T, m mac) {
+	t.Helper()
+	key := cloudKey(m.journal.Chain.Root)
+	own, e := filepath.Glob(filepath.Join(m.dir, m.journal.Chain.Root, m.journal.Device, "*"))
+	check(t, e)
+	for _, name := range own {
+		sealed, e := os.ReadFile(name)
+		check(t, e)
+		plain, e := key.open("icloud", sealed)
+		check(t, e)
+		check(t, atom(name, key.seal("icloud", asOld(plain))))
+	}
+}
+
+func TestCloudOldEditThenUpgradeKeepsText(t *testing.T) {
+	fakeCloud(t)
+	a, b := newMac(t), newMac(t)
+	r := rand.New(rand.NewSource(1))
+	filledAll(t, a.Store)
+	a.on(t)
+	deliver(t, r, a, b, 1, 0)
+	b.on(t)
+	settle(t, a, b)
+	// What 1.8.2 leaves behind after an edit of its own that a has not read.
+	work(t, b.Store, sample, "옛 버전에서 쓴 글")
+	b.sync(t)
+	oldFiles(t, b)
+	b.Store = downgraded(t, b.Store)
+	write(t, b.Store, sample, func(v *Entry) { v.Work = "올린 뒤에 고친 글" })
+	b.sync(t)
+	deliver(t, r, b, a, 1, 0)
+	a.sync(t)
+	settle(t, a, b)
+	for _, d := range []*Store{a.Store, b.Store} {
+		kept(t, d)
+		if d.s.Entries[sample].Work != "올린 뒤에 고친 글" {
+			t.Fatal(d.s.Entries[sample])
+		}
+	}
+}
+
+func TestCloudUpgradedWithoutParts(t *testing.T) {
+	fakeCloud(t)
+	a, b := newMac(t), newMac(t)
+	work(t, a.Store, sample, "x")
+	work(t, a.Store, "2026-07-02", "y")
+	a.on(t)
+	deliver(t, rand.New(rand.NewSource(1)), a, b, 1, 0)
+	b.on(t)
+	settle(t, a, b)
+	for _, m := range []*mac{&a, &b} {
+		oldFiles(t, *m)
+		m.Store = downgraded(t, m.Store)
+	}
+	files := func() (all string) {
+		for _, m := range []mac{a, b} {
+			names, e := filepath.Glob(filepath.Join(m.dir, m.journal.Chain.Root, "*", "*"))
+			check(t, e)
+			for _, name := range names {
+				data, e := os.ReadFile(name)
+				check(t, e)
+				all += name + string(data)
+			}
+		}
+		return all
+	}
+	round := func() {
+		settle(t, a, b)
+		before := files()
+		a.sync(t)
+		b.sync(t)
+		if files() != before {
+			t.Fatal("written again")
+		}
+	}
+	round()
+	work(t, a.Store, sample, "고침")
+	work(t, b.Store, "2026-07-02", "")
+	round()
+	if len(b.s.Entries) != 1 || b.s.Entries[sample].Work != "고침" {
+		t.Fatal(b.s.Entries)
+	}
+	write(t, b.Store, sample, func(v *Entry) { v.Parts = []Part{{ID: "memo", Title: "메모", Text: "글"}} })
+	round()
+	if len(a.s.Entries[sample].Parts) != 1 {
+		t.Fatal(a.s.Entries[sample])
+	}
+	write(t, b.Store, sample, func(v *Entry) { v.Parts = nil })
+	round()
+	if len(a.s.Entries[sample].Parts) != 0 {
+		t.Fatal(a.s.Entries[sample])
+	}
 }

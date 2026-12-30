@@ -882,8 +882,20 @@ func (x *exchange) day(d string, row remoteRow) error {
 func (s section) only(list []string) section {
 	key := func(l string) string { return strings.NewReplacer("<", "", ">", "").Replace(lineKeys([]string{l})[0]) }
 	out := section{head: s.head}
+	// A line under one of the day's own headings is ours only if it was written under that one.
+	heading, written := "", map[string]bool{}
+	for _, l := range list {
+		if strings.HasPrefix(l, "### ") {
+			heading = key(l)
+		}
+		written[heading+"\n"+key(l)] = true
+	}
+	heading = ""
 	for i, l := range s.plain {
-		if slices.ContainsFunc(list, func(x string) bool { return key(x) == key(l) }) {
+		if k := key(l); strings.HasPrefix(l, "### ") && written[k+"\n"+k] {
+			heading = k
+		}
+		if written[heading+"\n"+key(l)] {
 			out.at, out.plain = append(out.at, s.at[i]), append(out.plain, l)
 		}
 	}
