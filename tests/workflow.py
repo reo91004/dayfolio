@@ -435,6 +435,12 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert '회의 메모' in titles() and titles()[:2]==['읽은 것','한 일'],titles()
   go(F);assert '회의 메모' not in titles() and '강의' not in titles()
   click('addsection',None,'#book ');click('parton','lectures','#overlay ');settle();assert '강의' in titles()
+  # A removed item with text stays, which can make one more than the limit. That list can still be changed.
+  sizes=p.evaluate("""async()=>{const send=async(l)=>{state=(await api('sections',{sections:l,knownSections:state.sections||[]})).state;return state.sections.length},out=[],known=state.sections;
+   out.push(await send([...standardSections,...Array.from({length:15},(_,i)=>({id:'f'+i,title:'칸 '+i}))]));
+   out.push(await send(state.sections.map((x,i)=>i?x:{...x,title:'바꾼 이름'})));
+   out.push(await send([...state.sections,{id:'more',title:'하나 더'}]).catch((e)=>e.message));await send(known);return out}""")
+  assert sizes==[21,21,'항목은 20개까지 만들 수 있습니다'],sizes
   go(E);click('daymenu');click('sections');click('sectionreset');click('sectionssave');settle()
   assert [(x['title'],x.get('off',False)) for x in state()['sections']][5:]==[('회의 메모',True)]
   assert '회의 메모' in titles()
