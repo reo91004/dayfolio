@@ -45,7 +45,9 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-update-", ignore_cleanup_error
 
     def check(name, *args):
         home, folder = tmp / (name + "-data"), tmp / name
-        _, exe = build("1.0.0", folder)
+        program, exe = build("1.0.0", folder)
+        # A pinned Dock icon follows the app's folder, which an update must therefore keep.
+        pinned = mac and program.stat().st_ino
         log = open(tmp / (name + ".log"), "wb")
         p = subprocess.Popen([exe, *args], env={**os.environ, "DAYFOLIO_HOME": str(home)}, stdout=log, stderr=log)
         try:
@@ -74,6 +76,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-update-", ignore_cleanup_error
             assert win or p.poll() is None
             left = [f.name for f in folder.iterdir() if f.name.startswith(".dayfolio-update-")]
             assert not left, left
+            assert not mac or program.stat().st_ino == pinned, "the update replaced the app's folder"
             if args[0] == "hub":
                 assert call(url, "space", op="get")["people"]
             print(name, "update OK")

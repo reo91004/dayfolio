@@ -71,3 +71,41 @@ func TestSwapRestoresOldProgram(t *testing.T) {
 		t.Fatal("not replaced")
 	}
 }
+
+// A Dock pin follows the bundle folder, so an update must keep it and change only what is inside.
+func TestReplaceKeepsAppFolder(t *testing.T) {
+	d := t.TempDir()
+	app, fresh, old := filepath.Join(d, "A.app"), filepath.Join(d, "new.app"), filepath.Join(d, "old")
+	put := func(bundle, s string) {
+		os.MkdirAll(filepath.Join(bundle, "Contents"), 0700)
+		os.WriteFile(filepath.Join(bundle, "Contents", "v"), []byte(s), 0600)
+	}
+	check := func(want string, same bool, was os.FileInfo) {
+		t.Helper()
+		if b, _ := os.ReadFile(filepath.Join(app, "Contents", "v")); string(b) != want {
+			t.Fatalf("app holds %q, want %q", b, want)
+		}
+		if is, e := os.Stat(app); e != nil || os.SameFile(was, is) != same {
+			t.Fatal("app folder kept:", !same, e)
+		}
+	}
+	put(app, "1")
+	was, _ := os.Stat(app)
+	if replace(app, fresh, old) == nil {
+		t.Fatal("put a missing app in place")
+	}
+	check("1", true, was)
+	put(fresh, "2")
+	if e := replace(app, fresh, old); e != nil {
+		t.Fatal(e)
+	}
+	check("2", true, was)
+	// Where Contents cannot be moved, here because something is in the way, the whole folder is.
+	os.RemoveAll(old)
+	put(old, "in the way")
+	put(fresh, "3")
+	if e := replace(app, fresh, old); e != nil {
+		t.Fatal(e)
+	}
+	check("3", false, was)
+}
