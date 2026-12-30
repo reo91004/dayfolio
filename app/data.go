@@ -362,11 +362,9 @@ func (db *Store) find(d, x string) (File, bool) {
 	}
 	return File{}, false
 }
-func (db *Store) entry(d string, v Entry, accepted string) error {
-	if !validDate(d) {
-		return errors.New("일지 날짜를 확인하세요")
-	}
-	n := db.clone()
+
+// set writes a day into n as the window sent it. Only files that the day has can stay in it.
+func (db *Store) set(n *State, d string, v Entry) error {
 	for _, f := range v.Files {
 		prior, ok := db.find(d, f.ID)
 		prior.Kind = f.Kind
@@ -374,15 +372,25 @@ func (db *Store) entry(d string, v Entry, accepted string) error {
 			return errors.New("파일 정보가 변경되었습니다. 다시 열어주세요")
 		}
 	}
-	if accepted != "" && !slices.Contains(n.Accepted, accepted) {
-		n.Accepted = append(n.Accepted, accepted)
-	}
 	v.Updated = time.Now().Format(time.RFC3339)
 	v.Parts = slices.Clone(v.Parts)
 	for i := range v.Parts {
 		v.Parts[i].Title = strings.TrimSpace(v.Parts[i].Title)
 	}
 	n.put(d, v)
+	return nil
+}
+func (db *Store) entry(d string, v Entry, accepted string) error {
+	if !validDate(d) {
+		return errors.New("일지 날짜를 확인하세요")
+	}
+	n := db.clone()
+	if e := db.set(&n, d, v); e != nil {
+		return e
+	}
+	if accepted != "" && !slices.Contains(n.Accepted, accepted) {
+		n.Accepted = append(n.Accepted, accepted)
+	}
 	if e := db.commit(n); e != nil {
 		return e
 	}
@@ -402,8 +410,15 @@ func (db *Store) rebase(d string, base, mine Entry) Entry {
 	})
 	return v
 }
-func (db *Store) projects(ps []Project) error {
+
+// projects stores the list of projects, and in the same step what is left of the days deleted with one.
+func (db *Store) projects(ps []Project, days map[string]Entry) error {
 	n := db.clone()
+	for d, v := range days {
+		if e := db.set(&n, d, v); e != nil {
+			return e
+		}
+	}
 	n.Projects = ps
 	n.dropUnknownProjects()
 	return db.commit(n)

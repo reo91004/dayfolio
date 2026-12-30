@@ -133,6 +133,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # A document has no body to fit, and takes the other choices of the scale.
     reader.locator('.pdfScale').click();assert p.locator('.modal.menu [data-scale]').count()==7 and p.locator('.modal.menu [data-scale="text"]').count()==0;p.locator('.modal.menu [data-scale="1.5"]').click();assert scale()==150
     reader.locator('.pdfScale').click();p.locator('.modal.menu [data-scale="page-width"]').click();assert scale()==fit
+    # The whole page, also the first one with the notice above it.
+    p.evaluate("$('.pdfScroll').scrollTop=400");reader.locator('.pdfScale').click();p.locator('.modal.menu [data-scale="page-fit"]').click();p.wait_for_timeout(200)
+    seen=p.evaluate("(()=>{const b=$('.pdfScroll').getBoundingClientRect(),q=$('.docPage').getBoundingClientRect();return [q.top-b.top,b.bottom-q.bottom]})()");assert min(seen)>=0,seen
+    reader.locator('.pdfScale').click();p.locator('.modal.menu [data-scale="page-width"]').click();assert scale()==fit;p.evaluate("$('.pdfScroll').scrollTop=0")
     # A link inside the document, and the page number that follows.
     p.locator('.docText a',has_text='부록으로').click();until("$('.pdfPage').value==='2'");assert len(p.context.pages)==1
     reader.locator('.pdfPage').fill('1');reader.locator('.pdfPage').press('Enter');until("$('.pdfScroll').scrollTop<60")

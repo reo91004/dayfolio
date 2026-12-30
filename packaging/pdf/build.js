@@ -13,7 +13,12 @@ await build({ ...options, entryPoints: ['view.js'], format: 'esm', outfile: out 
 const css = await build({ ...options, entryPoints: [lib + 'legacy/web/pdf_viewer.css'], external: ['*.svg', '*.gif'], write: false });
 // In a layer, so that the app's own styles win wherever both say something.
 writeFileSync(out + 'view.css', '@layer pdfjs{' + css.outputFiles[0].text.trim() + '}\n');
-cpSync(lib + 'legacy/build/pdf.worker.min.mjs', out + 'worker.js');
+// A paper closed while parts of it are on their way asks for them again, waits for ever and keeps the worker. Here it is
+// refused, as in later versions of pdf.js.
+const worker = readFileSync(lib + 'legacy/build/pdf.worker.min.mjs', 'utf8'),
+  asking = '_requestChunks(e){';
+if (worker.split(asking).length !== 2) throw Error('pdf.worker.min.mjs changed: ' + asking);
+writeFileSync(out + 'worker.js', worker.replace(asking, asking + 'if(this.aborted)return Promise.reject(new AbortException("The paper was closed."));'));
 for (const dir of ['cmaps', 'standard_fonts', 'iccs', 'wasm'])
   cpSync(lib + dir, out + dir, {
     recursive: true,

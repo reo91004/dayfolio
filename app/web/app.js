@@ -479,12 +479,24 @@ function clean(v) {
 const blank = (v) =>
   ![v?.work, v?.learn, ...(v?.parts || []).map((p) => p.text)].join('').trim() &&
   !['tasks', 'projects', 'lectures', 'files'].some((k) => v?.[k]?.length);
-// A day that is deleted keeps the notes on papers and the papers they are on.
-const emptied = (d, v) =>
-  normalize({
-    parts: v.parts?.filter((p) => onPaper(p) || p.id.startsWith('label-')),
-    files: v.files?.filter((f) => notesIn(d, v).some((n) => materialID(f).startsWith(n.sha))),
-  });
+// What is left of days that are deleted: the notes on papers and the papers they are on. A paper with notes on another
+// day only stays when no other day has it.
+function emptied(days) {
+  const all = journalDays(),
+    noted = (f, list) => list.some(([d, v]) => notesIn(d, v).some((n) => materialID(f).startsWith(n.sha))),
+    elsewhere = (f) => all.some(([d, v]) => !days.includes(d) && v.files?.some((x) => materialID(x) === materialID(f)));
+  return Object.fromEntries(
+    all
+      .filter(([d]) => days.includes(d))
+      .map(([d, v]) => [
+        d,
+        normalize({
+          parts: v.parts?.filter((p) => onPaper(p) || p.id.startsWith('label-')),
+          files: v.files?.filter((f) => noted(f, [[d, v]]) || (noted(f, all) && !elsewhere(f))),
+        }),
+      ]),
+  );
+}
 const writtenDays = () => Object.keys(state.entries).filter((d) => !blank(entry(d)));
 function sameDay(a, b) {
   const plain = (v) => {
@@ -1230,8 +1242,8 @@ function projectMenu(at, id = '') {
       : item('plus', '새 프로젝트', 'projectadd') + item('folder-plus', '새 분류', 'groupadd'),
   );
 }
-async function saveProjects(ps) {
-  state = (await api('projects', { projects: ps, known: state.projects })).state;
+async function saveProjects(ps, more) {
+  state = (await api('projects', { projects: ps, known: state.projects, ...more })).state;
   resetDraft();
   reportCustom = '';
 }
@@ -1258,14 +1270,15 @@ function fold(id, on) {
   (prefs.folded ||= {})[id] = on;
   savePrefs({ folded: { [id]: on } }).catch((e) => toast(e.message, true));
 }
-// The days on which this is the only project.
-const onlyIn = (id) => Object.keys(state.entries).filter((d) => entry(d).projects?.join() === id);
+// The days on which this is the only project. A group has no days. Versions before 1.10 could give it some.
+const onlyIn = (id) => (isGroup(id) ? [] : Object.keys(state.entries).filter((d) => entry(d).projects?.join() === id));
 async function projectSave(v, del, pick, group) {
   let ps = state.projects.slice(),
-    p;
+    p,
+    more;
   if (del) {
-    if ($('#withDays')?.checked)
-      for (const d of onlyIn(v)) state = (await api('save', { date: d, entry: emptied(d, entry(d)), base: entry(d) })).state;
+    // Only what the dialog told of is deleted, so nothing may have changed since.
+    if ($('#withDays')?.checked) more = { rev: $('#withDays').value, left: emptied(onlyIn(v)) };
     const up = project(v).parent;
     ps = ps.filter((p) => p.id !== v).map((p) => (p.parent === v ? { ...p, parent: up } : p));
     if (filter === v) filter = '';
@@ -1278,7 +1291,7 @@ async function projectSave(v, del, pick, group) {
     if (v) ps = ps.map((x) => (x.id === v ? p : x));
     else ps.push(p);
   }
-  await saveProjects(ps);
+  await saveProjects(ps, more);
   if (p?.parent) fold(p.parent, false);
   closeModal();
   if (pick) {
@@ -1614,7 +1627,7 @@ async function action(a, v, el) {
       break;
     }
     case 'clearentry':
-      draft = emptied(selected, draft);
+      draft = emptied([selected])[selected];
       version++;
       await saveNow();
       closeModal();
@@ -1668,7 +1681,7 @@ async function action(a, v, el) {
       if (!own) break;
       $('#overlay .detail').insertAdjacentHTML(
         'afterend',
-        `<label class="choice withDays"><input type="checkbox" id="withDays"><span class="grow"><b>일지 ${own}일도 함께 삭제</b><small>이 프로젝트만 붙은 날의 기록과 첨부파일을 지웁니다. ${days > own ? `다른 프로젝트도 붙은 ${days - own}일, ` : ''}논문에 쓴 주석과 그 논문은 남깁니다. 되돌릴 수 없습니다.</small></span></label>`,
+        `<label class="choice withDays"><input type="checkbox" id="withDays" value="${state.rev}"><span class="grow"><b>일지 ${own}일도 함께 삭제</b><small>이 프로젝트만 붙은 날의 기록과 첨부파일을 지웁니다. ${days > own ? `다른 프로젝트도 붙은 ${days - own}일, ` : ''}논문에 쓴 주석과 그 논문은 남깁니다. 되돌릴 수 없습니다.</small></span></label>`,
       );
       $('#withDays').onchange = (e) => ($('#overlay .warn').textContent = e.target.checked ? `일지 ${own}일과 함께 삭제` : '삭제');
       break;

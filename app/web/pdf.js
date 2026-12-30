@@ -404,7 +404,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
     R.task = pdfLoad(lib, source);
     R.doc = await R.task.promise;
     await R.doc.getPage(1); // a damaged file may fail only here, and the viewer would wait for ever
-    if (R.zoom === 'text') R.edges = await pdfEdges(R.doc, page || prefs.pdfPages?.[paper.sha] || 1);
+    if (R.zoom === 'text') await pdfMeasure(R, page || prefs.pdfPages?.[paper.sha] || 1);
     if (reader !== R) return;
     const bus = new lib.EventBus(),
       links = new lib.PDFLinkService({ eventBus: bus, externalLinkTarget: 2, externalLinkRel: 'noopener noreferrer nofollow', ignoreDestinationZoom: true }),
@@ -430,7 +430,13 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
       if (!el.querySelector('.pdfFind').hidden) pdfSearch('');
       if (!el.querySelector('.pdfSide').hidden) pdfSide(false);
     });
-    bus.on('pagechanging', ({ pageNumber }) => pdfTurned(R, pageNumber));
+    bus.on('pagechanging', async ({ pageNumber }) => {
+      pdfTurned(R, pageNumber);
+      if (R.zoom !== 'text') return;
+      pdfAlign(R);
+      // Closing the paper ends the reading.
+      if ((await pdfMeasure(R, pageNumber).catch(() => {})) && reader === R && pdfFitting(R)) pdfRefit(R);
+    });
     bus.on('scalechanging', ({ scale }) => (pdfPercent(el, scale), pdfAlign(R)));
     bus.on('textlayerrendered', ({ pageNumber }) => pdfMark(pageNumber));
     bus.on('pagerendered', ({ pageNumber }) => pdfMark(pageNumber));
@@ -461,16 +467,22 @@ const pdfUnit = 96 / 72, // pixels of a point at 100 %
   pdfMargin = 14; // beside the text, room for the sign of a note
 const pdfFitting = (R) => !!R.fitted && R.viewer?.currentScaleValue === R.fitted;
 const pdfPercent = (el, scale) => (el.querySelector('.pdfScale span').textContent = Math.round(scale * 100) + '%');
-// The left and right end, in points, of the text on the pages around n. Nothing for a scan.
-async function pdfEdges(doc, n) {
+// Reads how far the text goes, in points, on the pages around n, and tells whether that is further than on those read
+// before. So the fit only gets wider while the paper is read, as for a table in the margins, and settles.
+async function pdfMeasure(R, n) {
+  const read = (R.measured ||= new Set());
+  if (read.has(n)) return;
   const lefts = [],
-    rights = [];
-  const first = Math.max(1, Math.min(n - 2, doc.numPages - 4));
-  let paper = 0;
-  for (let i = first; i <= Math.min(doc.numPages, first + 4); i++) {
-    const page = await doc.getPage(i),
+    rights = [],
+    pages = R.doc.numPages,
+    first = Math.max(1, Math.min(n - 2, pages - 4));
+  R.wide ||= (await R.doc.getPage(n)).getViewport({ scale: 1 }).width;
+  for (let i = first; i <= Math.min(pages, first + 4); i++) {
+    if (read.has(i)) continue;
+    read.add(i);
+    const page = await R.doc.getPage(i),
       view = page.getViewport({ scale: 1 });
-    paper = Math.max(paper, view.width);
+    if (Math.abs(view.width - R.wide) > 1) continue; // see pdfAlign
     for (const { str, transform: [a, b, , , e, f], width } of (await page.getTextContent()).items) {
       const [x, y] = view.convertToViewportPoint(e, f),
         [x2, y2] = view.convertToViewportPoint(e + a, f + b);
@@ -480,27 +492,31 @@ async function pdfEdges(doc, n) {
       rights.push(x + width);
     }
   }
-  const rare = Math.floor(lefts.length * 0.005);
-  const left = lefts.sort((a, b) => a - b)[rare],
-    right = rights.sort((a, b) => b - a)[rare];
+  const rare = Math.floor(lefts.length * 0.005),
+    left = lefts.sort((a, b) => a - b)[rare],
+    right = rights.sort((a, b) => b - a)[rare],
+    was = R.edges || [Infinity, 0];
   // shortcut: text narrower than a third of the page is taken for page numbers on a scan, not for a body.
-  if (right - left > paper / 3) return [left, right];
+  if (!(right - left > R.wide / 3) || (left > was[0] - 1 && right < was[1] + 1)) return;
+  R.edges = [Math.min(left, was[0]), Math.max(right, was[1])];
+  return true;
 }
 // Sizes the paper as chosen. A paper without text takes the width of the window.
-function pdfRefit(R) {
+function pdfRefit(R, n = R.viewer.currentPageNumber) {
   if (!R.box.clientWidth) return;
   R.viewer.update?.(); // the place that is kept is the one on the screen now
   R.fitted = R.zoom !== 'text' ? R.zoom : R.edges ? String((R.box.clientWidth - 2 * pdfMargin) / (R.edges[1] - R.edges[0]) / pdfUnit) : 'page-width';
   R.viewer.currentScaleValue = R.fitted;
+  if (R.zoom === 'page-fit') R.viewer.currentPageNumber = n; // from its top, also when the next one came into sight
   pdfAlign(R);
 }
 // While the text fills the window it stays there: no scrolling sideways, and what pdf.js moves is moved back.
-// shortcut: a page wider than the measured ones is cut off at the right until another fit is chosen.
+// A page of another width, as a table on its side, can be scrolled.
 function pdfAlign(R) {
-  const on = R.zoom === 'text' && !!R.edges && pdfFitting(R),
-    page = on && R.box.querySelector(`.page[data-page-number="${R.viewer.currentPageNumber}"]`);
+  const page = R.zoom === 'text' && !!R.edges && pdfFitting(R) && R.box.querySelector(`.page[data-page-number="${R.viewer.currentPageNumber}"]`),
+    on = !!page && Math.abs(page.clientWidth / R.viewer.currentScale / pdfUnit - R.wide) < 3;
   R.box.classList.toggle('textFit', on);
-  if (!page) return ['--cut-left', '--cut-right'].forEach((v) => R.box.style.removeProperty(v));
+  if (!on) return ['--cut-left', '--cut-right'].forEach((v) => R.box.style.removeProperty(v));
   const cut = R.edges[0] * R.viewer.currentScale * pdfUnit - pdfMargin,
     to = page.offsetLeft + page.clientLeft + cut;
   if (Math.abs(R.box.scrollLeft - to) > 1) R.box.scrollLeft = to;
@@ -525,12 +541,11 @@ function pdfScaleMenu(button) {
     if (!value) return;
     closeModal();
     if (!pdfFits[value]) return (R.viewer.currentScaleValue = value);
-    if (value === 'text') R.edges = await pdfEdges(R.doc, R.viewer.currentPageNumber);
+    if (value === 'text') await pdfMeasure(R, R.viewer.currentPageNumber);
     if (reader !== R) return;
     R.zoom = prefs.paperFit = value;
     savePrefs({ paperFit: value }).catch((x) => toast(x.message, true));
     pdfRefit(R);
-    if (value === 'page-fit') R.viewer.currentPageNumber = R.viewer.currentPageNumber; // the whole of it, from its top
   };
 }
 // The first page is there: the reader goes to the one that was asked for, or where it was left.
@@ -620,6 +635,7 @@ function pdfGo(n, smooth) {
   if (!R?.viewer) return;
   n = Math.max(1, Math.min(n, R.doc.numPages));
   R.viewer.currentPageNumber = n;
+  if (R.zoom === 'page-fit' && pdfFitting(R)) pdfRefit(R, n); // the pages can have different sizes
   R.el.querySelector('.pdfPage').value = n;
   if (R.quoted || R.target) {
     R.seek = n;
@@ -970,14 +986,17 @@ function noteSign(n, r, base, page) {
   const sign = document.createElement('button'),
     right = r.left - base.left > base.width * 0.48,
     side = right ? 'right' : 'left',
-    top = ((r.top - base.top) / base.height) * 100,
-    near = [...page.querySelectorAll('.noteSign')].filter((s) => s.style[side] && Math.abs(parseFloat(s.style.top) - top) < 1.5).length;
+    taken = [...page.querySelectorAll('.noteSign')].filter((s) => s.style[side]).map((s) => parseFloat(s.style.top)),
+    step = 2000 / base.height; // 20 pixels
+  let top = ((r.top - base.top) / base.height) * 100;
+  // Below the signs that are there. Beside them it would lie on the text.
+  while (taken.some((t) => Math.abs(t - top) < step * 0.9)) top += step;
   sign.className = 'noteSign';
   sign.dataset.note = n.id;
   sign.title = plainText(n.comment);
   sign.setAttribute('aria-label', `주석 · ${n.label}`);
   sign.innerHTML = ic('sticky-note', 13);
-  sign.style.cssText = `--tone:${noteColor(n.label)};${side}:max(${1 + near * 3}%, calc(var(--cut-${side}, -100%) + ${near * 3}%));top:${top}%`;
+  sign.style.cssText = `--tone:${noteColor(n.label)};${side}:max(1%, var(--cut-${side}, -100%));top:${top}%`;
   return sign;
 }
 

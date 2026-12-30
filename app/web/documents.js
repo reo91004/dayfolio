@@ -82,14 +82,15 @@ async function docShow(R, page, progress) {
       return now;
     },
     set currentPageNumber(n) {
-      if (n > 1 || now > 1) box.scrollTop = sheet.offsetTop + list[n - 1].offsetTop * scale - 8;
+      // On the first page the notice above it stays in sight, unless the whole page is to be.
+      if (n > 1 || now > 1 || fits === 'page-fit') box.scrollTop = sheet.offsetTop + list[n - 1].offsetTop * scale - 8;
       now = n;
     },
     setDocument() {},
   };
   R.doc = { numPages: list.length };
   list.forEach((p, i) => (p.dataset.pageNumber = i + 1));
-  R.fit = new ResizeObserver(() => (fits ? fit() : size()));
+  R.fit = new ResizeObserver(() => (fits ? pdfRefit(R) : size()));
   R.fit.observe(box);
   R.fit.observe(pages);
   pdfRefit(R);

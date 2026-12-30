@@ -193,8 +193,10 @@ function drawAI() {
 }
 async function loadAI() {
   if (app.demo || app.localOnly || !prefs.folders?.length) return;
-  if (!prefs.folders.some((f) => f.id === ai.folder))
+  if (!prefs.folders.some((f) => f.id === ai.folder)) {
     ai.folder = (prefs.folders.find((f) => draft.projects.includes(f.project)) || prefs.folders[0]).id;
+    ai.tool = ai.effort = undefined;
+  }
   const folder = ai.folder;
   try {
     const info = await api('assistant', { id: folder });
