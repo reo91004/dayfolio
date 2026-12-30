@@ -87,7 +87,7 @@ func write(t *testing.T, d *Store, day string, change func(*Entry)) {
 	d.Lock()
 	defer d.Unlock()
 	v := d.s.Entries[day]
-	v.Tasks, v.Files, v.Projects = slices.Clone(v.Tasks), slices.Clone(v.Files), slices.Clone(v.Projects)
+	v.Parts, v.Tasks, v.Files, v.Projects = slices.Clone(v.Parts), slices.Clone(v.Tasks), slices.Clone(v.Files), slices.Clone(v.Projects)
 	change(&v)
 	check(t, d.entry(day, v, ""))
 }

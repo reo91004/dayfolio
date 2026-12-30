@@ -1,7 +1,8 @@
 'use strict';
 // Papers inside the app: a first look under the pointer, and a reader beside the day. Mozilla pdf.js
-// (app/web/pdfjs, built by packaging/pdf) is loaded when the first PDF is shown. A quote in the journal is
-// all that is kept of a highlight: `[name.pdf 3쪽](#pdf-<12 of its sha256>-3)` under the quoted lines.
+// (app/web/pdfjs, built by packaging/pdf) is loaded when the first PDF is shown. A quote in the journal or in a
+// note (notes.js) is all that is kept of a highlight: `[name.pdf 3쪽](#pdf-<12 of its sha256>-3)` under the quoted
+// lines.
 // Word and Hangul documents open in the same reader. documents.js draws them.
 let pdfLibrary = null;
 function pdfLib() {
@@ -39,8 +40,6 @@ const isPaper = (name) => /\.(pdf|docx|hwpx?)$/i.test(name);
 function journalPaper(date, f) {
   return { name: f.name, size: f.size, sha: (f.sha256 || f.id).slice(0, 12), date, id: f.id, url: fileURL(date, f, true) };
 }
-// Every attachment of the journal, with what is being written on the open day in its place.
-const journalDays = () => [[selected, draft], ...Object.entries(state.entries).filter(([d]) => d !== selected)];
 function paperBySha(sha) {
   for (const [d, v] of journalDays()) {
     const f = (v.files || []).find((f) => isPaper(f.name) && (f.sha256 || f.id).startsWith(sha));
@@ -218,10 +217,15 @@ function peekPlace(p) {
   p.card.style.left = Math.max(8, left) + 'px';
   p.card.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + 'px';
 }
+// The file whose reader was closed. The page moves back under a pointer that may still rest on it, and a first look
+// at what was just read would be in the way.
+let justRead = null;
 document.addEventListener('pointerover', (e) => {
   if (e.pointerType !== 'mouse' || e.buttons || locked) return;
   if (peek?.card?.contains(e.target)) return;
   const found = paperAt(e.target);
+  if (found && found.el === justRead) return;
+  justRead = null;
   if (found && isPdf(found.paper.name)) peekSoon(found);
   else if (peek) peekLeaving();
 });
@@ -239,13 +243,13 @@ document.addEventListener('input', peekEnd, true); // an input method may send n
 addEventListener('scroll', (e) => peek && !peek.card?.contains(e.target) && peekEnd(), true);
 
 // The reader. It lies beside the day in a wide window and covers the page otherwise.
-let reader = null;
-async function openPdf(paper, { page = 0, quoted = '', from = document.activeElement } = {}) {
+async function openPdf(paper, { page = 0, quoted = '', note = '', from = document.activeElement } = {}) {
   peekEnd();
   if (reader?.paper.sha === paper.sha) {
     pdfAway(false);
     reader.quoted = quoted;
-    if (page) pdfGo(page, true);
+    if (note) openNote(note, true);
+    else if (page) pdfGo(page, true);
     return;
   }
   closePdf();
@@ -258,6 +262,7 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
    <span class="flex pdfPages"><input class="txt pdfPage" inputmode="numeric" aria-label="쪽 번호" value="1" disabled><span class="muted pdfCount">/ –</span></span>
    <span class="flex pdfZoom">${icon('minus', '', '축소', '', 'small out', 15)}<button class="pdfScale" title="너비에 맞춤">너비</button>${icon('plus', '', '확대', '', 'small in', 15)}</span>
    ${icon('search', '', '문서에서 찾기', '', 'small pdfFindBtn')}
+   ${icon('sticky-note', '', '주석', '', 'small noteToggle')}
    ${icon('ellipsis', '', '더 보기', '', 'small pdfMore')}
    ${icon('notebook-pen', '', '노트 쓰기', '', 'small pdfNotes')}
    ${icon('x', '', '닫기', '', 'small pdfClose')}
@@ -268,16 +273,24 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
    <nav class="pdfSide" hidden><div class="segment pdfTabs"><button data-tab="thumbs" class="current"><span>쪽</span></button><button data-tab="outline" disabled><span>목차</span></button></div><div class="pdfThumbs"></div><div class="pdfOutline" hidden></div></nav>
    <div class="pdfWrap"><div class="pdfScroll" tabindex="0"><div class="pdfViewer"></div></div><div class="pdfState"><span class="waiting">${ic('loader-circle', 22)}</span><span class="hint"></span></div></div>
   </div>
+  <section class="paperNotes" aria-label="주석">
+   ${grip.replace('"grip"', '"grip low"').replace('vertical', 'horizontal').replace('너비', '높이')}
+   <div class="segment besideTabs"><button data-beside="day"><span>일지</span></button><button data-beside="notes"><span>주석</span></button></div>
+   <div class="row noteHead"><b class="sm noteCount"></b>${icon('x', '', '주석 닫기', '', 'small noteShut')}</div>
+   <div class="flex wrap noteFilter" role="group" aria-label="라벨로 고르기"></div>
+   <div class="noteList"></div>
+  </section>
   ${grip}
-  <div class="pdfSel" hidden>${btn('일지에 인용', '', 'notebook-pen', 'tiny quote')}${icon('chevron-down', '', '인용할 항목 고르기', '', 'small quoteTo', 15)}${btn('복사', '', 'copy', 'tiny copy')}</div>`;
+  <div class="pdfSel" hidden>${btn('표시', '', 'highlighter', 'tiny mark')}${btn('주석', '', 'sticky-note', 'tiny note')}${btn('인용', '', 'notebook-pen', 'tiny quote')}${icon('chevron-down', '', '인용할 항목 고르기', '', 'small quoteTo', 15)}${btn('복사', '', 'copy', 'tiny copy')}</div>`;
   const back = document.createElement('button');
   back.id = 'pdfBack';
   back.className = 'btn primary';
   back.innerHTML = ic('file-text', 16) + (isPdf(paper.name) ? '논문으로' : '문서로');
   pdfOwn(el);
   document.body.append(el, back);
-  const R = (reader = { el, back, paper, from, view, quoted, stop: new AbortController(), box: el.querySelector('.pdfScroll') });
+  const R = (reader = { el, back, paper, from, view, quoted, places: new Map(), stop: new AbortController(), box: el.querySelector('.pdfScroll') });
   const on = (sel, type, fn) => el.querySelector(sel).addEventListener(type, fn);
+  noteEvents(R, on);
   on('.pdfClose', 'click', closePdf);
   on('.pdfNotes', 'click', () => pdfAway(true));
   back.onclick = () => pdfAway(false);
@@ -348,16 +361,17 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
   );
   document.addEventListener('mouseup', chosen, { signal });
   document.addEventListener('keyup', chosen, { signal });
-  R.box.addEventListener('scroll', pdfSelection, { passive: true }); // the toolbar goes with its passage
-  // Quotes that are written or removed while the paper is open show at once.
+  R.box.addEventListener('scroll', () => (pdfSelection(), placeNote()), { passive: true }); // these go with their passage
+  // Quotes and notes that are written or removed while the paper is open show at once.
   let redraw = 0;
-  document.addEventListener('input', (e) => e.target.matches?.('md-text') && (clearTimeout(redraw), (redraw = setTimeout(pdfMarkAll, 300))), { signal });
-  // Another view ends the reading.
-  R.views = new MutationObserver(() => view !== R.view && closePdf());
+  document.addEventListener('input', (e) => e.target.matches?.('md-text') && (clearTimeout(redraw), (redraw = setTimeout(notesChanged, 300))), { signal });
+  // Another view ends the reading. The same one was drawn anew, as after a change elsewhere.
+  R.views = new MutationObserver(() => (view !== R.view ? closePdf() : notesChanged()));
   R.views.observe($('#main'), { childList: true });
   R.sizes = new ResizeObserver(pdfPlace);
   R.sizes.observe($('#desk'));
   pdfPlace();
+  if (note) openNote(note, true);
   if (el.classList.contains('cover')) appear(el, { opacity: 0, transform: 'translateY(8px)' }, 260);
   R.box.focus({ preventScroll: true });
 
@@ -385,6 +399,9 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
         imageResourcesPath: 'pdfjs/images/',
         abortSignal: signal,
       });
+    // pdf.js measures text without a language unless the paper names one. In that of the page the same font names can
+    // stand for other fonts, and what is selected or marked would end beside its words.
+    R.box.firstElementChild.lang = 'und';
     Object.assign(R, { bus, links, viewer, find });
     links.setViewer(viewer);
     bus.on('pagesinit', () => {
@@ -425,7 +442,9 @@ function pdfReady(R, page) {
   R.el.querySelector('.pdfState').remove();
   R.el.querySelector('.pdfCount').textContent = '/ ' + R.doc.numPages;
   R.el.querySelector('.pdfPage').disabled = false;
-  pdfGo(page || prefs.pdfPages?.[R.paper.sha] || 1, false);
+  seekNotes(R);
+  // A note can be chosen in the list before the paper is there.
+  pdfGo((R.target && theNote(R.target)?.page) || page || prefs.pdfPages?.[R.paper.sha] || 1, false);
 }
 function pdfTurned(R, n) {
   R.el.querySelector('.pdfPage').value = n;
@@ -451,6 +470,7 @@ function closePdf() {
   R.back.remove();
   document.body.classList.remove('pdfSplit');
   $('#main').inert = false;
+  justRead = R.from;
   if (view === 'home') fitBoard();
   pdfReturning = true;
   if (R.from?.isConnected) R.from.focus({ preventScroll: true });
@@ -480,12 +500,19 @@ function pdfPlace() {
       : between(desk.width * 0.4, 380, 540);
   document.body.classList.toggle('pdfSplit', split);
   R.el.classList.toggle('cover', !split);
+  // The notes stand in the place of the day, or below the paper.
+  const listed = split ? !!prefs.paperNotes : !!R.sheet;
+  R.el.classList.toggle('listed', listed);
+  R.el.querySelectorAll('.besideTabs button').forEach((b) => b.classList.toggle('current', (b.dataset.beside === 'notes') === listed));
   R.el.classList.toggle('notesBelow', view === 'home' && !split);
   if (view !== 'home' || split) R.el.classList.remove('away');
-  $('#main').inert = !split && !R.el.classList.contains('away');
+  $('#main').inert = split ? listed : !R.el.classList.contains('away');
   R.el.style.left = desk.left + 'px';
   R.el.style.width = (split ? desk.width - notes : desk.width) + 'px';
+  R.el.style.setProperty('--beside', notes + 'px');
   document.body.style.setProperty('--pdf', desk.width - notes + 'px');
+  if (R.listed !== listed) (R.listed = listed), drawNotes(true);
+  else placeNote();
 }
 function pdfGo(n, smooth) {
   const R = reader;
@@ -493,7 +520,7 @@ function pdfGo(n, smooth) {
   n = Math.max(1, Math.min(n, R.doc.numPages));
   R.viewer.currentPageNumber = n;
   R.el.querySelector('.pdfPage').value = n;
-  if (R.quoted) {
+  if (R.quoted || R.target) {
     R.seek = n;
     pdfMark(n);
   }
@@ -508,7 +535,8 @@ function pdfKeys(e) {
   else if (mod && within && step) R.viewer?.[step]();
   else if (mod && within && e.key === '0') R.viewer && (R.viewer.currentScaleValue = 'page-width');
   else if (e.key === 'Escape' && !picker && (within || document.activeElement === document.body)) {
-    if (!R.el.querySelector('.pdfSel').hidden) getSelection().removeAllRanges(), (R.el.querySelector('.pdfSel').hidden = true);
+    if (!R.el.querySelector('.pdfSel').hidden) pdfUnselect();
+    else if (R.note) closeNote();
     else if (!R.el.querySelector('.pdfFind').hidden) pdfFindClose();
     else closePdf();
   } else return;
@@ -677,7 +705,11 @@ function pdfSelected() {
     start = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement,
     page = start.closest('.textLayer, .docText') && reader.box.contains(start) && start.closest('.page');
   const text = page && pdfClean(sel.toString());
-  return text ? { text, page: +page.dataset.pageNumber, rects: range.getClientRects() } : undefined;
+  return text ? { text, page: +page.dataset.pageNumber, rects: range.getClientRects(), range, layer: start.closest('.textLayer, .docText') } : undefined;
+}
+function pdfUnselect() {
+  getSelection().removeAllRanges();
+  reader.el.querySelector('.pdfSel').hidden = true;
 }
 function pdfSelection() {
   if (!reader) return;
@@ -688,6 +720,8 @@ function pdfSelection() {
   bar.hidden = !found || reader.dragging || last.bottom < shown.top || last.top > shown.bottom;
   if (bar.hidden) return;
   bar.querySelectorAll('.quote, .quoteTo').forEach((b) => (b.hidden = reader.view !== 'home' || !!reader.paper.shared));
+  bar.querySelectorAll('.mark, .note').forEach((b) => (b.hidden = !paperBySha(reader.paper.sha)));
+  bar.querySelector('.mark').title = `‘${lastLabel()}’ 라벨로 표시합니다`;
   bar.querySelector('.quote').title = `‘${quoteBox()?.getAttribute('aria-label') || '일지'}’에 넣습니다`;
   const rect = last,
     at = reader.el.getBoundingClientRect();
@@ -721,19 +755,22 @@ function pdfQuoteTo(button) {
     pdfQuote(found);
   };
 }
+// A passage as Markdown: quoted, with the link to its place below. nth is for one that the page has more than once.
+function pdfPassage(paper, found, nth = 1) {
+  const name = paper.name.replace(/[[\]\\`*~]/g, ' '),
+    // What Markdown would read as marks is written as the paper has it.
+    passage = found.text.replace(/[\\`*~[\]]/g, '\\$&').replace(/^([#>+-])/, '\\$1').replace(/^(\d+)([.)])/, '$1\\$2'),
+    // Word keeps no pages in its files, so those of the reader need not be the ones that Word shows.
+    where = /\.docx$/i.test(paper.name) ? name : `${name} ${found.page}쪽`;
+  return `> ${passage}\n> [${where}](#pdf-${paper.sha}-${found.page}${nth > 1 ? '-' + nth : ''})`;
+}
 function pdfQuote(found) {
   const box = quoteBox(),
     field = box === pdfField ? pdfField : null;
   if (!found) return;
   if (!box) return toast('이 날짜에는 글을 쓰는 항목이 없습니다.', true);
-  const { paper } = reader,
-    name = paper.name.replace(/[[\]\\`*~]/g, ' '),
-    // What Markdown would read as marks is written as the paper has it.
-    passage = found.text.replace(/[\\`*~[\]]/g, '\\$&').replace(/^([#>+-])/, '\\$1').replace(/^(\d+)([.)])/, '$1\\$2'),
-    // Word keeps no pages in its files, so those of the reader need not be the ones that Word shows.
-    where = /\.docx$/i.test(paper.name) ? name : `${name} ${found.page}쪽`,
-    quote = `> ${passage}\n> [${where}](#pdf-${paper.sha}-${found.page})\n`;
-  const { view: editor } = box,
+  const quote = pdfPassage(reader.paper, found) + '\n',
+    { view: editor } = box,
     { doc, selection } = editor.state,
     at = doc.lineAt(field ? selection.main.head : doc.length),
     block = mdBlocks(doc.toString()).find(([a, b]) => at.from <= b && at.to >= a),
@@ -744,79 +781,100 @@ function pdfQuote(found) {
     above = empty ? (line.number > 1 ? doc.line(line.number - 1).text : '') : line.text,
     insert = (empty ? (/^\s*>/.test(above) ? '\n' : '') : '\n\n') + quote;
   editor.dispatch({ changes: { from, to: line.to, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true, userEvent: 'input' });
-  getSelection().removeAllRanges();
-  reader.el.querySelector('.pdfSel').hidden = true;
+  pdfUnselect();
   toast(`‘${box.getAttribute('aria-label')}’에 인용했습니다.`);
 }
-// The passages of this paper that the journal quotes: the quoted lines above each link to it.
-function pdfQuotes(sha) {
-  const out = [];
-  for (const [, v] of journalDays())
-    for (const { text } of dayTexts(v)) {
-      let lines = [];
-      for (const line of text.split('\n')) {
-        const quoted = /^\s*>\s?(.*)$/.exec(line)?.[1];
-        const ref = quoted !== undefined && /\]\(#pdf-([0-9a-f]{12})-(\d+)\)/.exec(quoted);
-        if (quoted !== undefined && !ref) lines.push(quoted);
-        else {
-          if (ref && ref[1] === sha && lines.length) out.push({ page: +ref[2], text: lines.join(' ').replace(/\\(?=[!-/:-@[-`{-~])/g, '') });
-          lines = [];
-        }
-      }
-    }
-  return out;
-}
-// Spaces, hyphens, case and ligatures differ between a page and what was written of it.
-const pdfLetters = (s) => s.normalize('NFKC').toLowerCase().replace(/[\s\u00ad\u2010-\u2012-]/g, '');
+// The passages of this paper that the texts of the journal quote.
+const pdfQuotes = (sha) => journalDays().flatMap(([, v]) => dayTexts(v).flatMap(({ text }) => quotesIn(text)).filter((q) => q.sha === sha));
+// Spaces, hyphens, case and ligatures differ between a page and what was written of it. NFKD takes signs apart, so
+// a sign gives the same letters alone as in its text, and so do capitals: a small sigma depends on its place.
+const pdfLetters = (s) => s.normalize('NFKD').toUpperCase().replace(/[\s\u00ad\u2010-\u2012-]/g, '');
 function pdfMarkAll() {
   if (!reader) return;
-  const quoted = new Set(pdfQuotes(reader.paper.sha).map((q) => q.page));
+  const { pages } = paperMarks();
   reader.box.querySelectorAll('.page').forEach((p) => {
     const n = +p.dataset.pageNumber;
-    if (quoted.has(n) || p.querySelector('.pdfMarks')) pdfMark(n);
+    if (pages.has(n) || p.querySelector('.pdfMarks')) pdfMark(n);
   });
+}
+// The letters of a page, and the place of each in its text layer.
+function pageLetters(layer) {
+  let text = '';
+  const places = [],
+    walk = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  for (let node; (node = walk.nextNode()); ) {
+    let i = 0;
+    for (const sign of node.data) {
+      const letters = pdfLetters(sign);
+      text += letters;
+      for (let k = 0; k < letters.length; k++) places.push([node, i, i + sign.length]);
+      i += sign.length;
+    }
+  }
+  return { text, places };
 }
 function pdfMark(n) {
   const page = reader?.box.querySelector(`.page[data-page-number="${n}"]`),
     layer = page?.querySelector('.textLayer, .docText');
   if (!layer) return;
-  page.querySelector('.pdfMarks')?.remove();
-  const quotes = pdfQuotes(reader.paper.sha).filter((q) => q.page === n);
-  if (!quotes.length) return;
-  // The page's letters, and the place of each in its text layer.
-  let text = '';
-  const places = [],
-    walk = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
-  for (let node; (node = walk.nextNode()); )
-    for (let i = 0; i < node.data.length; i++)
-      for (const c of pdfLetters(node.data[i])) (text += c), places.push([node, i]);
-  const marks = document.createElement('div'),
+  page.querySelectorAll('.pdfMarks, .noteSign').forEach((x) => x.remove());
+  const quotes = paperMarks().pages.get(n);
+  if (!quotes) return;
+  const { text, places } = pageLetters(layer),
+    marks = document.createElement('div'),
     base = page.getBoundingClientRect(),
-    hint = pdfLetters(reader.quoted || '');
+    hint = pdfLetters(reader.quoted || ''),
+    known = reader.places.size;
   marks.className = 'pdfMarks';
   let jump;
   for (const q of quotes) {
     const want = pdfLetters(q.text),
-      at = want ? text.indexOf(want) : -1;
+      at = placeIn(text, q),
+      hot = reader.seek === n && !q.id && !reader.target && (!hint || want.includes(hint) || hint.includes(want));
+    if (q.id) reader.places.set(q.head, at);
     if (at < 0) continue;
     const range = document.createRange(),
-      [end, i] = places[at + want.length - 1];
-    range.setStart(...places[at]);
-    range.setEnd(end, i + 1);
-    const hot = reader.seek === n && (!hint || want.includes(hint) || hint.includes(want));
-    for (const r of range.getClientRects()) {
-      if (r.width < 1 || r.width > base.width * 0.98) continue;
+      [end, , after] = places[at + want.length - 1];
+    range.setStart(...places[at].slice(0, 2));
+    range.setEnd(end, after);
+    const rects = [...range.getClientRects()].filter((r) => r.width >= 1 && r.width <= base.width * 0.98);
+    if (q.comment?.trim() && rects.length) page.append(noteSign(q, rects[0], base, page));
+    for (const r of rects) {
       const m = document.createElement('i');
-      if (hot) (m.className = 'hot'), (jump ||= m);
-      m.style.cssText = `left:${((r.left - base.left) / base.width) * 100}%;top:${((r.top - base.top) / base.height) * 100}%;width:${(r.width / base.width) * 100}%;height:${(r.height / base.height) * 100}%`;
+      if (hot) m.className = 'hot';
+      if (q.id) {
+        m.dataset.note = q.id;
+        m.classList.toggle('on', q.id === reader.note);
+        m.style.setProperty('--tone', noteColor(q.label));
+      }
+      if (hot || (reader.seek === n && q.id && q.id === reader.target)) jump ||= m;
+      m.style.cssText += `;left:${((r.left - base.left) / base.width) * 100}%;top:${((r.top - base.top) / base.height) * 100}%;width:${(r.width / base.width) * 100}%;height:${(r.height / base.height) * 100}%`;
       marks.append(m);
     }
   }
   page.append(marks);
   if (jump) {
     reader.seek = 0;
+    reader.target = '';
     jump.scrollIntoView({ block: 'center' });
   }
+  if (reader.places.size !== known) drawNotes();
+  else placeNote();
+}
+// A note with a comment has a sign in the nearer margin, beside its first line.
+function noteSign(n, r, base, page) {
+  const sign = document.createElement('button'),
+    right = r.left - base.left > base.width * 0.48,
+    side = right ? 'right' : 'left',
+    top = ((r.top - base.top) / base.height) * 100,
+    near = [...page.querySelectorAll('.noteSign')].filter((s) => s.style[side] && Math.abs(parseFloat(s.style.top) - top) < 1.5).length;
+  sign.className = 'noteSign';
+  sign.dataset.note = n.id;
+  sign.title = plainText(n.comment);
+  sign.setAttribute('aria-label', `주석 · ${n.label}`);
+  sign.innerHTML = ic('sticky-note', 13);
+  sign.style.cssText = `--tone:${noteColor(n.label)};${side}:${1 + near * 3}%;top:${top}%`;
+  return sign;
 }
 
 // A click on a paper, or on a link to a page of one, opens the reader instead of another program.

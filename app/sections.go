@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -18,6 +19,7 @@ type Section struct {
 
 // Part is what differs from the list on one day, and the text of an item beside Work and Learn. The one
 // of a template is the day's choice, unless it has a text: then version 1.9 took the template for an item.
+// A note on a paper is a part as well, see onPaper.
 type Part struct {
 	ID    string `json:"id"`
 	Title string `json:"title,omitempty"`
@@ -49,6 +51,18 @@ func isTemplate(id string) bool { return strings.HasPrefix(id, "template-") }
 // itemsOf leaves the templates out.
 func itemsOf(list []Section) []Section {
 	return slices.DeleteFunc(slices.Clone(list), func(x Section) bool { return isTemplate(x.ID) })
+}
+
+// A part of a paper is named after it, with the start of its sha256: note-<12 of it>-<12 random>. The title is the
+// label. The text is a quote of the passage with a link to its place, #pdf-<12 of it>-<page>[-<which one on the
+// page>], and below it the comment. cut- and own- are kept for passages that the reader hides or rewords.
+var paperPart = regexp.MustCompile(`^(note|cut|own)-[0-9a-f]{12}-`)
+
+func (p Part) onPaper() bool { return paperPart.MatchString(p.ID) }
+
+// notes are the parts that belong to papers. They are no items of the day, so what goes to others never has them.
+func (v Entry) notes() []Part {
+	return slices.DeleteFunc(slices.Clone(v.Parts), func(p Part) bool { return !p.onPaper() })
 }
 
 func (p Part) choice() bool { return isTemplate(p.ID) && p.Text == "" }
@@ -133,7 +147,7 @@ func (s State) layout(v Entry) (out []Section) {
 		}
 	}
 	for _, p := range v.Parts {
-		if sectionIn(list, p.ID) < 0 && !p.choice() && (!p.Off || has[p.ID]) {
+		if sectionIn(list, p.ID) < 0 && !p.choice() && !p.onPaper() && (!p.Off || has[p.ID]) {
 			out = append(out, Section{ID: p.ID, Title: s.title(v, p.ID)})
 		}
 	}
@@ -234,6 +248,11 @@ func mergeParts(base, local, remote []Part) []Part {
 		}
 		// Removed on one side and left alone on the other.
 		if b >= 0 && (l < 0 && theirs == was || r < 0 && mine == was) {
+			continue
+		}
+		// A comment is nothing without its passage, so a note that one side changed stays whole.
+		if b >= 0 && p.onPaper() && (l < 0 || r < 0) {
+			out = append(out, p)
 			continue
 		}
 		out = append(out, Part{p.ID, pick(was.Title, mine.Title, theirs.Title), mergeText(was.Text, mine.Text, theirs.Text), pick(was.Off, mine.Off, theirs.Off)})

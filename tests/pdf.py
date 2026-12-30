@@ -1,4 +1,4 @@
-"""Papers inside the app: the card under the pointer, the reader, and quotes from a paper in the journal."""
+"""Papers inside the app: the card under the pointer, the reader, quotes from a paper in the journal, and notes on it."""
 import hashlib,os,random,subprocess,tempfile,time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -55,10 +55,11 @@ def expected(m):return 'api/update' in m.location.get('url','') or any(w in m.te
 
 paper=pdf([['A study of efficient ma-','chine learning','[3 쪽으로]'],['연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.','Results were reproduced on two machines.'],
     ['3 쪽의 실험 결과']]+[[f'page {n}','연구 노트'] for n in range(4,9)],outline=[('서론',1),('실험',3),('부록',7)],link=3)
+twice=pdf([['We align the traces.','Results were stable.','We align the traces.','A *star* and a_b.','The last line of the page.'],['The first line of the next page.','We align the traces.','도식이 간단하다.']])
 big=pdf([[f'Section {n}','연구 결과를 정리한 쪽'] for n in range(1,301)],pad=40000)
 
 with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
-  tmp=Path(tmp);files={'paper.pdf':paper,'big.pdf':big,'broken.pdf':b'%PDF-1.7\nnot a paper',
+  tmp=Path(tmp);files={'paper.pdf':paper,'big.pdf':big,'twice.pdf':twice,'broken.pdf':b'%PDF-1.7\nnot a paper',
   'hollow.pdf':b'%PDF-1.7\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','locked.pdf':pdf([['secret']],locked=True)}
   for name,data in files.items():(tmp/name).write_bytes(data)
   app=subprocess.Popen([os.environ['DAYFOLIO_BIN'],'--no-open'],env={**os.environ,'DAYFOLIO_HOME':str(tmp/'data')},stdout=subprocess.PIPE)
@@ -66,7 +67,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     webkit=os.environ.get('BROWSER_ENGINE')=='webkit'
     browser=api.webkit.launch() if webkit else api.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-zygote','--disable-dev-shm-usage'])
     p=browser.new_page(viewport=dict(width=1280,height=860),locale='ko-KR',device_scale_factor=2);p.set_default_timeout(16000)
-    errors=[];p.on('pageerror',lambda e:errors.append(str(e)));p.on('console',lambda m:(m.type=='error' or 'Warning:' in m.text) and not expected(m) and errors.append(m.text))
+    # Safari tells that it measures again in the next frame when the window gets narrow at once.
+    errors=[];p.on('pageerror',lambda e:'ResizeObserver loop' in str(e) or errors.append(str(e)));p.on('console',lambda m:(m.type=='error' or 'Warning:' in m.text) and not expected(m) and errors.append(m.text))
     requests=[];p.on('request',lambda r:requests.append(r.url))
     p.goto(app.stdout.readline().decode().strip());p.locator('#work .cm-content').wait_for()
     def shot(name):
@@ -78,7 +80,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       raise AssertionError((js,arg))
     # A worker ends once it has answered what it was asked, which takes a slow computer seconds after a leap through many pages.
     workers=lambda n:(until('true'),[p.wait_for_timeout(100) for _ in range(200) if len(p.workers)!=n],len(p.workers)==n)[-1]
-    p.set_input_files('#files',[str(tmp/n) for n in files]);until('draft.files.length===5&&saved===version');p.locator('.lock').wait_for(state='detached')
+    p.set_input_files('#files',[str(tmp/n) for n in files]);until('draft.files.length===6&&saved===version');p.locator('.lock').wait_for(state='detached')
     line=lambda name:p.locator('#book .fileline a.grow',has_text=name)
     reader=p.locator('#pdfReader');card=p.locator('#pdfPeek')
     assert not any('pdfjs' in u for u in requests),'pdf.js loads with the first PDF only'
@@ -231,6 +233,80 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     for name,words in (('broken.pdf','손상'),('hollow.pdf','손상'),('locked.pdf','암호')):
       line(name).click();p.locator('.pdfState.failed').wait_for();assert words in p.locator('.pdfState').inner_text(),p.locator('.pdfState').inner_text()
       assert p.locator('.pdfState button').inner_text()=='다른 앱으로 열기';shot(name[:-4]);reader.locator('.pdfClose').click()
+
+    # Notes. The paper is read on a day that it is not attached to yet.
+    p.set_viewport_size(dict(width=1440,height=900));sha=hashlib.sha256(twice).hexdigest()[:12];today=p.evaluate('selected');day=p.evaluate('offset(selected,-3)')
+    line('twice.pdf').click();p.locator('.page[data-page-number="1"] .textLayer span').first.wait_for();p.evaluate('d=>goDate(d)',day);p.locator('#work .cm-content').wait_for()
+    pick="""([page,k,a,to,b])=>{const at=(page,k,a)=>[...document.querySelectorAll(`.page[data-page-number="${page}"] .textLayer span`)].filter(e=>e.textContent.startsWith(a))[k].firstChild,r=document.createRange();
+      r.setStart(at(page,k,a),0);const end=at(to||page,b?0:k,b||a);r.setEnd(end,end.length);end.parentElement.scrollIntoView({block:'center'});
+      document.querySelector('.pdfScroll').focus();getSelection().removeAllRanges();getSelection().addRange(r);document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))}"""
+    bar=p.locator('.pdfSel');note=p.locator('.noteCard');rows=p.locator('.noteList .noteRow')
+    written=lambda d=day:(until('saved===version'),p.evaluate("async d=>((await api('status')).state.entries[d]?.parts||[]).filter(onPaper).map(p=>[p.title,p.text])",d))[1]
+    spot=lambda t,page=1:f'> {t}\n> [twice.pdf {page}쪽](#pdf-{sha}-{page}'
+    # The second of the same words on the page is marked at once, and the day gets the paper.
+    p.evaluate(pick,[1,1,'We align']);assert bar.locator('button:visible').all_inner_texts()==['표시','주석','인용','','복사'];bar.locator('.mark').click()
+    assert written()==[['핵심',spot('We align the traces.')+'-2)']],written()
+    where=p.evaluate("['.pdfMarks [data-note]'].concat([0,2].map(i=>`.page[data-page-number='1'] .textLayer span:nth-of-type(${i+1})`)).map(s=>$(s).getBoundingClientRect().top)");assert where[0]-where[1]>20,where
+    # It is as wide as its words, whatever fonts stand for those of the paper.
+    wide=p.evaluate("(async()=>{const pg=await reader.doc.getPage(1),{items}=await pg.getTextContent();return $('.pdfMarks [data-note]').getBoundingClientRect().width/$('.page').clientWidth*pg.view[2]/items.find(i=>i.str.startsWith('We align')).width})()");assert .98<wide<1.03,wide
+    until("entry(selected).files?.[0]?.name==='twice.pdf'&&draft.files.length===1&&$('#book .fileline')");assert note.count()==0
+    # A note is written beside its passage. A key that belongs to the input method does not close it.
+    p.evaluate(pick,[1,0,'A *star*']);bar.locator('.note').click();note.wait_for();p.keyboard.type('첫 줄\n- [ ] 확인');note.locator('[data-label="질문"]').click()
+    want=['질문',spot('A \\*star\\* and a_b.')+')\n\n첫 줄\n- [ ] 확인'];assert written()[1]==want,written()
+    p.locator('.noteSign').wait_for();assert '첫 줄' in p.locator('.noteSign').get_attribute('title');shot('note')
+    note.locator('.cm-content').click();p.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',keyCode:229,bubbles:true}))");assert note.count()==1
+    p.keyboard.press('Escape');note.wait_for(state='detached');assert reader.count()==1
+    # What goes on over the end of a page stays out. The same passage is not marked twice.
+    for _ in range(2):p.evaluate(pick,[1,0,'The last',2,'The first']);bar.locator('.mark').click()
+    assert [x[1] for x in written()[2:]]==[spot('The last line of the page.')+')'],written();p.keyboard.press('Escape')
+    # A click on a mark opens its note, and one beside it closes it.
+    p.evaluate("$('.pdfScroll').scrollTop=0");hit=p.locator('.pdfMarks [data-note]').first.bounding_box();p.mouse.click(hit['x']+30,hit['y']+6);note.wait_for();assert note.locator('[aria-pressed=true]').inner_text()=='핵심'
+    p.mouse.click(hit['x']+30,hit['y']+400);note.wait_for(state='detached')
+    # What is shown of the notes, and what they stay out of.
+    p.click('#book .banner .icon');assert p.locator('.modal.menu').count()==1;p.keyboard.press('Escape')
+    assert p.locator('#dayNotes .fieldTitle').inner_text()=='논문 주석 · 3' and p.locator('#dayNotes .noteRow').count()==3;p.locator('#dayNotes').scroll_into_view_if_needed();shot('daynotes')
+    full,week,out,shared=p.evaluate("d=>[dailyText(d),weeklyText([d]),dailyText(d,1,false),journalText(d)]",day)
+    assert '## 논문 주석\n\n### twice.pdf\n\n**핵심** · 1쪽\n\n> We align the traces.' in full and '첫 줄' in full and '#pdf-' not in full,full
+    assert not any(w in t for t in (week,out,shared) for w in ('We align','첫 줄','질문**')),(week,out,shared)
+    assert p.evaluate("[dayTexts().length,openTodos().filter(t=>t.text==='확인').length,$$('#book [data-a=title]').length]")==[2,0,5]
+    p.evaluate("()=>{openSearch();$('#search').value='첫 줄';searchResults('첫 줄')}");assert p.locator('#found .entryLine').count()==1;p.keyboard.press('Escape')
+    p.evaluate("addSectionMenu($('#book [data-a=addsection]'))");assert p.locator('.modal [data-a=parton]').count()==0;p.keyboard.press('Escape')
+
+    # The list beside the paper has the notes of all days. One of another day is changed there, together with what
+    # another window changed on it.
+    p.evaluate('d=>goDate(d)',today);p.evaluate(pick,[2,0,'도식이',None,'간단']);bar.locator('.note').click();p.keyboard.type('오늘 쓴 것');until('saved===version');p.keyboard.press('Escape')
+    p.locator('.besideTabs [data-beside=notes]').click();assert rows.count()==4 and p.locator('.noteCount').inner_text()=='주석 4개' and p.evaluate("$('#main').inert");shot('list')
+    order=p.locator('.noteList .notePassage').all_inner_texts();assert order==['We align the traces.','A *star* and a_b.','The last line of the page.','도식이 간단하다.'],order
+    before=written(today);rows.nth(0).click();note.wait_for();until("$('.pdfPage').value==='1'")
+    assert p.evaluate("d=>api('save',{date:d,entry:{...entry(d),parts:entry(d).parts.map((p,i)=>i?p:{...p,title:'방법',text:p.text+'\\n\\n다른 창의 댓글'})},base:entry(d)}).then(r=>(state=r.state,1))",day)
+    note.locator('.cm-content').click();p.keyboard.type('다른 날의 댓글');p.wait_for_timeout(400)
+    got=written();assert got[0][0]=='방법' and got[0][1].startswith(spot('We align the traces.')+'-2)\n\n') and all(w in got[0][1] for w in ('다른 날의 댓글','다른 창의 댓글')) and got[1]==want and written(today)==before,got
+    p.keyboard.press('Escape');until("$('.noteList .noteRow .tag').textContent==='방법'")
+    # A label of one's own, the filter, and a jump to another page.
+    rows.nth(3).click();until("$('.pdfPage').value==='2'");p.locator('.page[data-page-number="2"] .pdfMarks i.on').first.wait_for()
+    note.locator('.newLabel').click();p.fill('#labelName','도식');p.keyboard.press('Enter');until("$('.noteCard [aria-pressed=true]')?.textContent==='도식'");p.keyboard.press('Escape');assert reader.count()==1
+    p.locator('.noteFilter [data-label="도식"]').click();assert rows.count()==1;shot('filter');p.locator('.noteFilter [data-label=""]').click();assert rows.count()==4
+    # One whose passage is not in the paper is told of, and stays.
+    p.evaluate("s=>{Object.assign(addPart(draft,`note-${s}-000000000000`),{title:'핵심',text:`> 없는 문장\n> [twice.pdf 2쪽](#pdf-${s}-2)`});mark();notesChanged()}",sha)
+    p.locator('.noteList > .hint',has_text='1개는 문서에서 자리를 찾지 못했습니다').wait_for();lost=rows.filter(has_text='자리를 찾지 못함');assert lost.count()==1
+    # Without a comment it goes at once, with one after a question.
+    lost.click();note.locator('.drop').click();until("$$('.noteList .noteRow').length===4");until('saved===version')
+    rows.nth(3).click();note.locator('.drop').click();p.locator('.modal .btn.warn').click();p.locator('.modal').wait_for(state='detached');assert written(today)==[] and rows.count()==3,written(today)
+    # Everything is there again after a restart, with the notes beside the paper as they were left.
+    p.reload();p.locator('#work .cm-content').wait_for();p.evaluate('d=>goDate(d)',day);p.locator('#dayNotes .noteRow').nth(1).click()
+    note.wait_for();assert p.evaluate("$('.noteCard').closest('.noteList')&&$('.noteCard md-text').value")=='첫 줄\n- [ ] 확인';p.locator('.pdfMarks i.on').first.wait_for()
+    # Half a screen: the paper has the whole width, the note lies by its passage, and the list is a sheet below.
+    p.keyboard.press('Escape');p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for();assert not p.locator('.noteList').is_visible()
+    p.locator('.noteSign').first.click();note.wait_for();box=note.bounding_box();assert box['x']>=0 and box['x']+box['width']<=750 and box['y']+box['height']<=860,box;shot('note750');p.keyboard.press('Escape')
+    reader.locator('.noteToggle').click();assert rows.count()==3;tall=lambda:p.evaluate("$('.paperNotes').offsetHeight");was=tall()
+    p.locator('.grip.low').focus();p.keyboard.press('ArrowUp');assert tall()==was+16 and p.evaluate("$('#pdfReader').offsetWidth>=735");until("prefs.sizes?.sheet>0")
+    grip=p.locator('.grip.low').bounding_box();p.mouse.move(300,grip['y']+5);p.mouse.down();p.mouse.move(300,grip['y']+65,steps=4);p.mouse.up();assert abs(tall()-was-16+60)<=2,(tall(),was);shot('sheet')
+    rows.nth(1).click();note.wait_for();assert p.evaluate("!!$('.noteCard').closest('.noteList')");p.keyboard.press('Escape');reader.locator('.noteShut').click();reader.locator('.pdfClose').click()
+    # Clearing the day and taking the paper off it say what becomes of the notes.
+    p.click('#work .cm-content');p.keyboard.type('지울 글');p.evaluate("dayMenu($('#book .banner .icon'))");p.locator('[data-a=daydelete]').click();p.locator('.modal',has_text='주석 3개와 그 논문은 남깁니다').wait_for();p.locator('.modal .btn.warn').click()
+    p.locator('.modal').wait_for(state='detached');assert len(written())==3 and p.evaluate("[entry(selected).work,entry(selected).files.length]")==['',1]
+    p.locator('#book [data-a=rmfile]').click();p.locator('.modal',has_text='주석 3개는 일지에 남습니다').wait_for();p.keyboard.press('Escape')
+    p.evaluate("prefs.paperNotes=false;savePrefs({paperNotes:false})");p.evaluate('d=>goDate(d)',today);p.set_viewport_size(dict(width=1280,height=860))
 
     # A long paper: the first page needs only a part of the file, and far pages are dropped.
     ranged=[];p.on('response',lambda r:r.status==206 and ranged.append(int(r.headers['content-length'])))

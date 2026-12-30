@@ -822,7 +822,7 @@ async function connectActions(a, v, el) {
       notionBox(false, { page: value('#np'), token: value('#nt') });
       break;
     case 'daynotion':
-      outgoing = { title: selected + ' 연구 일지', text: dailyText(selected) };
+      outgoing = { title: selected + ' 연구 일지', text: dailyText(selected, 1, false) };
       notionBox(true);
       break;
     case 'reportnotion':

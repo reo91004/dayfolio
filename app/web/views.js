@@ -146,7 +146,7 @@ function eachLine(text, change, keep = (l) => l) {
     return blocks.some(([a, b]) => a < at && from < b) ? keep(l) : change(l);
   });
 }
-function dailyText(d, level = 1) {
+function dailyText(d, level = 1, notes = true) {
   const v = normalize(entry(d)),
     mark = '#'.repeat(level + 1);
   // Titles inside a text rank below the title of its section.
@@ -167,7 +167,8 @@ function dailyText(d, level = 1) {
     '\n' +
     dayLayout(v)
       .map((x) => section(x.title, isText(x.id) ? text(textOf(v, x.id)) : rest[x.id](), mark))
-      .join('')
+      .join('') +
+    (notes ? section('논문 주석', notesText(d, v, mark, text), mark) : '')
   );
 }
 function weeklyText(ds) {

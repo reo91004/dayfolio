@@ -92,6 +92,8 @@ type Prefs struct {
 	Sizes  map[string]int  `json:"sizes,omitempty"`
 	// QuoteTo is the item that takes quotes from papers, or empty for the one written in last.
 	QuoteTo string `json:"quoteTo,omitempty"`
+	// PaperNotes means that the notes on a paper stand beside it, and not the day.
+	PaperNotes bool `json:"paperNotes,omitempty"`
 }
 type Store struct {
 	sync.Mutex
@@ -475,6 +477,12 @@ func noteMD(d string, v Entry, s State, paths map[string]string) string {
 		fmt.Fprintf(&b, "\n## %s\n\n", s.title(v, "files"))
 		for _, f := range v.Files {
 			fmt.Fprintf(&b, "- [%s](<../../%s>)\n", f.Name, mdPath(paths[f.SHA]))
+		}
+	}
+	if notes := v.notes(); len(notes) > 0 {
+		b.WriteString("\n## 논문 주석\n")
+		for _, x := range notes {
+			fmt.Fprintf(&b, "\n### %s\n\n%s\n", x.Title, x.Text)
 		}
 	}
 	return b.String()
