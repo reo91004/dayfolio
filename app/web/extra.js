@@ -22,11 +22,17 @@ const linkInfo = (f) => {
 };
 const uniqueFiles = (files) => [...new Map(files.map((f) => [materialID(f), f])).values()];
 const uniqueBytes = (fs) => uniqueFiles(fs).reduce((a, x) => a + x.size, 0);
-const removeHint = (f) =>
-  f.name +
-  (fileUses(f) > 1
-    ? ' 파일을 이 날짜에서만 뺍니다. 다른 날짜에는 남아 있습니다.'
-    : ' 파일은 이 날짜에만 있습니다. 빼면 앱에 저장된 사본도 삭제됩니다. 컴퓨터에 있던 원래 파일과 이전 백업은 그대로입니다.');
+const removeHint = (f) => {
+  const once = fileUses(f) <= 1,
+    notes = journalDays().flatMap(([d, v]) => notesIn(d, v)).filter((n) => (once || n.day === selected) && materialID(f).startsWith(n.sha)).length;
+  return (
+    f.name +
+    (once
+      ? ' 파일은 이 날짜에만 있습니다. 빼면 앱에 저장된 사본도 삭제됩니다. 컴퓨터에 있던 원래 파일과 이전 백업은 그대로입니다.'
+      : ' 파일을 이 날짜에서만 뺍니다. 다른 날짜에는 남아 있습니다.') +
+    (notes ? ` 이 문서에 쓴 주석 ${notes}개는 일지에 남습니다.` + (once ? ' 문서에서 다시 보려면 같은 파일을 첨부하세요.' : '') : '')
+  );
+};
 function storageOverview(fs) {
   const total = fs.reduce((a, x) => a + x.size, 0),
     n = uniqueBytes(fs);

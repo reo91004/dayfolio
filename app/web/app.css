@@ -3576,6 +3576,189 @@ body:has(#pdfReader) #toasts {
 .pdfMarks i.hot {
   background: #ff9a1f;
 }
+.pdfMarks i[data-note] {
+  background: color-mix(in srgb, var(--tone) 70%, white);
+}
+.pdfMarks i.on {
+  background: var(--tone);
+  box-shadow: 0 0 0 1.5px var(--tone);
+}
+.noteSign {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  padding: 2px;
+  color: white;
+  background: var(--tone);
+  border-radius: 5px;
+}
+.noteSign.on {
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--tone) 40%, transparent);
+}
+/* The notes on a paper: in the column of the day, below the paper, on the day, and one by its passage */
+.paperNotes {
+  display: none;
+  flex-direction: column;
+  background: white;
+}
+#pdfReader.cover.listed .paperNotes {
+  position: relative;
+  display: flex;
+  flex: none;
+  height: var(--sheet, 44%);
+  max-height: calc(100% - 190px);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -6px 20px rgb(16 45 41 / 8%);
+}
+#pdfReader:not(.cover) .paperNotes {
+  position: absolute;
+  left: 100%;
+  top: 0;
+  display: flex;
+  width: var(--beside);
+}
+#pdfReader:not(.cover).listed .paperNotes {
+  bottom: 0;
+}
+#pdfReader:not(.listed) :is(.noteHead, .noteFilter, .noteList),
+#pdfReader.cover .besideTabs,
+#pdfReader:not(.cover) :is(.noteToggle, .noteShut, .grip.low) {
+  display: none;
+}
+#pdfReader.cover.listed .noteToggle {
+  background: var(--press);
+}
+.besideTabs {
+  align-self: center;
+  margin: 9px 0;
+}
+.besideTabs button {
+  min-width: 64px;
+}
+/* Below the switch between the day and the notes */
+body.pdfSplit #main {
+  padding-top: 46px;
+}
+.grip.low {
+  display: block;
+  position: absolute;
+  inset: -6px 0 auto;
+  height: 11px;
+  cursor: row-resize;
+}
+.grip.low::after {
+  inset: 4px 0;
+}
+.noteHead {
+  flex: none;
+  padding: 8px 12px 6px 16px;
+}
+#pdfReader:not(.cover) .noteHead {
+  padding-top: 0;
+}
+.noteFilter {
+  flex: none;
+  gap: 5px;
+  padding: 2px 16px 8px;
+}
+:is(.noteFilter, .noteLabels) [data-label] {
+  max-width: 100%;
+  border-radius: 6px;
+}
+:is(.noteFilter, .noteLabels) [aria-pressed='true'] {
+  box-shadow: 0 0 0 1.5px currentColor;
+  color: var(--tone, var(--accent));
+}
+:is(.noteFilter, .noteLabels) .tag {
+  display: flex;
+  padding: 3px 8px;
+}
+.noteList {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 10px 14px;
+}
+.noteList > .hint {
+  padding: 2px 6px 8px;
+}
+.noteRow {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  padding: 9px 8px;
+  border-radius: 9px;
+  text-align: left;
+}
+.noteRow:hover {
+  background: var(--press);
+}
+.notePassage,
+.noteWords {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.notePassage {
+  flex: none;
+  padding-left: 9px;
+  color: var(--muted);
+  border-left: 3px solid color-mix(in srgb, var(--tone) 55%, white);
+}
+.noteWords {
+  -webkit-line-clamp: 4;
+  font-size: 14px;
+  white-space: pre-line;
+}
+.notePaper {
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--muted);
+}
+#dayNotes .noteRow {
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+}
+.noteCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 7px 10px 11px 13px;
+  background: white;
+  border-radius: 11px;
+  box-shadow:
+    0 0 0 0.5px rgb(16 45 41 / 20%),
+    0 8px 24px rgb(16 45 41 / 18%);
+}
+.noteCard > .flex:first-child {
+  gap: 2px;
+}
+#pdfReader > .noteCard {
+  position: absolute;
+  z-index: 6;
+  width: min(372px, 100% - 16px);
+}
+#pdfReader > .noteCard .notePassage {
+  display: none;
+}
+.noteList .noteCard {
+  margin: 4px 2px 8px;
+  box-shadow: 0 0 0 1px var(--edge);
+}
+.noteLabels {
+  gap: 5px;
+}
+.noteCard md-text.txt {
+  min-height: 62px;
+  max-height: 34vh;
+  margin: 0;
+  font-size: 14px;
+}
 .pdfSel {
   position: absolute;
   z-index: 5;

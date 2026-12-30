@@ -411,6 +411,8 @@ function setKind(f, kind) {
   draft.parts = draft.parts.filter((p) => p.id !== labelID(f) || p.text);
   if (own) Object.assign(addPart(draft, labelID(f)), { title: kind.slice(6), off: true });
 }
+// A note on a paper is a part of the day and none of its items, see notes.js.
+const onPaper = (p) => /^(note|cut|own)-[0-9a-f]{12}-/.test(p.id);
 const isText = (id) => !['tasks', 'lectures', 'files'].includes(id);
 const partOf = (v, id) => v.parts?.find((p) => p.id === id);
 const textOf = (v, k) => (k === 'work' || k === 'learn' ? v[k] : partOf(v, k)?.text) || '';
@@ -431,7 +433,7 @@ function dayLayout(v) {
   const list = sectionList(v);
   return [
     ...list.filter((x) => holds(v, x.id) || !(partOf(v, x.id) || x).off),
-    ...(v.parts || []).filter((p) => !list.some((x) => x.id === p.id) && (!p.off || p.text)),
+    ...(v.parts || []).filter((p) => !onPaper(p) && !list.some((x) => x.id === p.id) && (!p.off || p.text)),
   ].map((x) => ({ id: x.id, title: titleFor(x.id, v) }));
 }
 // The text boxes of a day. textOf and setText reach one by its key.
@@ -484,11 +486,19 @@ function sameDay(a, b) {
   };
   return plain(a) === plain(b);
 }
+// The other days on which a note was changed beside its paper: as they are here, and as they were last read or saved.
+const others = new Map();
+function dayDraft(d) {
+  if (d === selected) return draft;
+  if (!others.has(d)) others.set(d, { now: normalize(entry(d)), base: normalize(entry(d)) });
+  return others.get(d).now;
+}
 const typing = () => document.activeElement?.matches('input,textarea,select,[contenteditable]');
 function resetDraft() {
   clearTimeout(timer);
   draft = normalize(entry(selected));
   draftBase = normalize(entry(selected));
+  others.clear();
   elsewhere = false;
   failed = '';
   version = saved = 0;
@@ -567,13 +577,20 @@ async function saveNow() {
         );
     }
     try {
-      state = (await api('save', { date: d, entry: x, base: draftBase })).state;
-      saved = n;
-      if (d === selected) draftBase = x;
-      if (!sameDay(entry(d), x)) {
-        elsewhere = true;
-        refresh();
+      const changed = [...others].filter(([, v]) => !sameDay(v.now, v.base));
+      for (const [d, v] of changed) {
+        const now = normalize(v.now);
+        state = (await api('save', { date: d, entry: now, base: v.base })).state;
+        v.base = now;
+        elsewhere ||= !sameDay(entry(d), now);
       }
+      if (!changed.length || !sameDay(x, draftBase)) {
+        state = (await api('save', { date: d, entry: x, base: draftBase })).state;
+        if (d === selected) draftBase = x;
+        elsewhere ||= !sameDay(entry(d), x);
+      }
+      saved = n;
+      if (elsewhere) refresh();
       failed = '';
       keepList(refreshCalendar);
       drawSide();
@@ -878,6 +895,7 @@ function drawBook() {
  <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '추가' : '프로젝트 선택'}</button><span class="flex push">${templates().length ? `<select class="kindSelect" id="dayTemplate" aria-label="이날의 템플릿"><option value="">기본</option>${templates().map((t) => `<option value="${t.id}" ${t.id === templateOf(draft)?.id ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</select>` : ''}${icon('settings', 'sections', '일지 템플릿', templateOf(draft)?.id || '', 'small', 16)}</span></div>
  ${outside ? `<p class="hint outside">‘${esc(project(filter).name)}’에 없는 날의 기록입니다 ${isGroup(filter) ? '<button class="link" data-a="pickprojects">프로젝트 고르기</button>' : '<button class="link" data-a="tagfilter">이 프로젝트에 추가</button>'}</p>` : ''}
  ${dayLayout(draft).map(sectionField).join('')}
+ <div class="field" id="dayNotes"></div>
  <div class="field"><button class="addTag flex" data-a="addsection">${ic('plus', 14)}항목 추가</button></div></div>
  <div class="row editorFooter"><span id="saved"></span><button class="link push" data-a="shareDay">${ic('users', 15)}공유</button><button class="link" data-a="dayreport">${ic('notebook-text', 15)}보고서로 보기</button></div>`;
   // A box that still says the same stays, with its cursor and what can be undone.
@@ -886,6 +904,7 @@ function drawBook() {
     if (box?.value === was.value && box.getAttribute('aria-label') === was.getAttribute('aria-label')) box.replaceWith(was);
   }
   drawTasks();
+  notesChanged();
   showStatus();
 }
 const everyDay = (text = '모든 날짜에 적용') => `<label class="choice"><input type="checkbox" id="titleAll">${esc(text)}</label>`;
@@ -901,7 +920,7 @@ function titleMenu(button, id) {
 function addSectionMenu(button) {
   const shown = new Set(dayLayout(draft).map((x) => x.id)),
     list = sectionList(draft),
-    own = draft.parts.filter((p) => !/^(template|label)-/.test(p.id) && !list.some((x) => x.id === p.id)),
+    own = draft.parts.filter((p) => !/^(template|label)-/.test(p.id) && !onPaper(p) && !list.some((x) => x.id === p.id)),
     off = [...list, ...own].filter((x) => !shown.has(x.id)),
     t = templateOf(draft);
   menu(
@@ -1253,7 +1272,7 @@ async function projectSave(v, del, pick, group) {
 function openSearch() {
   modal(
     '검색',
-    `<div class="searchBox flex">${ic('search')}<input id="search" aria-label="일지 검색" placeholder="내용, 할 일, 강의, 파일 이름" autofocus></div><div id="found" class="stack"></div>`,
+    `<div class="searchBox flex">${ic('search')}<input id="search" aria-label="일지 검색" placeholder="내용, 주석, 할 일, 강의, 파일 이름" autofocus></div><div id="found" class="stack"></div>`,
   );
   searchResults('');
 }
@@ -1267,6 +1286,7 @@ function searchResults(q) {
       return [
         d,
         ...dayTexts(v).map((t) => t.text),
+        ...notesIn(d, v).flatMap((n) => [n.label, n.text, n.comment]),
         ...v.tasks.map((x) => x.text),
         ...v.lectures.flatMap((l) => [l.title, l.url, l.progress]),
         ...v.files.map((x) => x.name),
@@ -1562,16 +1582,23 @@ async function action(a, v, el) {
       closeModal();
       await copyText(dailyText(selected));
       break;
-    case 'daydelete':
+    case 'daydelete': {
+      const notes = notesIn(selected, draft).length;
       confirmBox(
         '일지를 삭제할까요?',
         long(selected) +
-          '의 기록과 첨부 연결을 삭제합니다. 다른 날에 연결되지 않은 앱 내 원본도 삭제합니다. 이 작업은 되돌릴 수 없습니다.',
+          '의 기록과 첨부 연결을 삭제합니다.' +
+          (notes ? ` 논문에 쓴 주석 ${notes}개와 그 논문은 남깁니다.` : '') +
+          ' 다른 날에 연결되지 않은 앱 내 원본도 삭제합니다. 이 작업은 되돌릴 수 없습니다.',
         'clearentry',
       );
       break;
+    }
     case 'clearentry':
-      draft = normalize();
+      draft = normalize({
+        parts: draft.parts.filter((p) => onPaper(p) || p.id.startsWith('label-')),
+        files: draft.files.filter((f) => notesIn(selected, draft).some((n) => materialID(f).startsWith(n.sha))),
+      });
       version++;
       await saveNow();
       closeModal();
@@ -1627,6 +1654,11 @@ async function action(a, v, el) {
       await projectSave(v, a === 'projectremove', a === 'projectselect', a === 'groupsave');
       break;
 
+    case 'notedrop':
+      dropNote(v);
+      await saveNow();
+      closeModal();
+      break;
     case 'rmfile':
       confirmBox(
         '첨부를 해제할까요?',
@@ -1736,6 +1768,7 @@ const grip = '<div class="grip" role="separator" aria-orientation="vertical" tab
 function edge(el) {
   const desk = $('#desk').clientWidth;
   if (el.id === 'sideGrip') return { key: 'side', column: $('#side'), way: 1, least: 180, most: 400 };
+  if (el.matches('.low')) return { key: 'sheet', column: el.parentElement, way: -1, least: 150, most: $('#pdfReader').offsetHeight - 210, size: 'offsetHeight', at: 'clientY' };
   if (el.closest('#pdfReader')) return { key: 'notes', column: $('#main'), way: -1, least: 320, most: desk - 380 };
   const home = el.parentElement;
   return desk >= 900
@@ -1744,10 +1777,10 @@ function edge(el) {
 }
 // The width for screen readers, which read it on focus and after a key.
 function tellWidth(el) {
-  const { column, least, most } = edge(el);
+  const { column, least, most, size = 'offsetWidth' } = edge(el);
   el.ariaValueMin = Math.round(least);
   el.ariaValueMax = Math.round(most);
-  el.ariaValueNow = Math.round(column.offsetWidth);
+  el.ariaValueNow = Math.round(column[size]);
 }
 document.addEventListener('focusin', (e) => e.target.matches?.('.grip') && tellWidth(e.target));
 function setSize(key, width) {
@@ -1762,15 +1795,15 @@ function pullEdge(e) {
   const el = e.target.closest('.grip');
   if (!el || e.button) return;
   e.preventDefault();
-  const { key, column, way, least, most } = edge(el),
-    from = e.clientX,
-    width = column.offsetWidth;
+  const { key, column, way, least, most, size = 'offsetWidth', at = 'clientX' } = edge(el),
+    from = e[at],
+    width = column[size];
   let moved = false;
   el.setPointerCapture(e.pointerId || 1);
   document.body.classList.add('resizing');
   el.onpointermove = (e) => {
-    moved ||= Math.abs(e.clientX - from) > 2;
-    if (moved) setSize(key, between(width + way * (e.clientX - from), least, most));
+    moved ||= Math.abs(e[at] - from) > 2;
+    if (moved) setSize(key, between(width + way * (e[at] - from), least, most));
   };
   el.onlostpointercapture = () => {
     el.onpointermove = el.onlostpointercapture = null;
@@ -1973,10 +2006,11 @@ document.addEventListener('change', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => {
-  if (e.target.matches?.('.grip') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.metaKey && !e.ctrlKey) {
+  const pull = !e.metaKey && !e.ctrlKey && e.target.matches?.('.grip') && { ArrowLeft: -16, ArrowUp: -16, ArrowRight: 16, ArrowDown: 16 }[e.key];
+  if (pull) {
     e.preventDefault();
-    const { key, column, way, least, most } = edge(e.target);
-    setSize(key, between(column.offsetWidth + way * (e.key === 'ArrowLeft' ? -16 : 16), least, most));
+    const { key, column, way, least, most, size = 'offsetWidth' } = edge(e.target);
+    setSize(key, between(column[size] + way * pull, least, most));
     tellWidth(e.target);
     saveSize(key);
     return;
