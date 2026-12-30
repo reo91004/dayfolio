@@ -462,7 +462,7 @@ function sharedPost(p, r) {
    ${p.ask ? `<p class="postText accentLine"><b>${r.mode === 'study' ? '질문' : '논의할 점'}</b><span>${esc(p.ask)}</span></p>` : ''}
    ${p.next ? `<p class="postText accentLine"><b>다음 할 일</b><span>${esc(p.next)}</span></p>` : ''}
    ${(p.lectures || []).map((l, i) => `<div class="lectureLine flex">${ic('circle-play', 17)}${lectureLink(l)}${icon('bookmark-plus', 'saveSharedLecture', '내 일지에 저장', p.id + ':' + i)}</div>`).join('')}
-   ${(p.files || []).map((f) => `<div class="lectureLine flex">${ic('file', 17)}<div class="grow"${isPdf(f.name) && !app.demo ? ` data-shared-pdf="${p.id}:${f.id}" role="button" tabindex="0"` : ''}><span class="truncate strong">${esc(f.name)}</span><small class="muted">${bytes(+f.size)}</small></div>${btn('내 일지에 저장', 'takeFile', 'download', 'tiny', p.id + ':' + f.id)}</div>`).join('')}
+   ${(p.files || []).map((f) => `<div class="lectureLine flex">${ic('file', 17)}<div class="grow"${!app.demo && isPdf(f.name) ? ` data-shared-pdf="${p.id}:${f.id}" role="button" tabindex="0"` : ''}><span class="truncate strong">${esc(f.name)}</span><small class="muted">${bytes(+f.size)}</small></div>${btn('내 일지에 저장', 'takeFile', 'download', 'tiny', p.id + ':' + f.id)}</div>`).join('')}
  </article>`;
 }
 function teamJournal() {

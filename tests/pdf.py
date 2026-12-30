@@ -47,6 +47,10 @@ def pdf(pages,outline=(),link=None,pad=0,locked=False):
     out+=f'trailer\n<< /Size {len(objs)+1} /Root 1 0 R {extra} >>\nstartxref\n{xref}\n%%EOF\n'.encode()
     return bytes(out)
 
+# The update check asks GitHub, which may refuse. No font of the test's Korean is installed everywhere, and pdf.js
+# tells how it tries to repair the broken file and to open the locked one.
+def expected(m):return 'api/update' in m.location.get('url','') or any(w in m.text for w in ('system font','Indexing all','password'))
+
 paper=pdf([['A study of efficient ma-','chine learning','[3 쪽으로]'],['연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.','Results were reproduced on two machines.'],
     ['3 쪽의 실험 결과']]+[[f'page {n}','연구 노트'] for n in range(4,9)],outline=[('서론',1),('실험',3),('부록',7)],link=3)
 big=pdf([[f'Section {n}','연구 결과를 정리한 쪽'] for n in range(1,301)],pad=40000)
@@ -59,7 +63,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     webkit=os.environ.get('BROWSER_ENGINE')=='webkit'
     browser=api.webkit.launch() if webkit else api.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-zygote','--disable-dev-shm-usage'])
     p=browser.new_page(viewport=dict(width=1280,height=860),locale='ko-KR',device_scale_factor=2);p.set_default_timeout(16000)
-    errors=[];p.on('pageerror',lambda e:errors.append(str(e)));p.on('console',lambda m:(m.type=='error' or 'Warning:' in m.text and 'password' not in m.text.lower() and 'system font' not in m.text and 'Indexing all' not in m.text and 'api/update' not in m.location.get('url','')) and errors.append(m.text))
+    errors=[];p.on('pageerror',lambda e:errors.append(str(e)));p.on('console',lambda m:(m.type=='error' or 'Warning:' in m.text) and not expected(m) and errors.append(m.text))
     requests=[];p.on('request',lambda r:requests.append(r.url))
     p.goto(app.stdout.readline().decode().strip());p.locator('#work .cm-content').wait_for()
     def shot(name):

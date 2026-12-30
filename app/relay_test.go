@@ -121,6 +121,14 @@ func TestInviteOnlyRelay(t *testing.T) {
 	check(t, json.Unmarshal(raw, &data))
 	post := data.Rooms[start].Posts[0]
 	f := post.Files[0]
+	// The window reads a shared file without adding it to the journal.
+	body, e := json.Marshal(Request{Room: start, Post: post.ID, Peer: f.ID, Shared: f})
+	check(t, e)
+	seen := httptest.NewRecorder()
+	(&App{Store: member}).peek(seen, httptest.NewRequest("POST", "/api/peek", bytes.NewReader(body)))
+	if seen.Code != 200 || seen.Body.String() != "explicit-shared-content" || len(member.s.Entries[sample].Files) != 0 {
+		t.Fatal(seen.Code, seen.Body.String())
+	}
 	call(t, member, Request{Op: "download", Room: start, Post: post.ID, Peer: f.ID, Shared: f, Date: sample, Rev: member.s.Rev})
 	b, e := os.ReadFile(member.file(sample, f))
 	check(t, e)

@@ -402,6 +402,7 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
   } catch (e) {
     if (reader !== R) return;
     if (e?.name !== 'PasswordException') console.warn(e);
+    el.classList.add('failed');
     state.classList.add('failed');
     state.innerHTML = `<b>${esc(pdfProblem(e))}</b>${paper.shared ? btn('내 일지에 저장', '', 'download', 'primary') : btn('다른 앱으로 열기', '', 'arrow-up-right', 'primary')}`;
     pdfOwn(state);

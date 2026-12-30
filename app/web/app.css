@@ -2873,8 +2873,8 @@ body.pdfSplit #main {
   font-size: 12.5px;
   white-space: nowrap;
 }
-.pdfPage {
-  width: 42px;
+#pdfReader .pdfPage {
+  width: 44px;
   padding: 2px 4px;
   text-align: center;
 }
@@ -2943,6 +2943,9 @@ body.pdfSplit #main {
 .pdfState.failed b {
   color: var(--ink);
   font-weight: 600;
+}
+#pdfReader.failed :is(.pdfSideBtn, .pdfPages, .pdfZoom, .pdfFindBtn) {
+  visibility: hidden;
 }
 .pdfSide {
   display: flex;
