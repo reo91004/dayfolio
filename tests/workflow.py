@@ -141,8 +141,8 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert s['entries']['2020-03-02']['work']=='함께' and not s['entries']['2020-03-03'].get('work') and s['entries']['2020-03-03']['parts'][0]['text']=='남는 주석'
   # The last copy of a paper stays with a note on it, on whatever day that is. A group never takes days along.
   assert p.evaluate("""()=>{const was=state.entries,sha='0123456789ab'.padEnd(64,'0'),paper=[{id:'f',name:'p.pdf',kind:'file',size:1,sha256:sha}],note=[{id:'note-0123456789ab-a',title:'p',text:'x'}];
-   const left=(more)=>{state.entries={'2020-04-01':{files:paper,projects:['group-x']},'2020-04-02':{parts:note},...more};return emptied(['2020-04-01'])['2020-04-01'].files.length};
-   try{return [left({}),left({'2020-04-03':{files:paper}}),onlyIn('group-x').length]}finally{state.entries=was}}""")==[1,0,0]
+   const left=(more)=>{state.entries={'2020-04-01':{files:paper,projects:['group-x']},'2020-04-02':{parts:note},...more};return emptied(['2020-04-01','2020-04-04'],Object.entries(state.entries))['2020-04-01'].files.length};
+   try{return [left({}),left({'2020-04-03':{files:paper}}),left({'2020-04-04':{files:paper,parts:note}}),onlyIn('group-x').length]}finally{state.entries=was}}""")==[1,0,0,0]
   # Files over the window mark the day that takes them until they leave or are let go.
   over=lambda kind,sel:p.evaluate("""([kind,sel])=>{const t=new DataTransfer();t.items.add(new File(['a,b\\n3,4,5'],'drop.csv',{type:'text/csv'}));
    $(sel).dispatchEvent(new DragEvent(kind,{bubbles:true,cancelable:true,dataTransfer:t}))}""",[kind,sel])

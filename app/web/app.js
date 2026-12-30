@@ -480,11 +480,10 @@ const blank = (v) =>
   ![v?.work, v?.learn, ...(v?.parts || []).map((p) => p.text)].join('').trim() &&
   !['tasks', 'projects', 'lectures', 'files'].some((k) => v?.[k]?.length);
 // What is left of days that are deleted: the notes on papers and the papers they are on. A paper with notes on another
-// day only stays when no other day has it.
-function emptied(days) {
-  const all = journalDays(),
-    noted = (f, list) => list.some(([d, v]) => notesIn(d, v).some((n) => materialID(f).startsWith(n.sha))),
-    elsewhere = (f) => all.some(([d, v]) => !days.includes(d) && v.files?.some((x) => materialID(x) === materialID(f)));
+// day only stays when no other day keeps it.
+function emptied(days, all) {
+  const noted = (f, list) => list.some(([d, v]) => notesIn(d, v).some((n) => materialID(f).startsWith(n.sha))),
+    kept = (f) => all.some(([d, v]) => v.files?.some((x) => materialID(x) === materialID(f)) && (!days.includes(d) || noted(f, [[d, v]])));
   return Object.fromEntries(
     all
       .filter(([d]) => days.includes(d))
@@ -492,7 +491,7 @@ function emptied(days) {
         d,
         normalize({
           parts: v.parts?.filter((p) => onPaper(p) || p.id.startsWith('label-')),
-          files: v.files?.filter((f) => noted(f, [[d, v]]) || (noted(f, all) && !elsewhere(f))),
+          files: v.files?.filter((f) => noted(f, [[d, v]]) || (noted(f, all) && !kept(f))),
         }),
       ]),
   );
@@ -1277,11 +1276,11 @@ async function projectSave(v, del, pick, group) {
     p,
     more;
   if (del) {
-    // Only what the dialog told of is deleted, so nothing may have changed since.
-    if ($('#withDays')?.checked) more = { rev: $('#withDays').value, left: emptied(onlyIn(v)) };
+    // Only what the dialog told of is deleted, so nothing may have changed since. The open day can lack what another
+    // window added to it.
+    if ($('#withDays')?.checked) more = { rev: $('#withDays').value, left: emptied(onlyIn(v), Object.entries(state.entries)) };
     const up = project(v).parent;
     ps = ps.filter((p) => p.id !== v).map((p) => (p.parent === v ? { ...p, parent: up } : p));
-    if (filter === v) filter = '';
   } else {
     const name = $('#pname').value.trim();
     if (!name || ps.some((p) => p.id !== v && p.name === name))
@@ -1292,6 +1291,7 @@ async function projectSave(v, del, pick, group) {
     else ps.push(p);
   }
   await saveProjects(ps, more);
+  if (del && filter === v) filter = '';
   if (p?.parent) fold(p.parent, false);
   closeModal();
   if (pick) {
@@ -1627,7 +1627,7 @@ async function action(a, v, el) {
       break;
     }
     case 'clearentry':
-      draft = emptied([selected])[selected];
+      draft = emptied([selected], journalDays())[selected];
       version++;
       await saveNow();
       closeModal();

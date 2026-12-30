@@ -439,7 +439,13 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
     });
     bus.on('scalechanging', ({ scale }) => (pdfPercent(el, scale), pdfAlign(R)));
     bus.on('textlayerrendered', ({ pageNumber }) => pdfMark(pageNumber));
-    bus.on('pagerendered', ({ pageNumber }) => pdfMark(pageNumber));
+    bus.on('pagerendered', ({ pageNumber }) => {
+      pdfMark(pageNumber);
+      pdfAlign(R);
+      if (R.turned !== pageNumber) return;
+      R.turned = 0;
+      if (R.viewer.currentPageNumber === pageNumber && pdfFitting(R)) pdfRefit(R, pageNumber);
+    });
     const count = ({ matchesCount: m, state: s }) => {
       el.querySelector('.pdfFound').textContent = m.total ? `${m.current} / ${m.total}` : s === 1 ? '결과 없음' : '';
     };
@@ -470,11 +476,12 @@ const pdfPercent = (el, scale) => (el.querySelector('.pdfScale span').textConten
 // Reads how far the text goes, in points, on the pages around n, and tells whether that is further than on those read
 // before. So the fit only gets wider while the paper is read, as for a table in the margins, and settles.
 async function pdfMeasure(R, n) {
-  const read = (R.measured ||= new Set());
+  const read = (R.measured ||= new Set()),
+    pages = R.doc.numPages;
+  n = Math.max(1, Math.min(n, pages)); // a link can name any
   if (read.has(n)) return;
   const lefts = [],
     rights = [],
-    pages = R.doc.numPages,
     first = Math.max(1, Math.min(n - 2, pages - 4));
   R.wide ||= (await R.doc.getPage(n)).getViewport({ scale: 1 }).width;
   for (let i = first; i <= Math.min(pages, first + 4); i++) {
@@ -635,7 +642,11 @@ function pdfGo(n, smooth) {
   if (!R?.viewer) return;
   n = Math.max(1, Math.min(n, R.doc.numPages));
   R.viewer.currentPageNumber = n;
-  if (R.zoom === 'page-fit' && pdfFitting(R)) pdfRefit(R, n); // the pages can have different sizes
+  // The pages can have different sizes.
+  if (R.zoom === 'page-fit' && pdfFitting(R)) {
+    pdfRefit(R, n);
+    if (!R.viewer.getPageView?.(n - 1).pdfPage) R.turned = n; // not read yet, so it has the size of the first one
+  }
   R.el.querySelector('.pdfPage').value = n;
   if (R.quoted || R.target) {
     R.seek = n;
@@ -764,7 +775,7 @@ async function pdfOutline(R) {
   list.innerHTML = rows(items, 0);
   list.onclick = (e) => {
     const item = all[e.target.closest('[data-item]')?.dataset.item];
-    if (item?.dest) R.links.goToDestination(item.dest);
+    if (item?.dest) R.links.goToDestination(item.dest).then(() => R.zoom === 'page-fit' && pdfGo(R.viewer.currentPageNumber));
     else if (item?.url) pdfLink(item.url);
   };
   R.el.querySelector('[data-tab=outline]').disabled = false;
@@ -987,7 +998,7 @@ function noteSign(n, r, base, page) {
     right = r.left - base.left > base.width * 0.48,
     side = right ? 'right' : 'left',
     taken = [...page.querySelectorAll('.noteSign')].filter((s) => s.style[side]).map((s) => parseFloat(s.style.top)),
-    step = 2000 / base.height; // 20 pixels
+    step = 2000 / page.clientHeight; // 20 pixels
   let top = ((r.top - base.top) / base.height) * 100;
   // Below the signs that are there. Beside them it would lie on the text.
   while (taken.some((t) => Math.abs(t - top) < step * 0.9)) top += step;

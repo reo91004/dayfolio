@@ -104,6 +104,7 @@ api = async function (key, b = {}, bin = null, q = {}) {
   if (key === 'inbox') return { items: demoItems };
   if (key === 'projects') {
     db.projects = b.projects;
+    Object.assign(db.entries, b.left);
     for (const d in db.entries) {
       let n = db.entries[d];
       n.projects = n.projects.filter((x) => project(x));

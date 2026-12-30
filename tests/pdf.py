@@ -474,8 +474,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     whole="(()=>{const b=$('.pdfScroll').getBoundingClientRect(),n=$('.pdfPage').value,q=$(`.page[data-page-number=\"${n}\"]`).getBoundingClientRect();return [+n,q.top>=b.top-1&&q.bottom<=b.bottom+1]})()"
     choose_scale('200%');go(3);p.evaluate("(()=>{const q=$('.page[data-page-number=\"3\"]');$('.pdfScroll').scrollTop=q.offsetTop+q.offsetHeight*.65})()");p.wait_for_timeout(300);assert p.input_value('.pdfPage')=='3'
     choose_scale('한 쪽 전체 보기');p.wait_for_timeout(400);assert p.evaluate(whole)==[3,True],p.evaluate(whole)
-    for n in (10,9):go(n);assert p.evaluate(whole)==[n,True],p.evaluate(whole)
-    reader.locator('.pdfClose').click()
+    for n in (10,9,1):go(n);assert p.evaluate(whole)==[n,True],p.evaluate(whole)
+    # Also when the page was not read before, which then has the size of the first.
+    reader.locator('.pdfClose').click();line('mixed.pdf').click();p.locator('#pdfReader .textLayer span').first.wait_for();go(10);assert p.evaluate(whole)==[10,True],p.evaluate(whole)
+    choose_scale('본문에 맞추기');go(1);reader.locator('.pdfClose').click();line('mixed.pdf').click();p.locator('#pdfReader .textLayer span').first.wait_for();go(10);assert not p.evaluate("$('.pdfScroll').classList.contains('textFit')")
+    # A link that names a page too many leads to the last.
+    reader.locator('.pdfClose').click();p.evaluate("sha=>openPdf(paperBySha(sha),{page:99})",hashlib.sha256(mixed).hexdigest()[:12]);number(10);reader.locator('.pdfClose').click()
     # A scan takes the width, and a newer version's choice is no trouble.
     p.evaluate("prefs.paperFit='text'");line('scan.pdf').click();until("reader.viewer?.currentScaleValue==='page-width'");reader.locator('.pdfClose').click()
     p.evaluate("prefs.paperFit='spreads'");line('margins.pdf').click();until("reader.viewer?.currentScaleValue==='page-width'");reader.locator('.pdfClose').click()
