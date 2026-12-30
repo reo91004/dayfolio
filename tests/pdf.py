@@ -507,6 +507,15 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       # A page in Korean: on demand, once, and there again after a restart. It follows the page.
       turned=p.locator('.paperTranslation');p.locator('.besideTabs [data-beside=translation]').click();turned.filter(has_text='2쪽 번역하기').wait_for();shot('translate');had=len(told());turned.locator('[data-ai=translate]').click()
       turned.locator('.md b',has_text='옮김').wait_for();until("!$('[data-ai=translateStop]')");assert '연구 방법' in turned.inner_text() and len(told())==had+1 and '3 쪽의 실험 결과' in told()[-1].split('--- after the page')[1] and 'You answer questions' not in told()[-1];shot('translated')
+      # Another window can change who translates, one thing at a time, and the button names it. It fits in half a window.
+      p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for()
+      if not turned.is_visible():reader.locator('.noteToggle').click()
+      p.evaluate("()=>{for(let n=1;n<=reader.doc.numPages;n++)talksOf(reader.paper.sha).info.translated[n]??='x';drawTranslation()}")
+      p.evaluate("async()=>{await savePrefs({ai:{translate:{effort:'medium'}}});await savePrefs({ai:{translate:{models:{claude:'haiku'}}}});await savePrefs({ai:{translate:{models:{codex:'sol'}}}})}")
+      assert turned.locator('.aiPill').inner_text()=='Claude Haiku · medium' and p.evaluate("prefs.ai.translate.models.codex")=='sol'
+      room=p.evaluate("()=>{const r=e=>e.getBoundingClientRect(),h=$('.paperTranslation .aiHead');return [r([...h.querySelectorAll('button')].at(-1)).right,r($('#pdfReader .noteShut')).left,r(h.querySelector('b')).right,r(h.querySelector('.aiPill')).left]}");assert room[0]<=room[1] and room[2]<=room[3],room;shot('translated750')
+      p.evaluate("savePrefs({ai:{translate:{effort:'low',models:{claude:'sonnet',codex:'luna'}}}})");p.evaluate("()=>{const t=talksOf(reader.paper.sha).info.translated;for(const n in t)if(t[n]==='x')delete t[n]}")
+      p.set_viewport_size(dict(width=1280,height=860));field.fill('2');field.press('Enter');turned.filter(has_text='옮김').wait_for()
       # The original of a term stands back, an index stands low, and a footnote is no italics. Citations and code stay.
       assert turned.locator('.term').all_inner_texts()==['[alignment]','[note]'] and turned.locator('sub').text_content()=='_{ℤ,x^{2}}' and turned.locator('sub sup').count()==1 and turned.locator('.aside').inner_text()=='¹ 각주[note]의 p값' and turned.locator('.md :not(.aside) > i').count()==0 and '[12]와 등[18]을' in turned.inner_text() and turned.locator('code').inner_text()=='a[b]'
       turned.locator('[data-turn]',has_text='다음 쪽').click();turned.filter(has_text='3쪽 번역하기').wait_for();field.fill('2');field.press('Enter');turned.filter(has_text='옮김').wait_for()

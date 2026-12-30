@@ -1767,7 +1767,7 @@ function saveZoom() {
 function setZoom(z) {
   prefs.zoom = Math.round(Math.min(Math.max(z, 0.5), 2) * 10) / 10;
   scaleWindow(prefs.zoom);
-  $('#bar .zoomNow').textContent = Math.round(prefs.zoom * 100) + '%';
+  $$('.zoomNow').forEach((e) => (e.textContent = Math.round(prefs.zoom * 100) + '%'));
   clearTimeout(zoomTimer);
   zoomTimer = setTimeout(saveZoom, 500);
 }
@@ -2334,6 +2334,7 @@ async function loadChanges() {
           if (!project(filter)) filter = '';
           resetDraft();
           keepList(render);
+          showPills();
           toast('다른 곳에서 바꾼 내용을 불러왔습니다.');
           staleWarned = false;
         }

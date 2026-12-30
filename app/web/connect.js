@@ -326,6 +326,7 @@ async function savePrefs(p, t = '', forget = false) {
   const r = await api('prefs', { prefs: p, token: t, forget });
   prefs = r.settings;
   app.hasToken = r.hasToken;
+  showPills();
 }
 function notionBox(out = false, carry = {}) {
   const t = out ? 'Notion에 새 페이지 만들기' : 'Notion 페이지 가져오기',

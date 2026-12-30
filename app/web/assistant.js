@@ -130,28 +130,38 @@ document.addEventListener('change', (e) => {
   const box = e.target.closest('.how');
   if (!box) return;
   const { use, place } = box.dataset,
-    how = aiHow(use),
-    { value } = e.target;
-  if (e.target.type === 'range') {
+    { value, type, name } = e.target,
+    old = prefs.ai?.[use];
+  // Only what was changed is sent, as another window may have changed the rest.
+  const change = {};
+  if (type === 'range') {
     showEffort(e.target);
-    how.effort = aiEfforts[value];
-  } else if (e.target.type === 'checkbox') how.daybreak = e.target.checked;
-  else if (e.target.name === use + 'Model') how.models[box.dataset.tool] = value;
+    change.effort = aiEfforts[value];
+  } else if (type === 'checkbox') change.daybreak = e.target.checked;
+  else if (name === use + 'Model') change.models = { [box.dataset.tool]: value };
   else {
-    how.tool = box.dataset.tool = value;
+    change.tool = box.dataset.tool = value;
     if (place === 'ai') ai.tool = value;
     if (place === 'ask') talksOf(reader.paper.sha).open.tool = value;
     if (place === 'card') reader.card.tool = value;
     $$(`[data-how="${place}"]`).forEach((b) => (b.dataset.tool = value));
   }
-  prefs.ai = { ...prefs.ai, [use]: how };
-  if (e.target.name === use + 'Tool') {
+  prefs.ai = { ...prefs.ai, [use]: { ...old, ...change, models: { ...old?.models, ...change.models } } };
+  if (change.tool) {
     box.innerHTML = howRows(use, value, box.dataset.tools.split(','));
     box.querySelector('input:checked').focus();
   }
-  $$(`[data-how][data-use="${use}"]`).forEach((b) => (b.firstChild.textContent = pillText(use, b.dataset.tool)));
-  savePrefs({ ai: { [use]: how } }).catch((x) => toast(x.message, true));
+  showPills();
+  savePrefs({ ai: { [use]: change } }).catch((x) => toast(x.message, true));
 });
+// The buttons name what would answer now, also after a change in another window.
+function showPills() {
+  $$('[data-how]').forEach((b) => {
+    const { how, use, tool } = b.dataset;
+    if (how === 'translation') b.dataset.tool = toolOf(talksOf(reader.paper.sha).info, use) || tool;
+    b.firstChild.textContent = pillText(use, b.dataset.tool);
+  });
+}
 // What stands in the place of the box for typing until a question can be sent.
 const aiBefore = (tools, terms) =>
   tools.length
@@ -250,6 +260,7 @@ async function askTool(question, live, arrived) {
     for (const line of lines) {
       const v = JSON.parse(line);
       if (v.t === 'text') live.message.text += v.d;
+      else if (v.t === 'again') live.message.text = v.d;
       else if (v.t === 'step') live.message.steps.push(v.d);
       else if (v.t === 'done') {
         items = v.items;

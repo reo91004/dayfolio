@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type appServer struct {
@@ -17,9 +18,15 @@ type appServer struct {
 	asked   []string // the methods of the requests, which are numbered from 1
 	session string   // to go on with, if there is one
 	model   string   // as in models, and then its full name
+	effort  string
 	prompt  string
+	dir     string // where it runs
 	own     string // the model of the user's settings
 	off     Obj    // the user's own servers, switched off
+	open    bool   // a paragraph is on its way
+	from    int    // where it began in the text
+	thread  chan string
+	away    chan bool
 }
 
 // found is what comes back for a request.
@@ -28,7 +35,7 @@ type found struct {
 		Model   string
 		Servers map[string]json.RawMessage `json:"mcp_servers"`
 	}
-	Data   []codexModel // the newest first
+	Data   []codexModel // in the order in which Codex offers them
 	Thread struct{ ID string }
 }
 
@@ -74,15 +81,26 @@ func (s *appServer) line(b []byte) {
 	json.Unmarshal(b, &v)
 	switch v.Method {
 	case "":
-		if n, e := strconv.Atoi(string(v.ID)); e == nil && n > 0 && n <= len(s.asked) {
+		if string(v.ID) == `"stop"` {
+			close(s.away)
+		} else if n, e := strconv.Atoi(string(v.ID)); e == nil && n > 0 && n <= len(s.asked) {
 			s.answered(s.asked[n-1], v.Error.Message, v.Result)
 		}
 	case "item/started":
 		switch v.Params.Item.Type {
 		case "agentMessage":
+			if s.open { // the connection broke off, and Codex begins this one again
+				s.Text = s.Text[:s.from]
+				s.emit(Obj{"t": "again", "d": s.Text})
+			}
+			s.open, s.from = true, len(s.Text)
 			s.paragraph()
 		case "mcpToolCall":
 			s.step(v.Params.Item.Tool, v.Params.Item.Arguments)
+		}
+	case "item/completed":
+		if v.Params.Item.Type == "agentMessage" {
+			s.open = false
 		}
 	case "item/agentMessage/delta":
 		s.text(v.Params.Delta)
@@ -94,11 +112,7 @@ func (s *appServer) line(b []byte) {
 		if s.failure = ""; v.Params.Turn.Status == "failed" {
 			s.failure = v.Params.Turn.Error.Message + " failed"
 		}
-		if s.once {
-			s.in.Close()
-		} else {
-			s.ask("thread/archive", Obj{"threadId": s.reply.session}) // or it would stand among the user's own in Codex
-		}
+		s.end()
 	default:
 		if v.ID != nil { // it asks the user something, and there is no one to answer
 			s.send(Obj{"id": v.ID, "error": Obj{"code": -32601, "message": "not supported"}})
@@ -106,21 +120,47 @@ func (s *appServer) line(b []byte) {
 	}
 }
 
+// end puts the conversation away, or it would stand among the user's own in Codex.
+func (s *appServer) end() {
+	if s.once {
+		s.in.Close()
+	} else {
+		s.ask("thread/archive", Obj{"threadId": s.reply.session})
+	}
+}
+
+// stop does the same for an answer that is not wanted any more, just before the program is ended.
+func (s *appServer) stop() {
+	select {
+	case id := <-s.thread:
+		s.send(Obj{"id": "stop", "method": "thread/archive", "params": Obj{"threadId": id}})
+		select {
+		case <-s.away:
+		case <-time.After(time.Second):
+		}
+	default:
+	}
+}
+
 func (s *appServer) answered(method, trouble string, v found) {
-	if trouble != "" && method != "thread/unarchive" { // that is one that was never put away
+	if trouble != "" && !strings.Contains(trouble, "no archived rollout found") { // that is one that was not put away
 		if method != "thread/archive" {
 			s.failure = method + " " + trouble
 		}
-		if method == "thread/resume" {
+		if strings.Contains(trouble, "no rollout found") {
 			s.reply.session = "" // it is gone, and any other trouble leaves it
 		}
-		s.in.Close()
+		if method == "turn/start" {
+			s.end()
+		} else {
+			s.in.Close()
+		}
 		return
 	}
 	switch method {
 	case "initialize":
 		s.send(Obj{"method": "initialized"})
-		s.ask("config/read", Obj{"includeLayers": false})
+		s.ask("config/read", Obj{"includeLayers": false, "cwd": s.dir})
 	case "config/read":
 		s.off = Obj{}
 		for name := range v.Config.Servers {
@@ -135,11 +175,14 @@ func (s *appServer) answered(method, trouble string, v found) {
 		if s.daybreak {
 			v.Data = slices.DeleteFunc(v.Data, func(m codexModel) bool { return !slices.Contains(m.Programs.Cyber, daybreak) })
 		}
-		if s.model = s.named(v.Data); s.daybreak && s.model == "" {
-			s.failure = "daybreak:"
+		if s.model = s.named(v.Data); s.model == "" {
+			if s.failure = "models:"; s.daybreak {
+				s.failure = "daybreak:"
+			}
 			for _, m := range v.Data {
 				s.failure += " " + m.ID
 			}
+			s.failure += "\n" // what else the program says is not one of them
 			s.in.Close()
 			return
 		}
@@ -152,7 +195,10 @@ func (s *appServer) answered(method, trouble string, v found) {
 		s.ask("thread/resume", Obj{"threadId": s.session, "config": s.off, "excludeTurns": true})
 	case "thread/start", "thread/resume":
 		s.reply.session = v.Thread.ID
-		turn := Obj{"threadId": v.Thread.ID, "model": s.model, "input": []Obj{{"type": "text", "text": s.prompt, "text_elements": []Obj{}}}}
+		if !s.once {
+			s.thread <- v.Thread.ID
+		}
+		turn := Obj{"threadId": v.Thread.ID, "model": s.model, "effort": s.effort, "input": []Obj{{"type": "text", "text": s.prompt, "text_elements": []Obj{}}}}
 		if s.daybreak {
 			turn["cyberAccessProgram"] = daybreak
 		}
@@ -162,27 +208,22 @@ func (s *appServer) answered(method, trouble string, v found) {
 	}
 }
 
-// named finds the newest model of the chosen family. Without one it is the model of the user's own settings or, as in
-// Codex itself, the default. With Daybreak the list has only the models that know it, and nothing else will do.
+// named finds the first model of the chosen family. Without a choice it is the model of the user's own settings or, as
+// in Codex itself, the default. With Daybreak the list has only the models that know it, and nothing else will do.
 func (s *appServer) named(list []codexModel) string {
 	for _, m := range list {
 		if s.model != "" && strings.HasSuffix(m.ID, "-"+s.model) {
 			return m.ID
 		}
 	}
-	if s.daybreak {
-		if s.model != "" || len(list) == 0 {
-			return ""
-		}
-		if !slices.ContainsFunc(list, func(m codexModel) bool { return m.ID == s.own }) {
-			return list[0].ID
-		}
+	if s.model != "" {
+		return ""
 	}
-	if s.own != "" {
+	if s.own != "" && (!s.daybreak || slices.ContainsFunc(list, func(m codexModel) bool { return m.ID == s.own })) {
 		return s.own
 	}
 	for _, m := range list {
-		if m.IsDefault {
+		if m.IsDefault || s.daybreak {
 			return m.ID
 		}
 	}

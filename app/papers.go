@@ -224,7 +224,7 @@ func (a *App) translate(ctx context.Context, paper string, n int, tool, path, mo
 		r := []rune(strings.TrimSpace(pages[n]))
 		after = string(r[:min(300, len(r))])
 	}
-	e = a.run(ctx, tool, path, args, "", model, fmt.Sprintf(translating+"\n--- before the page, not to be translated ---\n%s\n--- the page ---\n%s\n--- after the page, not to be translated ---\n%s\n", n, before, pages[n-1], after), out)
+	e = a.run(ctx, tool, path, args, "", model, effort, fmt.Sprintf(translating+"\n--- before the page, not to be translated ---\n%s\n--- the page ---\n%s\n--- after the page, not to be translated ---\n%s\n", n, before, pages[n-1], after), out)
 	out.Note = ended(e)
 	dir := a.path("assistant", "papers", paper)
 	if out.Note == "" && declined(pages[n-1], translated(dir)[n], out.Text) {

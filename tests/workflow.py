@@ -29,7 +29,8 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
  if os.name!='nt':
   (home/'bin').mkdir()
   (home/'bin/claude').write_text('#!'+sys.executable+'\n'+FAKE_CLAUDE)
-  (home/'bin/claude').chmod(0o700)
+  (home/'bin/codex').write_text('#!/bin/sh\nexit 1\n')
+  for f in (home/'bin').iterdir():f.chmod(0o700)
   env['PATH']=str(home/'bin')+os.pathsep+env['PATH']
  binary=os.environ['DAYFOLIO_BIN']
  process=subprocess.Popen([binary,'--no-open'],stdout=subprocess.PIPE,env=env)

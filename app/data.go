@@ -96,7 +96,10 @@ type Prefs struct {
 	// empty.
 	PaperTab string `json:"paperTab,omitempty"`
 	// AI is how the tools are asked questions (ask) and for translations (translate).
-	AI map[string]Asking `json:"ai,omitempty"`
+	AI struct {
+		Ask       Asking `json:"ask"`
+		Translate Asking `json:"translate"`
+	} `json:"ai"`
 	// AskTool is only read from settings of earlier versions.
 	AskTool string `json:"askTool,omitempty"`
 	// PaperFit is how a paper is sized when it opens: text, page-width or page-fit. Empty means the width.

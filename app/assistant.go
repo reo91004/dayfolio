@@ -234,7 +234,7 @@ func (db *Store) toolArgs(ctx context.Context, tool, path, config string, subjec
 		"features.shell_tool=false", "features.unified_exec=false", "features.apps=false", "features.plugins=false",
 		"features.multi_agent=false", "features.browser_use=false", "features.computer_use=false",
 		"features.image_generation=false", "features.hooks=false", "features.goals=false", "features.sleep_tool=false", "agents.enabled=false",
-		"notify=[]", "model_reasoning_effort=" + toml(effort),
+		"notify=[]",
 	}
 	if subject != nil {
 		set = append(set,
@@ -343,6 +343,9 @@ func explain(tool, detail string) string {
 	has := func(words ...string) bool {
 		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(low, w) })
 	}
+	first, _, _ := strings.Cut(detail, "\n")
+	_, list, _ := strings.Cut(first, ":")
+	names := strings.Fields(list) // of models, see codex.go
 	switch {
 	case has("not logged in", "please run /login", "invalid api key", "401", "unauthorized", "authentication"):
 		how := "터미널에서 claude를 실행해 /login 하세요"
@@ -352,9 +355,11 @@ func explain(tool, detail string) string {
 		return name + "에 로그인되어 있지 않습니다. " + how
 	case has("cybersecurity risk"):
 		return name + "가 보안에 관한 내용으로 보고 답하지 않았습니다. 허가받은 보안 연구라면 모델을 고르는 곳에서 Daybreak를 켜고 다시 해 보세요"
+	case strings.HasPrefix(low, "models:"):
+		return "고른 모델이 이 " + name + "에 없습니다. ‘기본’이나 다른 모델을 고르세요 · 쓸 수 있는 모델: " + strings.Join(names, ", ")
 	case strings.HasPrefix(low, "daybreak:"):
-		if with := strings.Fields(detail)[1:]; len(with) > 0 {
-			return "고른 모델은 Daybreak를 지원하지 않습니다. ‘기본’이나 다른 모델을 고르세요 · 지원하는 모델: " + strings.Join(with, ", ")
+		if len(names) > 0 {
+			return "고른 모델은 Daybreak를 지원하지 않습니다. ‘기본’이나 다른 모델을 고르세요 · 지원하는 모델: " + strings.Join(names, ", ")
 		}
 		return "이 " + name + " 계정으로는 Daybreak를 쓸 수 없습니다. OpenAI에서 승인을 받거나 Daybreak를 끄고 다시 해 보세요"
 	case has("usage limit", "rate limit", "rate_limit", "hit your limit", "limit reached", "quota", "429"):
@@ -368,8 +373,8 @@ func explain(tool, detail string) string {
 }
 
 // run starts the tool in an empty folder and reads its output until it ends or ctx is cancelled. session is the one to
-// go on with. Claude Code has it and the model among its arguments.
-func (db *Store) run(ctx context.Context, tool, path string, args []string, session, model, prompt string, out *reply) error {
+// go on with. Claude Code has it, the model and the effort among its arguments.
+func (db *Store) run(ctx context.Context, tool, path string, args []string, session, model, effort, prompt string, out *reply) error {
 	// Claude Code finds a session again only from the same folder, so it is not a new one each time.
 	dir := db.path("assistant", "empty")
 	if e := os.MkdirAll(dir, 0700); e != nil {
@@ -387,12 +392,15 @@ func (db *Store) run(ctx context.Context, tool, path string, args []string, sess
 			return e
 		}
 		out.session = session
-		server = &appServer{reply: out, in: in, session: session, model: model, prompt: prompt}
+		server = &appServer{reply: out, in: in, session: session, model: model, effort: effort, prompt: prompt, dir: dir, thread: make(chan string, 1), away: make(chan bool)}
 		read = server.line
 	}
 	errs := &capped{max: 4000}
 	cmd.Stderr, cmd.WaitDelay = errs, 3*time.Second
 	killTree(cmd)
+	if kill := cmd.Cancel; server != nil {
+		cmd.Cancel = func() error { server.stop(); return kill() }
+	}
 	stdout, e := cmd.StdoutPipe()
 	if e != nil {
 		return e
@@ -584,7 +592,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		notes, told = recall(kept, c.Told)
 		prompt := start + notes + turn
 		out := &reply{message: message{Role: "ai"}, daybreak: v.Daybreak, emit: emit}
-		return out, a.run(ctx, v.Tool, path, args, c.Session, v.Model, prompt, out)
+		return out, a.run(ctx, v.Tool, path, args, c.Session, v.Model, v.Effort, prompt, out)
 	}
 	out, e := attempt(args)
 	// A session that never opens is gone: the journal folder moved, or the tool's history was cleared.

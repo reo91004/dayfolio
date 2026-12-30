@@ -2041,6 +2041,10 @@ select:is(.clicked, [aria-expanded='true']) {
   padding-top: 8px;
 }
 /* Who answers, and how long it thinks. */
+.aiPill,
+.paperTranslation .aiHead > .flex {
+  min-width: 0;
+}
 .how .segment {
   flex-wrap: wrap;
 }
