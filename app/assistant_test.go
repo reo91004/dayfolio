@@ -533,7 +533,7 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}';;`, 
 		t.Fatal(out)
 	}
 	server("*thread/resume*) no 'permission denied';;", "t-3", "")
-	if out = ask("codex", "x"); !strings.Contains(out, "permission denied") || stored().Session != "t-2" {
+	if out = ask("codex", "x"); !strings.Contains(out, "permission denied") || stored().Session != "t-2" || !strings.Contains(read("codex.in"), `"method":"thread/archive"`) {
 		t.Fatal(out)
 	}
 	server(`*turn/start*) ok '{}'; echo '{"method":"turn/completed","params":{"turn":{"status":"failed","error":{"message":"This content was flagged for possible cybersecurity risk."}}}}';;`, "t-2", "")
@@ -549,18 +549,20 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}';;`, 
 	if out = ask("claude", "x"); !strings.Contains(out, "사용 한도") || stored().Session != "s-2" {
 		t.Fatal("a limit must keep the session", out)
 	}
-	// A conversation with Codex is put away also when it is stopped.
-	server("*turn/start*) ok '{}';;", "t-2", "")
-	short, enough := context.WithCancel(context.Background())
-	go func() {
-		for !strings.Contains(read("codex.in"), "turn/start") {
-			runtime.Gosched()
+	// A conversation with Codex is put away also when it is stopped, in its answer or while it is opened again.
+	for _, at := range []string{"turn/start", "thread/resume"} {
+		server("*"+at+"*) ;;", "t-2", "")
+		short, enough := context.WithCancel(context.Background())
+		go func() {
+			for !strings.Contains(read("codex.in"), at) {
+				runtime.Gosched()
+			}
+			enough()
+		}()
+		a.ask(httptest.NewRecorder(), httptest.NewRequest("POST", "/", strings.NewReader(`{"folder":"f1","tool":"codex","effort":"low","text":"slow","date":"2026-12-29"}`)).WithContext(short))
+		if in := read("codex.in"); !strings.Contains(in, `{"id":"stop","method":"thread/archive","params":{"threadId":"t-2"}}`) {
+			t.Fatal(at, in)
 		}
-		enough()
-	}()
-	a.ask(httptest.NewRecorder(), httptest.NewRequest("POST", "/", strings.NewReader(`{"folder":"f1","tool":"codex","effort":"low","text":"slow","date":"2026-12-29"}`)).WithContext(short))
-	if in := read("codex.in"); !strings.Contains(in, `{"id":"stop","method":"thread/archive","params":{"threadId":"t-2"}}`) {
-		t.Fatal(in)
 	}
 	// Stopping ends the tool and what it started.
 	fake("claude", "sleep 30 & wait\n")

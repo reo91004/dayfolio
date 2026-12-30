@@ -150,7 +150,7 @@ func (s *appServer) answered(method, trouble string, v found) {
 		if strings.Contains(trouble, "no rollout found") {
 			s.reply.session = "" // it is gone, and any other trouble leaves it
 		}
-		if method == "turn/start" {
+		if method == "turn/start" || method == "thread/resume" && s.reply.session != "" {
 			s.end()
 		} else {
 			s.in.Close()
@@ -189,13 +189,14 @@ func (s *appServer) answered(method, trouble string, v found) {
 		if s.session == "" {
 			s.ask("thread/start", Obj{"config": s.off, "ephemeral": s.once})
 		} else {
+			s.thread <- s.session
 			s.ask("thread/unarchive", Obj{"threadId": s.session})
 		}
 	case "thread/unarchive":
 		s.ask("thread/resume", Obj{"threadId": s.session, "config": s.off, "excludeTurns": true})
 	case "thread/start", "thread/resume":
 		s.reply.session = v.Thread.ID
-		if !s.once {
+		if method == "thread/start" && !s.once {
 			s.thread <- v.Thread.ID
 		}
 		turn := Obj{"threadId": v.Thread.ID, "model": s.model, "effort": s.effort, "input": []Obj{{"type": "text", "text": s.prompt, "text_elements": []Obj{}}}}
