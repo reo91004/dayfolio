@@ -70,9 +70,15 @@ func (db *Store) loadIntegrations() error {
 	}
 	if db.journal.V < syncFormat {
 		// Version 1.9 dropped days on which only the items were arranged. Nobody removed them.
+		n := db.clone()
 		for d, v := range db.journal.Entries {
-			if _, here := db.s.Entries[d]; !here && v.blank() && !v.empty() {
-				db.s.Entries[d] = v
+			if _, here := n.Entries[d]; !here && v.blank() && !v.empty() {
+				n.Entries[d] = v
+			}
+		}
+		if len(n.Entries) > len(db.s.Entries) {
+			if e := db.commit(n); e != nil {
+				return e
 			}
 		}
 	}

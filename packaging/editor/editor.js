@@ -99,7 +99,7 @@ function shown(node, text) {
   }
   if (name === 'OrderedList') return `<ol start="${parseInt(source)}" style="--start:${parseInt(source) - 1}">${inside(node, text)}</ol>`;
   if (name === 'ListItem') return `<li${node.getChild('Task') ? ' class="todo"' : ''}>${inside(node, text)}</li>`;
-  if (name === 'Task') return `<p>${inside(node, text).replace('> ', '>')}</p>`; // the space after the box
+  if (name === 'Task') return `<p>${inside(node, text).replace(/^(<input[^>]*>)\s+/, '$1')}</p>`; // the space after the box
   if (name === 'TaskMarker') return `<input type="checkbox" disabled${/x/i.test(source) ? ' checked' : ''}>`;
   if (name === 'HorizontalRule') return '<hr>';
   if (name === 'FencedCode') return `<pre><code>${node.getChildren('CodeText').map((c) => esc(text.slice(c.from, c.to))).join('')}</code></pre>`;
@@ -148,7 +148,7 @@ window.mdTodos = (text = '') => {
 class Sign extends WidgetType {
   constructor(level, number = '') {
     super();
-    this.level = level % 3;
+    this.level = level;
     this.number = number;
   }
   eq(other) {
@@ -268,10 +268,10 @@ function decorate(state, active) {
         add(lineClass('mdLine mdItem' + (done ? ' mdDone' : ''), `--depth:${depth}`), line.from);
         if (lead) starts.set(line.from, start);
         if (task) add(Decoration.replace({ widget: new Check(done) }), from, start);
-        else add(Decoration.replace({ widget: new Sign(depth - 1, /^\d/.test(text[from]) ? text.slice(mark.from, mark.to) : '') }), from, start);
+        else add(Decoration.replace({ widget: new Sign(Math.min(depth - 1, 2), /^\d/.test(text[from]) ? text.slice(mark.from, mark.to) : '') }), from, start);
         if (lead) {
-          const spaces = /^[ \t]*/.exec(line.text)[0].length;
-          if (spaces && line.from + spaces === from) add(hidden, line.from, from);
+          const quote = /^[ \t]*(?:>[ \t]?)+/.exec(line.text);
+          add(hidden, line.from + (quote ? quote[0].length : 0), from);
         }
       } else if (name === 'Blockquote') {
         for (let pos = from; pos <= to; ) {

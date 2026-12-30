@@ -205,9 +205,10 @@ async function drawBoard(background = null) {
     }
     addEventListener('keydown', keys, true);
     board.addEventListener('click', (e) => {
+      // A click beside the question would close the board as any other dialog, and the drawing with it.
+      e.stopPropagation();
       const b = e.target.closest('button');
       if (!b) return;
-      e.stopPropagation();
       if (b.dataset.ask) return b.dataset.ask === 'drop' ? leave(null) : b.closest('.drawAsk').remove();
       if (b.classList.contains('drawDone')) return done.length || image ? save() : leave(null);
       const [name, value] = (b.dataset.tool || '').split(':');

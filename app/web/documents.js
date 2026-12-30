@@ -197,7 +197,8 @@ function docStyles(css) {
   const style = document.implementation.createHTMLDocument('').head.appendChild(document.createElement('style'));
   style.textContent = css.replace(/[\uf0b7\uf0a7\uf0d8\uf076\uf0fc]/g, (c) => docBullets[c]);
   return [...style.sheet.cssRules]
-    .filter((rule) => rule.type === 1 && rule.selectorText.split(',').every((s) => /^\s*[a-z0-9]*\.docx/i.test(s)))
+    // A rule with others inside is no work of Word, and only the outer one would be looked at.
+    .filter((rule) => rule.type === 1 && !rule.cssRules?.length && rule.selectorText.split(',').every((s) => /^\s*[a-z0-9]*\.docx/i.test(s)))
     .map((rule) => (docQuiet(rule.style), rule.cssText))
     .join('\n');
 }

@@ -100,6 +100,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         a.fill('#postText .cm-content','기저와 차원 부분을 읽고 벡터 공간 예제를 정리했습니다.')
         a.check('[data-sharefile]')
         a.check('[data-lecture]')
+        # Of two notes on one lecture only the chosen one goes out.
+        assert a.evaluate("(l=>shareChoices(selected,{...blankDraft(),lectures:[{...l,progress:'다른 메모'}]}).includes('checked'))(entry(selected).lectures[0])")==False
         click(a,'savePost','share')
         assert a.locator('.post').count()==1 and not a.locator('.modal').count()
         click(b,'spaceTab','log')
@@ -227,6 +229,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         draw(a,'#d64541',.4)
         a.click('[data-tool=undo]');a.click('[data-tool=redo]')
         a.keyboard.press('Escape');a.locator('.drawAsk').wait_for()
+        a.mouse.click(20,400);assert a.locator('.drawAsk').count()==1  # beside the question
         a.click('[data-ask=stay]')
         a.screenshot(path=os.environ['SHOTS']+'/board-1440.png') if os.getenv('SHOTS') else None
         a.click('.drawDone')
@@ -264,6 +267,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         # Edit a reply, and count it nowhere as a post.
         click(a,'editPost',scope='.post.reply ')
         a.fill('#editDraft .cm-content','고친 댓글')
+        # Another device was faster: the first press says so, the second one saves.
+        a.evaluate("roomDrafts.get([...roomDrafts.keys()].find((k)=>k.includes('/e:'))).revision='2001'")
+        click(a,'savePost',scope='.post.editing ')
+        assert a.locator('.toast',has_text='먼저 고친 글').count() and a.locator('.post.editing').count()==1
         click(a,'savePost',scope='.post.editing ')
         a.locator('.post.editing').wait_for(state='detached')
         assert '고친 댓글' in a.locator('#threadPosts').inner_text()

@@ -552,7 +552,7 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 	if v.Op == "signout" && len(cfg.Key) > 0 {
 		return nil, errAccess
 	}
-	q := HubRequest{Op: v.Op, Nick: v.Nick, Room: v.Room, Peer: v.Peer, Post: v.Post, Mode: v.Mode, Name: v.Title, Goal: v.Goal, Date: v.Date, Parent: v.Parent, Text: v.Text, Ask: v.Ask, Next: v.Next, Days: v.Days, Lectures: v.Lectures, Secret: v.Revision}
+	q := HubRequest{Op: v.Op, Nick: v.Nick, Room: v.Room, Peer: v.Peer, Post: v.Post, Mode: v.Mode, Name: v.Title, Goal: v.Goal, Date: v.Date, Parent: v.Parent, Text: v.Text, Ask: v.Ask, Next: v.Next, Days: v.Days, Lectures: v.Lectures, Secret: v.Revision, Replies: v.Replies}
 	var key journalKey
 	if v.Op == "password" {
 		db.Lock()

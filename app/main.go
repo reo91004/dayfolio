@@ -169,6 +169,7 @@ type Request struct {
 	Shared                                                             File
 	Project, Channel, Room, Nick, Mode, Peer, Goal, Next, Link, Post   string
 	Parent                                                             string
+	Replies                                                            int
 	uploads                                                            []*multipart.FileHeader // files of a post that are not in the journal
 	Files                                                              []string
 	Lectures                                                           []Lecture
