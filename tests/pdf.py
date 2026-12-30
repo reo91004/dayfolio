@@ -450,6 +450,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     was=scale();p.set_viewport_size(dict(width=1100,height=860));p.wait_for_timeout(500);assert scale()==was
     choose_scale('150%');until("$('.pdfScale').textContent==='150%'");reader.locator('.pdfScale').click();assert present()=='150%';p.keyboard.press('Escape')
     choose_scale('한 쪽 전체 보기');p.wait_for_timeout(300);assert p.evaluate("$('.page[data-page-number=\"'+$('.pdfPage').value+'\"]').offsetHeight<=$('.pdfScroll').clientHeight")
+    assert p.evaluate("(()=>{const b=$('.pdfScroll').getBoundingClientRect(),q=$('.page[data-page-number=\\"'+$('.pdfPage').value+'\\"]').getBoundingClientRect();return q.top>=b.top-1&&q.bottom<=b.bottom+1})()"),'the whole page'
     reader.locator('.pdfClose').click();p.set_viewport_size(dict(width=1280,height=860))
     # A scan takes the width, and a newer version's choice is no trouble.
     p.evaluate("prefs.paperFit='text'");line('scan.pdf').click();until("reader.viewer?.currentScaleValue==='page-width'");reader.locator('.pdfClose').click()

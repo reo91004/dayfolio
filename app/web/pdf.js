@@ -530,6 +530,7 @@ function pdfScaleMenu(button) {
     R.zoom = prefs.paperFit = value;
     savePrefs({ paperFit: value }).catch((x) => toast(x.message, true));
     pdfRefit(R);
+    if (value === 'page-fit') R.viewer.currentPageNumber = R.viewer.currentPageNumber; // the whole of it, from its top
   };
 }
 // The first page is there: the reader goes to the one that was asked for, or where it was left.
