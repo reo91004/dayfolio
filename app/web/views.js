@@ -222,7 +222,7 @@ function reportsView() {
         reportKind,
       ),
     ) +
-    `<div class="card pad row wrap gap12"><div class="flex wrap"><input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="시작일" id="rangeStart" value="${reportStart}">–<input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="종료일" id="rangeEnd" value="${reportEnd}">
+    `<div class="card pad row wrap gap12"><div class="flex wrap"><div class="range"><input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="시작일" id="rangeStart" value="${reportStart}">–<input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="종료일" id="rangeEnd" value="${reportEnd}"></div>
  <select class="txt" id="reportProject" aria-label="프로젝트"><option value="">모든 프로젝트</option>${projectOptions(filter)}</select></div>
  <div class="flex">${btn('지난주', 'range', '', 'tiny', 'prev')}${btn('이번 주', 'range', '', 'tiny', 'week')}${btn('이번 달', 'range', '', 'tiny', 'month')}</div></div><div id="reportBody"></div>`;
   reportBody();

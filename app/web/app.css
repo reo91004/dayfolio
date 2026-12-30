@@ -1098,7 +1098,7 @@ div.task input[type='checkbox'] {
   display: grid;
   place-items: center;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 10.5px;
   font-weight: 660;
   color: #2b6a9e;
   background: #ecf4ff;
@@ -1305,30 +1305,30 @@ div.task input[type='checkbox'] {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+/* Within a page a choice is quiet text, as in the settings of macOS, and a button under the pointer. */
 select {
   appearance: none;
-  height: 28px;
+  height: 26px;
   max-width: 100%;
-  padding: 0 25px 0 9px;
-  border: 1px solid var(--edge);
+  padding: 0 21px 0 8px;
+  border: 1px solid transparent;
   border-radius: 7px;
-  color: #203532;
-  font-size: 13px;
+  color: #40504f;
+  font-size: 12.5px;
   font-weight: 450;
+  text-align-last: right;
   text-overflow: ellipsis;
-  background: white
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235a696e' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5M7 9l5-5 5 5'/%3E%3C/svg%3E")
-    no-repeat right 8px center;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237b8a8c' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5M7 9l5-5 5 5'/%3E%3C/svg%3E")
+    no-repeat right 5px center;
+  transition: background-color 0.15s;
 }
-select:hover:enabled {
-  background-color: var(--grey);
+select:hover:enabled,
+select[aria-expanded='true'] {
+  background-color: var(--press);
+  color: #203532;
 }
 select:disabled {
   opacity: 0.55;
-}
-.kindSelect {
-  max-width: 92px;
-  font-size: 12px;
 }
 input[type='checkbox']:not(.switch) {
   appearance: none;
@@ -1380,6 +1380,29 @@ md-text.txt,
   margin: 6px 0 0;
   line-height: 1.45;
 }
+/* What is chosen is filled, what is typed has an outline. */
+select.txt {
+  display: block;
+  width: 100%;
+  height: 34px;
+  margin: 6px 0 0;
+  padding: 0 25px 0 10px;
+  color: #203532;
+  font-size: 14px;
+  text-align-last: left;
+  background-position: right 8px center;
+}
+select.txt,
+.txt[type='date'] {
+  border-color: transparent;
+  background-color: var(--press);
+  transition: background-color 0.15s;
+}
+select.txt:hover:enabled,
+select.txt[aria-expanded='true'],
+.txt[type='date']:hover {
+  background-color: rgb(20 45 42 / 11%);
+}
 .txt:focus,
 md-text.txt:focus-within,
 select:focus-visible,
@@ -1387,13 +1410,9 @@ select:focus-visible,
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgb(10 117 99 / 18%);
 }
-select.txt {
-  display: block;
-  width: 100%;
-  height: 34px;
-  margin: 6px 0 0;
-  padding-left: 10px;
-  font-size: 14px;
+select:is(.clicked, [aria-expanded='true']) {
+  border-color: transparent;
+  box-shadow: none;
 }
 .txt[type='date'] {
   position: relative;
@@ -1402,9 +1421,10 @@ select.txt {
   padding-block: 0;
   padding-right: 32px;
   line-height: 28px; /* WebKit adds 2px above and below */
-  background: white
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235a696e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2v4M16 2v4M3 10h18'/%3E%3Crect width='18' height='18' x='3' y='4' rx='2'/%3E%3C/svg%3E")
-    right 10px center / 15px no-repeat;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235a696e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2v4M16 2v4M3 10h18'/%3E%3Crect width='18' height='18' x='3' y='4' rx='2'/%3E%3C/svg%3E");
+  background-position: right 9px center;
+  background-size: 15px;
+  background-repeat: no-repeat;
 }
 /* Only some systems have this button. It lies unseen over the picture above. */
 .txt::-webkit-calendar-picker-indicator {
@@ -1563,8 +1583,19 @@ select.txt {
 .row.wrap .txt[type='date'],
 .row.wrap select.txt {
   width: auto;
+  height: 30px;
   margin: 0;
   max-width: 200px;
+  font-size: 13px;
+}
+.range {
+  display: flex;
+  align-items: center;
+  border-radius: 7px;
+  background: var(--press);
+}
+.range .txt:not(:hover) {
+  background-color: transparent;
 }
 .txt.longtext {
   border-radius: 10px;

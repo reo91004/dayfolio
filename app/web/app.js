@@ -109,7 +109,7 @@ let picker = null;
 function closePicker() {
   picker?.box.remove();
   picker?.list.removeAttribute('aria-activedescendant');
-  if (picker?.choose) picker.list.setAttribute('aria-expanded', 'false');
+  picker?.list.setAttribute('aria-expanded', 'false');
   picker = null;
 }
 function openPicker(list) {
@@ -119,6 +119,7 @@ function openPicker(list) {
   box.innerHTML = `<div class="modal menu" role="listbox">${[...list.options].map((o, i) => `<div class="menuitem" role="option" id="option${i}" data-pick="${i}" aria-selected="${o.selected}">${ic('check', 14)}<span class="grow truncate">${esc(o.text)}</span></div>`).join('')}</div>`;
   document.body.append(box);
   picker = { list, box, on: -1 };
+  list.setAttribute('aria-expanded', 'true');
   box.firstChild.style.minWidth = at.width + 'px';
   placePicker(box.firstChild, at);
   lightPick(Math.max(0, list.selectedIndex));
@@ -191,6 +192,7 @@ document.addEventListener(
     } else if (e.button === 0 && e.target.matches('select:enabled')) {
       e.preventDefault();
       e.target.focus();
+      e.target.classList.add('clicked'); // focus() from a script counts as the keyboard's
       openPicker(e.target);
     }
   },
@@ -207,6 +209,7 @@ document.addEventListener('mousemove', (e) => {
 document.addEventListener(
   'keydown',
   (e) => {
+    $$('select.clicked').forEach((x) => x.classList.remove('clicked'));
     // The keys that compose Hangul belong to the input method.
     if (picker?.choose && (e.isComposing || e.keyCode === 229)) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return closePicker();
