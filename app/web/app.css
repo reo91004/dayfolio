@@ -1010,7 +1010,7 @@ textarea::placeholder {
 .titleBtn .ic {
   flex: none;
   color: var(--muted);
-  opacity: 0;
+  opacity: 0.55;
 }
 .titleBtn:hover .ic,
 .titleBtn:focus-visible .ic {
