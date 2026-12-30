@@ -413,10 +413,10 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   def elsewhere(d,part,text):
    p.evaluate("([d,id,text])=>{const was=normalize(entry(d)),x=normalize(entry(d));setText(x,id,text);return api('save',{date:d,entry:x,base:was})}",[d,part,text])
   elsewhere(E,own,'- [ ] 전화');p.wait_for_timeout(700)
-  click('todos');elsewhere(E,own,'- [x] 전화 받기\n- [ ] 전화')
+  click('todos');elsewhere(E,own,'참고 [1] 전화\n\n- [x] 전화 받기\n- [ ] 전화')
   call=p.locator('.todo',has_text='전화').locator('input')
-  call.check();p.locator('.lock').wait_for(state='detached');p.wait_for_timeout(300);assert parts(E)[own]['text']=='- [x] 전화 받기\n- [x] 전화',parts(E)[own]
-  call.uncheck();p.locator('.lock').wait_for(state='detached');p.wait_for_timeout(300);assert parts(E)[own]['text']=='- [x] 전화 받기\n- [ ] 전화',parts(E)[own]
+  call.check();p.locator('.lock').wait_for(state='detached');p.wait_for_timeout(300);assert parts(E)[own]['text']=='참고 [1] 전화\n\n- [x] 전화 받기\n- [x] 전화',parts(E)[own]
+  call.uncheck();p.locator('.lock').wait_for(state='detached');p.wait_for_timeout(300);assert parts(E)[own]['text']=='참고 [1] 전화\n\n- [x] 전화 받기\n- [ ] 전화',parts(E)[own]
   p.keyboard.press('Escape');elsewhere(E,own,'- [x] 새 항목의 할 일');p.wait_for_timeout(700)
   click('search');p.fill('#search','하루만 쓰는');assert p.locator('#found .entryLine').count()==1;p.keyboard.press('Escape')
   # The list: order, off, a new one, a removed one whose text stays, and back to the standard.

@@ -376,7 +376,7 @@ async function checkTodo(i, done) {
       return !!t;
     }
     const all = textOf(x, k),
-      m = near([...all.matchAll(/\[(.)\](.*)/g)].filter((m) => m[2].trim() === text && (m[1] === ' ') === done), (m) => m.index + 1);
+      m = near([...all.matchAll(/\[([ xX])\](.*)/g)].filter((m) => m[2].trim() === text && (m[1] === ' ') === done), (m) => m.index + 1);
     if (m) setText(x, k, all.slice(0, m.index + 1) + (done ? 'x' : ' ') + all.slice(m.index + 2));
     return !!m;
   };
