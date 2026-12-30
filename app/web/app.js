@@ -2229,6 +2229,7 @@ const copying = new Set();
 function copyJob(work) {
   const job = work.catch((e) => toast(e.message, true)).finally(() => copying.delete(job));
   copying.add(job);
+  return job;
 }
 const saveToDownloads = (...what) => copyJob(api('download', ...what).then((r) => toast('저장했습니다. ' + r.path)));
 document.addEventListener('click', (e) => {

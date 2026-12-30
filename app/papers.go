@@ -259,15 +259,17 @@ func (s State) memos(sha string) []memo {
 	for _, d := range slices.Backward(days) {
 		for _, p := range slices.Backward(s.Entries[d].notes()) {
 			cut := strings.HasPrefix(p.ID, "cut-"+sha+"-")
-			if !cut && !strings.HasPrefix(p.ID, "note-"+sha+"-") {
+			if cut {
+				p.Title = "내 말" // also after a change in an older app
+			} else if !strings.HasPrefix(p.ID, "note-"+sha+"-") {
 				continue
 			}
 			lines, n, passage, page := strings.Split(p.Text, "\n"), 0, "", ""
-			for ; n < len(lines) && strings.HasPrefix(lines[n], ">"); n++ {
+			for ; n < len(lines) && page == "" && strings.HasPrefix(lines[n], ">"); n++ {
 				if m := paperLink.FindStringSubmatch(lines[n]); m == nil {
 					passage += " " + strings.TrimSpace(lines[n][1:])
-				} else if page == "" {
-					page = m[1]
+				} else {
+					page = m[1] // the link ends the quote
 				}
 			}
 			comment := strings.TrimSpace(strings.Join(lines[n:], "\n"))

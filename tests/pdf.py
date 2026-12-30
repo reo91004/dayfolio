@@ -353,6 +353,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     over="([page,t,c])=>{const r=e=>e.getBoundingClientRect(),[s,u]=[[...document.querySelectorAll(`.page[data-page-number='${page}'] .textLayer span`)].find(e=>e.textContent===t),$(c)].map(r);return u.left<=s.left+1&&u.right>=s.right-1&&u.top<=s.top+1&&u.bottom>=s.bottom-1}"
     assert p.evaluate(over,[1,'Results were stable.','.cut.bare']) and p.evaluate(over,[2,'We align the traces.','canvas.cut'])
     full=p.evaluate('d=>dailyText(d)',day);assert '**내 말** · 2쪽' in full and '파형을 **맞춘다**.' in full and 'Results were' not in full and p.locator('#dayNotes .fieldTitle').inner_text()=='논문 주석 · 4',full
+    # Two changes that were put together can leave no empty line below the quote. Own words are still told from it.
+    assert p.evaluate("s=>{const n=readNote('',{id:`cut-${s}-0`,title:'가림',text:`> 문장\\n> [a.pdf 1쪽](#pdf-${s}-1)\\n> 새 해석`});return [n.text,n.comment,n.label]}",sha)==['문장','> 새 해석','내 말']
+    # A cell beside a shorter line of a passage stays free, and without one the lines are covered as one block.
+    cells="other=>coversOf([[0,0,90,10],[0,12,40,22],[0,24,90,34]].map(([left,top,right,bottom])=>({left,top,right,bottom})),other).covers.map(c=>[c.top,c.right,c.bottom])"
+    assert p.evaluate(cells,[dict(left=60,top=12,right=90,bottom=22)])==[[0,90,12],[12,40,24],[24,90,34]] and p.evaluate(cells,[])==[[0,90,34]]
     # The copy has the marks for other programs, and pictures over what is covered. The file itself is as before.
     reader.locator('.pdfMore').click();p.locator('[data-pdf=copy]').click();p.locator('.modal',has_text='표시와 메모 3개, 가린 부분 1개, 내 말 1개').wait_for();shot('copy')
     with p.expect_download() as d:p.locator('.modal .btn.primary').click()

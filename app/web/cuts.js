@@ -14,40 +14,40 @@ function linesOf(rects) {
   }
   return lines;
 }
-// What covers a passage, and the room in it for own words: that of its lines which no other words share. others are
-// the pieces of the page before and after the passage.
+// What covers a passage: each line as wide as the widest of its block where no other words are, and down to the next, so
+// that no slit is left. The largest of the covers is the room for own words. others are the pieces of the page before and
+// after the passage.
 function coversOf(rects, others) {
   const blocks = [],
-    covers = [],
-    rooms = [];
+    covers = [];
   for (const l of linesOf(rects)) {
     const last = blocks.at(-1)?.at(-1);
     // A passage goes on below, or at the top of the next column.
     if (last && l.top > last.top && l.top - last.bottom < (last.bottom - last.top) * 1.5 && l.left < last.right && l.right > last.left) blocks.at(-1).push(l);
     else blocks.push([l]);
   }
-  const free = (a) => {
-    const third = (a.bottom - a.top) / 3;
-    return !others.some((o) => o.left < a.right - 1 && o.right > a.left + 1 && o.top < a.bottom - third && o.bottom > a.top + third);
+  const free = (l, left, right) => {
+    const third = (l.bottom - l.top) / 3;
+    return !others.some((o) => o.left < right - 1 && o.right > left + 1 && o.top < l.bottom - third && o.bottom > l.top + third);
   };
   for (const b of blocks) {
     const left = Math.min(...b.map((l) => l.left)),
-      right = Math.max(...b.map((l) => l.right)),
-      first = b[0],
-      last = b.at(-1);
-    if (b.length === 1) {
-      covers.push(first);
-      rooms.push(first);
-      continue;
-    }
-    // Without a slit between the lines
-    covers.push({ ...first, right, bottom: b[1].top }, { left, top: b[1].top, right, bottom: last.top }, { ...last, left });
-    const from = free({ ...first, left, right: first.left }) ? 0 : 1,
-      to = free({ ...last, left: last.right, right }) ? b.length : b.length - 1;
-    rooms.push(from < to ? { left, right, top: b[from].top, bottom: b[to - 1].bottom } : first.right - first.left > last.right - last.left ? first : last);
+      right = Math.max(...b.map((l) => l.right));
+    let above;
+    b.forEach((l, i) => {
+      const c = {
+        left: free(l, left, l.left) ? left : l.left,
+        top: l.top,
+        right: free(l, l.right, right) ? right : l.right,
+        bottom: Math.max(l.bottom, b[i + 1]?.top || 0),
+      };
+      if (above?.left === c.left && above.right === c.right) above.bottom = c.bottom;
+      else covers.push((above = c));
+    });
   }
-  const size = (r) => (r.right - r.left) * (r.bottom - r.top);
-  return { covers: covers.filter((c) => c.bottom > c.top), room: rooms.reduce((a, b) => (size(b) > size(a) ? b : a)), line: Math.min(...blocks.flat().map((l) => l.bottom - l.top)) };
+  const size = (r) => (r.right - r.left) * (r.bottom - r.top),
+    heights = blocks.flat().map((l) => l.bottom - l.top).sort((a, b) => a - b);
+  return { covers, room: covers.reduce((a, b) => (size(b) > size(a) ? b : a)), line: heights[heights.length >> 1] };
 }
 // The pieces of a page's text between two places in it
 function piecesOf(from, to) {
@@ -55,6 +55,19 @@ function piecesOf(from, to) {
   range.setStart(...from);
   range.setEnd(...to);
   return [...range.getClientRects()].filter((r) => r.width >= 1);
+}
+// The pieces of a passage that begins at that place, without what is as wide as the page and no text, and those of what
+// stands before and after it.
+function passagePieces(layer, places, at, passage) {
+  const from = places[at].slice(0, 2),
+    [end, , after] = places[at + pdfLetters(passage).length - 1],
+    width = layer.getBoundingClientRect().width * 0.98;
+  // The hyphen before a number is none of the letters that are looked for.
+  if (/^[\u2010-\u2012-]/.test(passage) && /[\u2010-\u2012-]/.test(from[0].data[from[1] - 1])) from[1]--;
+  return {
+    rects: piecesOf(from, [end, after]).filter((r) => r.width <= width),
+    others: () => [...piecesOf([layer, 0], from), ...piecesOf([end, after], [layer, layer.childNodes.length])],
+  };
 }
 function wrapWords(g, text, width) {
   const lines = [],
@@ -64,8 +77,8 @@ function wrapWords(g, text, width) {
     for (let word of part.match(/\S+\s*/g) || []) {
       if (line && wide(line + word)) lines.push(line), (line = '');
       while (word.length > 1 && wide(word)) {
-        let n = word.length - 1;
-        while (n > 1 && wide(word.slice(0, n))) n--;
+        let n = 1;
+        while (!wide(word.slice(0, n + 1))) n++;
         lines.push(word.slice(0, n));
         word = word.slice(n);
       }
@@ -135,8 +148,8 @@ async function paperCopy(paper, notes) {
   host.className = 'copying';
   host.lang = 'und'; // as in the reader
   document.body.append(host);
-  await document.fonts.load('500 16px Pret');
   try {
+    await document.fonts.load('500 16px Pret');
     const doc = await task.promise,
       put = (() => {
         let n = 0;
@@ -167,15 +180,13 @@ async function paperCopy(paper, notes) {
         };
       // What is covered comes last, over the marks.
       for (const x of notes.filter((x) => x.page === n).sort((a, b) => a.cut - b.cut)) {
-        const at = placeIn(text, x);
-        if (at < 0) {
+        const at = placeIn(text, x),
+          { rects, others } = at < 0 ? { rects: [] } : passagePieces(layer, places, at, x.text);
+        if (!rects.length) {
           lost++;
           continue;
         }
-        const [start, from] = places[at],
-          [end, , to] = places[at + pdfLetters(x.text).length - 1],
-          rects = piecesOf([start, from], [end, to]).filter((r) => r.width <= base.width * 0.98),
-          words = plainWords(x.comment),
+        const words = plainWords(x.comment),
           popup = (rect, contents) => ({ popup: { contents, rect: [rect[2], rect[1], rect[2] + 180, rect[3] + 60] } });
         if (!x.cut) {
           const lines = linesOf(rects).map(points),
@@ -193,7 +204,7 @@ async function paperCopy(paper, notes) {
           });
           continue;
         }
-        const { covers, room, line } = coversOf(rects, [...piecesOf([layer, 0], [start, from]), ...piecesOf([end, to], [layer, layer.childNodes.length])]),
+        const { covers, room, line } = coversOf(rects, others()),
           // The place has the shape of its picture to the pixel, as Preview does not stretch it.
           stamp = async ({ left, top, right, bottom }, text, more) => {
             const width = Math.ceil(right - left),
@@ -204,7 +215,7 @@ async function paperCopy(paper, notes) {
               rect: points({ left, top, right: left + width, bottom: top + height }),
               rotation: page.rotate,
               bitmapId: 'p' + pictures++,
-              bitmap: await createImageBitmap(drawWords(text, { width, height, line, scale: 2 })),
+              bitmap: await createImageBitmap(drawWords(text, { width, height, line, scale: text ? 2 : 1 })),
               isSvg: false,
               ...more,
             });
@@ -243,6 +254,7 @@ function copyDialog() {
     copyJob(
       paperCopy(paper, notes)
         .then(async ({ bytes, lost }) => {
+          if (!b.isConnected) return; // cancelled
           await download(paper.name.replace(/\.pdf$/i, '') + ' (내 주석).pdf', bytes);
           if (lost) toast(`${lost}개는 문서에서 자리를 찾지 못해 넣지 않았습니다.`, true);
         })

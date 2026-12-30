@@ -4278,7 +4278,9 @@ body.pdfSplit #main {
 }
 /* The words are no longer to be read on the page. */
 .ofCut .notePassage {
-  -webkit-line-clamp: 6;
+  display: block;
+  max-height: 9em;
+  overflow: auto;
 }
 .noteList .noteCard {
   margin: 4px 2px 8px;

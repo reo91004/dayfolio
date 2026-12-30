@@ -989,18 +989,14 @@ function pdfMark(n) {
       hot = reader.seek === n && !q.id && !reader.target && (hint ? want.includes(hint) || hint.includes(want) : !q.talk);
     if (q.id) reader.places.set(q.head, at);
     if (at < 0) continue;
-    const range = document.createRange(),
-      [end, , after] = places[at + want.length - 1];
-    range.setStart(...places[at].slice(0, 2));
-    range.setEnd(end, after);
-    const rects = [...range.getClientRects()].filter((r) => r.width >= 1 && r.width <= base.width * 0.98);
-    if (q.cut && rects.length) {
-      const [start] = places[at],
-        drawn = drawCut(q, rects, [...piecesOf([layer, 0], [start, places[at][1]]), ...piecesOf([end, after], [layer, layer.childNodes.length])], page, base);
+    const { rects, others } = passagePieces(layer, places, at, q.text);
+    if (!rects.length) continue;
+    if (q.cut) {
+      const drawn = drawCut(q, rects, others(), page, base);
       if (reader.seek === n && q.id === reader.target) jump ||= drawn;
       continue;
     }
-    if ((q.comment?.trim() || q.question) && rects.length) page.append(noteSign(q, rects[0], base, page));
+    if (q.comment?.trim() || q.question) page.append(noteSign(q, rects[0], base, page));
     if (q.talk && q.talk !== reader.card && !hot) continue;
     for (const r of rects) {
       const m = document.createElement('i');

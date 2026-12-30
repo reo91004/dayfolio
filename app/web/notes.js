@@ -31,10 +31,12 @@ function quotesIn(text) {
 }
 // Only the first quote tells the place, so a comment can quote other papers.
 function readNote(day, p) {
-  const [, head, comment] = /^((?:>.*(?:\n|$))*)([^]*)$/.exec(p.text),
+  const cut = p.id.startsWith('cut-'),
+    // The link to the place ends the quote, as the empty line below it can be lost when two changes are put together.
+    [, head, comment] = /^((?:>.*\n)*?>.*\]\(#pdf-.*(?:\n|$)|(?:>.*(?:\n|$))*)([^]*)$/.exec(p.text),
     // A saved answer names its paper and no passage of it.
     place = quotesIn(head)[0] || { where: /\[([^\]]*)\]\(#pdf-/.exec(head)?.[1] || '', page: 0, nth: 1, text: '' };
-  return { ...place, id: p.id, day, sha: p.id.split('-')[1], cut: p.id.startsWith('cut-'), label: p.title || '주석', head: head.trimEnd(), comment: comment.replace(/^\n+/, '') };
+  return { ...place, id: p.id, day, sha: p.id.split('-')[1], cut, label: cut ? cutTitles[+!!comment.trim()] : p.title || '주석', head: head.trimEnd(), comment: comment.replace(/^\n+/, '') };
 }
 const notesIn = (day, v) => (v?.parts || []).filter(onPaper).map((p) => readNote(day, p));
 // A passage that is only hidden is not wanted in the day or in reports either.
@@ -241,7 +243,7 @@ function drawNotes(now = false) {
   if (writing && !now) return;
   const place = (n) => R.places.get(n.head) ?? Infinity,
     notes = [...paperMarks().notes].sort((a, b) => a.page - b.page || place(a) - place(b) || 0),
-    labels = [...noteLabels(), ...cutTitles].filter((l) => notes.some((n) => n.label === l)),
+    labels = [...new Set([...noteLabels(), ...cutTitles])].filter((l) => notes.some((n) => n.label === l)),
     lost = notes.filter((n) => place(n) < 0).length,
     open = notes.find((n) => n.id === R.note);
   if (!labels.includes(R.label)) R.label = '';
