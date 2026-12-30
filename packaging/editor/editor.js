@@ -126,6 +126,19 @@ window.mdBlocks = (text) => {
   return out;
 };
 
+// The check boxes that are not checked: where the mark goes, and the line after it.
+window.mdTodos = (text = '') => {
+  const out = [];
+  if (text.includes('[ ]'))
+    parser.parse(text).iterate({
+      enter: ({ name, from, to }) => {
+        const line = text.slice(to).split('\n', 1)[0].trim();
+        if (name === 'TaskMarker' && text[from + 1] === ' ' && line) out.push({ at: from + 1, text: line });
+      },
+    });
+  return out;
+};
+
 // Writing: the same Markdown, decorated.
 class Bullet extends WidgetType {
   constructor(depth) {

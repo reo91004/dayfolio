@@ -94,10 +94,18 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     assert p.inner_text('#todoBtn').strip()=='' and p.evaluate('d=>state.entries[d]',other)['work']=='글\n- [x] 본문 **일**\n- [x] 끝\n```\n- [ ] 코드\n```\n1. [x] 둘째'
     assert all(t['done'] for d in (day,other) for t in p.evaluate('d=>state.entries[d].tasks',d)) and p.evaluate('d=>state.entries[d].work',day)=='- [x] 오늘 글'
     done('둘째');assert p.inner_text('#todoBtn').strip()=='1' and p.locator('.modal.todos h2').text_content()=='남은 할 일 1개' # a slip is taken back at once
-    # Another window put a line before it meanwhile: the menu is made again, and nothing else is overwritten.
-    p.evaluate("async d=>{const v=normalize(entry(d));await api('save',{date:d,entry:{...v,work:'새 첫 줄 x\\n'+v.work},base:v})}",other)
-    done('둘째');assert p.locator('.todos .todo').count()==0;now=p.evaluate('d=>state.entries[d].work',other);assert now.startswith('새 첫 줄 x\n글\n') and now.endswith('1. [x] 둘째'),now
-    p.keyboard.press('Escape');p.evaluate("async d=>{const v=normalize(entry(d));state=(await api('save',{date:d,entry:{...v,work:v.work.replace('[x] 둘째','[ ] 둘째')},base:v})).state;countTodos()}",other);p.click('#todoBtn')
+    p.keyboard.press('Escape')
+    # Another window wrote before two to-dos meanwhile. The first save brings its text, so the menu tells the new places.
+    third=p.evaluate("offset(selected,-5)");save="async([d,work])=>{const v=normalize(entry(d)),r=await api('save',{date:d,entry:{...v,work},base:v});return r.state}"
+    p.evaluate(f"async a=>{{state=await({save})(a);countTodos()}}",[third,'- [ ] >= 95% 확인\n- [ ] 1. 실험']);p.click('#todoBtn')
+    assert p.locator('.todos .todo button').all_inner_texts()==['둘째','>= 95% 확인','1. 실험']
+    p.evaluate(save,[third,'새 첫 줄\n- [ ] >= 95% 확인\n- [ ] 1. 실험']);p.evaluate(save,[other,'첫 줄\n'+p.evaluate('d=>state.entries[d].work',other)])
+    done('둘째');done('1. 실험');assert p.locator('.todos .todo').count()==2
+    now=p.evaluate('d=>[state.entries[d].work,state.entries[selected].work]',third);assert now[0]=='새 첫 줄\n- [ ] >= 95% 확인\n- [x] 1. 실험',now
+    assert p.evaluate('d=>state.entries[d].work',other).startswith('첫 줄\n글\n- [x] 본문') and p.evaluate('d=>state.entries[d].work',other).endswith('1. [x] 둘째')
+    # Only what the text box shows as a check box counts.
+    assert p.evaluate("mdTodos('글\\n    - [ ] 글의 일부\\n> - [ ] 인용\\n- [ ] \\n\\n글\\n\\n    - [ ] 코드')")==[{'at':p.evaluate("'글\\n    - [ ] 글의 일부\\n> - ['.length"),'text':'인용'}]
+    p.keyboard.press('Escape');p.evaluate(f"async([d,w])=>{{state=await({save})([d,w]);countTodos()}}",[other,p.evaluate('d=>state.entries[d].work',other).replace('[x] 둘째','[ ] 둘째')]);p.click('#todoBtn')
     p.locator('.todos .todo button',has_text='둘째').click();assert p.evaluate('selected')==other and p.locator('#overlay .modal').count()==0
 
     # The size of the page: the buttons and the keys, kept for the next start.
