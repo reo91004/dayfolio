@@ -361,8 +361,9 @@ const inCode = (state, pos) => {
 function toggle(view, pos) {
   const line = view.state.doc.lineAt(pos),
     m = /^([\s>]*(?:[-*+]|\d+[.)])\s+\[)([ xX])\]/.exec(line.text);
-  if (!m || inCode(view.state, pos)) return false;
+  if (!m) return false;
   const at = line.from + m[1].length;
+  if (inCode(view.state, at)) return false;
   view.dispatch({ changes: { from: at, to: at + 1, insert: m[2] === ' ' ? 'x' : ' ' }, userEvent: 'input' });
   return true;
 }
@@ -417,11 +418,15 @@ const todo = EditorView.inputHandler.of((view, from, to, text) => {
   return true;
 });
 
-// An address pasted over words makes them a link, as in Notion. In code it takes their place.
-const pasteInCode = EditorView.domEventHandlers({
+const pasting = EditorView.domEventHandlers({
   paste(e, view) {
-    if (view.state.selection.main.empty || !inCode(view.state, view.state.selection.main.to)) return false;
-    view.dispatch(view.state.replaceSelection(e.clipboardData.getData('text/plain')), { userEvent: 'input.paste', scrollIntoView: true });
+    const text = e.clipboardData.getData('text/plain') || e.clipboardData.getData('text/uri-list'),
+      { main } = view.state.selection;
+    // A picture has no text and must not wipe out the words that are chosen.
+    if (!text) return true;
+    // An address pasted over words makes them a link, as in Notion. In code it takes their place.
+    if (main.empty || !/^(https?:|mailto:|xmpp:|www\.)/.test(text) || !inCode(view.state, main.to)) return false;
+    view.dispatch(view.state.replaceSelection(text), { userEvent: 'input.paste', scrollIntoView: true });
     return true;
   },
 });
@@ -451,7 +456,7 @@ class MarkdownText extends HTMLElement {
     return EditorState.create({
       doc,
       extensions: [
-        pasteInCode,
+        pasting,
         language(oneLine),
         look,
         afterMarks,

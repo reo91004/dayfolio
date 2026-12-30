@@ -64,6 +64,7 @@ type visit struct {
 	srv  *http.Server
 	url  string
 	used bool // the answer came and is being dealt with
+	stop context.CancelFunc
 }
 
 type accounts struct {
@@ -320,13 +321,6 @@ func (db *Store) claim(service string, v *visit) bool {
 	return mine
 }
 
-// awaited reports whether nobody stopped the claimed sign-in meanwhile.
-func (db *Store) awaited(service string, v *visit) bool {
-	db.linkMu.Lock()
-	defer db.linkMu.Unlock()
-	return db.pending[service] == v
-}
-
 // endSignIn closes a claimed sign-in. The message is empty when it worked.
 func (db *Store) endSignIn(service string, v *visit, message string) {
 	db.linkMu.Lock()
@@ -342,6 +336,7 @@ func (db *Store) stopSignIn(service string) {
 	db.linkMu.Lock()
 	defer db.linkMu.Unlock()
 	if v := db.pending[service]; v != nil {
+		v.stop()
 		v.srv.Close()
 		delete(db.pending, service)
 	}
@@ -407,7 +402,8 @@ func (db *Store) connect(ctx context.Context, service string) error {
 	q.Set("code_challenge_method", "S256")
 
 	srv := &http.Server{ReadHeaderTimeout: 10 * time.Second}
-	v := &visit{srv: srv, url: authorize + "?" + q.Encode()}
+	wanted, stop := context.WithCancel(context.Background())
+	v := &visit{srv: srv, url: authorize + "?" + q.Encode(), stop: stop}
 	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := r.URL.Query()
 		if r.URL.Path != "/callback" || got.Get("state") != state {
@@ -429,9 +425,9 @@ func (db *Store) connect(ctx context.Context, service string) error {
 			form.Set("grant_type", "authorization_code")
 		}
 		e := db.finishSignIn(service, client, form)
-		if e == nil && service == "google" && db.awaited(service, v) {
+		if e == nil && service == "google" {
 			// Signing in is all the user does to start syncing.
-			e = db.startSync(context.Background(), "google", "")
+			e = db.startSync(wanted, "google", "")
 		}
 		if e != nil {
 			db.endSignIn(service, v, e.Error())

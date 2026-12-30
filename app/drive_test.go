@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -709,23 +710,35 @@ func TestDriveOffWhileSigningIn(t *testing.T) {
 		_, e := a.syncAPI(context.Background(), Request{Op: "off"})
 		check(t, e)
 	}
-	g.fail = func(r *http.Request) (int, string) {
-		if r.URL.Path == "/token" {
-			if e := a.connect(context.Background(), "google"); e == nil {
-				t.Error("a second sign-in took the place of the one being finished")
+	var changes atomic.Int32
+	a.changed = func() { changes.Add(1) }
+	// First while the permission is fetched, then while Drive is asked for the journal.
+	for _, path := range []string{"/token", "/files"} {
+		check(t, a.startSync(context.Background(), "google", ""))
+		waitFiles(a)
+		g.fail = func(r *http.Request) (int, string) {
+			if strings.HasSuffix(r.URL.Path, path) && linkOf(a, "google")["pending"] == true {
+				if e := a.connect(context.Background(), "google"); e == nil {
+					t.Error("a second sign-in took the place of the one being finished")
+				}
+				off()
 			}
-			off()
+			return 0, ""
 		}
-		return 0, ""
-	}
-	changes := make(chan bool, 9)
-	a.changed = func() { changes <- true }
-	g.press(t, a)
-	for range 3 { // taken up, turned off, ended
-		<-changes
-	}
-	if a.journal.On || linkOf(a, "google")["pending"] != false {
-		t.Fatal("turned on again", linkOf(a, "google"))
+		changes.Store(0)
+		g.press(t, a)
+		for n := 0; changes.Load() < 4 && n < 500; n++ { // taken up, turned off, noted, ended
+			time.Sleep(10 * time.Millisecond)
+		}
+		a.Lock()
+		on := a.journal.On
+		a.Unlock()
+		if l := linkOf(a, "google"); on || changes.Load() < 4 || l["pending"] != false || !strings.Contains(l["error"].(string), "취소") {
+			t.Fatal(path, on, changes.Load(), l)
+		}
+		g.Lock()
+		g.fail = nil
+		g.Unlock()
 	}
 }
 

@@ -1380,7 +1380,7 @@ document.addEventListener('click', (e) => {
   const u = new URL(link.href);
   const file = u.origin === location.origin && u.pathname.endsWith('/file') && Object.fromEntries(u.searchParams);
   if (file && !file.view) saveToDownloads(file);
-  else api('open', file || { link: link.href }).catch((x) => toast(x.message, true));
+  else api('open', file || { link: u.href }).catch((x) => toast(x.message, true));
 });
 let offline = false,
   staleWarned = false;

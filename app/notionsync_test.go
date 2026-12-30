@@ -46,7 +46,7 @@ var (
 func normalized(content string) string {
 	in := strings.Split(content, "\n")
 	code, out := fenced(in), []string{}
-	inside := false
+	end := ""
 	drop := strings.NewReplacer(`\\`, `\\`, `\_`, "_", `\(`, "(", `\)`, ")")
 	for i, l := range in {
 		if !code[i] {
@@ -78,10 +78,14 @@ func normalized(content string) string {
 			l = strings.ReplaceAll(fakeCut.ReplaceAllString(l, "<b>$1</b><b><code>$2</code></b><b>$3</b>"), "<b></b>", "")
 		} else {
 			t := strings.TrimSpace(l)
-			if name := fakeFences[t]; !inside && name != "" {
+			if name := fakeFences[t]; end == "" && name != "" {
 				l = name
 			}
-			inside = !inside || t != "```" && t != "$$"
+			if end == "" {
+				end = fenceEnd(t)
+			} else if t == end {
+				end = ""
+			}
 		}
 		out = append(out, l)
 	}
@@ -1080,6 +1084,20 @@ func TestNotionKeepsHeadings(t *testing.T) {
 	n.edit(id, "### 작은 제목", "### 고친 제목")
 	n.settle(db)
 	if v := db.s.Entries[sample].Work; v != "# 큰 제목\n사이에 쓴 글\n### 고친 제목\n글" {
+		t.Fatal(v)
+	}
+}
+
+// A formula written as code has the marks of the other kind of block inside.
+func TestNotionFormulaAsCode(t *testing.T) {
+	work := "```latex\n$$\nx^2\n$$\n```"
+	n, db, id, row := synced(t, Entry{Work: work})
+	if !strings.Contains(row.content, work) {
+		t.Fatal(row.content)
+	}
+	n.edit(id, "```latex", "앞 글\n```latex")
+	n.settle(db)
+	if v := db.s.Entries[sample].Work; v != "앞 글\n"+work {
 		t.Fatal(v)
 	}
 }

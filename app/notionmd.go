@@ -145,14 +145,16 @@ func selfLink(words, address string) bool {
 // rewrote. Code counts to the letter, except for the language, which Notion renames.
 func lineKeys(text []string) []string {
 	code, out := fenced(text), make([]string, len(text))
-	inside := false
+	end := ""
 	for i, l := range text {
 		t := strings.TrimSpace(l)
 		switch {
-		case code[i] && !inside:
-			inside, out[i] = true, t[:min(3, len(t))]+"\n"+text[i+1]
+		case code[i] && end == "":
+			end, out[i] = fenceEnd(t), t[:min(3, len(t))]+"\n"+text[i+1]
 		case code[i]:
-			inside = t != "```" && t != "$$"
+			if t == end {
+				end = ""
+			}
 			out[i] = "\n" + l
 		default:
 			l = mdAddress.ReplaceAllStringFunc(l, func(link string) string {
@@ -253,19 +255,23 @@ next:
 	return b.String()
 }
 
+// fenceEnd is the line that ends the block which open begins. The other mark inside is a part of it.
+func fenceEnd(open string) string {
+	if open == "$$" {
+		return open
+	}
+	return "```"
+}
+
 // fenced marks the lines of closed code and equation blocks, which are copied as they are.
 func fenced(lines []string) []bool {
 	out := make([]bool, len(lines))
 	for i := 0; i < len(lines); i++ {
 		open := strings.TrimSpace(lines[i])
-		var end string
-		if open == "$$" {
-			end = "$$"
-		} else if strings.HasPrefix(open, "```") && !strings.Contains(open[3:], "`") {
-			end = "```"
-		} else {
+		if open != "$$" && (!strings.HasPrefix(open, "```") || strings.Contains(open[3:], "`")) {
 			continue
 		}
+		end := fenceEnd(open)
 		for j := i + 1; j < len(lines); j++ {
 			if strings.TrimSpace(lines[j]) == end {
 				for ; i <= j; i++ {
@@ -283,15 +289,19 @@ func fenced(lines []string) []bool {
 func encodeLines(text []string) []string {
 	code := fenced(text)
 	out := make([]string, len(text))
-	inside := false
+	end := ""
 	for i, line := range text {
 		if code[i] {
 			out[i] = line
 			t := strings.TrimSpace(line)
-			if !inside && t == "```" {
+			if end == "" && t == "```" {
 				out[i] = strings.Replace(line, t, "```txt", 1) // or Notion takes it for JavaScript
 			}
-			inside = !inside || t != "```" && t != "$$"
+			if end == "" {
+				end = fenceEnd(t)
+			} else if t == end {
+				end = ""
+			}
 			continue
 		}
 		rest := strings.TrimLeft(line, " \t")

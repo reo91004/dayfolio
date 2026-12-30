@@ -35,7 +35,9 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # Code stays what it is: no to-dos in it, and a pasted address takes the place of the chosen words.
     paste="s=>{const d=new DataTransfer();d.setData('text/plain',s);document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))}"
     start('```\n- [ ] 예\n```');keys('ArrowUp','End',mod+'Enter');text('```\n- [ ] 예\n```')
-    keys('Shift+Home');p.evaluate(paste,'https://a.test');text('```\nhttps://a.test\n```')
+    start('- [ ] `x`');keys(mod+'Enter');text('- [x] `x`')
+    start('```\n- [ ] 예\n```');keys('ArrowUp','End','Shift+Home');p.evaluate(paste,'');text('```\n- [ ] 예\n```')
+    p.evaluate(paste,'https://a.test');text('```\nhttps://a.test\n```')
     keys('Shift+Home');k.type('[] 가');text('```\n[] 가\n```')
     start('단어');keys('Shift+Home');p.evaluate(paste,'https://a.test');text('[단어](https://a.test)')
     # A box that the page took away and put back goes on with its text.

@@ -2626,6 +2626,11 @@ md-text .cm-editor .mdCode {
   .sharedBody .post .tag {
     display: none;
   }
+  .spaceNav {
+    flex-shrink: 1;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
   .filterPill {
     max-width: 90px;
   }

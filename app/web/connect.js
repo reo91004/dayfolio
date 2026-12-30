@@ -235,7 +235,7 @@ function applyLinks(v) {
       if (v.slack) app.slack = v.slack;
       slackChannels = null;
     } else if (service === 'notion') app.hasToken = after.method !== '' && !after.expired;
-    if (before?.pending && !after.pending)
+    if (before?.pending && !after.pending && (after.error || after.method))
       toast(after.error || { notion: 'Notion', slack: 'Slack', google: 'Google' }[service] + '에 연결했습니다.', !!after.error);
     redraw(service);
     if (service === 'slack') loadChannels();
