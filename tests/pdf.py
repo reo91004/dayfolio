@@ -433,7 +433,9 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       p.set_viewport_size(dict(width=1280,height=860));p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();ask.wait_for();assert '기다려 하나' in p.locator('[data-ai=talks]').inner_text() and answers.count()==1
       # All that was asked, by conversation or by page. A question leads to its place in the paper and in the conversation.
       chats();rows2=p.locator('.talkList .asked');assert talks.count()==5 and rows2.all_inner_texts()==['다음 질문','또 질문'],rows2.all_inner_texts()
-      p.fill('#talkTerm','또 질');talks.nth(1).wait_for(state='detached');assert talks.count()==1 and rows2.count()==1 and talks.locator('[data-ai=goto]').get_attribute('data-v').endswith('/0');p.fill('#talkTerm','없는 말');p.locator('.talkList',has_text='찾는 내용이 없습니다').wait_for();p.fill('#talkTerm','')
+      # Drawing the list again, as when the paper is ready, leaves the box to search as it is.
+      p.fill('#talkTerm','또 ');p.evaluate("window.box=$('#talkTerm');drawAsk()");p.keyboard.type('질');assert p.evaluate("$('#talkTerm')===box") and p.input_value('#talkTerm')=='또 질'
+      assert talks.count()==1 and rows2.count()==1 and talks.locator('[data-ai=goto]').get_attribute('data-v').endswith('/0');p.fill('#talkTerm','없는 말');p.locator('.talkList',has_text='찾는 내용이 없습니다').wait_for();p.fill('#talkTerm','')
       p.locator('[data-ai=by][data-v=page]').click();assert p.locator('.talkList h3').all_inner_texts()==['논문 전체','2쪽'],p.locator('.talkList h3').all_inner_texts();shot('askpages')
       field.fill('7');field.press('Enter');rows2.filter(has_text='무엇을 고정했나?').last.click();number(2);ask.wait_for();assert '무엇을 고정했나?' in p.locator('[data-ai=talks]').inner_text() and p.evaluate("[$('#askLog').scrollTop<12,$('#askLog').scrollHeight>$('#askLog').clientHeight+50]")==[True,True]
       chats();p.locator('[data-ai=by][data-v=talk]').click();p.evaluate('drawNotes(true)');talks.filter(has_text='무엇을 고정했나?').locator('[data-a=talkdrop]').click();p.locator('.modal [data-a=talkdropped]').click();p.locator('.modal').wait_for(state='detached')

@@ -317,10 +317,13 @@ const passageOf = (m) => (m.passage ? `“${esc(m.passage)}”` : '');
 // All that was asked about the paper, by conversation or by page.
 function drawTalkList(box, P) {
   box.talk = '';
-  const by = (v, t) => `<button data-ai="by" data-v="${v}" class="${P.by === v ? 'current' : ''}"><span>${t}</span></button>`;
-  box.innerHTML = `<div class="aiHead"><button class="quiet" data-ai="talks" aria-expanded="true" title="대화로 돌아가기"><b>대화 모아 보기</b>${ic('chevron-up', 13)}</button><button class="quiet" data-ai="new">${ic('square-pen', 15)}새 대화</button></div>
+  const by = (v, t) => `<button data-ai="by" data-v="${v}"><span>${t}</span></button>`;
+  // The box to search stays where it is, as the one for questions does.
+  if (!box.querySelector('.talkList'))
+    box.innerHTML = `<div class="aiHead"><button class="quiet" data-ai="talks" aria-expanded="true" title="대화로 돌아가기"><b>대화 모아 보기</b>${ic('chevron-up', 13)}</button><button class="quiet" data-ai="new">${ic('square-pen', 15)}새 대화</button></div>
    <div class="flex talkBar"><label class="searchBox flex grow">${ic('search', 15)}<input id="talkTerm" aria-label="대화에서 찾기" placeholder="질문, 답변, 문장에서 찾기" value="${esc(P.term)}"></label><div class="segment">${by('talk', '대화별')}${by('page', '쪽별')}</div></div>
    <div class="talkList"></div>`;
+  box.querySelectorAll('[data-ai=by]').forEach((b) => b.classList.toggle('current', b.dataset.v === P.by));
   fillTalkList(P);
 }
 function fillTalkList(P) {
