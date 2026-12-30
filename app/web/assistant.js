@@ -29,7 +29,7 @@ const turnTo = (n, label) => `<button class="link" data-turn="${n}">${label}</bu
 // An answer names pages as (p. 3). Each that the paper has turns to it. Links and tags stay as they are.
 const pageLinks = (html, pages) =>
   html.replace(/<a\b[^]*?<\/a>|<[^>]*>|\(pp?\.\s?\d+(?:\s?[-–,]\s?(?:pp?\.\s?)?\d+)*\)/g, (s) =>
-    s[0] === '<' ? s : s.replace(/(?:pp?\.\s?)?(\d+)/g, (t, n) => (+n && +n <= pages ? turnTo(+n, t) : t)),
+    s[0] === '<' ? s : `<span class="turns">${s.replace(/(?:pp?\.\s?)?(\d+)/g, (t, n) => (+n && +n <= pages ? turnTo(+n, t) : t))}</span>`,
   );
 // pages is how many the paper has, in a conversation about one.
 function aiMessage(m, i, pages) {

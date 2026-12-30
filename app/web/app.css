@@ -3691,6 +3691,9 @@ body.pdfSplit #main {
   font-size: inherit;
   color: var(--accent);
 }
+.turns {
+  white-space: nowrap;
+}
 [data-turn]:hover {
   text-decoration: underline;
 }
