@@ -102,6 +102,7 @@ type cloudDay struct {
 	// The latest versions this computer had before its own edits, or got from others. Another computer
 	// that changed one of them merges against it.
 	Base []cloudVersion
+	V    int // itemFormat of the version that kept this computer's text of it, none up to 1.8.2
 }
 
 // cloudRecord is what one file holds.
@@ -476,6 +477,10 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 		} else {
 			mine.Entry, agreed.Entry = n.Entries[date], s.Entries[date]
 		}
+		if known {
+			// Text kept by an older version is completed like that version's record, before clocks compare.
+			mine.V, agreed.V = day.V, day.V
+		}
 		if known && !bytes.Equal(content(mine), content(agreed)) || !known && (date == "" || !mine.Entry.blank()) {
 			if day.VV != nil {
 				day.Base = bases(day.Base, []cloudVersion{{day.VV, agreed}})
@@ -502,6 +507,7 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 			got.Base = bases(got.Base, []cloudVersion{{got.VV, got.Item}})
 		}
 		got.Base = latestBases(got.Base, found[date])
+		got.V = itemFormat
 		s.Days[date] = got.cloudDay
 		if date == "" {
 			n.Projects, s.Projects = got.Item.Projects, got.Item.Projects

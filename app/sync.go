@@ -36,6 +36,7 @@ type JournalSync struct {
 	Days   map[string]cloudDay
 	// The same for another place, for when the user comes back to it. That one holds the next.
 	Parked *JournalSync
+	V      int // itemFormat of the version that wrote this, none up to 1.8.2
 }
 type journalPush struct {
 	ID    string
@@ -63,6 +64,16 @@ func (s JournalSync) copy() JournalSync {
 		s.Days = map[string]cloudDay{}
 	}
 	return s
+}
+
+// upgrade makes what an older version remembered be fetched again. That version dropped fields from
+// the journal, and only the copies elsewhere can tell that nobody removed them.
+func (s *JournalSync) upgrade() {
+	for ; s != nil; s = s.Parked {
+		if s.V < itemFormat {
+			s.V, s.Seq, s.Chain = itemFormat, 0, chain{Root: s.Chain.Root, Born: s.Chain.Born}
+		}
+	}
 }
 
 // fresh keeps only the key and the place. The next exchange then joins both journals and removes nothing.
@@ -164,6 +175,7 @@ const syncDelay = 10 * time.Second
 const syncRetry = 5 * time.Minute
 
 func (db *Store) saveSync(s JournalSync) error {
+	s.V = itemFormat
 	if e := saveConfig(db.path("sync.json"), s); e != nil {
 		return e
 	}

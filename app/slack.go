@@ -68,6 +68,7 @@ func (db *Store) loadIntegrations() error {
 	if e := readConfig(db.path("sync.json"), &db.journal); e != nil {
 		return e
 	}
+	db.journal.upgrade()
 	if e := readConfig(db.path("notion-sync.json"), &db.mirror); e != nil {
 		return e
 	}

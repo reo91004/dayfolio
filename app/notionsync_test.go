@@ -1233,6 +1233,18 @@ func TestNotionFurtherItems(t *testing.T) {
 	}
 }
 
+// A paragraph typed under one of the day's own headings stays, though another item holds the same words.
+func TestNotionFurtherItemsOwnLines(t *testing.T) {
+	n, db, id, row := synced(t, Entry{Work: "한 일", Parts: []Part{{ID: "lab", Title: "실험", Text: "Run"}, {ID: "orders", Title: "주문", Text: "Done"}}})
+	n.edit(id, "Run", "Run\nDone")
+	jot(t, db, sample, func(v *Entry) { v.Parts[1].Text = "Sent" })
+	n.settle(db)
+	lab, orders, _ := strings.Cut(row.content, "### 주문")
+	if !strings.Contains(lab, "Run\nDone") || !strings.Contains(orders, "Sent") || strings.Contains(orders, "Done") {
+		t.Fatal(row.content)
+	}
+}
+
 func TestNotionWriteWithoutAnswer(t *testing.T) {
 	// Notion rewrites the indentation of what was sent.
 	work := "  들여 쓴 줄\n끝"
