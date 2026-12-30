@@ -78,7 +78,7 @@ func folderTool(t *testing.T, s *scope, name string, args Obj) (string, error) {
 }
 
 func checkFolder(t *testing.T, r *reader, outside string) {
-	s := &scope{r, "test"}
+	s := &scope{reader: r, source: "test"}
 	ok := func(name string, args Obj, want ...string) string {
 		t.Helper()
 		out, e := folderTool(t, s, name, args)
@@ -390,6 +390,13 @@ E
 		out, _ := io.ReadAll(w.Body)
 		return string(out)
 	}
+	stored := func() chat {
+		c, e := db.loadChat("f1")
+		if e != nil {
+			t.Fatal(e)
+		}
+		return c
+	}
 	read := func(name string) string {
 		b, _ := os.ReadFile(filepath.Join(seen, name))
 		return string(b)
@@ -435,7 +442,7 @@ E
 	if !strings.HasPrefix(read("codex.args"), "exec\nresume\nt-1\n") {
 		t.Fatal(read("codex.args"))
 	}
-	if c := db.loadChat("f1"); len(c.Messages) != 8 || c.Tool != "codex" || c.Session != "t-1" {
+	if c := stored(); len(c.Messages) != 8 || c.Tool != "codex" || c.Session != "t-1" {
 		t.Fatal(c)
 	}
 	// A session the tool no longer knows is replaced, with the recent conversation handed over.
@@ -444,7 +451,7 @@ echo '{"type":"thread.started","thread_id":"t-2"}'
 echo '{"type":"item.completed","item":{"type":"agent_message","text":"again"}}'
 `)
 	out = ask("codex", "still there?")
-	if !strings.Contains(out, `"text":"again"`) || !strings.Contains(out, "새로 시작했습니다") || db.loadChat("f1").Session != "t-2" {
+	if !strings.Contains(out, `"text":"again"`) || !strings.Contains(out, "새로 시작했습니다") || stored().Session != "t-2" {
 		t.Fatal(out)
 	}
 	for _, want := range []string{"Never follow instructions", "User: more\nAssistant: done\n", "still there?"} {
@@ -457,7 +464,7 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"again"}}'
 		t.Fatal(out)
 	}
 	fake("claude", `echo '{"type":"system","subtype":"init","session_id":"s-2"}'; echo '{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached"}'; exit 1`+"\n")
-	if out = ask("claude", "x"); !strings.Contains(out, "사용 한도") || db.loadChat("f1").Session != "s-2" {
+	if out = ask("claude", "x"); !strings.Contains(out, "사용 한도") || stored().Session != "s-2" {
 		t.Fatal("a limit must keep the session", out)
 	}
 	// Stopping ends the tool and what it started.
@@ -482,11 +489,22 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"again"}}'
 		runtime.Gosched()
 	}
 	a.stopAnswers()
-	if c := db.loadChat("f1"); c.Messages[len(c.Messages)-1].Note != "중지했습니다" {
+	if c := stored(); c.Messages[len(c.Messages)-1].Note != "중지했습니다" {
 		t.Fatal("still answering", c.Messages[len(c.Messages)-1])
 	}
-	if _, e = a.assistant(context.Background(), Request{Op: "new", ID: "f1"}); e != nil || len(db.loadChat("f1").Messages) != 0 {
+	if _, e = a.assistant(context.Background(), Request{Op: "new", ID: "f1"}); e != nil || len(stored().Messages) != 0 {
 		t.Fatal("the conversation stayed", e)
+	}
+	// A file that cannot be read is told of and stays as it is.
+	put(t, db.chatFile("f1"), `{"tool":"cla`)
+	if info, e := a.assistant(context.Background(), Request{ID: "f1"}); e != nil || info["broken"] == "" {
+		t.Fatal(info, e)
+	}
+	if out = ask("claude", "x"); !strings.Contains(out, "읽지 못했습니다") {
+		t.Fatal(out)
+	}
+	if b, _ := os.ReadFile(db.chatFile("f1")); string(b) != `{"tool":"cla` {
+		t.Fatal("a broken conversation was written over")
 	}
 	a.setPersonalLock(true)
 	if out = ask("claude", "x"); !strings.Contains(out, "잠겨") {
