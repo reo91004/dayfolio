@@ -595,7 +595,10 @@ func (x exchange) state(d string) (v Entry, j State, m noteDay, known bool, e er
 		e = errStopped
 	}
 	m, known = x.db.mirror.Days[d]
-	return x.db.s.Entries[d], x.db.s, m, known, e
+	v = x.db.s.Entries[d]
+	// Notes on papers stay here. take() merges, so the day keeps them.
+	v.Parts = slices.DeleteFunc(slices.Clone(v.Parts), Part.onPaper)
+	return v, x.db.s, m, known, e
 }
 
 func (x exchange) remember(d string, m noteDay) error {
