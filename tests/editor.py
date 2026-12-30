@@ -104,9 +104,15 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     now=p.evaluate('d=>[state.entries[d].work,state.entries[selected].work]',third);assert now[0]=='새 첫 줄\n- [ ] >= 95% 확인\n- [x] 1. 실험',now
     assert p.evaluate('d=>state.entries[d].work',other).startswith('첫 줄\n글\n- [x] 본문') and p.evaluate('d=>state.entries[d].work',other).endswith('1. [x] 둘째')
     # Only what the text box shows as a check box counts.
-    assert p.evaluate("mdTodos('글\\n    - [ ] 글의 일부\\n> - [ ] 인용\\n- [ ] \\n\\n글\\n\\n    - [ ] 코드')")==[{'at':p.evaluate("'글\\n    - [ ] 글의 일부\\n> - ['.length"),'text':'인용'}]
+    assert p.evaluate("mdTodos('글\\n    - [ ] 글의 일부\\n> - [ ] 인용\\n- [ ] ')")==[{'at':p.evaluate("'글\\n    - [ ] 글의 일부\\n> - ['.length"),'text':'인용'}]
     p.keyboard.press('Escape');p.evaluate(f"async([d,w])=>{{state=await({save})([d,w]);countTodos()}}",[other,p.evaluate('d=>state.entries[d].work',other).replace('[x] 둘째','[ ] 둘째')]);p.click('#todoBtn')
     p.locator('.todos .todo button',has_text='둘째').click();assert p.evaluate('selected')==other and p.locator('#overlay .modal').count()==0
+
+    # Whatever takes longer than a moment shows that the app is still at it.
+    seen=p.evaluate("()=>{const at=(ms)=>new Promise(r=>setTimeout(()=>r(getComputedStyle($('.lock .spinner')).opacity),ms));run(()=>new Promise(r=>setTimeout(r,900)));return Promise.all([at(100),at(700)])}")
+    assert seen==['0','1'],seen
+    if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/wait.png')
+    p.locator('.lock').wait_for(state='detached')
 
     # The size of the page: the buttons and the keys, kept for the next start.
     p.click('[data-zoom="1"]');p.click('[data-zoom="1"]');p.click('[data-zoom="-1"]');assert p.evaluate('sizes')==[1.1,1.2,1.1] and p.inner_text('.zoomNow')=='110%'

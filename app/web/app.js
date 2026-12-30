@@ -421,12 +421,12 @@ function showStatus() {
         ? `<span class="status">${ic('loader', 16)}저장 중…</span>`
         : `<span class="status">${ic('cloud-check', 17)}${entry(selected) ? '저장됨' : '자동 저장'}</span>`;
 }
-async function run(f, msg = '') {
+async function run(f, msg = '처리하고 있습니다.') {
   if (locked) return;
   locked = true;
   let el = document.createElement('div');
   el.className = 'lock';
-  if (msg) el.innerHTML = `<div class="spinner">${ic('loader-circle', 20)}${esc(msg)}</div>`;
+  el.innerHTML = `<div class="spinner" role="status">${ic('loader-circle', 20)}${esc(msg)}</div>`;
   document.body.append(el);
   if (typing()) document.activeElement.blur();
   try {

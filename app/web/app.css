@@ -1116,6 +1116,16 @@ div.task input[type='checkbox'] {
 .lock {
   z-index: 200;
   background: transparent;
+  cursor: progress;
+}
+/* Most waits end sooner, and a sign that only flashes would disturb. */
+.lock .spinner {
+  animation: showUp 0.15s 0.3s both;
+}
+@keyframes showUp {
+  from {
+    opacity: 0;
+  }
 }
 .spinner,
 .toast {
