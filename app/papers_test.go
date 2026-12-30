@@ -161,7 +161,8 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 		t.Fatal(e)
 	}
 	db.setPersonalLock(false)
-	db.s.Entries["2026-12-30"] = Entry{Parts: []Part{paperNote(1, "핵심", "> mark\n> [a.pdf 1쪽](#pdf-"+paperSHA+"-1)\n\nremember this")}}
+	f := File{ID: "f", Name: "a.pdf", SHA: paperSHA + strings.Repeat("0", 52), Kind: "reference"}
+	db.s.Entries["2026-12-30"] = Entry{Files: []File{f}, Parts: []Part{paperNote(1, "핵심", "> mark\n> [a.pdf 1쪽](#pdf-"+paperSHA+"-1)\n\nremember this")}}
 	a := &App{Store: db, stopping: make(chan struct{})}
 	do := func(v Request) Obj {
 		t.Helper()
@@ -299,6 +300,12 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 		t.Fatal(x)
 	}
 	do(Request{Op: "keep", ID: "t1"})
+	// Asked on in a window that did not see it move, it does not replace what was kept.
+	temp("t1")
+	if _, e := a.assistant(all, Request{Op: "keep", Paper: paperSHA, ID: "t1"}); e == nil {
+		t.Fatal("replaced a conversation")
+	}
+	os.Remove(db.chatFile("papers/" + paperSHA + "/temp-t1"))
 	if x := tool("read_chats", nil); !strings.Contains(x, "id t1, ") || strings.Contains(x, "id t2") {
 		t.Fatal(x)
 	}
@@ -312,11 +319,18 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	if x := transcript([]message{{Role: "you", Text: "short"}, {Role: "ai", Text: strings.Repeat("가", 20000)}}, 40000, 40000); !strings.HasPrefix(x, "Assistant: 가") || !strings.HasSuffix(x, "가…\n") || strings.Contains(x, "short") {
 		t.Fatal(len(x))
 	}
-	old := time.Now().Add(-8 * 24 * time.Hour)
-	for _, id := range []string{"chat-t1", "temp-t2"} {
-		os.Chtimes(db.chatFile("papers/"+paperSHA+"/"+id), old, old)
+	past := time.Now().Add(-8 * 24 * time.Hour)
+	for _, id := range []string{"chat-t1", "temp-t2", "temp-t2 copy"} {
+		file := db.chatFile("papers/" + paperSHA + "/" + id)
+		if id == "temp-t2 copy" {
+			put(t, file, "{}")
+		}
+		os.Chtimes(file, past, past)
 	}
 	a.dropOldTemps()
+	if _, e := os.Stat(db.chatFile("papers/" + paperSHA + "/temp-t2 copy")); e != nil {
+		t.Fatal("deleted a file of the user")
+	}
 	if x := fmt.Sprint(do(Request{})["chats"]); !strings.Contains(x, " t1 ") || strings.Contains(x, " t2 ") {
 		t.Fatal(x)
 	}
@@ -347,8 +361,14 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	late := make(chan string, 1)
 	go func() { late <- translate(2) }()
 	wait("a translation on its way", func() bool { return strings.Count(read("---.in"), "waitpage") > 0 })
-	f := File{ID: "f", Name: "a.pdf", SHA: paperSHA + strings.Repeat("0", 52), Kind: "reference"}
-	db.sweep(State{Entries: map[string]Entry{"2026-12-30": {Files: []File{f}}}})
+	db.Lock()
+	old := db.s
+	db.s.Entries = nil
+	db.sweep(old)
+	db.Unlock()
+	if _, e := a.assistant(all, Request{Op: "text", Paper: paperSHA, Pages: []string{"one"}}); e == nil {
+		t.Fatal("the words of a deleted paper came back")
+	}
 	put(t, at("go"), "")
 	if x := <-late; !strings.Contains(x, `"t":"done"`) {
 		t.Fatal(x)

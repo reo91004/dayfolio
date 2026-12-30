@@ -184,6 +184,7 @@ async function sendAsk(text, c) {
     info.scanned = !info.text;
     if (!info.scanned) {
       await saveNow(); // the notes on the paper are read as they are stored
+      live.abort.signal.throwIfAborted();
       sent = true;
       c.messages.push(
         await askTool({ paper: paper.sha, chat: c.id, temp: !!c.temp, name: paper.name, tool: c.tool, effort: c.effort, text, ...about }, live, () => {
@@ -225,8 +226,10 @@ function askAbout(text) {
     about = { passage: found.text, page: found.page, nth: nthOf(found) };
   let c = P.chats.find((x) => x.temp && [x.messages[0] || x.about].some((m) => m?.passage === about.passage && m.page === about.page && (m.nth || 1) === about.nth));
   if (!c) P.chats.unshift((c = { ...newTalk(), temp: true, about }));
-  // An answer that was stopped or failed has a note, and is asked for again.
-  if (text && !c.live && !c.messages.some((m, i) => m.text === text && c.messages[i + 1] && !c.messages[i + 1].note)) c.next = text;
+  // An answer that was stopped or failed has a note, and is asked for again. When the tool of the card is gone, the
+  // card shows another one first, which would get all that was said.
+  const gone = c.messages.length && P.info && !P.info.tools[c.tool];
+  if (text && !gone && !c.live && !c.messages.some((m, i) => m.text === text && c.messages[i + 1] && !c.messages[i + 1].note)) c.next = text;
   pdfUnselect();
   openCard(c);
 }
@@ -332,7 +335,7 @@ function fillTalkList(P) {
     row = ({ c, at, m }, more = '') =>
       `<button class="menuitem asked" data-ai="goto" data-v="${c.id}/${at}" title="${esc(m.passage || m.text)}"><span class="truncate grow">${esc(m.text)}</span>${more && `<small class="muted truncate">${more}</small>`}${m.page && P.by === 'talk' ? `<small class="muted">${m.page}쪽</small>` : ''}</button>`,
     talk = (c) =>
-      `<div class="flex talk"><button class="menuitem grow" data-ai="goto" data-v="${c.id}" ${c === P.open ? 'aria-current="true"' : ''}>${ic('check', 14)}<span class="grow"><span class="truncate">${esc(talkName(c))}</span><small class="muted truncate">${[c.saved && short(iso(new Date(c.saved))), c.messages[0]?.page ? `${c.messages[0].page}쪽 ${passageOf(c.messages[0])}` : toolLabel[c.tool]].filter(Boolean).join(' · ')}</small></span></button>${
+      `<div class="flex talk"><button class="menuitem grow" data-ai="goto" data-v="${c.id}${term && '/0'}" ${c === P.open ? 'aria-current="true"' : ''}>${ic('check', 14)}<span class="grow"><span class="truncate">${esc(talkName(c))}</span><small class="muted truncate">${[c.saved && short(iso(new Date(c.saved))), c.messages[0]?.page ? `${c.messages[0].page}쪽 ${passageOf(c.messages[0])}` : toolLabel[c.tool]].filter(Boolean).join(' · ')}</small></span></button>${
         c.live ? `<span class="waiting" title="답변을 받는 중">${ic('loader-circle', 15)}</span>` : c.messages.length || c.broken ? icon('trash-2', 'talkdrop', '대화 삭제', c.id, 'small', 15) : ''
       }</div>`,
     group = (title, body) => body && `<section><h3 class="xs muted">${title}</h3>${body}</section>`,
@@ -386,7 +389,7 @@ function drawTranslation() {
     act = (name, n, t) => `<button class="quiet" data-ai="${name}">${ic(n, 14)}${t}</button>`;
   if (!info.tools[translator.tool]) translator.tool = toolOf(info);
   box.page = n;
-  box.innerHTML = `<div class="aiHead"><b>${n}쪽 번역</b><span class="flex">${live ? act('translateStop', 'square', '중지') : done ? act('translationCopy', 'copy', '복사') + act('translate', 'refresh-cw', '다시 번역') : ''}</span></div>${
+  box.innerHTML = `<div class="aiHead"><b>${n}쪽 번역</b><span class="flex">${live ? act('translateStop', 'square', '중지') : done ? aiTools('translationTool', tools, translator.tool) + act('translationCopy', 'copy', '복사') + act('translate', 'refresh-cw', '다시 번역') : ''}</span></div>${
     live
       ? `<div class="aiLog" id="translationLog"><div id="translationAnswer">${aiLive(live)}</div></div>`
       : done
@@ -405,7 +408,9 @@ async function translatePage(n) {
     chosen = { ...translator }, // another one can be chosen for another page meanwhile
     live = (P.turning[n] = newAnswer()),
     shown = () => reader?.paper.sha === paper.sha && reader.tab === 'translation' && reader.viewer?.currentPageNumber === n;
-  delete P.unkept[n];
+  const keep = (m) => {
+    if (m.text.length > (P.unkept[n]?.text.length || 0)) P.unkept[n] = m;
+  };
   drawTranslation();
   try {
     info.text ||= await paperText(paper, live.abort.signal);
@@ -413,12 +418,12 @@ async function translatePage(n) {
     if (info.scanned) return;
     const { text, note } = await askTool({ paper: paper.sha, translate: true, page: n, ...chosen }, live, () => shown() && drawAnswer('translation', live));
     if (!note) info.translated[n] = text;
-    else if (text && !info.translated[n]) P.unkept[n] = { text, note };
+    else if (text && !info.translated[n]) keep({ text, note });
     else toast(note, true);
   } catch (e) {
     if (e.unsent) info.text = false;
     if (e.name !== 'AbortError') toast(e.message, true);
-    else if (live.message.text) P.unkept[n] = { ...live.message, note: '중지했습니다' };
+    else keep({ ...live.message, note: '중지했습니다' });
   } finally {
     delete P.turning[n];
     if (shown() || info.scanned) drawTranslation();
@@ -501,6 +506,6 @@ document.addEventListener('change', (e) => {
   if (!place) return;
   const c = place === 'translation' ? translator : place === 'card' ? reader.card : talksOf(reader.paper.sha).open;
   c[what.toLowerCase()] = e.target.value;
-  // The next conversation begins with what was chosen last.
-  if (place !== 'translation') savePrefs({ ['ask' + what]: (prefs['ask' + what] = e.target.value) }).catch((x) => toast(x.message, true));
+  // The next conversation begins with what was chosen last, and so does translation, which has its own effort.
+  if (place !== 'translation' || what === 'Tool') savePrefs({ ['ask' + what]: (prefs['ask' + what] = e.target.value) }).catch((x) => toast(x.message, true));
 });

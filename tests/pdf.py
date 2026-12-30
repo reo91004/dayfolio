@@ -358,7 +358,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       asked.locator('[data-ai=keepTalk]').click();ask.wait_for();assert asked.count()==0 and p.locator('.aiStart button').count()==3 and p.locator('.aiAbout').inner_text().split('\n')[-1]=='2쪽';shot('askempty')
       # The Enter that ends Hangul composition does not send, and Escape leaves the box and not the paper.
       # The box grows with what is typed, and shrinks again.
-      tall=ask.bounding_box()['height'];ask.fill('한 줄\n두 줄\n세 줄');assert ask.bounding_box()['height']>tall+30;ask.fill('');assert ask.bounding_box()['height']==tall
+      tall=ask.bounding_box()['height'];ask.fill('한 줄\n두 줄\n세 줄');assert ask.bounding_box()['height']>tall+30 and p.evaluate('unsent()');ask.fill('');assert not p.evaluate('unsent()');assert ask.bounding_box()['height']==tall
       ask.fill('무엇을 고정했나?');ask.evaluate("e=>e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true}))");assert p.locator('.paperAsk .msg').count()==0
       ask.press('Escape');assert reader.count()==1 and p.evaluate("document.activeElement===$('.pdfScroll')");ask.press('Enter')
       answers.first.wait_for();until("!$('.paperAsk [data-ai=stop]')");assert p.locator('.aiAbout').count()==0 and '연구 방법' in p.locator('.msg.you .aiPassage').inner_text()
@@ -395,7 +395,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       p.set_viewport_size(dict(width=1280,height=860));p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();ask.wait_for();assert '기다려 하나' in p.locator('[data-ai=talks]').inner_text() and answers.count()==1
       # All that was asked, by conversation or by page. A question leads to its place in the paper and in the conversation.
       chats();rows2=p.locator('.talkList .asked');assert talks.count()==5 and rows2.all_inner_texts()==['다음 질문','또 질문'],rows2.all_inner_texts()
-      p.fill('#talkTerm','또 질');assert talks.count()==1 and rows2.count()==1;p.fill('#talkTerm','없는 말');p.locator('.talkList',has_text='찾는 내용이 없습니다').wait_for();p.fill('#talkTerm','')
+      p.fill('#talkTerm','또 질');assert talks.count()==1 and rows2.count()==1 and talks.locator('[data-ai=goto]').get_attribute('data-v').endswith('/0');p.fill('#talkTerm','없는 말');p.locator('.talkList',has_text='찾는 내용이 없습니다').wait_for();p.fill('#talkTerm','')
       p.locator('[data-ai=by][data-v=page]').click();assert p.locator('.talkList h3').all_inner_texts()==['논문 전체','2쪽'],p.locator('.talkList h3').all_inner_texts();shot('askpages')
       field.fill('7');field.press('Enter');rows2.filter(has_text='무엇을 고정했나?').last.click();number(2);ask.wait_for();assert '무엇을 고정했나?' in p.locator('[data-ai=talks]').inner_text() and p.evaluate("[$('#askLog').scrollTop<12,$('#askLog').scrollHeight>$('#askLog').clientHeight+50]")==[True,True]
       chats();p.locator('[data-ai=by][data-v=talk]').click();p.evaluate('drawNotes(true)');talks.filter(has_text='무엇을 고정했나?').locator('[data-a=talkdrop]').click();p.locator('.modal [data-a=talkdropped]').click();p.locator('.modal').wait_for(state='detached')
@@ -421,6 +421,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       for _ in range(2):p.evaluate(pick,[2,0,'Results']);bar.locator('.korean').click();asked.filter(has_text='한국어로 번역해 줘').wait_for();until("!$('.askCard [data-ai=stop]')");assert asked.locator('.msg.reply').count()==2
       assert len(told())==had+2 and len(cards())==1
       p.evaluate("reader.card.messages.at(-1).note='중지했습니다'");p.keyboard.press('Escape');p.evaluate(pick,[2,0,'Results']);bar.locator('.korean').click();until("$$('.askCard .msg.reply').length===3&&!$('.askCard [data-ai=stop]')")
+      # With its tool gone, the card shows the other one before that gets anything.
+      p.keyboard.press('Escape');p.evaluate("talksOf(reader.paper.sha).info.tools={claude:false,codex:true}");p.evaluate(pick,[2,0,'Results']);p.evaluate("reader.card||talksOf(reader.paper.sha).chats.filter(c=>c.temp).forEach(c=>c.messages.at(-1).note='중지했습니다')")
+      bar.locator('.korean').click();asked.filter(has_text='Codex').wait_for();p.wait_for_timeout(300);assert len(told())==had+3 and asked.locator('.msg.you').count()==3
+      p.evaluate("()=>{talksOf(reader.paper.sha).info.tools={claude:true,codex:false};drawTalks()}")
       # A card above its passage grows upwards.
       p.evaluate("()=>{const m=$('.pdfMarks [data-card]').getBoundingClientRect(),b=reader.box.getBoundingClientRect();reader.box.scrollTop-=b.bottom-60-m.bottom;const c=$('.askCard');c.dataset.side='above';c.style.height='150px';placeCard()}");p.wait_for_timeout(100)
       p.evaluate("$('.askCard').style.height='300px'");p.wait_for_timeout(200);box=asked.bounding_box();mark=p.locator('.pdfMarks [data-card]').first.bounding_box();assert box['height']>=280 and box['y']+box['height']<=mark['y'],(box,mark)
@@ -452,7 +456,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       with p.expect_request(lambda r:'"translate":true' in (r.post_data or '')) as sent:turned.locator('[data-ai=translate]').click()
       assert '"effort":"low"' in sent.value.post_data,sent.value.post_data
       turned.locator('.aiNote',has_text='저장하지 못했습니다').wait_for();assert '옮김' in turned.inner_text()
-      kept.rmdir();p.evaluate("sha=>api('assistant',{op:'text',paper:sha,pages:['','','셋','넷','기다려','','','']})",sha);(bin/'go').unlink();field.fill('4');field.press('Enter');turned.filter(has_text='4쪽을 한국어로').locator('[data-ai=translate]').click()
+      # Another try that is refused leaves it, and the tool that would get the page is named beside the button.
+      p.evaluate("()=>{const words=paperText;talksOf(reader.paper.sha).info.text=false;window.paperText=async()=>{window.paperText=words;throw Error('안 됨')}}");assert 'Claude Code' in turned.locator('.aiHead').inner_text()
+      turned.locator('[data-ai=translate]').click();p.locator('.toast.err',has_text='안 됨').click();turned.locator('.aiNote',has_text='저장하지 못했습니다').wait_for();assert '옮김' in turned.inner_text()
+      kept.rmdir();p.evaluate("sha=>(talksOf(sha).info.text=true)&&api('assistant',{op:'text',paper:sha,pages:['','','셋','넷','기다려','','','']})",sha);(bin/'go').unlink();field.fill('4');field.press('Enter');turned.filter(has_text='4쪽을 한국어로').locator('[data-ai=translate]').click()
       turned.filter(has_text='기다리는 중').locator('[data-ai=translateStop]').click();turned.locator('.aiNote',has_text='중지했습니다').wait_for();assert '기다리는 중' in turned.inner_text() and not kept.exists()
       p.locator('.besideTabs [data-beside=day]').click();reader.locator('.pdfClose').click();until('!prefs.paperTab')
 

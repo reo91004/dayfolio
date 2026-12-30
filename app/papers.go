@@ -100,11 +100,26 @@ func (a *App) dropOldTemps() {
 	papers := a.path("assistant", "papers")
 	files, _ := fs.Glob(os.DirFS(papers), "*/temp-*.json")
 	for _, f := range files {
+		if !paperID.MatchString(filepath.Dir(f)) || !paperChat.MatchString(filepath.Base(f)) {
+			continue // not made by this program
+		}
 		f = filepath.Join(papers, f)
 		if info, e := os.Stat(f); e == nil && time.Since(info.ModTime()) > tempDays*24*time.Hour {
 			os.Remove(f)
 		}
 	}
+}
+
+// forPaper stores something of a paper unless that has left the journal, which deletes what is stored of it (sweep).
+func (a *App) forPaper(paper string, store func() error) error {
+	a.Lock()
+	defer a.Unlock()
+	for _, v := range a.s.Entries {
+		if slices.ContainsFunc(v.Files, func(f File) bool { return strings.HasPrefix(f.SHA, paper) }) {
+			return store()
+		}
+	}
+	return errors.New("일지에 없는 논문입니다")
 }
 
 // paperChats lists what was asked about a paper and translated of it. A conversation begins with its first question.
@@ -123,7 +138,7 @@ func (a *App) paperChats(v Request) (Obj, error) {
 		if e != nil {
 			return nil, e
 		}
-		return Obj{}, atom(filepath.Join(dir, "text.json"), b)
+		return Obj{}, a.forPaper(v.Paper, func() error { return atom(filepath.Join(dir, "text.json"), b) })
 	case "delete", "keep":
 		kept, temp := talkKey(v.Paper, v.ID, false), talkKey(v.Paper, v.ID, true)
 		a.answering.Lock()
@@ -134,6 +149,9 @@ func (a *App) paperChats(v Request) (Obj, error) {
 			}
 		}
 		if v.Op == "keep" {
+			if _, e := os.Stat(a.chatFile(kept)); e == nil {
+				return nil, errors.New("이미 대화로 옮긴 질문입니다. 앱을 다시 열면 대화 목록에 있습니다")
+			}
 			return Obj{}, os.Rename(a.chatFile(temp), a.chatFile(kept))
 		}
 		for _, key := range []string{kept, temp} {
@@ -197,17 +215,15 @@ func (a *App) translate(ctx context.Context, paper string, n int, tool, path, ef
 		return nil
 	}
 	dir := a.path("assistant", "papers", paper)
-	a.answering.Lock()
-	defer a.answering.Unlock()
-	if _, e := os.Stat(filepath.Join(dir, "text.json")); e != nil {
-		return nil // the paper left the journal meanwhile
-	}
-	done := translated(dir)
-	done[n] = out.Text
-	b, e := json.Marshal(done)
-	if e == nil {
-		e = atom(filepath.Join(dir, translationFile), b)
-	}
+	e = a.forPaper(paper, func() error {
+		done := translated(dir)
+		done[n] = out.Text
+		b, e := json.Marshal(done)
+		if e != nil {
+			return e
+		}
+		return atom(filepath.Join(dir, translationFile), b)
+	})
 	if e != nil {
 		out.Note = "번역을 저장하지 못했습니다. " + e.Error()
 	}
@@ -294,7 +310,7 @@ func readChats(dir, id string) string {
 			continue
 		}
 		if id != "" {
-			return transcript(c.Messages, 40000, 40000)
+			return transcript(c.Messages, 39900, 40000) // the rest is for the name before a message
 		}
 		out += "id " + c.ID + ", " + time.UnixMilli(c.Saved).Format("2006-01-02") + "\n"
 		for _, m := range c.Messages {
