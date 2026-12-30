@@ -326,7 +326,6 @@ let version = 0,
   reportStart = monday(selected),
   reportEnd = offset(reportStart, 6),
   reportKind = 'weekly',
-  reportCustom = '',
   archKind = '',
   query = '',
   statsYear = +selected.slice(0, 4);
@@ -711,7 +710,6 @@ function goView(v) {
   if (v === 'reports') {
     reportStart = monday(selected);
     reportEnd = offset(reportStart, 6);
-    reportCustom = '';
   }
   if (v === 'stats') statsYear = +month.slice(0, 4);
   render();
@@ -1157,9 +1155,9 @@ const listDate = (d) =>
 function timeline(ds) {
   return `<div class="card timeline">${ds.length ? ds.map((d) => entryLine(d)).join('') : empty('이달의 기록이 없습니다', '달력에서 날짜를 고르고 기록하세요.')}</div>`;
 }
-function entryLine(d) {
+function entryLine(d, file) {
   let v = normalize(entry(d));
-  return `<button class="menuitem entryLine ${d === selected ? 'on' : ''}" ${attrs('day', d)}>${listDate(d)}<span class="grow"><span class="truncate strong">${esc(summary(v) || '제목 없는 기록')}</span><span class="flex wrap xs muted">${v.projects.map((k) => tag(project(k))).join('')}${v.files.length ? ic('paperclip', 13) + v.files.length : ''}</span></span>${ic('chevron-right', 15)}</button>`;
+  return `<button class="menuitem entryLine ${d === selected ? 'on' : ''}" ${attrs('day', d)}>${listDate(d)}<span class="grow"><span class="truncate strong">${esc(summary(v) || '제목 없는 기록')}</span><span class="flex wrap xs muted">${v.projects.map((k) => tag(project(k))).join('')}${v.files.length ? ic('paperclip', 13) + (file ? `<span class="truncate">${esc(file)}</span>` : v.files.length) : ''}</span></span>${ic('chevron-right', 15)}</button>`;
 }
 
 function addTask() {
@@ -1239,7 +1237,6 @@ function projectMenu(at, id = '') {
 async function saveProjects(ps, more) {
   state = (await api('projects', { projects: ps, known: state.projects, ...more })).state;
   resetDraft();
-  reportCustom = '';
 }
 // The projects right above and below one that have the same parent.
 function siblings(id) {
@@ -1252,9 +1249,7 @@ async function moveProject(id, parent, before) {
   const ps = state.projects.filter((p) => p.id !== id),
     at = ps.findIndex((p) => p.id === before);
   ps.splice(at < 0 ? ps.length : at, 0, { ...project(id), parent: parent || undefined });
-  const written = reportCustom; // only the order changes, so an edited report stays
   await saveProjects(ps);
-  reportCustom = written;
   if (parent) fold(parent, false);
   closeModal();
   render();
@@ -1325,7 +1320,10 @@ function searchResults(q) {
     });
   $('#found').innerHTML =
     `<p class="hint" style="padding:14px 5px">${q ? '검색 결과 ' + matches.length + '건' : '최근 기록'}</p>` +
-    (matches.slice(0, 100).map(entryLine).join('') || empty('찾는 일지가 없습니다'));
+    (matches
+      .slice(0, 100)
+      .map((d) => entryLine(d, q && normalize(entry(d)).files.find((f) => f.name.toLowerCase().includes(q))?.name))
+      .join('') || empty('찾는 일지가 없습니다'));
 }
 function dayMenu(button) {
   const item = (n, t, a, red = '') =>
@@ -1467,7 +1465,7 @@ async function action(a, v, el) {
         break;
       }
       // ‘연구 일지’ is the calendar of everything.
-      if (v === 'home' && filter) filter = reportCustom = '';
+      if (v === 'home' && filter) filter = '';
       goView(v);
       break;
     case 'tagfilter':
@@ -1523,7 +1521,6 @@ async function action(a, v, el) {
       break;
     case 'filter': {
       filter = v === filter ? '' : v;
-      reportCustom = '';
       if (settingsOpen() || view === 'spaces') view = 'home';
       if (view === 'home' && filter && !within(filter)(draft)) {
         const match = daysIn().at(-1) || days().at(-1);
@@ -1599,7 +1596,6 @@ async function action(a, v, el) {
       }
       reportStart = reportEnd = selected;
       reportKind = 'full';
-      reportCustom = '';
       filter = '';
       view = 'reports';
       render();
@@ -1959,7 +1955,7 @@ document.addEventListener('input', (e) => {
   else if (t.id === 'aq') {
     query = t.value;
     drawArchive();
-  } else if (t.id === 'reportText') reportCustom = t.value;
+  } else if (t.id === 'reportText') keepReport(t.value);
 });
 document.addEventListener('change', (e) => {
   let t = e.target;
@@ -2014,12 +2010,10 @@ document.addEventListener('change', (e) => {
     if (!t.value || !t.checkValidity()) return;
     if (t.id === 'rangeStart') reportStart = t.value;
     else reportEnd = t.value;
-    reportCustom = '';
     reportBody();
   }
   if (t.id === 'reportProject') {
     filter = t.value;
-    reportCustom = '';
     drawSide();
     header();
     reportBody();
@@ -2106,9 +2100,10 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     addTask();
   }
-  if (e.key === 'Enter' && e.target.matches('#pname,#jump,#titleText,#newSection,#labelName,#signPassAgain,#newPassAgain')) {
+  if (e.key === 'Enter' && e.target.matches('#pname,#jump,#titleText,#newSection,#templateName,#labelName,#signPassAgain,#newPassAgain')) {
     $('.modalFoot .primary')?.click();
   }
+  if (e.key === 'Enter' && e.target.id === 'search' && !e.isComposing && e.keyCode !== 229) $('#found .menuitem')?.click();
   if (e.key === 'Enter' && e.target.matches('#loginName,#loginPass')) $('[data-a="login"]').click();
 });
 // A project dragged onto the middle of another one goes below it, onto an edge of its row before or after it,

@@ -220,6 +220,14 @@ function reportsView() {
  <div class="flex">${btn('지난주', 'range', '', 'tiny', 'prev')}${btn('이번 주', 'range', '', 'tiny', 'week')}${btn('이번 달', 'range', '', 'tiny', 'month')}</div></div><div id="reportBody"></div>`;
   reportBody();
 }
+// Reports changed by hand, by what they are about, with the text that was there before. They last until the app is closed.
+const reportEdits = new Map(),
+  reportKey = () => [reportKind, reportStart, reportEnd, filter].join();
+let reportMade = '';
+function keepReport(text) {
+  const k = reportKey();
+  reportEdits.set(k, { made: reportEdits.get(k)?.made ?? reportMade, text });
+}
 function reportBody() {
   const ds = days().filter((d) => d >= reportStart && d <= reportEnd),
     head = (tools) =>
@@ -245,8 +253,7 @@ function reportBody() {
   const title =
     (reportKind === 'weekly' ? '주간 연구 미팅' : '연구 일지') +
     (filter ? ' · ' + project(filter).name : '');
-  const text =
-    reportCustom ||
+  reportMade =
     '# ' +
       title +
       '\n\n' +
@@ -259,10 +266,11 @@ function reportBody() {
       fileCount +
       '개\n\n' +
       (reportKind === 'weekly' ? weeklyText(ds) : ds.map((d) => dailyText(d, 2)).join('\n'));
+  const own = reportEdits.get(reportKey());
   $('#reportBody').innerHTML =
     head(`<div class="flex wrap">${btn('복사', 'reportcopy', 'copy')}${btn('Markdown', 'md', 'download')}${btn('Notion', 'reportnotion', 'send')}${btn('PDF로 저장', 'print', 'printer', 'primary')}</div>`) +
-    `<div class="card pad report"><div class="row"><p class="hint">여기서 고친 내용은 저장되지 않습니다. 나가거나 기간을 바꾸기 전에 복사하거나 PDF로 저장하세요.</p><button class="link" data-a="regen">${ic('rotate-ccw', 14)}다시 생성</button></div>
- <md-text class="txt longtext" aria-label="보고서 초안" id="reportText" value="${esc(text.trim())}"></md-text>
+    `<div class="card pad report"><div class="row"><p class="hint">${own && own.made !== reportMade ? '보고서를 고친 뒤에 일지가 바뀌었습니다. ‘다시 생성’을 누르면 고친 내용을 버리고 지금 일지로 만듭니다.' : '여기서 고친 내용은 앱을 닫으면 사라집니다. 그 전에 복사하거나 PDF로 저장하세요.'}</p><button class="link" data-a="regen" title="고친 내용을 버리고 지금 일지로 만듭니다">${ic('rotate-ccw', 14)}다시 생성</button></div>
+ <md-text class="txt longtext" aria-label="보고서 초안" id="reportText" value="${esc((own?.text ?? reportMade).trim())}"></md-text>
  <p class="hint">PDF에는 첨부파일 이름만 들어갑니다. 인쇄 창에서 ‘PDF로 저장’을 고르세요.</p></div>`;
 }
 function printReport(text) {
@@ -284,7 +292,6 @@ async function otherActions(a, v) {
       break;
     case 'reportKind':
       reportKind = v;
-      reportCustom = '';
       reportsView();
       break;
     case 'range': {
@@ -292,12 +299,11 @@ async function otherActions(a, v) {
       reportStart = v === 'month' ? t.slice(0, 7) + '-01' : offset(monday(t), v === 'prev' ? -7 : 0);
       reportEnd =
         v === 'month' ? offset(plusMonth(t.slice(0, 7), 1) + '-01', -1) : offset(reportStart, 6);
-      reportCustom = '';
       reportsView();
       break;
     }
     case 'regen':
-      reportCustom = '';
+      reportEdits.delete(reportKey());
       reportBody();
       break;
     case 'reportcopy':
@@ -356,7 +362,7 @@ function todoMenu(button) {
         day = d;
         return `${head}<div class="todo"><input type="checkbox" aria-label="완료" data-todo="${i}"><button ${attrs('day', d)}>${esc(plainText('- [ ] ' + text) || text)}</button></div>`;
       })
-      .join('') || '<p class="hint">남은 할 일이 없습니다.</p>',
+      .join('') || '<p class="hint none">남은 할 일이 없습니다.</p>',
     '',
     'broad todos',
   );

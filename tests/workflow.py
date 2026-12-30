@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.reload();exists('example.pdf');other.click();assert '회의록' not in names();p.keyboard.press('Escape')
   with p.expect_download() as down:p.locator('a[download]').first.click()
   assert Path(down.value.path()).read_bytes()==data['연구 노트.md']
-  click('search');p.fill('#search','실험 결과 비교');click('day',D,'#found ')
+  click('search');p.fill('#search','실험 결과 비교');p.keyboard.press('Enter');assert p.evaluate('selected')==D and p.locator('.modal').count()==0
   click('rmfile');click('unbind')
   assert len(state()['entries'][D]['files'])==3
   click('projectmenu','');click('projectadd');p.fill('#pname','새 연구');click('projectsave')
@@ -166,7 +166,12 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.fill('#aq','example');assert p.locator('.fileline').count()==1
   click('view','stats');exists('연간 기록');shot('stats')
   click('view','reports');exists('다시 생성')
-  assert '그래프 점검' in p.locator('#reportText').evaluate('e=>e.value')
+  report=lambda:p.locator('#reportText').evaluate('e=>e.value')
+  assert '그래프 점검' in report()
+  # A report changed by hand is still there after another one, until it is made anew.
+  p.locator('#reportText .cm-content').click();p.keyboard.type('고친 글');click('reportKind','full');assert '고친 글' not in report();click('reportKind','weekly');assert '고친 글' in report()
+  p.evaluate("()=>{const was=entry(selected).work;state.entries[selected].work+=' 더';reportBody();state.entries[selected].work=was}");assert '일지가 바뀌었습니다' in p.locator('.report').inner_text()
+  click('regen');assert '고친 글' not in report() and '바뀌었습니다' not in p.locator('.report').inner_text()
   click('reportKind','full');p.fill('#rangeStart',dt2);p.fill('#rangeEnd',D);p.locator('#rangeEnd').blur()
   assert '다른 날 기록' in p.locator('#reportText').evaluate('e=>e.value')
   shot('report')
@@ -180,7 +185,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   if os.getenv('SHOTS'):Path(os.environ['SHOTS']+'/ui.pdf').write_bytes(pdf)
   click('view','connect')
   assert p.is_disabled('#allowRead')
-  click('lockBox');click('toggleLocal')
+  click('lockBox')
   assert not p.is_disabled('#allowRead')
   p.check('#allowRead');assert '--read' in p.locator('#commands').text_content()
   shot('connect')

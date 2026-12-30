@@ -255,16 +255,21 @@ async function keepLecture() {
   await saveNow();
   closeModal();
   drawBook();
-  reportCustom = '';
 }
 
 async function extraActions(a, v) {
   switch (a) {
-    case 'lockBox':
+    case 'lockBox': {
+      // What begins to send by itself is asked about. The rest sends only what is asked for later.
+      const sends = [
+        app.slack?.auto && '새로 첨부한 PPT를 정해 둔 규칙대로 Slack에 보냅니다.',
+        app.mirror?.on && '일지를 Notion과 다시 동기화합니다.',
+      ].filter(Boolean);
+      if (app.localOnly && !sends.length) return extraActions('toggleLocal');
       confirmBox(
         app.localOnly ? '외부 연동 잠금 해제' : '외부 연동 잠그기',
         app.localOnly
-          ? '이전에 설정한 연동을 다시 사용합니다. Slack 자동 전송이 켜져 있으면 규칙에 따라 새로 첨부한 PPT부터 보냅니다.'
+          ? '잠금을 풀면 바로 시작합니다. ' + sends.join(' ')
           : 'Notion과 Slack 전송, 원격 SSH·SFTP, MCP 일지 읽기를 차단합니다. 개인 일지 작성, 로컬 백업, 공동 공간과 직접 여는 웹 링크에는 영향을 주지 않습니다.',
         'toggleLocal',
         app.localOnly ? '잠금 해제' : '잠그기',
@@ -272,8 +277,9 @@ async function extraActions(a, v) {
         false,
       );
       break;
+    }
     case 'toggleLocal': {
-      const panel = opener?.closest('.ai');
+      const panel = (opener || document.activeElement)?.closest('.ai');
       app.localOnly = (await api('privacy', { write: !app.localOnly })).localOnly;
       closeModal();
       if (view === 'connect') connectView();

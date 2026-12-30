@@ -2171,6 +2171,14 @@ details[open] > summary {
 .menu .modalBody {
   padding: 0;
 }
+/* The ring around a field in use reaches past it. */
+.menu .modalBody > .col {
+  padding: 4px;
+}
+.menu .none {
+  margin: 0;
+  padding: 2px 9px 7px;
+}
 .menu .modalFoot {
   margin: 5px 0 0;
   padding: 6px 5px 1px;
@@ -3694,6 +3702,10 @@ body.pdfSplit #main {
 #pdfReader:not(.away) + #pdfBack {
   display: none;
 }
+/* The last line of the day can be moved out from under the button. */
+body:has(#pdfReader.away) #main {
+  padding-bottom: 66px;
+}
 #pdfReader.away + #pdfBack {
   display: flex;
   position: fixed;
@@ -4078,6 +4090,15 @@ body.pdfSplit #main {
   justify-items: start;
   min-height: 0;
   margin: 0;
+}
+.askCard .empty {
+  align-items: flex-start;
+  min-height: 0;
+  padding: 0 7px 12px;
+  text-align: left;
+}
+.askCard > :is(.aiEmpty, .aiConsent):last-child {
+  padding-bottom: 14px;
 }
 .askCard .aiEmpty .aiStart {
   flex-flow: row wrap;
