@@ -192,21 +192,20 @@ func mergeList[T comparable](base, local, remote []T, key func(T) string) []T {
 	wasOrder, was := indexed(base, key)
 	mineOrder, mine := indexed(local, key)
 	theirOrder, theirs := indexed(remote, key)
-	out := []T{}
+	kept, value := []string{}, map[string]T{}
 	for _, k := range theirOrder {
 		old, known := was[k]
 		m, here := mine[k]
-		switch {
-		case here && known && theirs[k] == old:
-			out = append(out, m)
-		case here || !known || theirs[k] != old:
-			out = append(out, theirs[k])
+		if here && known && theirs[k] == old {
+			kept, value[k] = append(kept, k), m
+		} else if here || !known || theirs[k] != old {
+			kept, value[k] = append(kept, k), theirs[k]
 		}
 	}
 	for _, k := range mineOrder {
 		old, known := was[k]
 		if _, there := theirs[k]; !there && (!known || mine[k] != old) {
-			out = append(out, mine[k])
+			kept, value[k] = append(kept, k), mine[k]
 		}
 	}
 	if slices.Equal(theirOrder, wasOrder) {
@@ -217,7 +216,11 @@ func mergeList[T comparable](base, local, remote []T, key func(T) string) []T {
 		for i, k := range mineOrder {
 			order[k] = i
 		}
-		slices.SortStableFunc(out, func(a, b T) int { return cmp.Compare(order[key(a)], order[key(b)]) })
+		slices.SortFunc(kept, func(a, b string) int { return cmp.Compare(order[a], order[b]) })
+	}
+	out := []T{}
+	for _, k := range kept {
+		out = append(out, value[k])
 	}
 	return out
 }

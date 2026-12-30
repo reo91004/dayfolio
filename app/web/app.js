@@ -129,6 +129,7 @@ function openPicker(list) {
 }
 // It never covers its field, so the release of the same click picks nothing.
 function placePicker(m, at, most = Infinity) {
+  picker.top = at.top;
   const below = innerHeight - at.bottom - 13,
     under = Math.min(m.offsetHeight, most) <= below || below >= at.top - 13;
   m.style.maxHeight = Math.min(most, under ? below : at.top - 13) + 'px';
@@ -251,8 +252,9 @@ document.addEventListener(
 );
 document.addEventListener('focusout', closePicker);
 addEventListener('resize', closePicker);
-// A long text scrolls inside its field while it is typed, which moves nothing.
-addEventListener('scroll', (e) => picker && e.target !== picker.list && !picker.box.contains(e.target) && closePicker(), true);
+// Only when the field moves away: a long text also scrolls inside its field, and the event of a scroll that
+// ended before the list opened can come after it.
+addEventListener('scroll', (e) => picker && !picker.box.contains(e.target) && Math.abs(picker.list.getBoundingClientRect().top - picker.top) > 1 && closePicker(), true);
 function confirmBox(title, detail, action, label = '삭제', v = '', warn = true) {
   modal(
     title,
@@ -392,9 +394,15 @@ function arranged(t) {
     own = ids.map((id) => list.find((x) => x.id === id)).filter(Boolean);
   return [...own.map((x) => ({ ...x, off: false })), ...list.filter((x) => !own.includes(x)).map((x) => ({ ...x, off: true }))];
 }
+// A text that version 1.9 wrote in the place of a template or label moves into an item of its own.
+function freeText(v, id) {
+  const p = partOf(v, id);
+  if (p?.text) Object.assign(p, { id: 'x' + uid(), title: titleFor(id, v), off: false });
+}
 const sectionList = (v) => arranged(templateOf(v));
 function setTemplate(v, id) {
-  v.parts = v.parts.filter((p) => !isChoice(p));
+  v.parts = clean(v).parts.filter((p) => !isChoice(p));
+  freeText(v, id);
   if (id) addPart(v, id).off = true;
 }
 // A label of one's own on a file. Its kind stays ‘other’, which every version knows, and the day keeps the
@@ -408,7 +416,8 @@ const kindChoices = () => [...Object.entries(kinds), ...labels().map((l) => ['la
 function setKind(f, kind) {
   const own = kind.startsWith('label:');
   f.kind = own ? 'other' : kind;
-  draft.parts = draft.parts.filter((p) => p.id !== labelID(f) || p.text);
+  freeText(draft, labelID(f));
+  draft.parts = draft.parts.filter((p) => p.id !== labelID(f));
   if (own) Object.assign(addPart(draft, labelID(f)), { title: kind.slice(6), off: true });
 }
 const isText = (id) => !['tasks', 'lectures', 'files'].includes(id);
