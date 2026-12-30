@@ -217,12 +217,15 @@ function peekPlace(p) {
   p.card.style.left = Math.max(8, left) + 'px';
   p.card.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + 'px';
 }
-// When the reader closes, the page moves back under a pointer that may rest where a file is.
-let pdfClosed = 0;
+// The file whose reader was closed. The page moves back under a pointer that may still rest on it, and a first look
+// at what was just read would be in the way.
+let justRead = null;
 document.addEventListener('pointerover', (e) => {
-  if (e.pointerType !== 'mouse' || e.buttons || locked || e.timeStamp - pdfClosed < 150) return;
+  if (e.pointerType !== 'mouse' || e.buttons || locked) return;
   if (peek?.card?.contains(e.target)) return;
   const found = paperAt(e.target);
+  if (found && found.el === justRead) return;
+  justRead = null;
   if (found && isPdf(found.paper.name)) peekSoon(found);
   else if (peek) peekLeaving();
 });
@@ -463,7 +466,7 @@ function closePdf() {
   R.back.remove();
   document.body.classList.remove('pdfSplit');
   $('#main').inert = false;
-  pdfClosed = performance.now();
+  justRead = R.from;
   if (view === 'home') fitBoard();
   pdfReturning = true;
   if (R.from?.isConnected) R.from.focus({ preventScroll: true });
