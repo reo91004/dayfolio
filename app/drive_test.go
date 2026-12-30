@@ -775,6 +775,13 @@ func lab(t *testing.T, d *Store) (*Hub, string) {
 	c, e := hubClient(hubName, "127.0.0.1:"+hubPort, book.Client.Cert, nil)
 	check(t, e)
 	c.Transport = inProcess{h}
+	// A second device of that account: the server computer's own token cannot sign out.
+	paired, _, e := h.apply(HubRequest{Op: "pair"}, book.Client.Token, nil)
+	check(t, e)
+	token := id() + id()
+	_, _, e = h.apply(HubRequest{Op: "join", Secret: token, Invite: paired["invite"].(string)}, "", nil)
+	check(t, e)
+	book.Client.Token = token
 	check(t, d.configureHub(RoomBook{Client: book.Client}))
 	me := call(t, d, Request{Op: "get"})["me"].(string)
 	call(t, d, Request{Op: "password", Peer: me, Password: "correct horse"})

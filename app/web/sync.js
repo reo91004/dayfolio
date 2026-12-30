@@ -2,7 +2,8 @@
 // The same journal on one person's computers, through Google Drive, iCloud Drive or the server of the
 // shared spaces. Off by default.
 const oversized = () => new Set(allFiles().filter((x) => x.f.size > app.sync.limit).map((x) => x.f.sha256)).size;
-const syncPlace = (where) => ({ google: 'Google Drive', icloud: 'iCloud Drive' })[where] || '공동 공간 서버';
+const serverLabel = () => esc(team?.name || hostInfo.serverName || '공동 공간 서버');
+const syncPlace = (where) => ({ google: 'Google Drive', icloud: 'iCloud Drive' })[where] || serverLabel();
 // The account that the open question was about. Another window may sign in to a different one.
 let askedFor;
 function syncPanel() {
@@ -30,7 +31,7 @@ function syncPanel() {
             ) + linkNote(g)
           : '') +
         (s.icloud ? line('iCloud Drive', btn('켜기', 'syncCloud', '', 'tiny'), '로그인 없이, 같은 Apple 계정을 쓰는 Mac끼리 동기화합니다.') : '') +
-        line('공동 공간 서버', btn('켜기', 'syncOn', '', 'tiny'), '공동 공간과 같은 계정을 씁니다.'),
+        line(serverLabel(), btn('켜기', 'syncOn', '', 'tiny'), '공동 공간과 같은 계정을 씁니다.'),
       `지금은 이 컴퓨터에만 저장합니다. 켜면 같은 계정을 쓰는 내 다른 컴퓨터에서도 같은 일지를 쓸 수 있고, 각 컴퓨터에 전체 일지가 남아 인터넷이 없어도 됩니다. ${app.links?.googleSignIn ? 'Google Drive에서는 이 앱만 쓰는 숨은 공간에 저장하며 내 Google 계정으로만 열 수 있습니다. ' : ''}${s.icloud ? 'iCloud Drive에서는 Dayfolio 폴더에 저장하며, 내 Apple 계정에 접근할 수 있으면 열 수 있습니다. ' : ''}공동 공간 서버에는 비밀번호로 암호화해 올리므로 서버 운영자도 읽을 수 없습니다. ${plainNote(g)}`,
       'googleCard',
     );
@@ -72,13 +73,14 @@ function applySync(s) {
   if (view === 'backup' || (arrived && view === 'archive')) render();
   if (arrived && view === 'home' && saved === version) drawBook();
 }
-function syncLogin(server) {
+function syncLogin(host) {
   modal(
     '동기화 켜기',
     `<div class="col"><p class="detail">로그인한 컴퓨터끼리 같은 일지를 씁니다. 공동 공간에서 쓰는 계정과 같습니다.</p>
+ <p><b>${esc(host.serverName || host.server)}</b> <button class="link" data-a="syncOther">다른 서버</button></p>
  ${input('syncName', '닉네임', '', '서버 사용자에게 보이는 이름')}${input('syncPass', '비밀번호', '', '', 'password')}
- <p class="hint">${esc(server)} 서버에 연결합니다. 비밀번호는 일지를 여는 열쇠이기도 합니다. 서버로 보내지 않으니 잊지 않게 적어 두세요.</p></div>`,
-    btn('취소', 'close') + btn('새로 가입', 'syncEnter', '', '', 'signup') + btn('로그인', 'syncEnter', '', 'primary', 'login'),
+ <p class="hint">${esc(host.server)} 서버에 연결합니다. 비밀번호는 일지를 여는 열쇠이기도 합니다. 서버로 보내지 않으니 잊지 않게 적어 두세요.</p></div>`,
+    btn('취소', 'close') + btn('가입 신청', 'syncSignup') + btn('로그인', 'syncEnter', '', 'primary', 'login'),
   );
   $('#syncName').focus();
 }
@@ -109,9 +111,9 @@ async function syncActions(a, v) {
       askedFor = app.sync.account;
       const host = await api('host');
       if (!host.ip) {
-        const { address } = await space('server');
-        if (!address) throw Error('연결할 서버가 없습니다. 공동 공간에서 초대 코드로 먼저 참여하세요.');
-        syncLogin(address);
+        hostInfo = host;
+        if (host.server) syncLogin(host);
+        else joinBox(btn('연결', 'syncCode', '', 'primary'));
       } else if (!app.sync.key) syncPassword();
       else
         confirmBox(
@@ -136,10 +138,36 @@ async function syncActions(a, v) {
     case 'syncUnlock':
       await syncStart({ account: askedFor, password: $('#syncPass').value.normalize('NFC') });
       break;
+    case 'syncOther':
+      joinBox(btn('연결', 'syncCode', '', 'primary'));
+      break;
+    case 'syncCode': {
+      const r = await space('join', { nick: value('#memberNick'), token: value('#inviteCode') });
+      hostInfo = await api('host');
+      if (!r.me) syncLogin(hostInfo);
+      else {
+        setTeam(r);
+        closeModal();
+        render();
+        toast('참여했습니다. 동기화하려면 공동 공간의 서버 연결에서 비밀번호를 먼저 정하세요.');
+      }
+      break;
+    }
+    case 'syncSignup':
+      signupBox(value('#syncName'), btn('신청', 'syncEnter', '', 'primary', 'signup'));
+      break;
     case 'syncEnter': {
-      const password = $('#syncPass').value.normalize('NFC');
-      setTeam(await space(v, { nick: value('#syncName').normalize('NFC'), password }));
-      await syncStart();
+      const signUp = v === 'signup';
+      const password = signUp ? typedTwice('#signPass') : $('#syncPass').value.normalize('NFC');
+      setTeam(await space(v, { nick: value(signUp ? '#signName' : '#syncName').normalize('NFC'), password }));
+      if (!asked) await syncStart();
+      else
+        modal(
+          '가입을 신청했습니다',
+          '<p class="detail">서버 관리자가 승인하면 동기화를 시작할 수 있습니다. 승인받은 뒤 서버의 ‘켜기’를 누르세요. 그때까지 일지는 이 컴퓨터에만 있습니다.</p>',
+          btn('확인', 'close', '', 'primary'),
+          'compact',
+        );
       break;
     }
     case 'syncNow':

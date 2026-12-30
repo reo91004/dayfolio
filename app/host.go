@@ -33,11 +33,13 @@ type Endpoint struct {
 	Public string `json:",omitempty"`
 	Cert   []byte
 	Token  string
+	Name   string `json:",omitempty"` // the server's name, in a remembered server and in an access code
 }
 type RoomBook struct {
 	Relay    RelayConfig
 	Previous RelayConfig
 	Client   Endpoint
+	Known    Endpoint // the server signed out of or named by an access code; it never holds a token
 	Key      []byte
 	Enabled  bool
 	Nick     string
@@ -109,7 +111,12 @@ func newHost(ip, nick string) (RoomBook, error) {
 }
 func (ep Endpoint) encode(secret string) string {
 	if ep.Public != "" {
-		return "DF2-" + ep.Public + "~" + base64.RawURLEncoding.EncodeToString(ep.Cert) + "~" + secret
+		code := "DF2-" + ep.Public + "~" + base64.RawURLEncoding.EncodeToString(ep.Cert) + "~" + secret
+		// Only access codes carry the name: apps up to 1.8.2 read invitations of three parts.
+		if secret == "" && ep.Name != "" {
+			code += "~" + base64.RawURLEncoding.EncodeToString([]byte(ep.Name))
+		}
+		return code
 	}
 	ep.Token = secret
 	b, _ := json.Marshal(ep)
@@ -122,7 +129,7 @@ func decodeEndpoint(code string) (Endpoint, error) {
 		return decodeGuest(code)
 	}
 	raw, e := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(code, "DF1-"))
-	if !strings.HasPrefix(code, "DF1-") || len(code) > 6000 || e != nil || json.Unmarshal(raw, &ep) != nil || ep.Public != "" || !hashRE.MatchString(ep.Token) || !hubAddr(ep.IP) {
+	if !strings.HasPrefix(code, "DF1-") || len(code) > 6000 || e != nil || json.Unmarshal(raw, &ep) != nil || ep.Public != "" || ep.Token != "" && !hashRE.MatchString(ep.Token) || !hubAddr(ep.IP) || !validName(ep.Name) {
 		return Endpoint{}, errors.New("초대 코드를 다시 확인하세요")
 	}
 	return ep, nil
@@ -185,6 +192,12 @@ func (db *Store) startHub() error {
 		}()
 	}
 	return db.startRelay()
+}
+
+// remembered is what stays of a connection after signing out: the way back, without the token.
+func remembered(ep Endpoint, name string) Endpoint {
+	ep.Token, ep.Name = "", name
+	return ep
 }
 
 // closeHub lets transfers in progress finish for a short time before the program exits.
@@ -281,7 +294,7 @@ func (db *Store) hostConfig(v Request) (Obj, error) {
 		if len(b.Key) != 0 {
 			return nil, errors.New("서버 컴퓨터에서는 연결을 삭제할 수 없습니다")
 		}
-		if e := db.configureHub(RoomBook{}); e != nil {
+		if e := db.configureHub(RoomBook{Known: remembered(b.Client, "")}); e != nil {
 			return nil, e
 		}
 		if e := db.hubAccount(nil); e != nil {
@@ -293,7 +306,14 @@ func (db *Store) hostConfig(v Request) (Obj, error) {
 	if b.Client.Public != "" {
 		shown, port, _ = net.SplitHostPort(strings.TrimPrefix(b.Client.Public, "https://"))
 	}
-	return Obj{"ip": shown, "port": port, "guest": b.Client.Public != "", "relay": b.Relay.Address, "relayReady": db.relayServer != nil && b.Relay.Verified, "host": len(b.Key) > 0, "running": db.hubServer != nil, "enabled": b.Enabled, "ips": candidateIPs()}, nil
+	known := b.Known.IP
+	if b.Known.Public != "" {
+		known = strings.TrimPrefix(b.Known.Public, "https://")
+	}
+	if b.Client.Token != "" {
+		known = ""
+	}
+	return Obj{"server": known, "serverName": b.Known.Name, "ip": shown, "port": port, "guest": b.Client.Public != "", "relay": b.Relay.Address, "relayReady": db.relayServer != nil && b.Relay.Verified, "host": len(b.Key) > 0, "running": db.hubServer != nil, "enabled": b.Enabled, "ips": candidateIPs()}, nil
 }
 
 // patientConn gives up when nothing moves for a while, however long the whole transfer takes.
@@ -450,17 +470,23 @@ func (db *Store) joinHub(ctx context.Context, v Request) (Obj, error) {
 	if db.sharing.Client.Token != "" {
 		return nil, errors.New("현재 서버 연결을 먼저 해제하세요")
 	}
-	q := HubRequest{Op: v.Op, Secret: id() + id(), Nick: v.Nick}
+	q := HubRequest{Op: v.Op, Secret: id() + id(), Nick: v.Nick, Waits: true}
 	var ep Endpoint
 	var key journalKey
 	var e error
 	if v.Op == "join" {
 		ep, e = decodeEndpoint(v.Token)
+		if e == nil && ep.Token == "" {
+			// An access code only says where to sign in. Nothing is sent to the server yet.
+			b := db.sharing
+			b.Known = ep
+			return Obj{}, db.configureHub(b)
+		}
 		q.Invite = ep.Token
 	} else {
-		ep, e = defaultServer(ctx)
-		if e == nil && ep.Public == "" {
-			e = errors.New("공개된 공동 공간 서버가 없습니다")
+		ep = db.sharing.Known
+		if len(ep.Cert) == 0 {
+			e = errors.New("접속 코드나 초대 코드를 먼저 입력하세요")
 		}
 		if e == nil && v.Op == "signup" {
 			key = newJournalKey()
@@ -472,7 +498,8 @@ func (db *Store) joinHub(ctx context.Context, v Request) (Obj, error) {
 	if e != nil {
 		return nil, e
 	}
-	ep.Token = ""
+	known := db.sharing.Known
+	ep.Token, ep.Name = "", ""
 	out, _, e := ep.remote(ctx, q, nil, 0)
 	if e != nil {
 		return nil, e
@@ -487,7 +514,7 @@ func (db *Store) joinHub(ctx context.Context, v Request) (Obj, error) {
 		delete(out, "key")
 	}
 	ep.Token = q.Secret
-	if e = db.configureHub(RoomBook{Client: ep}); e != nil {
+	if e = db.configureHub(RoomBook{Client: ep, Known: known}); e != nil {
 		return nil, e
 	}
 	return out, db.hubAccount(key)
@@ -507,9 +534,6 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 	switch v.Op {
 	case "join", "signup", "login":
 		return db.joinHub(ctx, v)
-	case "server":
-		ep, e := defaultServer(ctx)
-		return Obj{"address": ep.Public}, e
 	}
 	db.shareMu.Lock()
 	cfg := db.sharing
@@ -579,11 +603,26 @@ func (db *Store) roomAPI(ctx context.Context, v Request) (Obj, error) {
 		}
 		return Obj{"code": code, "external": strings.HasPrefix(code, "DF2-")}, nil
 	}
+	if v.Op == "access" {
+		name, _ := out["name"].(string)
+		at := ep
+		if a, _ := out["relay"].(string); a != "" {
+			cert, _ := out["certificate"].(string)
+			b, e := base64.StdEncoding.DecodeString(cert)
+			if e != nil {
+				return nil, invalidRelay
+			}
+			at = Endpoint{Public: a, Cert: b}
+		}
+		code := remembered(at, name).encode("")
+		return Obj{"code": code, "external": strings.HasPrefix(code, "DF2-")}, nil
+	}
 	if v.Op == "signout" {
+		name, _ := out["name"].(string)
 		db.shareMu.Lock()
 		defer db.shareMu.Unlock()
 		if db.sharing.Client.Token == ep.Token {
-			e = errors.Join(db.configureHub(RoomBook{}), db.hubAccount(nil))
+			e = errors.Join(db.configureHub(RoomBook{Known: remembered(ep, name)}), db.hubAccount(nil))
 		}
 	}
 	if v.Op == "password" {
