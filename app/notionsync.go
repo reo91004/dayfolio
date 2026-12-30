@@ -393,7 +393,7 @@ func sameNames(a, b []string) bool {
 }
 
 // dayLines is what the page of a day should hold.
-func dayLines(v Entry) (t dayText) {
+func dayLines(s State, v Entry) (t dayText) {
 	t[noteWork], t[noteLearn] = lines(v.Work), lines(v.Learn)
 	for _, x := range v.Tasks {
 		if strings.TrimSpace(x.Text) != "" {
@@ -406,6 +406,9 @@ func dayLines(v Entry) (t dayText) {
 	}
 	for _, f := range v.Files {
 		t[4] = append(t[4], "- "+f.Name)
+	}
+	for _, x := range s.extras(v) {
+		t[noteExtra] = append(append(t[noteExtra], "### "+x.Title), lines(x.Text)...)
 	}
 	return t
 }
@@ -423,8 +426,8 @@ func (m noteDay) known(projects []Project) (now []string, renamed map[string]str
 }
 
 // changedHere reports that the day differs from what its page holds.
-func (m noteDay) changedHere(v Entry, projects []Project) bool {
-	text := dayLines(v)
+func (m noteDay) changedHere(v Entry, j State) bool {
+	text, projects := dayLines(j, v), j.Projects
 	for i := range text {
 		if !slices.Equal(text[i], m.Text[i]) {
 			return true
@@ -585,14 +588,14 @@ func (x *exchange) offer(names []string) error {
 }
 
 // state returns the day as it is now, and what is remembered about it.
-func (x exchange) state(d string) (v Entry, projects []Project, m noteDay, known bool, e error) {
+func (x exchange) state(d string) (v Entry, j State, m noteDay, known bool, e error) {
 	x.db.Lock()
 	defer x.db.Unlock()
 	if !x.db.mirror.On || x.db.mirror.Source != x.source {
 		e = errStopped
 	}
 	m, known = x.db.mirror.Days[d]
-	return x.db.s.Entries[d], x.db.s.Projects, m, known, e
+	return x.db.s.Entries[d], x.db.s, m, known, e
 }
 
 func (x exchange) remember(d string, m noteDay) error {
@@ -633,8 +636,8 @@ func (x exchange) take(d string, base, got Entry) error {
 }
 
 // applyDay returns the day with the merged text and projects. Parts that did not change stay as they are.
-func applyDay(v Entry, merged dayText, names []string, projects []Project) Entry {
-	old := dayLines(v)
+func applyDay(j State, v Entry, merged dayText, names []string) Entry {
+	old, projects := dayLines(j, v), j.Projects
 	out := v
 	if !slices.Equal(old[noteWork], merged[noteWork]) {
 		out.Work = strings.Join(merged[noteWork], "\n")
@@ -672,7 +675,7 @@ func rowProjects(names []string, projects []Project) []Project {
 
 // extra takes what a further row of a date holds into the day, without ever writing to that row.
 func (x *exchange) extra(d string, row remoteRow) error {
-	v, projects, m, _, e := x.state(d)
+	v, j, m, _, e := x.state(d)
 	if e != nil {
 		return e
 	}
@@ -689,7 +692,7 @@ func (x *exchange) extra(d string, row remoteRow) error {
 		return nil
 	}
 	was, is := parsePage(pageLines(old.Page)), parsePage(pageLines(page.content))
-	mine := dayLines(v)
+	mine, projects := dayLines(j, v), j.Projects
 	merged := mine
 	for i := range noteTwoWay {
 		merged[i] = addLines(i, was[i].plain, mine[i], is[i].plain)
@@ -698,7 +701,7 @@ func (x *exchange) extra(d string, row remoteRow) error {
 	if !seen {
 		names = append(names, row.projects...)
 	}
-	if got := applyDay(v, merged, names, projects); !got.blank() {
+	if got := applyDay(j, v, merged, names); !got.blank() {
 		if e = x.take(d, v, got); e != nil {
 			return e
 		}
@@ -712,7 +715,7 @@ func (x *exchange) extra(d string, row remoteRow) error {
 
 // day brings one day and its row together.
 func (x *exchange) day(d string, row remoteRow) error {
-	v, projects, m, known, e := x.state(d)
+	v, j, m, known, e := x.state(d)
 	if e != nil {
 		return e
 	}
@@ -720,7 +723,7 @@ func (x *exchange) day(d string, row remoteRow) error {
 	known = known && pageID(m.URL) == pageID(row.url)
 	blank := v.blank()
 	if known {
-		changed := m.changedHere(v, projects)
+		changed := m.changedHere(v, j)
 		pending := changed && !(blank && m.Emptied) || !blank && m.Emptied || m.Sent != nil
 		if !pending && !m.unread(row.edited) {
 			return nil
@@ -736,7 +739,7 @@ func (x *exchange) day(d string, row remoteRow) error {
 	}
 	raw := pageLines(page.content)
 	is, was := parsePage(raw), parsePage(pageLines(m.Page))
-	mine := dayLines(v)
+	mine, projects := dayLines(j, v), j.Projects
 	// A write or a create may have happened although nothing after it did.
 	if m.Sent != nil && (m.URL == "" || pageID(m.URL) == pageID(row.url)) && shows(is, m.Text, *m.Sent) {
 		m.URL, m.Text, m.Emptied, was, known = row.url, *m.Sent, false, is, true
@@ -758,7 +761,7 @@ func (x *exchange) day(d string, row remoteRow) error {
 		for i := range noteTwoWay {
 			holds[i], merged[i] = is[i].plain, is[i].plain
 		}
-		holds[3], holds[4] = m.Text[3], m.Text[4]
+		holds[3], holds[4], holds[noteExtra] = m.Text[3], m.Text[4], m.Text[noteExtra]
 		known = false
 	case known && !m.Emptied:
 		baseNames, renamed = m.known(projects)
@@ -770,7 +773,7 @@ func (x *exchange) day(d string, row remoteRow) error {
 			}
 			merged[i] = mergeSection(i, m.Text[i], mine[i], holds[i])
 		}
-		holds[3], holds[4] = m.Text[3], m.Text[4]
+		holds[3], holds[4], holds[noteExtra] = m.Text[3], m.Text[4], m.Text[noteExtra]
 	default:
 		for i := range noteTwoWay {
 			holds[i] = reword(is[i].plain, mine[i])
@@ -781,7 +784,7 @@ func (x *exchange) day(d string, row remoteRow) error {
 		}
 		known = false
 	}
-	merged[3], merged[4] = mine[3], mine[4]
+	merged[3], merged[4], merged[noteExtra] = mine[3], mine[4], mine[noteExtra]
 
 	remote := []string{}
 	for _, n := range row.projects {
@@ -799,7 +802,7 @@ func (x *exchange) day(d string, row remoteRow) error {
 	if noText(merged) && !noText(mine) {
 		merged, holds = mine, mine
 	}
-	got := applyDay(v, merged, names, projects)
+	got := applyDay(j, v, merged, names)
 	if got.blank() && !blank {
 		got, names = v, row.projects
 	}
@@ -892,6 +895,9 @@ func dayTitle(d string, v Entry) string {
 	for _, t := range v.Tasks {
 		text += "\n" + t.Text
 	}
+	for _, p := range v.Parts {
+		text += "\n" + p.Text
+	}
 	for _, l := range strings.Split(text, "\n") {
 		if l = strings.TrimSpace(strings.TrimLeft(unstyled(l), "#>*-+ \t`")); l != "" {
 			r := []rune(l)
@@ -907,14 +913,14 @@ func (x *exchange) create(dates []string) error {
 		pages, sent, tags := []Obj{}, []noteDay{}, []string{}
 		made, bodies := []string{}, [][]string{}
 		for _, d := range batch {
-			v, projects, _, _, e := x.state(d)
+			v, j, _, _, e := x.state(d)
 			if e != nil {
 				return e
 			}
 			if v.blank() {
 				continue
 			}
-			text := dayLines(v)
+			text, projects := dayLines(j, v), j.Projects
 			body := []string{}
 			for i, head := range noteHeads {
 				if i < noteTwoWay || len(text[i]) > 0 {
@@ -1020,14 +1026,14 @@ func (x *exchange) run() error {
 	slices.Reverse(dates) // the latest days first
 	missing, failed, first := []string{}, 0, error(nil)
 	for _, d := range dates {
-		v, projects, m, known, e := x.state(d)
+		v, j, m, known, e := x.state(d)
 		if e != nil {
 			return e
 		}
 		list := byDate[d]
 		if len(list) == 0 {
 			// A page removed in Notion stays removed until the day is edited here.
-			if !v.blank() && (!known || m.URL == "" || m.changedHere(v, projects)) {
+			if !v.blank() && (!known || m.URL == "" || m.changedHere(v, j)) {
 				missing = append(missing, d)
 			}
 			continue

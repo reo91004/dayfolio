@@ -354,15 +354,50 @@ const tag = (p) =>
 const dot = (p) =>
   p ? `<span class="dot" title="${esc(p.name)}" style="--color:${p.color}"></span>` : '';
 const entry = (d) => state.entries[d];
-const sections = { work: '오늘 한 일', learn: '배운 점과 질문' };
-// The day's own title, else the default of this computer while the text is empty.
-const titleOf = (v, k) => v[k + 'Title'] || (!v[k].trim() && prefs[k + 'Title']) || sections[k];
+// The list that all days follow, while nobody changed it.
+const standardSections = [
+  { id: 'work', title: '오늘 한 일' },
+  { id: 'learn', title: '배운 점과 질문' },
+  { id: 'tasks', title: '다음 할 일' },
+  { id: 'lectures', title: '강의' },
+  { id: 'files', title: '첨부 자료' },
+];
+const sectionList = () => (state.sections?.length ? state.sections : standardSections);
+const isText = (id) => !['tasks', 'lectures', 'files'].includes(id);
+const partOf = (v, id) => v.parts?.find((p) => p.id === id);
+const textOf = (v, k) => (k === 'work' || k === 'learn' ? v[k] : partOf(v, k)?.text) || '';
+function addPart(v, id) {
+  let p = partOf(v, id);
+  if (!p) (v.parts ||= []).push((p = { id, title: '', text: '', off: false }));
+  return p;
+}
+function setText(v, k, s) {
+  if (k === 'work' || k === 'learn') v[k] = s;
+  else addPart(v, k).text = s;
+}
+const titleFor = (id, v) => (v && partOf(v, id)?.title) || sectionList().find((x) => x.id === id)?.title || '이름 없는 항목';
+const holds = (v, id) =>
+  isText(id) ? !!textOf(v, id).trim() : id === 'tasks' ? !!v.tasks?.some((t) => t.text.trim()) : !!v[id]?.length;
+// The sections of a day in their order. One that holds something is always among them.
+function dayLayout(v) {
+  const list = sectionList();
+  return [
+    ...list.filter((x) => holds(v, x.id) || !(partOf(v, x.id) || x).off),
+    ...(v.parts || []).filter((p) => !list.some((x) => x.id === p.id) && (!p.off || p.text)),
+  ].map((x) => ({ id: x.id, title: titleFor(x.id, v) }));
+}
+// The text boxes of a day. textOf and setText reach one by its key.
+const dayTexts = (v = draft) =>
+  dayLayout(v)
+    .filter((x) => isText(x.id))
+    .map((x) => ({ key: x.id, title: x.title, text: textOf(v, x.id) }));
+const textBoxes = '#work, #learn, md-text[id^=part-]';
+const boxKey = (el) => el.id.replace('part-', '');
 function normalize(v = {}) {
   return {
     work: v.work || '',
     learn: v.learn || '',
-    workTitle: v.workTitle || '',
-    learnTitle: v.learnTitle || '',
+    parts: (v.parts || []).map((x) => ({ id: x.id, title: x.title || '', text: x.text || '', off: !!x.off })),
     tasks: (v.tasks || []).map((x) => ({ ...x })),
     projects: [...(v.projects || [])],
     lectures: (v.lectures || []).map((x) => ({ ...x })),
@@ -372,9 +407,10 @@ function normalize(v = {}) {
 function clean(v) {
   let x = normalize(v);
   x.tasks = x.tasks.filter((t) => t.text.trim());
-  // Titles alone make no day.
-  if (!(x.work + x.learn).trim() && !(x.tasks.length + x.files.length + x.projects.length + x.lectures.length))
-    x.workTitle = x.learnTitle = '';
+  // Titles and switches alone make no day, and a part that says what the list says goes.
+  const written = [x.work, x.learn, ...x.parts.map((p) => p.text)].join('').trim();
+  if (!written && !(x.tasks.length + x.files.length + x.projects.length + x.lectures.length)) x.parts = [];
+  x.parts = x.parts.filter((p) => p.title || p.text || p.off || !sectionList().some((s) => s.id === p.id && !s.off));
   return x;
 }
 function sameDay(a, b) {
@@ -383,8 +419,7 @@ function sameDay(a, b) {
     return JSON.stringify([
       x.work,
       x.learn,
-      x.workTitle,
-      x.learnTitle,
+      x.parts.map((p) => [p.id, p.title, p.text, p.off]),
       x.projects,
       x.tasks.map((t) => [t.text, !!t.done]),
       x.lectures.map((l) => [l.url, l.title, l.progress]),
@@ -412,7 +447,7 @@ function daysIn(m = month) {
   return days().filter((d) => d.startsWith(m));
 }
 function summary(v) {
-  const texts = [v.work, v.learn, ...(v.lectures || []).map((l) => l.title), ...(v.tasks || []).map((t) => t.text)];
+  const texts = [...dayTexts(v).map((t) => t.text), ...(v.lectures || []).map((l) => l.title), ...(v.tasks || []).map((t) => t.text)];
   for (const s of texts) {
     const words = plainText(s || '');
     if (words) return words;
@@ -464,7 +499,7 @@ async function saveNow() {
       !entry(d) &&
       filter &&
       !x.projects.length &&
-      (x.work || x.learn || x.tasks.length || x.lectures.length)
+      (x.work || x.learn || x.parts.some((p) => p.text) || x.tasks.length || x.lectures.length)
     ) {
       x.projects = [filter];
       draft.projects = [filter];
@@ -750,6 +785,7 @@ function taskLine(t, i) {
   return `<div class="task flex ${t.done ? 'done' : ''}"><input aria-label="완료" type="checkbox" data-check="${i}" ${t.done ? 'checked' : ''}><md-text oneline placeholder="할 일 추가" aria-label="할 일" class="taskinput" data-task="${i}" value="${esc(t.text)}"></md-text>${icon('x', 'taskremove', '할 일 삭제', i, 'small', 14)}</div>`;
 }
 function drawTasks(focus = false) {
+  if (!$('#tasks')) return;
   $('#tasks').innerHTML = (draft.tasks.length ? draft.tasks : [{ text: '', done: false }])
     .map(taskLine)
     .join('');
@@ -761,54 +797,175 @@ function field(t) {
 function dateBanner(d, tools) {
   return `<div class="banner">${art}<div class="bannerInfo"><div class="flex year">${d.slice(0, 4)}년 ${d === dayNow() ? '<span class="tag">오늘</span>' : ''}</div><h2>${short(d)}<span>${weekday(d)}</span></h2></div>${tools}</div>`;
 }
-function textTitle(k) {
-  return `<button class="fieldTitle titleBtn" data-a="title" data-v="${k}" title="제목 바꾸기"><span>${esc(titleOf(draft, k))}</span>${ic('pencil', 13)}</button>`;
+const hints = { work: '진행한 일, 결과', learn: '새로 안 것, 남은 질문' };
+function textTitle(x) {
+  return `<button class="fieldTitle titleBtn" data-a="title" data-v="${x.id}" title="항목 바꾸기"><span>${esc(x.title)}</span>${ic('pencil', 13)}</button>`;
 }
-function textBox(k, hint) {
-  const t = titleOf(draft, k);
-  return `<md-text class="write" id="${k}" aria-label="${esc(t)}" placeholder="${t === sections[k] ? hint : ''}" value="${esc(draft[k])}"></md-text>`;
-}
-function titleMenu(button, k) {
-  const t = titleOf(draft, k);
-  menu(
-    button,
-    '제목 바꾸기',
-    `<div class="col"><label>제목<input class="txt" id="titleText" autofocus maxlength="40" value="${esc(t)}"></label><label class="choice"><input type="checkbox" id="titleDefault" ${prefs[k + 'Title'] === t ? 'checked' : ''}>새 날에도 이 제목 쓰기</label></div>`,
-    (t === sections[k] ? '' : `<button class="link" style="margin-right:auto" ${attrs('titlereset', k)}>원래 제목으로</button>`) +
-      btn('저장', 'titlesave', '', 'primary', k),
-  );
-}
-async function saveTitle(k, text) {
-  const key = k + 'Title',
-    was = prefs[key] || '',
-    box = $('#titleDefault'),
-    title = text.trim() || sections[k],
-    own = title === sections[k] ? '' : title,
-    next = box.checked ? own : box.defaultChecked ? '' : was;
-  closeModal();
-  if (next !== was) await savePrefs({ [key]: next });
-  // Beside a default, the standard title has to be written down to be this day's.
-  draft[key] = own || (next && sections[k]);
-  mark();
-  await saveNow();
-  drawBook();
-  $(`#book [data-a=title][data-v=${k}]`).focus();
+function sectionField(x) {
+  if (x.id === 'tasks')
+    return `<div class="field"><div class="row">${textTitle(x)}${icon('plus', 'taskadd', '할 일 추가', '', 'small', 17)}</div><div class="tasks" id="tasks"></div></div>`;
+  if (x.id === 'lectures') return studyField(textTitle(x));
+  if (x.id === 'files')
+    return `<div class="field"><div class="row wrap"><div class="flex">${textTitle(x)}${draft.files.length ? `<span class="fieldTitle">· ${draft.files.length}</span>` : ''}</div><div class="flex gap12"><button data-a="reuseBox" class="link">이전 자료에서 고르기</button></div></div>
+ <div>${draft.files.map((f) => fileLine(selected, f, true)).join('')}</div>
+ <div class="flex zoneRow"><button data-a="upload" class="dropzone"><span>파일을 끌어다 놓거나 <b>눌러서 추가</b></span></button><button data-a="deck" class="dropzone deck" title="${esc(deckStatus(selected))}">발표 PPT</button></div>${slackHint()}</div>`;
+  const standard = standardSections.find((s) => s.id === x.id)?.title === x.title;
+  return `<div class="field ${x.id === 'work' ? 'mainText' : ''}"><div class="row">${textTitle(x)}${x.id !== 'work' || view === 'assistant' ? '' : '<button class="link" data-a="view" data-v="assistant">연구 도우미</button>'}</div><md-text class="write" id="${hints[x.id] ? x.id : 'part-' + x.id}" aria-label="${esc(x.title)}" placeholder="${standard ? hints[x.id] : ''}" value="${esc(textOf(draft, x.id))}"></md-text></div>`;
 }
 function drawBook() {
   const outside = filter && entry(selected) && !within(filter)(draft);
   $('#book').innerHTML = `${dateBanner(selected, icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19))}
  <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '추가' : '프로젝트 선택'}</button></div>
  ${outside ? `<p class="hint outside">‘${esc(project(filter).name)}’에 없는 날의 기록입니다 <button class="link" data-a="tagfilter">이 프로젝트에 추가</button></p>` : ''}
- <div class="field"><div class="row">${textTitle('work')}${view === 'assistant' ? '' : '<button class="link" data-a="view" data-v="assistant">연구 도우미</button>'}</div>${textBox('work', '진행한 일, 결과')}</div>
- <div class="field"><div class="row">${textTitle('learn')}</div>${textBox('learn', '새로 안 것, 남은 질문')}</div>
- <div class="field"><div class="row">${field('다음 할 일')}${icon('plus', 'taskadd', '할 일 추가', '', 'small', 17)}</div><div class="tasks" id="tasks"></div></div>
- ${studyField()}
- <div class="field"><div class="row wrap">${field('첨부 자료' + (draft.files.length ? ' · ' + draft.files.length : ''))}<div class="flex gap12"><button data-a="reuseBox" class="link">이전 자료에서 고르기</button></div></div>
- <div>${draft.files.map((f) => fileLine(selected, f, true)).join('')}</div>
- <div class="flex zoneRow"><button data-a="upload" class="dropzone"><span>파일을 끌어다 놓거나 <b>눌러서 추가</b></span></button><button data-a="deck" class="dropzone deck" title="${esc(deckStatus(selected))}">발표 PPT</button></div>${slackHint()}</div></div>
+ ${dayLayout(draft).map(sectionField).join('')}
+ <div class="field"><button class="addTag flex" data-a="addsection">${ic('plus', 14)}항목 추가</button></div></div>
  <div class="row editorFooter"><span id="saved"></span><button class="link push" data-a="shareDay">${ic('users', 15)}공유</button><button class="link" data-a="dayreport">${ic('notebook-text', 15)}보고서로 보기</button></div>`;
   drawTasks();
   showStatus();
+}
+const everyDay = '<label class="choice"><input type="checkbox" id="titleAll">모든 날짜에 적용</label>';
+function titleMenu(button, id) {
+  const full = holds(draft, id);
+  menu(
+    button,
+    '항목 바꾸기',
+    `<div class="col"><label>이름<input class="txt" id="titleText" autofocus maxlength="40" value="${esc(titleFor(id, draft))}"></label>${everyDay}<button class="btn" ${attrs('partoff', id)} ${full ? 'disabled aria-describedby="offHint"' : ''}>이 날짜에서 빼기</button>${full ? '<p class="hint" id="offHint">내용이 있는 항목은 뺄 수 없습니다.</p>' : ''}</div>`,
+    `<button class="link" style="margin-right:auto" data-a="sections">모든 날의 항목 편집</button>` + btn('저장', 'titlesave', '', 'primary', id),
+  );
+}
+function addSectionMenu(button) {
+  const shown = new Set(dayLayout(draft).map((x) => x.id)),
+    off = [...sectionList(), ...draft.parts.filter((p) => !sectionList().some((x) => x.id === p.id))].filter((x) => !shown.has(x.id));
+  menu(
+    button,
+    '항목 추가',
+    `<div class="col">${off.length ? `<div class="stack">${off.map((x) => `<button class="menuitem" ${attrs('parton', x.id)}>${ic('plus')}${esc(titleFor(x.id, draft))}</button>`).join('')}</div>` : ''}<label>새 항목 이름<input class="txt" id="newSection" autofocus maxlength="40"></label>${everyDay}</div>`,
+    btn('추가', 'sectionnew', '', 'primary'),
+  );
+}
+async function saveSections(list) {
+  state = (await api('sections', { sections: list, knownSections: state.sections || [] })).state;
+}
+const listCopy = () => sectionList().map((x) => ({ ...x }));
+function roomFor(list) {
+  if (list.length >= 20) throw Error('항목은 20개까지 만들 수 있습니다.');
+}
+// What was chosen for this day is saved and drawn, and the keyboard goes on there.
+async function changedSection(id) {
+  closeModal();
+  mark();
+  await saveNow();
+  drawBook();
+  countTodos();
+  const box = $(`#${hints[id] ? id : 'part-' + CSS.escape(id)}`);
+  if (box) box.focus();
+  else ($(`#book [data-a=title][data-v="${id}"]`) || $('#book [data-a=addsection]')).focus();
+}
+async function saveTitle(id, text) {
+  const all = $('#titleAll').checked,
+    list = listCopy(),
+    own = list.find((x) => x.id === id),
+    title = text.trim() || own?.title || titleFor(id, draft);
+  if (all) {
+    if (own) own.title = title;
+    else {
+      roomFor(list);
+      list.push({ id, title });
+    }
+    await saveSections(list);
+  }
+  const mine = all || title === sectionList().find((x) => x.id === id)?.title ? '' : title;
+  if (mine || partOf(draft, id)) addPart(draft, id).title = mine;
+  closeModal();
+  mark();
+  await saveNow();
+  drawBook();
+  $(`#book [data-a=title][data-v="${id}"]`).focus();
+}
+async function partOff(id) {
+  const own = sectionList().find((x) => x.id === id);
+  if (own && !own.off) addPart(draft, id).off = true;
+  else draft.parts = draft.parts.filter((p) => p.id !== id);
+  await changedSection(id);
+}
+async function partOn(id) {
+  const list = listCopy(),
+    own = list.find((x) => x.id === id);
+  if ($('#titleAll').checked && own) {
+    delete own.off;
+    await saveSections(list);
+  }
+  addPart(draft, id).off = false;
+  await changedSection(id);
+}
+async function newSection(name) {
+  const title = name.trim(),
+    id = 'x' + uid();
+  if (!title) throw Error('항목 이름을 입력해 주세요.');
+  if ($('#titleAll').checked) {
+    const list = listCopy();
+    roomFor(list);
+    await saveSections([...list, { id, title }]);
+  } else {
+    roomFor(dayLayout(draft));
+    addPart(draft, id).title = title;
+  }
+  await changedSection(id);
+}
+let editing = []; // the list as the dialog shows it
+function readSections() {
+  for (const el of $$('[data-section]')) editing[el.dataset.section].title = el.value;
+  for (const el of $$('[data-shown]')) {
+    if (el.checked) delete editing[el.dataset.shown].off;
+    else editing[el.dataset.shown].off = true;
+  }
+}
+function sectionsBox(focus) {
+  modal(
+    '일지 항목',
+    `<p class="hint">모든 날에 적용됩니다. 한 날짜에서만 바꾼 것은 그대로이고, 내용이 있는 항목은 그날에 계속 보입니다.</p><div class="col">${editing
+      .map((x, i) => {
+        const name = x.title || '새 항목',
+          own = !standardSections.some((s) => s.id === x.id);
+        return `<div class="flex sectionRow"><input class="txt grow" data-section="${i}" aria-label="항목 이름 ${i + 1}" maxlength="40" value="${esc(x.title)}">${icon('chevron-up', 'sectionup', name + ' 위로', i, 'small', 15)}${icon('chevron-down', 'sectiondown', name + ' 아래로', i, 'small', 15)}<input type="checkbox" class="switch" data-shown="${i}" aria-label="${esc(name)} 보이기" ${x.off ? '' : 'checked'}>${own ? icon('x', 'sectiondrop', name + ' 삭제', i, 'small', 15) : '<span class="dropGap"></span>'}</div>`;
+      })
+      .join('')}</div><div class="row"><button class="link" data-a="sectionadd">${ic('plus', 14)}항목 추가</button><button class="link" data-a="sectionreset">기본값으로</button></div>`,
+    btn('취소', 'close') + btn('저장', 'sectionssave', '', 'primary'),
+  );
+  if (focus) $(focus)?.focus();
+}
+async function sectionsAction(a, v) {
+  if (a === 'sections') {
+    editing = listCopy();
+    closeModal();
+    sectionsBox();
+    return;
+  }
+  readSections();
+  const i = +v;
+  if (a === 'sectionup' || a === 'sectiondown') {
+    const to = i + (a === 'sectionup' ? -1 : 1);
+    if (editing[to]) [editing[i], editing[to]] = [editing[to], editing[i]];
+    sectionsBox(`[data-a=${a}][data-v="${editing[to] ? to : i}"]`);
+  } else if (a === 'sectiondrop') {
+    editing.splice(i, 1);
+    sectionsBox('[data-a=sectionadd]');
+  } else if (a === 'sectionadd') {
+    roomFor(editing);
+    editing.push({ id: 'x' + uid(), title: '' });
+    sectionsBox(`[data-section="${editing.length - 1}"]`);
+  } else if (a === 'sectionreset') {
+    editing = standardSections.map((x) => ({ ...x }));
+    sectionsBox('[data-a=sectionreset]');
+  } else {
+    for (const x of editing) x.title = x.title.trim();
+    if (editing.some((x) => !x.title)) throw Error('항목 이름을 입력해 주세요.');
+    await saveSections(editing);
+    closeModal();
+    if ($('#book')) drawBook();
+    refreshCalendar();
+    countTodos();
+  }
 }
 function kindOptions(k) {
   return Object.entries(kinds)
@@ -940,8 +1097,7 @@ function searchResults(q) {
       let v = normalize(entry(d));
       return [
         d,
-        v.work,
-        v.learn,
+        ...dayTexts(v).map((t) => t.text),
         ...v.tasks.map((x) => x.text),
         ...v.lectures.flatMap((l) => [l.title, l.url, l.progress]),
         ...v.files.map((x) => x.name),
@@ -962,6 +1118,7 @@ function dayMenu(button) {
     button,
     long(selected),
     item('notebook-text', '주간 보고서 보기', 'week') +
+      item('list', '일지 항목', 'sections') +
       item('copy', '일지 텍스트 복사', 'daycopy') +
       item('users', '공동 공간에 선택 공유', 'shareDay') +
       item('send', 'Notion으로 내보내기', 'daynotion') +
@@ -1108,11 +1265,29 @@ async function action(a, v, el) {
     case 'title':
       titleMenu(el, v);
       break;
-    case 'titlereset':
-      await saveTitle(v, '');
-      break;
     case 'titlesave':
       await saveTitle(v, $('#titleText').value);
+      break;
+    case 'partoff':
+      await partOff(v);
+      break;
+    case 'addsection':
+      addSectionMenu(el);
+      break;
+    case 'parton':
+      await partOn(v);
+      break;
+    case 'sectionnew':
+      await newSection($('#newSection').value);
+      break;
+    case 'sections':
+    case 'sectionup':
+    case 'sectiondown':
+    case 'sectiondrop':
+    case 'sectionadd':
+    case 'sectionreset':
+    case 'sectionssave':
+      await sectionsAction(a, v);
       break;
     case 'settings':
       if (!settingsOpen()) goView('connect');
@@ -1375,10 +1550,8 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('input', (e) => {
   let t = e.target;
-  if (t.id === 'work' || t.id === 'learn') {
-    // Writing into an empty text gives the day the default title, so a later default does not rename it.
-    if (!draft[t.id].trim() && t.value.trim()) draft[t.id + 'Title'] ||= prefs[t.id + 'Title'] || '';
-    draft[t.id] = t.value;
+  if (t.matches(textBoxes)) {
+    setText(draft, boxKey(t), t.value);
     if (filter && !entry(selected) && !draft.projects.length) {
       draft.projects = [filter];
       $('#book .projectLine').insertAdjacentHTML(
@@ -1518,7 +1691,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     addTask();
   }
-  if (e.key === 'Enter' && e.target.matches('#pname,#jump,#titleText,#signPass,#newPass')) {
+  if (e.key === 'Enter' && e.target.matches('#pname,#jump,#titleText,#newSection,#signPass,#newPass')) {
     $('.modalFoot .primary')?.click();
   }
   if (e.key === 'Enter' && e.target.matches('#loginName,#loginPass')) $('[data-a="login"]').click();

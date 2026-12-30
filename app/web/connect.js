@@ -509,8 +509,8 @@ function preview(p) {
     `<div class="col"><div class="row wrap"><span class="tag">${esc(p.source)}</span><span class="muted sm">기존 기록 아래에 추가됩니다.</span></div>
  ${p.truncated ? '<p class="danger sm">긴 페이지의 일부만 표시됩니다.</p>' : ''}
  <div class="flex gap12 wrap">${input('dest', '기록 날짜', d, '', 'date')}<label class="control grow">프로젝트<select id="destProject" class="txt"><option value="">기존 분류 유지</option>${projectOptions(match?.id || filter)}</select></label></div>
- <label class="control">오늘 한 일<textarea class="txt preview" id="addText">${esc(p.text)}</textarea></label>
- <label class="control">배운 점과 질문<textarea rows="2" class="txt" id="addLearn">${esc(p.learn)}</textarea></label>
+ <label class="control">${esc(titleFor('work'))}<textarea class="txt preview" id="addText">${esc(p.text)}</textarea></label>
+ <label class="control">${esc(titleFor('learn'))}<textarea rows="2" class="txt" id="addLearn">${esc(p.learn)}</textarea></label>
  <label class="control">다음 할 일<textarea rows="2" class="txt" id="addTasks" placeholder="한 줄에 하나씩 입력">${esc((p.next || []).join('\n'))}</textarea></label></div>`,
     btn('취소', 'close') + btn('일지에 추가', 'accept', 'plus', 'primary'),
   );

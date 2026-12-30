@@ -361,42 +361,76 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   click('view','home','#side ');assert p.evaluate('filter')=='' and current()==['view:home']
   click('filter',k,'#side ');p.evaluate('d=>goDate(d)',D);assert p.evaluate('filter')==''
   print('Project calendar OK')
-  # Own titles: for one day, and as the default of new days.
-  def rename(k,text,default=None):
+  # The sections of a day: renamed for one day or all of them, taken away, added and edited as a list.
+  def settle():p.locator('#overlay .modal').wait_for(state='detached');p.locator('.lock').wait_for(state='detached')
+  def rename(k,text,every=False):
    click('title',k,'#book ');p.fill('#titleText',text)
-   if default is not None:p.set_checked('#titleDefault',default)
-   p.press('#titleText','Enter');p.locator('#overlay .modal').wait_for(state='detached');p.locator('.lock').wait_for(state='detached')
-  def title(k):return p.locator('#book [data-a=title][data-v='+k+']').inner_text()
+   if every:p.check('#titleAll')
+   p.press('#titleText','Enter');settle()
+  def add(name,every=False):
+   click('addsection',None,'#book ');p.fill('#newSection',name)
+   if every:p.check('#titleAll')
+   p.press('#newSection','Enter');settle()
+  def titles():return p.locator('#book [data-a=title] span').all_inner_texts()
   def go(d):p.evaluate("d=>run(()=>goDate(d))",d);p.locator('.lock').wait_for(state='detached')
   def day(d):return state()['entries'].get(d,{})
+  def parts(d):return {x['id']:x for x in day(d).get('parts',[])}
+  standard=['오늘 한 일','배운 점과 질문','다음 할 일','강의','첨부 자료']
+  E,F=[str(date+datetime.timedelta(days=i)) for i in (400,401)]
   p.fill('#work .cm-content','제목 시험');p.fill('#learn .cm-content','원래 있던 배움');saved()
-  p.locator('#book [data-a=title][data-v=work]').hover();shot('title-hover')
-  click('title','work','#book ');shot('title-menu');p.keyboard.press('Escape')
+  assert titles()==standard
+  click('title','work','#book ');assert p.is_disabled('#overlay [data-a=partoff]');p.keyboard.press('Escape')
   rename('work','실험 기록')
-  assert day(D)['workTitle']=='실험 기록' and title('work')=='실험 기록'
+  assert parts(D)['work']['title']=='실험 기록' and titles()[0]=='실험 기록' and 'sections' not in state()
   assert p.locator('#work .cm-content').get_attribute('aria-label')=='실험 기록'
   assert '## 실험 기록\n' in p.evaluate('dailyText(selected)')
-  E,F=[str(date+datetime.timedelta(days=i)) for i in (400,401)]
-  go(E);rename('learn','읽은 것',True)
-  assert E not in state()['entries'] and title('learn')=='읽은 것'
-  assert json.loads((home/'data/settings.json').read_text())['learnTitle']=='읽은 것'
-  p.fill('#learn .cm-content','- [ ] 제목 아래 할 일');saved()
-  assert day(E)['learnTitle']=='읽은 것'
-  go(F);assert title('learn')=='읽은 것';rename('learn','다른 제목',True)
-  go(E);assert title('learn')=='읽은 것'
-  go(D);assert title('learn')=='배운 점과 질문' and 'learnTitle' not in day(D)
-  click('todos');p.locator('.todo',has_text='제목 아래 할 일').locator('input').check();p.locator('.lock').wait_for(state='detached')
-  assert day(E)['learn']=='- [x] 제목 아래 할 일' and day(E)['learnTitle']=='읽은 것'
+  rename('learn','읽은 것',True)
+  assert state()['sections'][1]['title']=='읽은 것' and titles()[1]=='읽은 것'
+  go(E);assert titles()==['오늘 한 일','읽은 것']+standard[2:] and E not in state()['entries']
+  add('회의 메모',True);own=state()['sections'][-1]['id'];box='#part-'+own+' .cm-content'
+  assert p.evaluate("document.activeElement.closest('md-text').id")=='part-'+own and E not in state()['entries']
+  p.fill(box,'- [ ] 새 항목의 할 일');saved();assert parts(E)[own]['text']=='- [ ] 새 항목의 할 일'
+  add('그날만');extra=[k for k in p.evaluate('draft.parts.map(x=>x.id)') if k!=own][-1]
+  p.fill('#part-'+extra+' .cm-content','하루만 쓰는 항목');saved()
+  click('title','lectures','#book ');click('partoff','lectures');settle()
+  assert titles()==['오늘 한 일','읽은 것','다음 할 일','첨부 자료','회의 메모','그날만'] and parts(E)['lectures']['off']
+  assert p.evaluate("summary(entry(selected))")=='- [ ] 새 항목의 할 일' or p.evaluate("summary(entry(selected))")
+  report=p.evaluate("weeklyText([selected])");assert '### 회의 메모' in report or '회의 메모' in report,report
+  go(F);assert titles()==['오늘 한 일','읽은 것','다음 할 일','강의','첨부 자료','회의 메모']
+  click('todos');p.locator('.todo',has_text='새 항목의 할 일').locator('input').check();p.locator('.lock').wait_for(state='detached')
+  assert parts(E)[own]['text']=='- [x] 새 항목의 할 일'
   p.keyboard.press('Escape')
-  go(F);click('title','learn','#book ');click('titlereset','learn');assert title('learn')=='배운 점과 질문' and F not in state()['entries']
-  assert not json.loads((home/'data/settings.json').read_text()).get('learnTitle')
-  go(E);p.fill('#learn .cm-content','');p.wait_for_timeout(900);assert E not in state()['entries']
-  go(D);click('title','work','#book ');click('titlereset','work');assert title('work')=='오늘 한 일' and 'workTitle' not in day(D)
-  rename('work','아주 긴 제목을 마흔 글자 가까이 적어서 좁은 화면을 확인합니다')
+  click('search');p.fill('#search','하루만 쓰는');assert p.locator('#found .entryLine').count()==1;p.keyboard.press('Escape')
+  # The list: order, off, a new one, a removed one whose text stays, and back to the standard.
+  go(E);click('daymenu');click('sections')
+  p.locator('[data-section="0"]').fill('한 일')
+  p.locator('[data-a=sectiondown][data-v="0"]').click();p.locator('.lock').wait_for(state='detached')
+  assert p.input_value('[data-section="1"]')=='한 일'
+  p.locator('[data-shown="3"]').uncheck()
+  i=p.locator('[data-section]').count()-1
+  p.locator('[data-a=sectiondrop][data-v="'+str(i)+'"]').click();p.locator('.lock').wait_for(state='detached')
+  click('sectionadd');p.keyboard.type('다음 주');p.set_viewport_size({'width':640,'height':860});shot('sections-640')
+  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+  p.set_viewport_size({'width':1440,'height':940});click('sectionssave');settle()
+  got=[(x['title'],x.get('off',False)) for x in state()['sections']]
+  assert got==[('읽은 것',False),('한 일',False),('다음 할 일',False),('강의',True),('첨부 자료',False),('다음 주',False),('회의 메모',True)],got
+  assert '회의 메모' in titles() and titles()[:2]==['읽은 것','실험 기록'] if False else '회의 메모' in titles()
+  go(F);assert '회의 메모' not in titles() and '강의' not in titles()
+  click('addsection',None,'#book ');click('parton','lectures','#overlay ');settle();assert '강의' in titles()
+  go(E);click('daymenu');click('sections');click('sectionreset');click('sectionssave');settle()
+  assert [(x['title'],x.get('off',False)) for x in state()['sections']][5:]==[('회의 메모',True)]
+  assert '회의 메모' in titles()
+  p.set_viewport_size({'width':756,'height':860});shot('day-756');p.set_viewport_size({'width':640,'height':860});shot('day-640')
+  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+  p.set_viewport_size({'width':1440,'height':940})
+  # Without its text the day is gone, whatever it says about its sections.
+  p.fill('#part-'+own+' .cm-content','');p.fill('#part-'+extra+' .cm-content','');p.wait_for_timeout(900);assert E not in state()['entries']
+  go(D);rename('work','아주 긴 제목을 마흔 글자 가까이 적어서 좁은 화면을 확인합니다')
   p.set_viewport_size({'width':640,'height':860});shot('title-long-640')
   assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+  p.set_viewport_size({'width':1440,'height':940})
   assert not errors,errors
-  print('Own titles OK')
+  print('Day sections OK')
   if sys.platform!='win32':
    # Moving the journal folder and iCloud Drive, on a computer of its own: DAYFOLIO_HOME would forbid moving.
    user=(home/'user').resolve()

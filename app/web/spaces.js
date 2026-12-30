@@ -530,7 +530,7 @@ function membersBox() {
 function shareChoices(d) {
   const local = normalize(entry(d));
   return (
-    `<div class="row wrap"><b>내 일지에서 선택</b>${local.work || local.learn ? btn('본문 불러오기', 'loadMine', '', 'tiny') : ''}</div><p class="hint">선택한 강의의 진도와 메모도 함께 공유됩니다. 파일당 128 MiB, 합계 256 MiB까지 가능합니다.</p>` +
+    `<div class="row wrap"><b>내 일지에서 선택</b>${dayTexts(local).some((t) => t.text) ? btn('본문 불러오기', 'loadMine', '', 'tiny') : ''}</div><p class="hint">선택한 강의의 진도와 메모도 함께 공유됩니다. 파일당 128 MiB, 합계 256 MiB까지 가능합니다.</p>` +
     local.lectures
       .map(
         (l, i) =>
@@ -1003,7 +1003,10 @@ async function spaceActions(a, v, el) {
       break;
     case 'loadMine': {
       const mine = normalize(entry(postDate));
-      $('#postText').value = [$('#postText').value, mine.work].filter(Boolean).join('\n\n');
+      const more = dayTexts(mine)
+        .filter((t) => t.key !== 'work' && t.key !== 'learn' && t.text.trim())
+        .map((t) => t.title + '\n' + t.text);
+      $('#postText').value = [$('#postText').value, mine.work, ...more].filter(Boolean).join('\n\n');
       $('#postAsk').value = [$('#postAsk').value, mine.learn].filter(Boolean).join(' ');
       $('#postText').focus();
       toast('공유 전 내용을 확인해 주세요.');
