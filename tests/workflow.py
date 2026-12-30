@@ -165,7 +165,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   click('view','archive')
   p.fill('#aq','example');assert p.locator('.fileline').count()==1
   click('view','stats');exists('연간 기록');shot('stats')
-  click('view','reports');exists('보고서 초안')
+  click('view','reports');exists('다시 생성')
   assert '그래프 점검' in p.locator('#reportText').evaluate('e=>e.value')
   click('reportKind','full');p.fill('#rangeStart',dt2);p.fill('#rangeEnd',D);p.locator('#rangeEnd').blur()
   assert '다른 날 기록' in p.locator('#reportText').evaluate('e=>e.value')

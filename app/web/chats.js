@@ -53,7 +53,7 @@ function askNot() {
   if (!isPdf(paper.name)) return note('PDF에만 질문할 수 있습니다', '한글과 Word 문서는 PDF로 저장해 첨부해 주세요.');
   if (!paperBySha(paper.sha)) return note('내 일지에 없는 논문입니다', '내 일지에 저장하면 질문할 수 있습니다.');
   if (app.localOnly)
-    return note('외부 연동이 잠겨 있습니다', '질문하거나 번역하면 논문의 글자를 AI 서비스로 보냅니다.', '<button class="btn soft" data-ai="unlock">외부 연동 열기</button>');
+    return note('외부 연동이 잠겨 있습니다', '질문하거나 번역하면 논문의 글자를 AI 서비스로 보냅니다.', btn('잠금 해제', 'lockBox', 'lock-open', 'soft'));
   const { info } = talksOf(paper.sha);
   if (!info) return note('불러오는 중…', '');
   if (info.scanned) return note('글자가 없는 PDF입니다', '스캔한 그림뿐이라 읽을 수 없습니다. 보낸 내용은 없습니다.');
@@ -84,12 +84,13 @@ function drawAsk() {
   const P = talksOf(reader.paper.sha),
     c = P.open;
   if (P.list) return drawTalkList(box, P);
+  const before = c.messages.length || c.broken ? 0 : P.chats.filter((x) => x.messages.length).length;
   drawTalk(box, {
     ...talkParts('ask', c, P.info),
-    head: `<button class="quiet" data-ai="talks" aria-expanded="false" title="대화 모아 보기"><b class="truncate">${esc(talkName(c))}</b>${ic('chevron-down', 13)}</button>${newTalkButton(c)}`,
+    head: `<button class="quiet" data-ai="talks" aria-expanded="false" title="대화 모아 보기"><b class="truncate">${before ? `이전 대화 ${before}개` : esc(talkName(c))}</b>${ic('chevron-down', 13)}</button>${newTalkButton(c)}`,
     title: '이 논문에 대해 물어보세요',
     ask: '이 논문에 대해 질문하기',
-    hint: '답변에 붙는 쪽 번호를 누르면 논문이 그 쪽으로 넘어갑니다. 내 주석과 기억한 답변도 참고합니다.',
+    hint: '답변에 붙는 쪽 번호를 누르면 논문이 그 쪽으로 넘어갑니다. 내 주석도 참고합니다.',
     starters: c.messages.length ? [] : paperStarters,
     about: c.about && `<div class="aiAbout"><span class="aiPassage grow">${esc(c.about.passage)}</span><span class="xs muted">${c.about.page}쪽</span>${icon('x', '', '고른 문장 빼기', '', 'small', 13).replace('data-a=""', 'data-ai="unquote"')}</div>`,
   });
@@ -108,7 +109,7 @@ function drawCard() {
   }
   const not = askNot(),
     { page } = c.messages[0] || c.about || {},
-    head = `<span class="xs muted truncate">임시 질문${page ? ` · ${page}쪽` : ''} · 7일 보관</span><span class="flex">${not || c.live || c.broken ? '' : `<button class="quiet" data-ai="keepTalk" title="‘질문’의 대화 목록으로 옮깁니다">${ic('messages-square', 14)}대화로 옮기기</button>`}${icon('x', '', '닫기', '', 'small', 15).replace('data-a=""', 'data-ai="shutCard"')}</span>`;
+    head = `<span class="xs muted truncate">임시 질문${page ? ` · ${page}쪽` : ''} · 7일 보관</span><span class="flex">${not || c.live || c.broken ? '' : `<button class="quiet" data-ai="keepTalk" title="‘질문’의 대화 목록에 남깁니다">${ic('messages-square', 14)}계속 보관</button>`}${icon('x', '', '닫기', '', 'small', 15).replace('data-a=""', 'data-ai="shutCard"')}</span>`;
   if (not) box.innerHTML = `<div class="aiHead">${head}</div>${not}`;
   else
     drawTalk(box, {
@@ -369,10 +370,10 @@ function rememberAnswer(text) {
   const paper = paperBySha(reader.paper.sha);
   text = text.trim();
   if (!paper) return toast('내 일지에 없는 논문입니다.', true);
-  if (paperMarks().notes.some((n) => !n.text && n.comment === text)) return toast('이미 기억한 답변입니다.');
+  if (paperMarks().notes.some((n) => !n.text && n.comment === text)) return toast('이미 주석에 저장한 답변입니다.');
   addNote(paper, savedAnswer, `> [${linkName(paper)}](#pdf-${paper.sha}-1)\n\n${text}`);
   notesChanged();
-  toast('주석에 ‘답변’으로 저장했습니다. 다음 질문부터 참고합니다.');
+  toast('‘답변’ 주석으로 저장했습니다. 다음 질문부터 참고합니다.');
 }
 // The page on the screen in Korean, beside it. A page is translated once, and only when it is asked for.
 const translator = { tool: '', effort: 'low' };
@@ -401,7 +402,7 @@ function drawTranslation() {
         ? `<div class="aiLog">${aiMessage(done)}${n < R.doc?.numPages ? turnTo(n + 1, '다음 쪽') : ''}</div>`
         : !tools.length || !info.consent
           ? `<div class="aiLog"></div>${aiBefore(tools, paperTerms)}`
-          : `<div class="aiEmpty"><b>${n}쪽을 한국어로 옮깁니다</b><p class="hint">한 번 번역한 쪽은 이 컴퓨터에 저장해 다시 보여 줍니다.</p><div class="flex">${aiTools('translationTool', tools, translator.tool)}${aiEffort('translationEffort', tools, translator.effort)}</div><button class="btn primary" data-ai="translate">${n}쪽 번역하기</button></div>`
+          : `<div class="aiEmpty"><p class="hint">한 번 번역한 쪽은 이 컴퓨터에 저장해 다시 보여 줍니다.</p><div class="flex">${aiTools('translationTool', tools, translator.tool)}${aiEffort('translationEffort', tools, translator.effort)}</div><button class="btn primary" data-ai="translate">${n}쪽 번역하기</button></div>`
   }`;
   const log = box.querySelector('.aiLog');
   if (log) log.scrollTop = at;
@@ -441,8 +442,6 @@ async function askAction(b, v) {
     c = card ? reader.card : P.open,
     page = reader.viewer?.currentPageNumber;
   switch (b.dataset.ai) {
-    case 'unlock':
-      return goView('connect');
     case 'send':
       return sendAsk(c.input, c);
     case 'starter':

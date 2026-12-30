@@ -759,23 +759,15 @@ function header() {
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}
  <h1 class="barTitle">${barTitle()}</h1>
  <button class="searchbar push" data-a="search">${ic('search', 16)}<span>검색</span><kbd class="push">${app.os === 'darwin' ? '⌘' : 'Ctrl'} K</kbd></button>
- ${scaleWindow ? zoomer() : ''}<div class="flex barIcons"><button class="icon" id="todoBtn" data-a="todos"></button><div id="inboxBtn">${inboxIcon()}</div></div>
- ${btn('가져오기', 'import', 'arrow-down-to-line')}`;
+ ${scaleWindow ? zoomer() : ''}<div class="flex barTools"><button class="barBtn" id="todoBtn" data-a="todos"></button><div id="inboxBtn">${inboxButton()}</div>
+ <button class="barBtn" data-a="import" title="가져오기">${ic('arrow-down-to-line', 17)}<span>가져오기</span></button></div>`;
   countTodos();
 }
 function zoomer() {
   const key = app.os === 'darwin' ? '⌘' : 'Ctrl ';
   return `<div class="zoomer flex" role="group" aria-label="화면 크기"><button data-zoom="-1" title="화면 작게 (${key}−)" aria-label="화면 작게">${ic('minus', 15)}</button><button data-zoom="0" class="zoomNow" title="원래 크기로 (${key}0)">${Math.round((prefs.zoom || 1) * 100)}%</button><button data-zoom="1" title="화면 크게 (${key}+)" aria-label="화면 크게">${ic('plus', 15)}</button></div>`;
 }
-const inboxIcon = () =>
-  icon(
-    'inbox',
-    'inbox',
-    '받은 초안 ' + items.length + '개',
-    '',
-    items.length ? 'hasItems' : '',
-    18,
-  );
+const inboxButton = () => `<button class="barBtn" data-a="inbox" title="받은 초안 ${items.length}개">${ic('inbox', 17)}<span>초안</span>${items.length ? `<b>${items.length}</b>` : ''}</button>`;
 function render() {
   document.body.classList.remove('sideOpen');
   drawSide();
@@ -902,16 +894,16 @@ function dateBanner(d, tools) {
 }
 const hints = { work: '진행한 일, 결과', learn: '새로 안 것, 남은 질문' };
 function textTitle(x, count = 0) {
-  return `<button class="fieldTitle titleBtn" data-a="title" data-v="${x.id}" title="항목 바꾸기"><span>${esc(x.title)}${count ? ` · ${count}` : ''}</span>${ic('pencil', 13)}</button>`;
+  return `<button class="fieldTitle titleBtn" data-a="title" data-v="${x.id}" title="항목 바꾸기"><span>${esc(x.title)}${count ? ` · ${count}` : ''}</span>${ic('pencil', 12)}</button>`;
 }
 function sectionField(x) {
   if (x.id === 'tasks')
     return `<div class="field"><div class="row">${textTitle(x)}${icon('plus', 'taskadd', '할 일 추가', '', 'small', 17)}</div><div class="tasks" id="tasks"></div></div>`;
   if (x.id === 'lectures') return studyField(textTitle(x));
   if (x.id === 'files')
-    return `<div class="field"><div class="row wrap">${textTitle(x, draft.files.length)}<div class="flex gap12"><button data-a="reuseBox" class="link">이전 자료에서 고르기</button></div></div>
+    return `<div class="field"><div class="row wrap">${textTitle(x, draft.files.length)}${days().some((d) => d !== selected && entry(d).files?.length) ? '<button data-a="reuseBox" class="link">이전 자료에서 고르기</button>' : ''}</div>
  <div>${draft.files.map((f) => fileLine(selected, f, true)).join('')}</div>
- <div class="flex zoneRow"><button data-a="upload" class="dropzone"><span>파일을 끌어다 놓거나 <b>눌러서 추가</b></span></button><button data-a="deck" class="dropzone deck" title="${esc(deckStatus(selected))}">발표 PPT</button></div>${slackHint()}</div>`;
+ <div class="flex zoneRow"><button data-a="upload" class="dropzone"><span>파일을 끌어다 놓거나 <b>눌러서 추가</b></span></button><div class="flex"><button data-a="deck" class="link" title="${esc(deckStatus(selected))}">${ic('presentation', 15)}발표 PPT 추가</button></div></div>${slackHint()}</div>`;
   const standard = standardSections.find((s) => s.id === x.id)?.title === x.title;
   return `<div class="field ${x.id === 'work' ? 'mainText' : ''}"><div class="row">${textTitle(x)}${x.id !== 'work' || view === 'assistant' ? '' : '<button class="link" data-a="view" data-v="assistant">연구 도우미</button>'}</div><md-text class="write" id="${x.id === 'work' || x.id === 'learn' ? x.id : 'part-' + x.id}" aria-label="${esc(x.title)}" placeholder="${standard ? hints[x.id] : ''}" value="${esc(textOf(draft, x.id))}"></md-text></div>`;
 }
@@ -921,12 +913,12 @@ function drawBook() {
     old = book.dataset.day === selected ? $$('#book md-text') : [];
   book.dataset.day = selected;
   book.innerHTML = `${dateBanner(selected, icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19))}
- <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '추가' : '프로젝트 선택'}</button><span class="flex push">${templates().length ? `<select class="kindSelect" id="dayTemplate" aria-label="이날의 템플릿"><option value="">기본</option>${templates().map((t) => `<option value="${t.id}" ${t.id === templateOf(draft)?.id ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</select>` : ''}${icon('settings', 'sections', '일지 템플릿', templateOf(draft)?.id || '', 'small', 16)}</span></div>
+ <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '프로젝트' : '프로젝트 선택'}</button><span class="flex push">${templates().length ? `<select class="kindSelect" id="dayTemplate" aria-label="이날의 템플릿"><option value="">기본</option>${templates().map((t) => `<option value="${t.id}" ${t.id === templateOf(draft)?.id ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</select>${icon('list', 'sections', '일지 템플릿', templateOf(draft)?.id || '', 'small', 16)}` : `<button class="addTag flex" data-a="sections" title="일지 템플릿">${ic('list', 14)}<span>템플릿</span></button>`}</span></div>
  ${outside ? `<p class="hint outside">‘${esc(project(filter).name)}’에 없는 날의 기록입니다 ${isGroup(filter) ? '<button class="link" data-a="pickprojects">프로젝트 고르기</button>' : '<button class="link" data-a="tagfilter">이 프로젝트에 추가</button>'}</p>` : ''}
  ${dayLayout(draft).map(sectionField).join('')}
  <div class="field" id="dayNotes"></div>
  <div class="field"><button class="addTag flex" data-a="addsection">${ic('plus', 14)}항목 추가</button></div></div>
- <div class="row editorFooter"><span id="saved"></span><button class="link push" data-a="shareDay">${ic('users', 15)}공유</button><button class="link" data-a="dayreport">${ic('notebook-text', 15)}보고서로 보기</button></div>`;
+ <div class="row editorFooter"><span id="saved"></span><button class="link push" data-a="shareDay">${ic('users', 15)}공동 공간에 공유</button><button class="link" data-a="dayreport">${ic('notebook-text', 15)}이날 보고서</button></div>`;
   // A box that still says the same stays, with its cursor and what can be undone.
   for (const was of old) {
     const box = document.getElementById(was.id);
@@ -1236,7 +1228,7 @@ function projectMenu(at, id = '') {
     p?.name || '프로젝트',
     p
       ? item('plus', '아래에 새 프로젝트', 'projectchild') +
-          item('pencil', '편집', 'projectedit') +
+          item('pencil', isGroup(id) ? '이름 바꾸기' : '이름·색 바꾸기', 'projectedit') +
           (siblings(id)[0] ? item('chevron-up', '위로 이동', 'projectup') : '') +
           (siblings(id)[1] ? item('chevron-down', '아래로 이동', 'projectdown') : '') +
           (p.parent ? item('corner-left-up', '맨 위로 꺼내기', 'projecttop') : '') +
@@ -1301,7 +1293,7 @@ async function projectSave(v, del, pick, group) {
     draft.projects.push(p.id);
     version++;
     await saveNow();
-  }
+  } else if (p && !v) toast(`‘${p.name}’ ${group ? '분류를' : '프로젝트를'} 만들었습니다.`);
   render();
 }
 function openSearch() {
@@ -1344,7 +1336,7 @@ function dayMenu(button) {
     item('notebook-text', '주간 보고서 보기', 'week') +
       item('list', '일지 템플릿', 'sections') +
       item('copy', '일지 텍스트 복사', 'daycopy') +
-      item('users', '공동 공간에 선택 공유', 'shareDay') +
+      item('users', '공동 공간에 공유', 'shareDay') +
       item('send', 'Notion으로 내보내기', 'daynotion') +
       item('trash-2', '이날의 일지 삭제', 'daydelete', 'danger'),
   );
@@ -1597,6 +1589,7 @@ async function action(a, v, el) {
       dayMenu(el);
       break;
     case 'week':
+      reportKind = 'weekly';
       goView('reports');
       break;
     case 'dayreport':
@@ -1700,7 +1693,7 @@ async function action(a, v, el) {
       closeModal();
       break;
     case 'talkdrop':
-      confirmBox('대화를 삭제할까요?', '질문과 답변을 이 컴퓨터에서 삭제합니다. 기억한 답변은 주석에 남습니다. 이 작업은 되돌릴 수 없습니다.', 'talkdropped', '삭제', v);
+      confirmBox('대화를 삭제할까요?', '질문과 답변을 이 컴퓨터에서 삭제합니다. 주석에 저장한 답변은 남습니다. 이 작업은 되돌릴 수 없습니다.', 'talkdropped', '삭제', v);
       break;
     case 'talkdropped':
       await dropTalk(v);
@@ -2297,7 +2290,7 @@ async function loadChanges() {
     applySync(v.sync);
     applyMirror(v.mirror);
     items = v.items;
-    $('#inboxBtn').innerHTML = inboxIcon();
+    $('#inboxBtn').innerHTML = inboxButton();
     const newer = () => v.rev !== state.rev || elsewhere;
     if (newer() && !locked && saved === version && !$('#overlay .modal')) {
       const busy = () =>

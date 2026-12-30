@@ -24,11 +24,11 @@ function importMenu(button) {
     '가져오기 · ' + short(selected),
     `<div class="stack">
  ${info('inbox', '받은 초안', 'Codex·Claude Code의 작업 요약', 'inbox', '', items.length ? `<span class="tag">${items.length}</span>` : '')}
- ${info('server', '서버에 쌓인 초안', '원격 서버에 남긴 작업 요약', 'pullbox')}
+ ${info('server', '서버에서 초안 받기', '원격 서버에 남긴 작업 요약', 'pullbox')}</div><div class="stack">
  ${info('file-text', 'Notion 페이지', '페이지 본문에서 필요한 부분만 추가', 'notion')}
  ${info('git-branch', 'Git 커밋', '이날의 커밋 제목', 'git')}
  ${info('terminal', 'SSH 파일', '서버의 파일을 첨부하거나 내용만 가져오기', 'ssh')}
- ${info('messages-square', '작업 기록 파일', 'Codex·Claude Code 대화 기록(JSONL), Markdown, TXT', 'textfile')}</div>`,
+ ${info('messages-square', '작업 기록 파일', '대화 기록(JSONL), Markdown, TXT', 'textfile')}</div>`,
     btn('외부 연동 설정', 'view', 'settings', 'tiny', 'connect'),
     'broad',
   );
@@ -44,24 +44,24 @@ function connectView() {
   $('#main').innerHTML = `<div class="settings">
  ${settingsTabs()}
  ${group(
-   '개인 일지',
-   app.localOnly ? '잠김' : '항목별 설정',
+   '외부 연동',
+   '',
    line(
-     '외부 연동 ' + (app.localOnly ? '잠금' : '허용'),
-     btn(app.localOnly ? '잠금 해제' : '모두 잠그기', 'lockBox', app.localOnly ? 'lock-open' : 'lock', 'tiny'),
+     app.localOnly ? '잠겨 있음' : '사용 중',
+     btn(app.localOnly ? '잠금 해제' : '모두 잠그기', 'lockBox', app.localOnly ? 'lock-open' : 'lock', app.localOnly ? 'primary' : 'tiny'),
      app.localOnly
-       ? 'Notion, Slack, 원격 SSH·SFTP와 MCP 일지 읽기를 막았습니다.'
+       ? '논문 질문과 번역, 연구 도우미, Notion, Slack, SSH 서버를 쓰려면 잠금을 푸세요.'
        : '아래에서 연결한 서비스로만 내용을 보냅니다.',
    ),
-   '연동은 모두 선택 사항입니다. 공동 공간에 직접 공유한 내용과 내 기기끼리의 동기화는 잠가도 계속됩니다.',
+   '모두 선택 사항입니다. 공동 공간과 내 기기끼리 동기화는 잠가도 계속됩니다.',
  )}
  ${group(
    'Codex · Claude Code',
-   '하루 작업을 요약해 초안으로 받기',
+   '초안을 받을 때만 연결',
    '<div id="commands"></div>' +
-     lineSwitch('allowRead', '저장된 일지 읽기 허용', false, '연결을 누를 때 적용합니다.') +
-     line('받은 초안', btn('서버에서 가져오기', 'pullbox', '', 'tiny') + btn('열기', 'inbox', '', 'tiny'), items.length + '개'),
-   '연결한 뒤 도구를 다시 열고 “오늘 한 작업을 Dayfolio에 제안해 줘”라고 요청하세요. 첨부 파일과 토큰은 도구에 전달하지 않습니다. 앱을 다른 폴더로 옮기면 다시 연결하세요.',
+     lineSwitch('allowRead', '연결할 때 일지 읽기도 허용', false, '이미 연결했으면 ‘다시 연결’을 눌러야 바뀝니다.') +
+     line('받은 초안', btn('서버에서 초안 받기', 'pullbox', '', 'tiny') + btn('열기', 'inbox', '', 'tiny'), items.length + '개'),
+   '논문 질문과 번역, 연구 도우미는 연결하지 않아도 됩니다. 연결한 뒤 도구를 다시 열고 “오늘 한 작업을 Dayfolio에 제안해 줘”라고 요청하세요. 첨부 파일과 토큰은 도구에 전달하지 않습니다. 앱을 다른 폴더로 옮기면 다시 연결하세요.',
  )}
  ${notionPanel()}
  ${slackPanel()}
@@ -318,9 +318,9 @@ function folderPanel() {
       .join('') +
       lineTools(
         btn('폴더 추가', 'folderEdit', 'plus', 'tiny'),
-        btn('커밋 보기', 'git', '', 'tiny'),
-        btn('파일 가져오기', 'ssh', '', 'tiny'),
-        btn('기록 파일 선택', 'textfile', '', 'tiny'),
+        btn('Git 커밋', 'git', '', 'tiny'),
+        btn('SSH 파일', 'ssh', '', 'tiny'),
+        btn('작업 기록 파일', 'textfile', '', 'tiny'),
       ),
     '서버는 터미널에서 <b>ssh 서버이름</b>으로 비밀번호 없이 접속되어야 합니다. 커밋 제목과 대화 기록(JSONL)의 답변은 일지에 넣기 전에 고칠 수 있습니다.',
     'folderCard',
@@ -675,7 +675,7 @@ async function connectActions(a, v, el) {
       break;
     case 'pullbox':
       modal(
-        '서버에 쌓인 초안',
+        '서버에서 초안 받기',
         `<div class="col">${input('pullhost', 'SSH 서버 이름 또는 user@host', (prefs.folders || []).find((f) => f.host)?.host || prefs.server, '예) lab-server')}${input('pulldate', '가져올 날짜', selected, '', 'date')}
  <p class="detail">고른 날짜의 초안만 가져옵니다. 이미 받은 초안은 건너뜁니다.</p>
  <details><summary>Linux 서버에서 한 번만 설정하기</summary>

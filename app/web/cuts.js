@@ -252,14 +252,14 @@ function copyDialog() {
     notes = paperMarks().notes.filter((n) => n.text),
     own = notes.filter((n) => n.cut && n.comment.trim()).length,
     cuts = notes.filter((n) => n.cut).length,
-    count = [[notes.length - cuts, '표시와 메모'], [cuts - own, '가린 부분'], [own, '내 말']].filter(([n]) => n).map(([n, t]) => `${t} ${n}개`);
+    count = [[notes.length - cuts, '표시와 주석'], [cuts - own, '가린 부분'], [own, '내 말']].filter(([n]) => n).map(([n, t]) => `${t} ${n}개`);
   if (!notes.length) return toast('이 논문에 표시하거나 가린 곳이 없습니다.', true);
   modal(
-    '사본 PDF 만들기',
-    `<p class="detail">${count.join(', ')}를 넣은 사본을 ${native ? '다운로드 폴더에 ' : ''}만듭니다. 원본은 바뀌지 않습니다.</p>${
-      cuts ? '<p class="detail"><b>가린 글은 사본에 남습니다.</b> 흰 상자로 덮기만 하므로 사본을 받은 사람이 꺼내 볼 수 있습니다. 비밀을 지우는 데 쓰지 마세요.</p>' : ''
+    '주석 넣은 사본 저장',
+    `<p class="detail">${count.join(', ')}를 넣은 사본을 ${native ? '다운로드 폴더에 ' : ''}저장합니다. 원본은 바뀌지 않습니다.</p>${
+      cuts ? '<p class="noteBox"><b>가린 글은 사본에 남습니다.</b> 흰 상자로 덮기만 하므로 사본을 받은 사람이 꺼내 볼 수 있습니다. 비밀을 지우는 데 쓰지 마세요.</p>' : ''
     }`,
-    btn('취소', 'close') + btn('만들기', '', 'download', 'primary'),
+    btn('취소', 'close') + btn('저장', '', 'download', 'primary'),
     'compact',
   );
   const b = $('#overlay .modalFoot .primary');

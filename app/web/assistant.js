@@ -62,7 +62,7 @@ function aiMessage(m, i, pages) {
         : steps.length && `<p class="aiSteps">${ic('book-open', 14)}${steps[0]}</p>`;
   return `<div class="msg reply">${read || ''}<div class="md">${pages ? pageLinks(text, pages) : text}</div>
  ${m.note ? `<p class="aiNote">${esc(m.note)}</p>` : ''}${(m.drafts || []).map(aiDraft).join('')}
- ${m.text && i !== undefined ? `<div class="aiActs">${act('copy', 'copy', '복사')}${pages ? act('remember', 'bookmark-plus', '기억하기') : ''}${act('keep', 'notebook-pen', '일지에 넣기')}</div>` : ''}</div>`;
+ ${m.text && i !== undefined ? `<div class="aiActs">${act('copy', 'copy', '복사')}${pages ? act('remember', 'bookmark-plus', '주석에 저장') : ''}${act('keep', 'notebook-pen', '일지에 넣기')}</div>` : ''}</div>`;
 }
 function aiLive({ message: m }, pages) {
   const last = m.steps.length > 1 ? esc(stepWords(m.steps.at(-1))) + ' · ' : '';
@@ -183,7 +183,7 @@ async function askTool(question, live, arrived) {
       else if (v.t === 'step') live.message.steps.push(v.d);
       else if (v.t === 'done') {
         items = v.items;
-        if ($('#inboxBtn')) $('#inboxBtn').innerHTML = inboxIcon();
+        if ($('#inboxBtn')) $('#inboxBtn').innerHTML = inboxButton();
         return v.message;
       }
     }
@@ -197,7 +197,7 @@ function drawAI() {
   const note = (title, text, tools = '') => (box.innerHTML = `<div class="aiEmpty">${empty(title, text)}${tools}</div>`);
   if (app.demo) return note('데스크톱 앱에서 사용하세요', '체험판에서는 연구 도우미를 실행하지 않습니다.');
   if (app.localOnly)
-    return note('외부 연동이 잠겨 있습니다', '연구 도우미는 폴더의 내용을 AI 서비스로 보냅니다.', btn('외부 연동 열기', 'view', '', 'soft', 'connect'));
+    return note('외부 연동이 잠겨 있습니다', '연구 도우미는 폴더의 내용을 AI 서비스로 보냅니다.', btn('잠금 해제', 'lockBox', 'lock-open', 'soft'));
   if (!prefs.folders?.length)
     return note('연구 폴더가 없습니다', '이 컴퓨터나 SSH 서버의 폴더를 추가하면 도우미가 읽고 설명합니다.', btn('연구 폴더 추가', 'folderEdit', 'plus', 'primary'));
   const info = ai.info;

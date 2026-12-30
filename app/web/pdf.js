@@ -267,14 +267,14 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   el.id = 'pdfReader';
   el.setAttribute('aria-label', (isPdf(paper.name) ? 'PDF' : '문서') + ' 보기 · ' + paper.name);
   el.innerHTML = `<div class="pdfBar">
-   ${icon('panel-left', '', '목차와 쪽 미리보기', '', 'small pdfSideBtn')}
+   ${icon('files', '', '쪽 미리보기와 목차', '', 'small pdfSideBtn')}
    <span class="grow truncate strong sm pdfName" title="${esc(paper.name)}">${esc(paper.name)}</span>
    <span class="flex pdfPages"><input class="txt pdfPage" inputmode="numeric" aria-label="쪽 번호" value="1" disabled><span class="muted pdfCount">/ –</span></span>
    <span class="flex pdfZoom">${icon('minus', '', '축소', '', 'small out', 15)}<button class="quiet pop pdfScale" title="보기 배율" aria-label="보기 배율" aria-haspopup="dialog"><span>너비</span>${ic('chevrons-up-down', 12)}</button>${icon('plus', '', '확대', '', 'small in', 15)}</span>
    ${icon('search', '', '문서에서 찾기', '', 'small pdfFindBtn')}
-   ${icon('sticky-note', '', '주석과 질문', '', 'small noteToggle')}
    ${icon('ellipsis', '', '더 보기', '', 'small pdfMore')}
-   ${icon('notebook-pen', '', '노트 쓰기', '', 'small pdfNotes')}
+   <button class="barBtn noteToggle" title="주석, 질문, 번역">${ic('sticky-note', 16)}<span>주석·질문·번역</span></button>
+   <button class="barBtn pdfNotes" title="일지 쓰기">${ic('notebook-pen', 16)}<span>일지</span></button>
    ${icon('x', '', '닫기', '', 'small pdfClose')}
   </div>
   <div class="pdfFind" hidden><input type="search" class="txt" aria-label="문서에서 찾기" placeholder="문서에서 찾기" autocomplete="off"><span class="xs muted pdfFound" role="status"></span>
@@ -829,7 +829,7 @@ function pdfMore(button) {
     paper.name,
     paper.shared
       ? row('keep', 'download', '내 일지에 저장')
-      : row('outside', 'arrow-up-right', '다른 앱으로 열기') + row('save', 'download', isPdf(paper.name) ? '원본 저장' : '저장') + (isPdf(paper.name) ? row('copy', 'notebook-pen', '내 주석을 넣은 사본 만들기…') : ''),
+      : row('outside', 'arrow-up-right', '다른 앱으로 열기') + row('save', 'download', isPdf(paper.name) ? '원본 저장' : '저장') + (isPdf(paper.name) ? row('copy', 'notebook-pen', '주석 넣은 사본 저장…') : ''),
   );
   $('#overlay .modal').onclick = (e) => {
     const a = e.target.closest('[data-pdf]')?.dataset.pdf;

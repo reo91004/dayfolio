@@ -231,7 +231,7 @@ function noteCard(n) {
     return `<section class="noteCard ofCut" data-note="${n.id}" data-day="${n.day}" style="--tone:${noteColor(n.label)}" aria-label="가린 부분">
    <div class="flex"><span class="xs muted grow">${placeOf(n)}</span><button class="quiet drop">${ic('undo-2', 14)}가림 해제</button>${icon('x', '', '닫기', '', 'small shut', 15)}</div>
    <p class="notePassage">${esc(n.text)}</p>
-   <md-text class="txt" aria-label="내 말" placeholder="가린 자리에 보일 내 말을 쓰세요" value="${esc(n.comment)}"></md-text></section>`;
+   <span class="xs muted ownHead">내 말</span><md-text class="txt" aria-label="내 말" placeholder="가린 자리에 보일 내 말을 쓰세요" value="${esc(n.comment)}"></md-text></section>`;
   return `<section class="noteCard" data-note="${n.id}" data-day="${n.day}" style="--tone:${noteColor(n.label)}" aria-label="주석">
    <div class="flex"><span class="xs muted grow">${placeOf(n)}</span>${icon('trash-2', '', '주석 삭제', '', 'small drop', 15)}${icon('x', '', '닫기', '', 'small shut', 15)}</div>
    ${n.text && `<p class="notePassage">${esc(n.text)}</p>`}

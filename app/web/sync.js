@@ -57,7 +57,7 @@ function syncPanel() {
       (s.waiting ? line('iCloud에서 내려받는 중', '', `파일 ${s.waiting}개. 잠시 뒤 ‘지금 동기화’를 누르세요.`) : '') +
       (waiting ? line('받는 중인 첨부 파일', '', waiting + '개') : '') +
       (large ? line('올리지 않은 첨부 파일', '', `${bytes(s.limit)}가 넘는 파일 ${large}개는 처음 첨부한 컴퓨터에만 있습니다.`) : '') +
-      line('보관된 사본', btn('지우기', 'syncClear', '', 'tiny danger', s.where), '모든 내 컴퓨터에서 동기화가 꺼집니다.'),
+      line('보관된 사본', btn('사본 지우기', 'syncClear', '', 'tiny danger', s.where), '모든 내 컴퓨터에서 동기화가 꺼집니다.'),
     '글은 저장하고 몇 초 뒤에 올라갑니다. 다른 컴퓨터에서 쓴 글은 앱 창을 다시 볼 때 받습니다.' +
       (s.where === 'icloud' ? ' 전달 속도는 iCloud에 달려 있습니다. 지운 첨부 파일도 사본을 지울 때까지 iCloud Drive에 남습니다.' : '') +
       (s.where ? '' : ' 비밀번호를 잊고 로그인된 컴퓨터도 없으면 서버에 있는 사본은 아무도 열 수 없습니다.') +

@@ -18,7 +18,7 @@ function fileUses(f) {
 }
 const linkInfo = (f) => {
   const n = fileUses(f);
-  return n > 1 ? ' · ' + n + '일에 첨부' : '';
+  return n > 1 ? ' · ' + n + '개 날짜' : '';
 };
 const uniqueFiles = (files) => [...new Map(files.map((f) => [materialID(f), f])).values()];
 const uniqueBytes = (fs) => uniqueFiles(fs).reduce((a, x) => a + x.size, 0);
@@ -36,7 +36,7 @@ const removeHint = (f) => {
 function storageOverview(fs) {
   const total = fs.reduce((a, x) => a + x.size, 0),
     n = uniqueBytes(fs);
-  return `<div class="row wrap measure"><div><h3>원본 ${uniqueFiles(fs).length}개 <span class="muted sm">· 날짜별 첨부 ${fs.length}개</span></h3><div class="hint">현재 목록 기준</div></div><div><b>${bytes(n)}</b>${total > n ? `<span class="tag">중복 ${bytes(total - n)} 절약</span>` : ''}</div></div>`;
+  return `<div class="row wrap measure"><h3>파일 ${uniqueFiles(fs).length}개 · ${bytes(n)}</h3>${total > n ? `<span class="hint" title="같은 파일을 여러 날에 첨부해도 한 번만 저장합니다">여러 날에 첨부한 파일을 한 번만 저장해 ${bytes(total - n)} 절약</span>` : ''}</div>`;
 }
 function reusePicker() {
   modal(
@@ -208,7 +208,7 @@ function lectureLink(l) {
     : `<span class="grow">${esc(l.title)}</span>`;
 }
 function studyField(title) {
-  return `<div class="field study"><div class="row wrap">${title}<div class="flex gap12"><button class="link" data-a="resume">이어서 기록</button><button class="link" data-a="lecture">${ic('plus', 14)}강의 추가</button></div></div>
+  return `<div class="field study"><div class="row wrap">${title}<div class="flex gap12">${days().some((d) => d < selected && entry(d).lectures?.length) ? '<button class="link" data-a="resume">이전 강의 이어서</button>' : ''}<button class="link" data-a="lecture">${ic('plus', 14)}강의 추가</button></div></div>
  ${draft.lectures.map((l, i) => `<div class="flex lectureLine">${ic('circle-play', 17)}${lectureLink(l)}${icon('pencil', 'lecture', '강의 수정', i, 'small', 15)}${icon('x', 'rmlecture', '강의 삭제', i, 'small', 15)}</div>`).join('')}</div>`;
 }
 let previousLectures = [];
@@ -224,7 +224,7 @@ function resumePicker() {
     }
   }
   modal(
-    '이전 강의에서 이어서 기록',
+    '이전 강의 이어서',
     `<p class="hint subt">마지막 진도를 불러와 이날의 진도를 새로 기록합니다.</p>` +
       (previousLectures
         .map(({ l, d }, i) =>
@@ -269,7 +269,12 @@ async function extraActions(a, v) {
     case 'toggleLocal':
       app.localOnly = (await api('privacy', { write: !app.localOnly })).localOnly;
       closeModal();
-      connectView();
+      if (view === 'connect') connectView();
+      if (view === 'assistant') {
+        drawAI();
+        loadAI();
+      }
+      if (reader) drawTalks();
       drawSide();
       toast(app.localOnly ? '외부 연동을 잠갔습니다.' : '외부 연동 잠금을 풀었습니다.');
       break;

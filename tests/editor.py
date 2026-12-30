@@ -96,14 +96,14 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # What is left to do on all days, also from the check boxes in the texts, but not from code.
     other=p.evaluate("offset(selected,-3)");day=p.evaluate('selected')
     p.evaluate("async d=>{state=(await api('save',{date:d,entry:{work:'글\\n- [ ] 본문 **일**\\n- [x] 끝\\n```\\n- [ ] 코드\\n```\\n1. [ ] 둘째',tasks:[{text:'끝낸 것',done:true},{text:'목록 일'}]},base:{}})).state}",other)
-    start('- [ ] 오늘 글');p.locator('.taskinput .cm-content').click();k.type('오늘 일');until("saved===version&&$('#todoBtn').innerText.trim()==='5'")
+    start('- [ ] 오늘 글');p.locator('.taskinput .cm-content').click();k.type('오늘 일');until("saved===version&&$('#todoBtn b')?.innerText==='5'")
     p.click('#todoBtn');assert p.locator('.todos .todo button').all_inner_texts()==['오늘 글','오늘 일','본문 일','둘째','목록 일'] and p.locator('.todos h3 span').all_inner_texts()==['오늘','3일 전'],p.locator('.todos').inner_text()
     if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/todos.png')
     done=lambda name:(p.locator('.todos .todo',has_text=name).locator('input').click(),p.locator('.lock').wait_for(state='detached'))
     for name in ('오늘 글','오늘 일','본문 일','둘째','목록 일'):done(name)
-    assert p.inner_text('#todoBtn').strip()=='' and p.evaluate('d=>state.entries[d]',other)['work']=='글\n- [x] 본문 **일**\n- [x] 끝\n```\n- [ ] 코드\n```\n1. [x] 둘째'
+    assert p.locator('#todoBtn b').count()==0 and p.evaluate('d=>state.entries[d]',other)['work']=='글\n- [x] 본문 **일**\n- [x] 끝\n```\n- [ ] 코드\n```\n1. [x] 둘째'
     assert all(t['done'] for d in (day,other) for t in p.evaluate('d=>state.entries[d].tasks',d)) and p.evaluate('d=>state.entries[d].work',day)=='- [x] 오늘 글'
-    done('둘째');assert p.inner_text('#todoBtn').strip()=='1' and p.locator('.modal.todos h2').text_content()=='남은 할 일 1개' # a slip is taken back at once
+    done('둘째');assert p.inner_text('#todoBtn b')=='1' and p.locator('.modal.todos h2').text_content()=='남은 할 일 1개' # a slip is taken back at once
     p.keyboard.press('Escape')
     # Another window wrote before two to-dos meanwhile. The first save brings its text, so the menu tells the new places.
     third=p.evaluate("offset(selected,-5)");save="async([d,work])=>{const v=normalize(entry(d)),r=await api('save',{date:d,entry:{...v,work},base:v});return r.state}"

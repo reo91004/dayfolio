@@ -604,7 +604,7 @@ function sharedPost(p, r, inThread = false) {
    ${p.text ? `<div class="postText md">${md(p.text)}</div>` : ''}
    ${p.ask ? `<p class="postText accentLine"><b>${r.mode === 'study' ? '질문' : '논의할 점'}</b><span>${esc(p.ask)}</span></p>` : ''}
    ${p.next ? `<p class="postText accentLine"><b>다음 할 일</b><span>${esc(p.next)}</span></p>` : ''}
-   ${(p.lectures || []).map((l, i) => `<div class="lectureLine flex">${ic('circle-play', 17)}${lectureLink(l)}${icon('bookmark-plus', 'saveSharedLecture', '내 일지에 저장', p.id + ':' + i)}</div>`).join('')}
+   ${(p.lectures || []).map((l, i) => `<div class="lectureLine flex">${ic('circle-play', 17)}${lectureLink(l)}${btn('내 일지에 저장', 'saveSharedLecture', 'download', 'tiny', p.id + ':' + i)}</div>`).join('')}
    ${(p.files || []).map((f) => sharedFile(p, f)).join('')}
    ${!inThread && !p.parent && (replies || canReply()) ? `<button class="link replyLink" ${attrs('openThread', p.id)}>${ic('messages-square', 15)}${replies ? '댓글 ' + replies + '개' : '댓글 달기'}</button>` : ''}
  </article>`;
@@ -1044,6 +1044,7 @@ async function spaceActions(a, v, el) {
     case 'shareDay':
       await openSpaces();
       if (roomNow()) shareBox();
+      else toast('공동 공간에 참여하면 이날의 일지를 공유할 수 있습니다.');
       break;
     case 'setNickBox':
       modal(
