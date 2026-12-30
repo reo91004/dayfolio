@@ -649,6 +649,13 @@ kbd {
   font-size: 12px;
   font-weight: 560;
 }
+.filterPill.ofCalendar {
+  max-width: 260px;
+  font-size: inherit;
+}
+.ofCalendar span:not(.dot) {
+  white-space: nowrap;
+}
 .hint {
   font-size: 12px;
   color: var(--muted);
@@ -990,6 +997,32 @@ input::placeholder,
 textarea::placeholder {
   color: #667579;
   font-weight: 410;
+}
+.field .row > .link {
+  flex: none;
+}
+.titleBtn {
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.titleBtn .ic {
+  flex: none;
+  color: var(--muted);
+  opacity: 0;
+}
+.titleBtn:hover .ic,
+.titleBtn:focus-visible .ic {
+  opacity: 1;
+}
+.outside {
+  margin: -4px 0 11px;
+}
+.outside .link {
+  display: inline;
+  margin-left: 6px;
+  text-decoration: underline;
 }
 .field:focus-within .fieldTitle {
   color: var(--accent);
@@ -2818,6 +2851,9 @@ md-text .cm-editor .mdCode {
   }
   .filterPill {
     max-width: 90px;
+  }
+  .filterPill.ofCalendar {
+    max-width: 170px;
   }
   .tools .searchBox {
     width: 100%;

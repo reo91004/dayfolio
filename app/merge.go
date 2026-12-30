@@ -228,11 +228,21 @@ func mergeFiles(base, local, remote []File) []File {
 	return mergeList(base, left(local, remote), left(remote, local), func(f File) string { return f.SHA })
 }
 
+// A title changed on both sides becomes the remote one.
+func mergeTitle(base, local, remote string) string {
+	if remote == base {
+		return local
+	}
+	return remote
+}
+
 func mergeEntry(base, local, remote Entry) Entry {
 	return Entry{
-		Work:  mergeText(base.Work, local.Work, remote.Work),
-		Learn: mergeText(base.Learn, local.Learn, remote.Learn),
-		Tasks: mergeList(base.Tasks, local.Tasks, remote.Tasks, func(t Task) string { return t.Text }),
+		Work:       mergeText(base.Work, local.Work, remote.Work),
+		Learn:      mergeText(base.Learn, local.Learn, remote.Learn),
+		WorkTitle:  mergeTitle(base.WorkTitle, local.WorkTitle, remote.WorkTitle),
+		LearnTitle: mergeTitle(base.LearnTitle, local.LearnTitle, remote.LearnTitle),
+		Tasks:      mergeList(base.Tasks, local.Tasks, remote.Tasks, func(t Task) string { return t.Text }),
 		// Notes on a lecture changed on both sides stay as two lectures.
 		Lectures: mergeList(base.Lectures, local.Lectures, remote.Lectures, func(l Lecture) string { return l.URL + "\x00" + l.Title + "\x00" + l.Progress }),
 		Projects: mergeList(base.Projects, local.Projects, remote.Projects, func(p string) string { return p }),
@@ -252,7 +262,7 @@ func later(a, b string) string {
 
 // sameEntry ignores when the entry was saved.
 func sameEntry(a, b Entry) bool {
-	return a.Work == b.Work && a.Learn == b.Learn && slices.Equal(a.Tasks, b.Tasks) && slices.Equal(a.Lectures, b.Lectures) &&
+	return a.Work == b.Work && a.Learn == b.Learn && a.WorkTitle == b.WorkTitle && a.LearnTitle == b.LearnTitle && slices.Equal(a.Tasks, b.Tasks) && slices.Equal(a.Lectures, b.Lectures) &&
 		slices.Equal(a.Projects, b.Projects) && slices.Equal(a.Files, b.Files)
 }
 func (v Entry) blank() bool {

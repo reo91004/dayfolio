@@ -160,8 +160,8 @@ function dailyText(d, level = 1) {
     '\n' +
     (v.projects.length ? '\n' + v.projects.map((p) => project(p)?.name).join(' · ') + '\n' : '') +
     '\n' +
-    section('오늘 한 일', text(v.work), mark) +
-    section('배운 점과 질문', text(v.learn), mark) +
+    section(v.workTitle || sections.work, text(v.work), mark) +
+    section(v.learnTitle || sections.learn, text(v.learn), mark) +
     section('다음 할 일', taskText(v), mark) +
     section('강의', v.lectures.map(lectureText).join('\n'), mark) +
     section('첨부 자료', v.files.map((f) => '- [' + kinds[f.kind] + '] ' + f.name).join('\n'), mark)

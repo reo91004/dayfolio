@@ -354,10 +354,15 @@ const tag = (p) =>
 const dot = (p) =>
   p ? `<span class="dot" title="${esc(p.name)}" style="--color:${p.color}"></span>` : '';
 const entry = (d) => state.entries[d];
+const sections = { work: '오늘 한 일', learn: '배운 점과 질문' };
+// The day's own title, else the default of this computer while the text is empty.
+const titleOf = (v, k) => v[k + 'Title'] || (!v[k].trim() && prefs[k + 'Title']) || sections[k];
 function normalize(v = {}) {
   return {
     work: v.work || '',
     learn: v.learn || '',
+    workTitle: v.workTitle || '',
+    learnTitle: v.learnTitle || '',
     tasks: (v.tasks || []).map((x) => ({ ...x })),
     projects: [...(v.projects || [])],
     lectures: (v.lectures || []).map((x) => ({ ...x })),
@@ -367,6 +372,9 @@ function normalize(v = {}) {
 function clean(v) {
   let x = normalize(v);
   x.tasks = x.tasks.filter((t) => t.text.trim());
+  // Titles alone make no day.
+  if (!(x.work + x.learn).trim() && !(x.tasks.length + x.files.length + x.projects.length + x.lectures.length))
+    x.workTitle = x.learnTitle = '';
   return x;
 }
 function sameDay(a, b) {
@@ -375,6 +383,8 @@ function sameDay(a, b) {
     return JSON.stringify([
       x.work,
       x.learn,
+      x.workTitle,
+      x.learnTitle,
       x.projects,
       x.tasks.map((t) => [t.text, !!t.done]),
       x.lectures.map((l) => [l.url, l.title, l.progress]),
@@ -543,12 +553,13 @@ function moveDay(draw, book) {
   }
   appear($(book), { opacity: 0.35 }, 180, ease);
 }
-function goDate(d) {
+// A click in a project's calendar stays in it; a day reached from elsewhere may leave it.
+function goDate(d, stay) {
   if (!/^\d{4}-\d\d-\d\d$/.test(d) || isNaN(+dt(d))) return;
   selected = d;
   month = d.slice(0, 7);
   if (view !== 'assistant') view = 'home';
-  if (filter && entry(d) && !within(filter)(entry(d))) filter = '';
+  if (!stay && filter && entry(d) && !within(filter)(entry(d))) filter = '';
   resetDraft();
   closeModal();
   moveDay(render, '#book');
@@ -578,13 +589,16 @@ function projectBranch(parent = '') {
     .map((p) => {
       const count = Object.values(state.entries).filter(within(p.id)).length,
         below = projectBranch(p.id);
-      return `<div class="prjNode"><div class="prjRow"><button class="nav projnav ${filter === p.id ? 'sel' : ''}" title="${esc(p.name)}" ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${count}</span></button><span class="prjTools">${icon('plus', 'projectchild', '하위 프로젝트 추가', p.id, 'small', 15)}${icon('ellipsis', 'projectedit', '프로젝트 편집', p.id, 'small', 15)}</span></div>${below && `<div class="prjSub">${below}</div>`}</div>`;
+      return `<div class="prjNode"><div class="prjRow"><button class="nav projnav ${filter === p.id ? 'sel' : ''}" title="${esc(p.name)}" ${view === 'home' && filter === p.id ? 'aria-current="page"' : ''} ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${count}</span></button><span class="prjTools">${icon('plus', 'projectchild', '하위 프로젝트 추가', p.id, 'small', 15)}${icon('ellipsis', 'projectedit', '프로젝트 편집', p.id, 'small', 15)}</span></div>${below && `<div class="prjSub">${below}</div>`}</div>`;
     })
     .join('');
 }
 function drawSide() {
-  const nav = (v, badge = '') =>
-    `<button class="nav ${view === v ? 'sel' : ''}" ${view === v ? 'aria-current="page"' : ''} ${attrs('view', v)}>${ic(tabs[v][0], 17)}${tabs[v][1]}${badge}</button>`;
+  const nav = (v, badge = '') => {
+    // In a project's calendar the project is the selected entry.
+    const on = view === v && !(v === 'home' && filter);
+    return `<button class="nav ${on ? 'sel' : ''}" ${on ? 'aria-current="page"' : ''} ${attrs('view', v)}>${ic(tabs[v][0], 17)}${tabs[v][1]}${badge}</button>`;
+  };
   const badge = (n, t, cls = '') => `<span class="push badge ${cls}" title="${t}" aria-label="${t}">${ic(n, 14)}</span>`;
   $('#side').innerHTML =
     `<div class="sideTop">${native && app.os === 'darwin' ? '<span></span>' : '<button data-a="today" class="brand"><img src="logo.svg" alt="">Dayfolio</button>'}${icon('panel-left', 'sidebar', '사이드바 가리기')}</div>
@@ -597,9 +611,15 @@ function drawSide() {
  }
  <div class="sideBottom">${nav('connect', app.localOnly ? badge('lock', '잠김') : app.mirror?.on && app.mirror.error ? badge('circle-alert', 'Notion 동기화를 확인하세요', 'warn') : '')}${nav('backup', app.sync?.error ? badge('circle-alert', '동기화를 확인하세요', 'warn') : '')}</div>`;
 }
+function barTitle() {
+  const name = settingsOpen() ? '설정' : tabs[view][1];
+  if (!filter || view === 'spaces') return name;
+  const calendar = view === 'home';
+  return `${calendar ? '' : name}<button class="filterPill ${calendar ? 'ofCalendar' : ''}" title="${calendar ? '전체 달력 보기' : '모든 프로젝트 보기'}" data-a="filter" data-v="">${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span>${calendar ? '<span>달력</span>' : ''}${ic('x', 13)}</button>`;
+}
 function header() {
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}
- <h1 class="barTitle">${settingsOpen() ? '설정' : tabs[view][1]}${filter && view !== 'spaces' ? `<button class="filterPill" data-a="filter" data-v="">${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span>${ic('x', 13)}</button>` : ''}</h1>
+ <h1 class="barTitle">${barTitle()}</h1>
  <button class="searchbar push" data-a="search">${ic('search', 16)}<span>검색</span><kbd class="push">${app.os === 'darwin' ? '⌘' : 'Ctrl'} K</kbd></button>
  ${scaleWindow ? zoomer() : ''}<div class="flex barIcons"><button class="icon" id="todoBtn" data-a="todos"></button><div id="inboxBtn">${inboxIcon()}</div></div>
  ${btn('가져오기', 'import', 'arrow-down-to-line')}`;
@@ -741,11 +761,46 @@ function field(t) {
 function dateBanner(d, tools) {
   return `<div class="banner">${art}<div class="bannerInfo"><div class="flex year">${d.slice(0, 4)}년 ${d === dayNow() ? '<span class="tag">오늘</span>' : ''}</div><h2>${short(d)}<span>${weekday(d)}</span></h2></div>${tools}</div>`;
 }
+function textTitle(k) {
+  return `<button class="fieldTitle titleBtn" data-a="title" data-v="${k}" title="제목 바꾸기"><span>${esc(titleOf(draft, k))}</span>${ic('pencil', 13)}</button>`;
+}
+function textBox(k, hint) {
+  const t = titleOf(draft, k);
+  return `<md-text class="write" id="${k}" aria-label="${esc(t)}" placeholder="${t === sections[k] ? hint : ''}" value="${esc(draft[k])}"></md-text>`;
+}
+function titleMenu(button, k) {
+  const t = titleOf(draft, k);
+  menu(
+    button,
+    '제목 바꾸기',
+    `<div class="col"><label>제목<input class="txt" id="titleText" autofocus maxlength="40" value="${esc(t)}"></label><label class="choice"><input type="checkbox" id="titleDefault" ${prefs[k + 'Title'] === t ? 'checked' : ''}>새 날에도 이 제목 쓰기</label></div>`,
+    (t === sections[k] ? '' : `<button class="link" style="margin-right:auto" ${attrs('titlereset', k)}>원래 제목으로</button>`) +
+      btn('저장', 'titlesave', '', 'primary', k),
+  );
+}
+async function saveTitle(k, text) {
+  const key = k + 'Title',
+    was = prefs[key] || '',
+    box = $('#titleDefault'),
+    title = text.trim() || sections[k],
+    own = title === sections[k] ? '' : title,
+    next = box.checked ? own : box.defaultChecked ? '' : was;
+  closeModal();
+  if (next !== was) await savePrefs({ [key]: next });
+  // Beside a default, the standard title has to be written down to be this day's.
+  draft[key] = own || (next && sections[k]);
+  mark();
+  await saveNow();
+  drawBook();
+  $(`#book [data-a=title][data-v=${k}]`).focus();
+}
 function drawBook() {
+  const outside = filter && entry(selected) && !within(filter)(draft);
   $('#book').innerHTML = `${dateBanner(selected, icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19))}
  <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '추가' : '프로젝트 선택'}</button></div>
- <div class="field"><div class="row">${field('오늘 한 일')}${view === 'assistant' ? '' : '<button class="link" data-a="view" data-v="assistant">연구 도우미</button>'}</div><md-text class="write" id="work" aria-label="오늘 한 일" placeholder="진행한 일, 결과" value="${esc(draft.work)}"></md-text></div>
- <div class="field">${field('배운 점과 질문')}<md-text class="write" id="learn" aria-label="배운 점과 질문" placeholder="새로 안 것, 남은 질문" value="${esc(draft.learn)}"></md-text></div>
+ ${outside ? `<p class="hint outside">‘${esc(project(filter).name)}’에 없는 날의 기록입니다 <button class="link" data-a="tagfilter">이 프로젝트에 추가</button></p>` : ''}
+ <div class="field"><div class="row">${textTitle('work')}${view === 'assistant' ? '' : '<button class="link" data-a="view" data-v="assistant">연구 도우미</button>'}</div>${textBox('work', '진행한 일, 결과')}</div>
+ <div class="field"><div class="row">${textTitle('learn')}</div>${textBox('learn', '새로 안 것, 남은 질문')}</div>
  <div class="field"><div class="row">${field('다음 할 일')}${icon('plus', 'taskadd', '할 일 추가', '', 'small', 17)}</div><div class="tasks" id="tasks"></div></div>
  ${studyField()}
  <div class="field"><div class="row wrap">${field('첨부 자료' + (draft.files.length ? ' · ' + draft.files.length : ''))}<div class="flex gap12"><button data-a="reuseBox" class="link">이전 자료에서 고르기</button></div></div>
@@ -1040,7 +1095,24 @@ async function action(a, v, el) {
         visitSpaces();
         break;
       }
+      // ‘연구 일지’ is the calendar of everything.
+      if (v === 'home' && filter) filter = reportCustom = '';
       goView(v);
+      break;
+    case 'tagfilter':
+      draft.projects.push(filter);
+      mark();
+      await saveNow();
+      drawBook();
+      break;
+    case 'title':
+      titleMenu(el, v);
+      break;
+    case 'titlereset':
+      await saveTitle(v, '');
+      break;
+    case 'titlesave':
+      await saveTitle(v, $('#titleText').value);
       break;
     case 'settings':
       if (!settingsOpen()) goView('connect');
@@ -1074,10 +1146,10 @@ async function action(a, v, el) {
       break;
     }
     case 'day':
-      goDate(v);
+      goDate(v, el?.closest('#board'));
       break;
     case 'today':
-      goDate(dayNow());
+      goDate(dayNow(), el?.closest('#board'));
       break;
     case 'jump':
       jump();
@@ -1304,6 +1376,8 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => {
   let t = e.target;
   if (t.id === 'work' || t.id === 'learn') {
+    // Writing into an empty text gives the day the default title, so a later default does not rename it.
+    if (!draft[t.id].trim() && t.value.trim()) draft[t.id + 'Title'] ||= prefs[t.id + 'Title'] || '';
     draft[t.id] = t.value;
     if (filter && !entry(selected) && !draft.projects.length) {
       draft.projects = [filter];
@@ -1444,7 +1518,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     addTask();
   }
-  if (e.key === 'Enter' && e.target.matches('#pname,#jump,#signPass,#newPass')) {
+  if (e.key === 'Enter' && e.target.matches('#pname,#jump,#titleText,#signPass,#newPass')) {
     $('.modalFoot .primary')?.click();
   }
   if (e.key === 'Enter' && e.target.matches('#loginName,#loginPass')) $('[data-a="login"]').click();
