@@ -363,6 +363,7 @@ function suggestFolders(field, host) {
   const seen = new Map(); // answers last as long as the dialog
   // A Mac can give a Hangul name in separate letters, which typed syllables would not match.
   const plain = (s) => s.normalize('NFC').toLowerCase();
+  let shown = ''; // the folder the list is of
   const draw = (typed) => {
     const server = host(),
       value = field.value === '~' ? '~/' : field.value,
@@ -372,6 +373,7 @@ function suggestFolders(field, host) {
       part = typed ? plain(value.slice(end)) : '',
       key = server + '\n' + base;
     let answer = seen.get(key);
+    shown = key;
     // A failure is asked again when the field is entered anew.
     if (!answer || (answer.error && picker?.list !== field)) {
       seen.set(key, (answer = {}));
@@ -380,8 +382,8 @@ function suggestFolders(field, host) {
           (r) => (answer.data = r),
           (e) => (answer.error = e.message),
         )
-        // Only a list that is still open is filled, with what the field says by now.
-        .then(() => picker?.list === field && draw(typed || field.value !== value));
+        // Only a list that is still open and still of this folder is filled, with what the field says by now.
+        .then(() => picker?.list === field && shown === key && draw(typed || field.value !== value));
     }
     const { data, error } = answer;
     if (error) return showSuggestions(field, [], esc(error));

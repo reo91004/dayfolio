@@ -204,6 +204,12 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    path.press('Escape');assert not p.locator('#picker').count() and path.is_visible() and path.get_attribute('aria-expanded')=='false'
    path.click();row.first.wait_for();p.locator('#folderName').click();assert not p.locator('#picker').count()
    path.fill(str(home)+'/.');row.filter(has_text='.cache').wait_for()
+   # An answer for a folder the field has left meanwhile does not take away what the arrow keys lit.
+   held=[];p.route('**/api/folders*',lambda r:held.append(r));path.fill(str(lab)+'/runs/');p.wait_for_function("$('#picker .waiting')")
+   path.fill(str(home)+'/');path.press('ArrowDown');lit=path.get_attribute('aria-activedescendant');assert lit and len(held)==1
+   with p.expect_response('**/api/folders*'):held[0].continue_()
+   p.unroute('**/api/folders*')
+   p.wait_for_timeout(150);assert path.get_attribute('aria-activedescendant')==lit
    path.fill(str(home)+'/nowhere/');p.get_by_text('없거나 열 수 없는 폴더입니다').wait_for()
    p.fill('#folderPath',str(lab)+'/');p.fill('#folderName','실험 폴더');click('folderSave');exists('실험 폴더');shot('folders')
    click('view','home','#side ');p.locator('#book [data-a=view][data-v=assistant]').click();p.locator('#ai').wait_for()
@@ -300,6 +306,9 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.set_viewport_size({'width':1440,'height':940});p.goto(base);p.locator('#work').wait_for();p.evaluate("goView('home')")
   def pid(name):return next(x['id'] for x in state()['projects'] if x['name']==name)
   def count(k):return p.locator('#side [data-a=filter][data-v="'+k+'"] .count').inner_text()
+  # With the keyboard the focus comes back to the button that opened the dialog.
+  p.mouse.move(700,5);p.locator('#side [data-a=projectchild][data-v=experiment]').focus();p.keyboard.press('Enter');p.locator('#pname').wait_for();p.keyboard.press('Escape')
+  assert p.evaluate("document.activeElement.matches('#side [data-a=projectchild][data-v=experiment]')")
   p.locator('#side [data-a=filter][data-v=experiment]').hover();click('projectchild','experiment')
   assert p.input_value('#pparent')=='experiment'
   shot('project-new')

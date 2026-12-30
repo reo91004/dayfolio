@@ -296,14 +296,17 @@ p {
   position: relative;
 }
 .prjTools {
-  display: none;
+  display: flex;
+  opacity: 0; /* and not display: none, or the focus could not come back from a dialog */
+  pointer-events: none;
   position: absolute;
   right: 5px;
   top: 4px;
 }
 .prjRow:hover > .prjTools,
 .prjRow:focus-within > .prjTools {
-  display: flex;
+  opacity: 1;
+  pointer-events: auto;
 }
 .prjRow:hover .projnav,
 .prjRow:focus-within .projnav {

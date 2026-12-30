@@ -106,6 +106,8 @@ function menu(button, title, body, foot = '', cls = '') {
 // Each system draws the choices of a list in its own way, so they open as a menu of the app instead. The
 // <select> keeps the focus and the value, and tells about a change as usual.
 let picker = null;
+// Outside an open dialog VoiceOver would not reach the choices.
+const pickerHome = (field) => field.closest('[aria-modal]') || document.body;
 function closePicker() {
   picker?.box.remove();
   picker?.list.removeAttribute('aria-activedescendant');
@@ -117,7 +119,7 @@ function openPicker(list) {
     box = document.createElement('div');
   box.id = 'picker';
   box.innerHTML = `<div class="modal menu" role="listbox">${[...list.options].map((o, i) => `<div class="menuitem" role="option" id="option${i}" data-pick="${i}" aria-selected="${o.selected}">${ic('check', 14)}<span class="grow truncate">${esc(o.text)}</span></div>`).join('')}</div>`;
-  document.body.append(box);
+  pickerHome(list).append(box);
   picker = { list, box, on: -1 };
   list.setAttribute('aria-expanded', 'true');
   box.firstChild.style.minWidth = at.width + 'px';
@@ -152,7 +154,7 @@ function showSuggestions(field, rows, note = '') {
   box.id = 'picker';
   box.className = 'suggest';
   box.innerHTML = `<div class="modal menu"><div role="listbox" id="suggestions" aria-label="${esc(field.labels[0]?.textContent)}">${rows.map((r, i) => `<div class="menuitem" role="option" id="option${i}" data-pick="${i}" aria-selected="false">${ic(r.icon, 15)}<span class="grow truncate">${esc(r.text)}</span></div>`).join('')}</div>${note && `<div class="note" role="status">${note}</div>`}</div>`;
-  document.body.append(box);
+  pickerHome(field).append(box);
   picker = { list: field, box, on: -1, rows, choose: (i) => rows[i].pick() };
   field.setAttribute('aria-expanded', 'true');
   field.setAttribute('aria-controls', 'suggestions');
@@ -171,7 +173,9 @@ function lightPick(i) {
     picker.box.querySelector('[aria-selected="true"]')?.setAttribute('aria-selected', 'false');
     el.setAttribute('aria-selected', 'true');
   }
-  el.scrollIntoView({ block: 'nearest' });
+  // scrollIntoView() would scroll the dialog around the list as well, and that closes the list.
+  const m = picker.box.firstChild;
+  m.scrollTop = Math.min(el.offsetTop - 5, Math.max(m.scrollTop, el.offsetTop + el.offsetHeight + 5 - m.clientHeight));
   picker.list.setAttribute('aria-activedescendant', el.id);
 }
 function pick(i) {
@@ -1682,7 +1686,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     window.addEventListener('resize', () => {
       fitBoard();
       // A menu belongs to the place where its button was.
-      if ($('#overlay .menu')) closeModal();
+      if ($('#overlay .menu[aria-modal]')) closeModal();
     });
     const scrolled = () => document.body.classList.toggle('scrolled', scrollY > 0);
     window.addEventListener('scroll', scrolled, { passive: true });

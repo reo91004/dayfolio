@@ -235,6 +235,12 @@ func TestSubFolders(t *testing.T) {
 	os.Chmod(filepath.Join(bin, "ssh"), 0700)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", home)
+	// The server tells the real path, and the temporary folder of a Mac lies behind a link.
+	sameFolder := func(a, b string) bool {
+		x, _ := filepath.EvalSymlinks(a)
+		y, _ := filepath.EvalSymlinks(b)
+		return x == y && x != ""
+	}
 	ctx := context.Background()
 	for _, host := range []string{"", "gpu"} {
 		for _, dir := range []string{"", "~", "~/", home + "/"} {
@@ -246,7 +252,7 @@ func TestSubFolders(t *testing.T) {
 			slices.Sort(names)
 			sorted := slices.Clone(want)
 			slices.Sort(sorted)
-			if !slices.Equal(names, sorted) || got["sep"] != "/" || got["more"] != false || filepath.Clean(got["path"].(string)) != home {
+			if !slices.Equal(names, sorted) || got["sep"] != "/" || got["more"] != false || !sameFolder(got["path"].(string), home) {
 				t.Fatal(host, dir, got)
 			}
 		}
@@ -256,6 +262,10 @@ func TestSubFolders(t *testing.T) {
 		if _, e := subFolders(ctx, host, home+"/none"); e == nil || !strings.Contains(e.Error(), "폴더입니다") {
 			t.Fatal(host, e)
 		}
+	}
+	// Behind a link ‘..’ is the folder that opening the path leads to, too.
+	if got, e := subFolders(ctx, "gpu", home+"/link/../"); e != nil || !sameFolder(got["path"].(string), home) {
+		t.Fatal(got, e)
 	}
 	if _, e := subFolders(ctx, "", "relative"); e == nil {
 		t.Fatal("a relative path of this computer was listed")

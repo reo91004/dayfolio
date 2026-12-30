@@ -380,7 +380,7 @@ func subFolders(ctx context.Context, host, dir string) (Obj, error) {
 		}
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		out, e := r.remote(ctx, "unset CDPATH; cd -- "+root+` || exit 3; printf '%s\0' "$(pwd)"; `+
+		out, e := r.remote(ctx, "unset CDPATH; cd -P -- "+root+` || exit 3; printf '%s\0' "$(pwd -P)"; `+
 			`for x in * .*; do case $x in .|..) continue;; esac; [ -d "$x" ] && printf '%s\0' "$x"; done | head -c 100000`, 120000)
 		if e != nil {
 			if strings.Contains(e.Error(), "does not exist") {
