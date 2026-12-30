@@ -252,9 +252,9 @@ document.addEventListener(
 );
 document.addEventListener('focusout', closePicker);
 addEventListener('resize', closePicker);
-// Only when the field moves away: a long text also scrolls inside its field, and the event of a scroll that
-// ended before the list opened can come after it.
-addEventListener('scroll', (e) => picker && !picker.box.contains(e.target) && Math.abs(picker.list.getBoundingClientRect().top - picker.top) > 1 && closePicker(), true);
+// Only when the field moves away. A long text also scrolls inside its field, while the dialog around it may still be
+// opening, and the event of a scroll that ended before the list opened can come after it.
+addEventListener('scroll', (e) => picker && e.target !== picker.list && !picker.box.contains(e.target) && Math.abs(picker.list.getBoundingClientRect().top - picker.top) > 1 && closePicker(), true);
 function confirmBox(title, detail, action, label = '삭제', v = '', warn = true) {
   modal(
     title,
