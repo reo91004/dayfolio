@@ -51,11 +51,10 @@ function keepOrphans(t) {
       id = what[1] === ':' && what.slice(2);
     if (!id || user !== t.me || !t.rooms[room] || t.rooms[room].posts.some((p) => p.id === id)) continue;
     roomDrafts.delete(key);
-    const gone = team?.rooms[room]?.posts.find((p) => p.id === id);
     // An edit that changed nothing has nothing to keep.
-    if (what[0] === 'e' && draft.text === gone?.text && !draft.uploads.length && !draft.journal.length && !draft.lectures.length)
+    if (what[0] === 'e' && draft.text === team?.rooms[room]?.posts.find((p) => p.id === id)?.text && !draft.uploads.length && !draft.journal.length && !draft.lectures.length)
       continue;
-    const day = [user, room, gone?.date || roomDays.get(user + '/' + room) || dayNow()].join('/'),
+    const day = [user, room, draft.date || roomDays.get(user + '/' + room) || dayNow()].join('/'),
       to = roomDrafts.get(day) || blankDraft();
     to.text = [to.text, draft.text].filter(Boolean).join('\n\n');
     for (const k of ['uploads', 'journal', 'lectures']) to[k] = [...to[k], ...draft[k]];
@@ -785,22 +784,21 @@ async function viewImage(key) {
   );
 }
 
-const attachLimit = '첨부는 20개까지, 파일당 128 MiB, 합계 256 MiB까지 올릴 수 있습니다.';
+const attachLimit = '첨부는 20개까지, 파일당 128 MiB, 합계 256 MiB까지 올릴 수 있습니다.',
+  tooMuch = (files) => files.length > 20 || files.some((f) => f.size > 128 << 20) || files.reduce((n, f) => n + f.size, 0) > 256 << 20;
 // Adds files and drawings from this computer to a box, within what one post may carry.
 function attachFiles(what, files) {
   const key = draftKey(what),
     d = roomDrafts.get(key) || draftStart(what);
-  const all = [...d.uploads, ...files],
-    total = [...all, ...d.journal].reduce((n, f) => n + f.size, 0);
-  if (all.length + d.journal.length > 20 || all.some((f) => f.size > 128 << 20) || total > 256 << 20)
-    return toast(attachLimit, true);
-  d.uploads = all;
+  if (tooMuch([...d.uploads, ...files, ...d.journal])) return toast(attachLimit, true);
+  d.uploads = [...d.uploads, ...files];
   roomDrafts.set(key, d);
   showAttached(what);
 }
 const draftStart = (what) => {
-  const p = what[0] === 'e' && postByID(what.slice(2));
-  return p ? blankDraft(p.text, p.created) : blankDraft();
+  const p = postByID(what.slice(2));
+  // The day is kept for the time when the post is gone.
+  return { ...(p && what[0] === 'e' ? blankDraft(p.text, p.created) : blankDraft()), date: p?.date };
 };
 function showAttached(what) {
   const box = $(`[data-composer="${what}"]`);
@@ -872,8 +870,9 @@ document.addEventListener('click', async (e) => {
       }
       what = 'r:' + (p.parent || p.id);
     }
-    const d = roomDrafts.get(draftKey(what));
-    if (d && d.uploads.length + d.journal.length >= 20) return toast(attachLimit, true);
+    // Asked before anything is drawn, with room for a large picture.
+    const d = roomDrafts.get(draftKey(what)) || blankDraft();
+    if (tooMuch([...d.uploads, ...d.journal, { size: 16 << 20 }])) return toast(attachLimit, true);
     const room = spaceID,
       picture = await drawBoard(background);
     if (!picture || spaceID !== room) return;
@@ -1588,7 +1587,10 @@ async function sendPost(what) {
     // Pressed again, the box replaces what the other device wrote. Its version is taken only after saying so.
     if (!post || !e.message.startsWith('다른 기기에서 편집했습니다')) throw e;
     setTeam(await space('get'));
-    d.revision = postByID(post.id).created;
+    spacesView();
+    const now = postByID(post.id);
+    if (!now) return; // removed meanwhile, and the words are in the box of the day
+    d.revision = now.created;
     throw Error('다른 기기에서 먼저 고친 글입니다. 다시 저장하면 지금 쓴 내용으로 바뀝니다. 취소하면 그 글이 보입니다.');
   }
   roomDrafts.delete(key);
