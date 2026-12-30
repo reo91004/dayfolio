@@ -49,8 +49,9 @@ def pdf(pages,outline=(),link=None,pad=0,locked=False):
 
 # The update check asks GitHub, which may refuse. No font of the test's Korean is installed everywhere, and pdf.js
 # tells how it tries to repair the broken file and to open the locked one.
-# The last one: pdf.js gave up a page that was scrolled past; it is drawn again when it is shown.
-def expected(m):return 'api/update' in m.location.get('url','') or any(w in m.text for w in ('system font','Indexing all','password','Worker task was terminated','#injectLinkAnnotations: Error: `render` method must be called'))
+# The last ones: pdf.js gave up a page that was scrolled past, which is drawn again when it is shown, or one that
+# was still on its way when the reader was closed.
+def expected(m):return 'api/update' in m.location.get('url','') or any(w in m.text for w in ('system font','Indexing all','password','Worker task was terminated','#injectLinkAnnotations: Error: `render` method must be called','Transport destroyed','pdfPage is not loaded'))
 
 paper=pdf([['A study of efficient ma-','chine learning','[3 쪽으로]'],['연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.','Results were reproduced on two machines.'],
     ['3 쪽의 실험 결과']]+[[f'page {n}','연구 노트'] for n in range(4,9)],outline=[('서론',1),('실험',3),('부록',7)],link=3)
