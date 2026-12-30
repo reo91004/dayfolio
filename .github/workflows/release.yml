@@ -12,16 +12,16 @@ jobs:
       matrix:
         os: [ubuntu-22.04, ubuntu-22.04-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - run: |
-          # A package mirror sometimes hangs or is slow.
-          for try in 1 2; do
-            sudo timeout 300 apt-get update && sudo timeout 300 apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev && break
-            [ $try = 1 ] && sudo dpkg --configure -a || exit 1
+          # A package mirror sometimes hangs, or is so slow that the second try needs its time.
+          for limit in 300 1200; do
+            sudo timeout $limit apt-get update && sudo timeout $limit apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev && break
+            [ $limit = 300 ] && sudo dpkg --configure -a || exit 1
           done
       - run: sh linux/build.sh
       - uses: actions/upload-artifact@v7

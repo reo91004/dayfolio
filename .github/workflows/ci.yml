@@ -106,7 +106,7 @@ jobs:
   # The oldest Ubuntu the window must run on.
   linux-window:
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     env:
       DAYFOLIO_BIN: ${{ github.workspace }}/Dayfolio
     steps:
@@ -119,10 +119,10 @@ jobs:
           cache: false
       - name: Window libraries
         run: |
-          # A package mirror sometimes hangs or is slow.
-          for try in 1 2; do
-            sudo timeout 300 apt-get update && sudo timeout 300 apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev xvfb xauth openbox xdotool wmctrl imagemagick librsvg2-common && break
-            [ $try = 1 ] && sudo dpkg --configure -a || exit 1
+          # A package mirror sometimes hangs, or is so slow that the second try needs its time.
+          for limit in 300 1200; do
+            sudo timeout $limit apt-get update && sudo timeout $limit apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev xvfb xauth openbox xdotool wmctrl imagemagick librsvg2-common && break
+            [ $limit = 300 ] && sudo dpkg --configure -a || exit 1
           done
       - run: sh linux/build.sh
       - run: go build -trimpath -tags window -o "$DAYFOLIO_BIN" ./app
