@@ -464,7 +464,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.keyboard.press('Escape');elsewhere(E,own,'- [x] 새 항목의 할 일');p.wait_for_timeout(700)
   click('search');p.fill('#search','하루만 쓰는');assert p.locator('#found .entryLine').count()==1;p.keyboard.press('Escape')
   # The list: order, off, a new one, a removed one whose text stays, and back to the standard.
-  go(E);click('daymenu');click('sections')
+  go(E);click('daymenu');click('sections',None,'#overlay ')
   p.locator('[data-section="0"]').fill('한 일')
   p.locator('[data-a=sectiondown][data-v="0"]').click();p.locator('.lock').wait_for(state='detached')
   assert p.input_value('[data-section="1"]')=='한 일'
@@ -485,16 +485,16 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    out.push(await send(state.sections.map((x,i)=>i?x:{...x,title:'바꾼 이름'})));
    out.push(await send([...state.sections,{id:'more',title:'하나 더'}]).catch((e)=>e.message));await send(known);return out}""")
   assert sizes==[21,21,'항목은 20개까지 만들 수 있습니다'],sizes
-  go(E);click('daymenu');click('sections');click('sectionreset');click('sectionssave');settle()
+  go(E);click('daymenu');click('sections',None,'#overlay ');click('sectionreset');click('sectionssave');settle()
   assert [(x['title'],x.get('off',False)) for x in state()['sections']][5:]==[('회의 메모',True)]
   assert '회의 메모' in titles()
   # A redraw leaves the texts their undo, and shows what another window wrote meanwhile.
   p.click('#work .cm-content');p.keyboard.type('지울 문단');p.keyboard.press('ControlOrMeta+A');p.keyboard.press('Backspace');saved()
-  click('daymenu');click('sections');p.locator('[data-shown="3"]').uncheck();elsewhere(E,'learn','다른 창의 글');p.locator('[data-shown="1"]').uncheck();click('sectionssave');settle()
+  click('daymenu');click('sections',None,'#overlay ');p.locator('[data-shown="3"]').uncheck();elsewhere(E,'learn','다른 창의 글');p.locator('[data-shown="1"]').uncheck();click('sectionssave');settle()
   assert p.evaluate("$('#learn').value")=='다른 창의 글' and '강의' not in titles(),titles()
   p.click('#work .cm-content');p.keyboard.press('ControlOrMeta+Z');assert p.evaluate("$('#work').value")=='지울 문단'
   p.keyboard.press('ControlOrMeta+A');p.keyboard.press('Backspace');elsewhere(E,'learn','');p.wait_for_timeout(700)
-  click('daymenu');click('sections');click('sectionreset');click('sectionssave');settle()
+  click('daymenu');click('sections',None,'#overlay ');click('sectionreset');click('sectionssave');settle()
   p.set_viewport_size({'width':756,'height':860});shot('day-756');p.set_viewport_size({'width':640,'height':860});shot('day-640')
   assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
   p.set_viewport_size({'width':1440,'height':940})

@@ -1744,7 +1744,7 @@ function setSize(key, width) {
 }
 const saveSize = (key) => savePrefs({ sizes: { [key]: prefs.sizes[key] } }).catch((e) => toast(e.message, true));
 const between = (x, least, most) => Math.round(Math.max(least, Math.min(x, most)));
-document.addEventListener('pointerdown', (e) => {
+function pullEdge(e) {
   const el = e.target.closest('.grip');
   if (!el || e.button) return;
   e.preventDefault();
@@ -1752,7 +1752,7 @@ document.addEventListener('pointerdown', (e) => {
     from = e.clientX,
     width = column.offsetWidth;
   let moved = false;
-  el.setPointerCapture(e.pointerId);
+  el.setPointerCapture(e.pointerId || 1);
   document.body.classList.add('resizing');
   el.onpointermove = (e) => {
     moved ||= Math.abs(e.clientX - from) > 2;
@@ -1765,7 +1765,10 @@ document.addEventListener('pointerdown', (e) => {
     saveSize(key);
     if (view === 'home') miniGrass();
   };
-});
+}
+document.addEventListener('pointerdown', pullEdge);
+// WebKit reports the first press after a project was dragged only as this one, of the mouse, whose id is 1.
+document.addEventListener('mousedown', pullEdge);
 document.addEventListener('dblclick', (e) => {
   const el = e.target.closest('.grip');
   if (!el) return;
@@ -2072,6 +2075,7 @@ document.addEventListener('drop', (e) => {
   if (dragged) {
     const place = dropPlace(e),
       id = dragged;
+    dragged = '';
     if (place) run(() => moveProject(id, place.parent, place.before));
     return;
   }
