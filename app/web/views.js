@@ -308,3 +308,73 @@ async function otherActions(a, v) {
   }
   return true;
 }
+
+// What is left to do on all days, the newest first: the list of each day and the check boxes in its texts.
+// Each is told by its day, its field and its place there.
+const openBox = /^([\s>]*(?:[-*+]|\d+[.)])\s+\[) \]\s+(.*\S)/;
+function textTodos(text = '') {
+  if (!text.includes('[ ]')) return [];
+  const blocks = mdBlocks(text);
+  let at = 0;
+  return text.split('\n').flatMap((l) => {
+    const from = at,
+      m = openBox.exec(l);
+    at += l.length + 1;
+    return m && !blocks.some(([a, b]) => a < at && from < b) ? [{ at: from + m[1].length, text: m[2] }] : [];
+  });
+}
+function openTodos() {
+  return days()
+    .reverse()
+    .flatMap((d) => {
+      const x = d === selected ? draft : entry(d);
+      return [
+        ...['work', 'learn'].flatMap((k) => textTodos(x[k]).map((t) => ({ d, k, ...t }))),
+        ...(x.tasks || []).flatMap((t, at) => (t.done || !t.text.trim() ? [] : [{ d, k: 'tasks', at, text: t.text }])),
+      ];
+    });
+}
+function countTodos() {
+  const b = $('#todoBtn'),
+    n = openTodos().length;
+  if (!b) return;
+  b.innerHTML = ic('list-todo', 18) + (n ? `<span>${n}</span>` : '');
+  b.title = b.ariaLabel = `남은 할 일 ${n}개`;
+}
+function todoMenu(button) {
+  const list = openTodos();
+  let day;
+  menu(
+    button,
+    `남은 할 일 ${list.length}개`,
+    list
+      .map(({ d, k, at, text }) => {
+        const ago = Math.round((dt(dayNow()) - dt(d)) / 86400000),
+          head = d === day ? '' : `<h3>${d.slice(0, 4) === dayNow().slice(0, 4) ? short(d) : long(d)} ${weekday(d)}<span>${ago > 0 ? ago + '일 전' : ago ? '' : '오늘'}</span></h3>`;
+        day = d;
+        return `${head}<div class="todo"><input type="checkbox" aria-label="완료" data-todo="${d}|${k}|${at}"><button ${attrs('day', d)}>${esc(plainText(text) || text)}</button></div>`;
+      })
+      .join('') || '<p class="hint">남은 할 일이 없습니다.</p>',
+    '',
+    'broad todos',
+  );
+}
+async function checkTodo(v, done) {
+  const [d, k, at] = v.split('|');
+  const change = (x) => {
+    if (k === 'tasks') x.tasks[at].done = done;
+    else x[k] = x[k].slice(0, at) + (done ? 'x' : ' ') + x[k].slice(+at + 1);
+  };
+  if (d === selected) {
+    change(draft);
+    if ($('#book')) drawBook();
+    mark();
+    return saveNow();
+  }
+  await queue(async () => {
+    const x = normalize(entry(d));
+    change(x);
+    state = (await api('save', { date: d, entry: x, base: normalize(entry(d)) })).state;
+  });
+  countTodos();
+}

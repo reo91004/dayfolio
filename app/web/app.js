@@ -398,6 +398,7 @@ async function saveNow() {
       failed = '';
       keepList(refreshCalendar);
       drawSide();
+      countTodos();
     } catch (e) {
       failed = e.message;
       throw e;
@@ -513,8 +514,9 @@ function header() {
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}
  <h1 class="barTitle">${settingsOpen() ? '설정' : tabs[view][1]}${filter && view !== 'spaces' ? `<button class="filterPill" data-a="filter" data-v="">${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span>${ic('x', 13)}</button>` : ''}</h1>
  <button class="searchbar push" data-a="search">${ic('search', 16)}<span>검색</span><kbd class="push">${app.os === 'darwin' ? '⌘' : 'Ctrl'} K</kbd></button>
- ${scaleWindow ? zoomer() : ''}<div id="inboxBtn">${inboxIcon()}</div>
+ ${scaleWindow ? zoomer() : ''}<div class="flex barIcons"><button class="icon" id="todoBtn" data-a="todos"></button><div id="inboxBtn">${inboxIcon()}</div></div>
  ${btn('가져오기', 'import', 'arrow-down-to-line')}`;
+  countTodos();
 }
 function zoomer() {
   const key = app.os === 'darwin' ? '⌘' : 'Ctrl ';
@@ -993,6 +995,9 @@ async function action(a, v, el) {
       drawTasks();
       mark();
       break;
+    case 'todos':
+      todoMenu(el);
+      break;
     case 'daymenu':
       dayMenu(el);
       break;
@@ -1222,6 +1227,10 @@ document.addEventListener('change', (e) => {
     t.closest('.task').classList.toggle('done', t.checked);
     appear(t, { transform: 'scale(.7)' }, 450, lively);
     mark();
+  }
+  if (t.dataset.todo) {
+    t.closest('.todo').classList.toggle('done', t.checked);
+    run(() => checkTodo(t.dataset.todo, t.checked));
   }
   if (t.dataset.kind) {
     let f = draft.files.find((x) => x.id === t.dataset.kind);

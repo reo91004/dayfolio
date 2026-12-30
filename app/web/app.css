@@ -513,6 +513,58 @@ kbd {
   border-radius: 50%;
   background: #e7834b;
 }
+.barIcons {
+  gap: 2px;
+}
+#todoBtn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  min-width: 30px;
+  padding: 0 6px;
+}
+#todoBtn span {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.todos h3 {
+  display: flex;
+  justify-content: space-between;
+  padding: 9px 9px 3px;
+  font-size: 12.5px;
+}
+.todos h3 span {
+  font-weight: 475;
+  color: var(--muted);
+}
+.todo {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 9px;
+  border-radius: 6px;
+}
+.todo:hover {
+  background: var(--press);
+}
+div.todo input[type='checkbox'] {
+  flex: none;
+  margin-top: 7px;
+}
+.todo button {
+  flex: 1;
+  padding: 5px 0;
+  text-align: left;
+  font-size: 13.5px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.todo.done button {
+  text-decoration: line-through;
+  color: var(--muted);
+}
 .segment {
   padding: 2px;
   background: var(--press);
@@ -919,7 +971,7 @@ textarea::placeholder {
   min-width: 0;
   flex: 1;
 }
-.task input[type='checkbox'] {
+div.task input[type='checkbox'] {
   margin-top: 3px;
 }
 .task.done .taskinput {
@@ -2589,6 +2641,15 @@ md-text .cm-editor .mdCode {
   .home.aiHome {
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
     gap: 16px;
+  }
+}
+@container desk (max-width: 430px) {
+  #bar > .btn {
+    width: 32px;
+    padding: 0;
+    overflow: hidden;
+    font-size: 0;
+    gap: 0;
   }
 }
 @container desk (max-width: 799.98px) {
