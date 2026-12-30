@@ -238,7 +238,9 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    # The path field lists folders: typing filters, a choice shows what is inside, Escape closes only the list.
    for d in ('lab project/runs','.cache'):(home/d).mkdir(parents=True,exist_ok=True)
    path=p.locator('#folderPath');row=p.locator('#suggestions [role=option]')
-   path.fill(str(home)+'/');row.filter(has_text='lab project').wait_for();assert not row.filter(has_text='.cache').count() and path.get_attribute('aria-expanded')=='true'
+   # The text of a field can scroll while its dialog is still opening.
+   p.evaluate("closeModal()");click('folderEdit',None,'#folderCard ');path.fill(str(home)+'/');path.evaluate("e=>e.dispatchEvent(new Event('scroll'))")
+   row.filter(has_text='lab project').wait_for();assert not row.filter(has_text='.cache').count() and path.get_attribute('aria-expanded')=='true'
    path.press_sequentially('lab');assert row.all_inner_texts()==['lab project']
    if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/suggest.png') # a full-page one resizes, which closes the list
    path.press('ArrowDown');path.press('Enter');row.filter(has_text='runs').wait_for();assert path.input_value()==str(lab)+'/'
