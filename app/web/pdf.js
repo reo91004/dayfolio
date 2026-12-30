@@ -333,7 +333,7 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
   const chosen = () => setTimeout(pdfSelection);
   document.addEventListener('mouseup', chosen, { signal });
   document.addEventListener('keyup', chosen, { signal });
-  R.box.addEventListener('scroll', () => (el.querySelector('.pdfSel').hidden = true), { passive: true });
+  R.box.addEventListener('scroll', pdfSelection, { passive: true }); // the toolbar goes with its passage
   // Quotes that are written or removed while the paper is open show at once.
   let redraw = 0;
   document.addEventListener('input', (e) => e.target.matches?.('md-text') && (clearTimeout(redraw), (redraw = setTimeout(pdfMarkAll, 300))), { signal });
@@ -363,7 +363,6 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
         eventBus: bus,
         linkService: links,
         findController: find,
-        removePageBorders: true,
         annotationEditorMode: -1,
         imageResourcesPath: 'pdfjs/images/',
         abortSignal: signal,
@@ -640,11 +639,13 @@ function pdfSelected() {
 function pdfSelection() {
   if (!reader) return;
   const bar = reader.el.querySelector('.pdfSel'),
-    found = pdfSelected();
-  bar.hidden = !found;
-  if (!found) return;
+    found = pdfSelected(),
+    last = found?.rects[found.rects.length - 1],
+    shown = reader.box.getBoundingClientRect();
+  bar.hidden = !found || last.bottom < shown.top || last.top > shown.bottom;
+  if (bar.hidden) return;
   bar.querySelector('.quote').hidden = reader.view !== 'home' || !!reader.paper.shared;
-  const rect = found.rects[found.rects.length - 1],
+  const rect = last,
     at = reader.el.getBoundingClientRect();
   bar.style.left = Math.max(8, Math.min(rect.right - at.left - bar.offsetWidth / 2, at.width - bar.offsetWidth - 8)) + 'px';
   bar.style.top = (rect.bottom + bar.offsetHeight + 8 < innerHeight ? rect.bottom + 6 : found.rects[0].top - bar.offsetHeight - 6) - at.top + 'px';

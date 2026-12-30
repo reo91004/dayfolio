@@ -49,7 +49,7 @@ def pdf(pages,outline=(),link=None,pad=0,locked=False):
 
 # The update check asks GitHub, which may refuse. No font of the test's Korean is installed everywhere, and pdf.js
 # tells how it tries to repair the broken file and to open the locked one.
-def expected(m):return 'api/update' in m.location.get('url','') or any(w in m.text for w in ('system font','Indexing all','password'))
+def expected(m):return 'api/update' in m.location.get('url','') or any(w in m.text for w in ('system font','Indexing all','password','Worker task was terminated'))
 
 paper=pdf([['A study of efficient ma-','chine learning','[3 쪽으로]'],['연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.','Results were reproduced on two machines.'],
     ['3 쪽의 실험 결과']]+[[f'page {n}','연구 노트'] for n in range(4,9)],outline=[('서론',1),('실험',3),('부록',7)],link=3)
@@ -87,6 +87,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # Typing goes on and ends the card.
     p.click('#work .cm-content');line('paper.pdf').hover();card.wait_for();p.keyboard.type('메모');assert card.count()==0 and p.evaluate("$('#work').value")=='메모',(card.count(),p.evaluate("$('#work').value"))
 
+    # The keyboard gets the same card (WebKit's Tab passes links by), and leaving it takes the card away.
+    if not webkit:
+      line('paper.pdf').focus();p.keyboard.press('Shift+Tab');p.keyboard.press('Tab');card.locator('canvas').wait_for();p.keyboard.press('Tab');card.wait_for(state='detached');assert workers(0)
+
     # The reader, beside the day.
     t=time.time();line('paper.pdf').click();p.locator('#pdfReader .page[data-page-number="1"] .textLayer span').first.wait_for();first=time.time()-t
     assert p.evaluate("document.body.classList.contains('pdfSplit')") and p.locator('#book').is_visible() and not p.locator('.board').is_visible()
@@ -104,11 +108,16 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     reader.locator('[data-tab=outline]').click();assert p.locator('.pdfOutline button').all_inner_texts()==['서론','실험','부록']
     p.locator('.pdfOutline button',has_text='부록').click();number(7);p.locator('.pdfOutline button',has_text='서론').click();number(1);shot('outline')
     reader.locator('.pdfSideBtn').click();p.locator('.page[data-page-number="1"] .linkAnnotation a').click();number(3);assert len(p.context.pages)==1
+    # The page field stays small, on the line of the buttons beside it.
+    def toolbar():
+      w,off=p.evaluate("(()=>{const a=$('.pdfPage').getBoundingClientRect(),b=$('.pdfFindBtn').getBoundingClientRect();return [a.width,Math.abs(a.top+a.bottom-b.top-b.bottom)/2]})()")
+      assert w<=46 and off<=1.5,(w,off)
+    toolbar()
     # Search.
     p.locator('.page[data-page-number="3"] .textLayer span').first.wait_for();p.wait_for_timeout(300)
     p.keyboard.press('ControlOrMeta+f');find=reader.locator('.pdfFind input');assert find.evaluate('e=>e===document.activeElement')
     find.fill('연구');until("/^\\d+ \\/ 6$/.test($('.pdfFound').textContent)");at=reader.locator('.pdfFound').inner_text();find.press('Enter');until("t=>$('.pdfFound').textContent!==t",at)
-    p.locator('.textLayer .highlight').first.wait_for();shot('find');find.fill('없는말');until("$('.pdfFound').textContent==='결과 없음'");find.press('Escape');assert not reader.locator('.pdfFind').is_visible() and reader.count()==1
+    p.locator('.textLayer .highlight').first.wait_for();shot('find');toolbar();find.fill('없는말');until("$('.pdfFound').textContent==='결과 없음'");find.press('Escape');assert not reader.locator('.pdfFind').is_visible() and reader.count()==1
 
     # A passage becomes a quote in the journal, with a link back.
     field.fill('1');field.press('Enter');number(1);p.locator('.page[data-page-number="1"] .textLayer span').first.wait_for()
@@ -125,7 +134,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.click('#work .cm-content');p.keyboard.press('ControlOrMeta+End');field.fill('2');field.press('Enter');number(2);p.locator('.page[data-page-number="2"] .textLayer span').first.wait_for()
     p.evaluate(choose,[2,'연구','반복한다']);p.locator('.pdfSel .quote').click();until('saved===version')
     work=p.evaluate("$('#work').value");assert work==f'메모\n\n> 연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.\n> [paper.pdf 2쪽](#pdf-{sha}-2)\n',work
-    p.locator('.page[data-page-number="2"] .pdfMarks i').first.wait_for();shot('quote')
+    p.locator('.page[data-page-number="2"] .pdfMarks i').first.wait_for();shot('quote');toolbar()
     assert p.locator('#learn .mdA').inner_text()=='paper.pdf 1쪽'
     # Closing ends the worker, and the paper opens again where it was left.
     reader.locator('.pdfClose').click();assert reader.count()==0 and workers(0),p.workers
@@ -143,7 +152,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       p.set_viewport_size(dict(width=width,height=800));line('paper.pdf').click();p.locator('#pdfReader .textLayer span').first.wait_for()
       assert p.evaluate('r=>{const b=$("#pdfReader").getBoundingClientRect();return b.left===0&&b.width>=r-20}',width)
       assert p.evaluate("[...document.querySelectorAll('.pdfBar button, .pdfBar input')].every(e=>!e.offsetWidth||e.getBoundingClientRect().right<=$('#pdfReader').getBoundingClientRect().right)")
-      shot(f'narrow{width}');reader.locator('.pdfNotes').click();assert not reader.is_visible();p.click('#work .cm-content');p.keyboard.type(' 좁게');shot(f'notes{width}')
+      shot(f'narrow{width}');toolbar();reader.locator('.pdfNotes').click();assert not reader.is_visible();p.click('#work .cm-content');p.keyboard.type(' 좁게');shot(f'notes{width}')
       p.click('#pdfBack');assert reader.is_visible() and not p.locator('#pdfBack').is_visible()
       reader.locator('.pdfSideBtn').click();p.locator('.pdfThumb canvas').first.wait_for();shot(f'side{width}');reader.locator('.pdfClose').click()
     p.set_viewport_size(dict(width=1280,height=860));assert '좁게' in p.evaluate("$('#work').value")
