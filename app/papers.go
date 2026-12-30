@@ -198,7 +198,7 @@ func declined(page, had, answer string) bool {
 }
 
 // translate has one page of a paper translated, without any tool, and keeps what comes whole.
-func (a *App) translate(ctx context.Context, paper string, n int, tool, path, effort string, out *reply) error {
+func (a *App) translate(ctx context.Context, paper string, n int, tool, path, model, effort string, out *reply) error {
 	pages, e := paperPages(a.root, paper)
 	if e != nil || n < 1 || n > len(pages) {
 		return errors.New("논문의 글자를 읽지 못했습니다. 다시 눌러 주세요")
@@ -206,7 +206,7 @@ func (a *App) translate(ctx context.Context, paper string, n int, tool, path, ef
 	if strings.TrimSpace(pages[n-1]) == "" {
 		return errors.New("이 쪽에는 번역할 글자가 없습니다")
 	}
-	args, e := a.toolArgs(ctx, tool, path, "", nil, "", effort)
+	args, e := a.toolArgs(ctx, tool, path, "", nil, "", model, effort)
 	if e != nil {
 		return e
 	}
@@ -224,11 +224,11 @@ func (a *App) translate(ctx context.Context, paper string, n int, tool, path, ef
 		r := []rune(strings.TrimSpace(pages[n]))
 		after = string(r[:min(300, len(r))])
 	}
-	e = a.run(ctx, tool, path, args, fmt.Sprintf(translating+"\n--- before the page, not to be translated ---\n%s\n--- the page ---\n%s\n--- after the page, not to be translated ---\n%s\n", n, before, pages[n-1], after), out)
+	e = a.run(ctx, tool, path, args, "", model, fmt.Sprintf(translating+"\n--- before the page, not to be translated ---\n%s\n--- the page ---\n%s\n--- after the page, not to be translated ---\n%s\n", n, before, pages[n-1], after), out)
 	out.Note = ended(e)
 	dir := a.path("assistant", "papers", paper)
 	if out.Note == "" && declined(pages[n-1], translated(dir)[n], out.Text) {
-		out.Note = "쪽의 글에 비해 너무 짧아 저장하지 않았습니다. 도구가 번역을 거절했다면 다시 번역하거나 다른 도구를 고르세요"
+		out.Note = "쪽의 글에 비해 너무 짧아 저장하지 않았습니다. 도구가 번역을 거절했다면 다시 번역하거나 다른 도구를 고르세요. 허가받은 보안 연구라면 Codex의 Daybreak를 켤 수도 있습니다"
 	}
 	if out.Note != "" || strings.TrimSpace(out.Text) == "" {
 		return nil

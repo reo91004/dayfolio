@@ -95,11 +95,21 @@ type Prefs struct {
 	// PaperTab is what stands beside a paper: its notes, the questions about it (ask), its translation, or the day when
 	// empty.
 	PaperTab string `json:"paperTab,omitempty"`
-	// AskTool and AskEffort are what a question about a paper was last asked with.
-	AskTool   string `json:"askTool,omitempty"`
-	AskEffort string `json:"askEffort,omitempty"`
+	// AI is how the tools are asked questions (ask) and for translations (translate).
+	AI map[string]Asking `json:"ai,omitempty"`
+	// AskTool is only read from settings of earlier versions.
+	AskTool string `json:"askTool,omitempty"`
 	// PaperFit is how a paper is sized when it opens: text, page-width or page-fit. Empty means the width.
 	PaperFit string `json:"paperFit,omitempty"`
+}
+
+// Asking is a tool, the model chosen for each tool, how long it thinks (models and efforts in assistant.go), and
+// whether Codex is asked with Daybreak (codex.go).
+type Asking struct {
+	Tool     string            `json:"tool,omitempty"`
+	Models   map[string]string `json:"models,omitempty"`
+	Effort   string            `json:"effort,omitempty"`
+	Daybreak bool              `json:"daybreak,omitempty"`
 }
 type Store struct {
 	sync.Mutex

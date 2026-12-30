@@ -102,7 +102,8 @@ function menu(button, title, body, foot = '', cls = '') {
   const below = at.bottom + 5,
     above = at.top - 5 - m.offsetHeight,
     up = below + m.offsetHeight + 8 > innerHeight && above >= 8;
-  m.style.top = (up ? above : Math.max(8, Math.min(below, innerHeight - m.offsetHeight - 8))) + 'px';
+  if (up) m.style.bottom = innerHeight - at.top + 5 + 'px'; // what is added to it goes upwards
+  else m.style.top = Math.max(8, Math.min(below, innerHeight - m.offsetHeight - 8)) + 'px';
   m.style.left = Math.max(8, Math.min(at.left, innerWidth - m.offsetWidth - 8)) + 'px';
   m.style.transformOrigin = `${at.left + at.width / 2 - m.offsetLeft}px ${up ? '100%' : '0'}`;
   appear(m, { opacity: 0, transform: 'scale(.95)' }, 260, lively);
@@ -122,7 +123,9 @@ function openPicker(list) {
   const at = list.getBoundingClientRect(),
     box = document.createElement('div');
   box.id = 'picker';
-  box.innerHTML = `<div class="modal menu" role="listbox">${[...list.options].map((o, i) => `<div class="menuitem" role="option" id="option${i}" data-pick="${i}" aria-selected="${o.selected}">${ic('check', 14)}<span class="grow truncate">${esc(o.text)}</span></div>`).join('')}</div>`;
+  // A project shows its mark behind the spaces that indent it.
+  const words = (o) => esc(o.text).replace(/^\s*/, (s) => s + dot(project(o.dataset.project)));
+  box.innerHTML = `<div class="modal menu" role="listbox">${[...list.options].map((o, i) => `<div class="menuitem" role="option" id="option${i}" data-pick="${i}" aria-selected="${o.selected}">${ic('check', 14)}<span class="grow truncate">${words(o)}</span></div>`).join('')}</div>`;
   pickerHome(list).append(box);
   picker = { list, box, on: -1 };
   list.setAttribute('aria-expanded', 'true');
@@ -301,15 +304,20 @@ const tabs = {
   stats: ['chart-no-axes-column', '연구 통계'],
   reports: ['notebook-text', '보고서'],
   spaces: ['users', '공동 공간'],
+  general: ['monitor', '일반'],
+  models: ['messages-square', 'AI 모델'],
   connect: ['blocks', '외부 연동'],
   backup: ['hard-drive', '백업 및 동기화'],
 };
-const settingsOpen = () => view === 'connect' || view === 'backup';
+const settingsTabs = ['general', 'models', 'connect', 'backup'];
+const settingsOpen = () => settingsTabs.includes(view);
 let app,
   state,
   prefs,
   items = [],
   view = 'home',
+  lastView = 'home', // where settings lead back to
+  lastSetting = 'general',
   selected = dayNow(),
   month = selected.slice(0, 7),
   mode = 'month',
@@ -366,7 +374,7 @@ function within(id) {
 const indent = (p) => '\u00a0\u00a0\u00a0'.repeat(p.depth);
 const projectOptions = (chosen, list = tree()) =>
   list
-    .map((p) => `<option value="${p.id}" ${chosen === p.id ? 'selected' : ''}>${indent(p)}${esc(p.name)}</option>`)
+    .map((p) => `<option value="${p.id}" data-project="${p.id}" ${chosen === p.id ? 'selected' : ''}>${indent(p)}${esc(p.name)}</option>`)
     .join('');
 const tag = (p) =>
   p
@@ -709,6 +717,8 @@ function goDate(d, stay) {
 }
 function goView(v) {
   const other = view !== v;
+  if (!settingsOpen()) lastView = view;
+  if (settingsTabs.includes(v)) lastSetting = v;
   view = v;
   closeModal();
   if (v === 'reports') {
@@ -740,16 +750,26 @@ function drawSide() {
     const on = view === v && !(v === 'home' && filter);
     return `<button class="nav ${on ? 'sel' : ''}" ${on ? 'aria-current="page"' : ''} ${attrs('view', v)}>${ic(tabs[v][0], 17)}${tabs[v][1]}${badge}</button>`;
   };
-  const badge = (n, t, cls = '') => `<span class="push badge ${cls}" title="${t}" aria-label="${t}">${ic(n, 14)}</span>`;
+  const badge = (n, t, cls = '') => `<span class="push badge ${cls}" title="${t}" aria-label="${t}">${ic(n, 14)}</span>`,
+    // What a setting has to say, a fault before the lock.
+    mark = {
+      connect: app.mirror?.on && app.mirror.error && !app.localOnly ? badge('circle-alert', 'Notion 동기화를 확인하세요', 'warn') : app.localOnly ? badge('lock', '외부 연동 잠김') : '',
+      backup: app.sync?.error ? badge('circle-alert', '동기화를 확인하세요', 'warn') : '',
+    },
+    head = `<div class="sideTop">${native && app.os === 'darwin' ? '<span></span>' : '<button data-a="today" class="brand"><img src="logo.svg" alt="">Dayfolio</button>'}${icon('panel-left', 'sidebar', '사이드바 가리기')}</div>`;
+  if (settingsOpen()) {
+    $('#side').innerHTML = `${head}<nav><button class="nav" data-a="leaveSettings">${ic('chevron-left', 17)}${tabs[lastView][1]}</button></nav><div class="prjs"><div class="row">설정</div></div><nav>${settingsTabs.map((v) => nav(v, mark[v])).join('')}</nav>`;
+    return;
+  }
   $('#side').innerHTML =
-    `<div class="sideTop">${native && app.os === 'darwin' ? '<span></span>' : '<button data-a="today" class="brand"><img src="logo.svg" alt="">Dayfolio</button>'}${icon('panel-left', 'sidebar', '사이드바 가리기')}</div>
+    `${head}
  <nav>${['home', 'assistant', 'archive', 'stats', 'reports'].map((v) => nav(v)).join('') + nav('spaces', team?.requests?.length ? `<span class="push badge warn" title="가입 신청 ${team.requests.length}건">${team.requests.length}</span>` : '')}</nav>
  ${
    view === 'spaces' && team
      ? roomNavigation()
      : `<div class="prjArea"><div class="prjs"><div class="row">프로젝트${icon('plus', 'projectmenu', '프로젝트나 분류 추가', '', 'small', 15)}</div></div>${projectBranch()}</div>`
  }
- <div class="sideBottom">${nav('connect', app.localOnly ? badge('lock', '잠김') : app.mirror?.on && app.mirror.error ? badge('circle-alert', 'Notion 동기화를 확인하세요', 'warn') : '')}${nav('backup', app.sync?.error ? badge('circle-alert', '동기화를 확인하세요', 'warn') : '')}</div>`;
+ <div class="sideBottom"><button class="nav" data-a="settings">${ic('settings', 17)}설정${mark.backup || mark.connect}</button></div>`;
 }
 function barTitle() {
   const name = settingsOpen() ? '설정' : tabs[view][1];
@@ -786,6 +806,8 @@ function render() {
       reports: reportsView,
       spaces: spacesView,
       assistant: assistantView,
+      general: generalView,
+      models: modelsView,
       connect: connectView,
       backup: backupView,
     })[view]();
@@ -1521,7 +1543,10 @@ async function action(a, v, el) {
       await sectionsAction(a, v);
       break;
     case 'settings':
-      if (!settingsOpen()) goView('connect');
+      if (!settingsOpen()) goView(lastSetting);
+      break;
+    case 'leaveSettings':
+      goView(lastView);
       break;
     case 'filter': {
       filter = v === filter ? '' : v;
@@ -2297,7 +2322,8 @@ async function loadChanges() {
         saved !== version ||
         $('#overlay .modal') ||
         inUse() ||
-        ['reports', 'connect', 'backup'].includes(view);
+        view === 'reports' ||
+        settingsOpen();
       if (!busy()) {
         const now = await api('status');
         // The reply can arrive after the user moved on to a form.

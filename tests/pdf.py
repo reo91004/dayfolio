@@ -406,8 +406,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       # The Enter that ends Hangul composition does not send, and Escape leaves the box and not the paper.
       # The box grows with what is typed, and shrinks again.
       tall=ask.bounding_box()['height'];ask.fill('한 줄\n두 줄\n세 줄');assert ask.bounding_box()['height']>tall+30 and p.evaluate('unsent()');ask.fill('');assert not p.evaluate('unsent()');assert ask.bounding_box()['height']==tall
-      # Who chooses with the mouse goes on writing, and holding a key does not frame the list. The page below the paper does not scroll.
-      p.locator('#askEffort').click();p.keyboard.press('Meta');assert p.locator('#askEffort.clicked').count()==1;p.locator('#askEffort').click();p.locator('#picker .menuitem',has_text='추론 낮음').click();assert p.evaluate("document.activeElement===$('#askText')") and '추론 낮음' in p.locator('.paperAsk .aiBar').inner_text()
+      # Who chooses how it is asked goes on writing. The page below the paper does not scroll.
+      pill=p.locator('.paperAsk .aiPill');pill.click();p.locator('.howMenu .stops span',has_text='medium').click();p.keyboard.press('Escape');assert p.evaluate("document.activeElement===$('#askText')") and pill.inner_text()=='Claude Sonnet · medium'
       # The body is locked, as by a dialog: with the root locked too, the top bar would leave its place while a dialog is open.
       scrolls="getComputedStyle(document.body).overflowY!=='hidden'";assert not p.evaluate(scrolls) and p.evaluate("getComputedStyle(document.documentElement).overflowY")=='visible';p.locator('.besideTabs [data-beside=day]').click();assert p.evaluate(scrolls);p.locator('.besideTabs [data-beside=ask]').click()
       ask.fill('무엇을 고정했나?');ask.evaluate("e=>e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true}))");assert p.locator('.paperAsk .msg').count()==0
@@ -444,7 +444,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       # Below 900 px it is in the sheet, and it is all there after a restart.
       p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for();reader.locator('.noteToggle').click();ask.wait_for();assert p.locator('.besideTabs button:visible').all_inner_texts()==['주석','질문','번역'];shot('ask750')
       # Escape closes the open choice, and not the sheet as well.
-      p.locator('.paperAsk .aiBar select').first.click();p.locator('#picker').wait_for();p.keyboard.press('Escape');assert p.locator('#picker').count()==0 and p.locator('#pdfReader.cover.listed').count()==1
+      pill.click();p.locator('.howMenu').wait_for();p.keyboard.press('Escape');assert p.locator('#overlay .howMenu').count()==0 and p.locator('#pdfReader.cover.listed').count()==1
       # However low the sheet and long the question, the button to send it stays in sight.
       p.evaluate("$('#pdfReader').style.setProperty('--sheet','150px')");ask.fill('줄\n'*12);low=p.locator('.paperAsk [data-ai=send]').bounding_box();assert low['y']+low['height']<=860 and ask.bounding_box()['height']>=20,low
       ask.fill('  ');assert p.locator('.paperAsk [data-ai=send]').is_disabled();ask.fill('쓰던 말');assert p.locator('.paperAsk [data-ai=send]').is_enabled();p.evaluate("$('#pdfReader').style.removeProperty('--sheet')")
@@ -514,12 +514,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       turned.locator('[data-ai=translate]').click();until("!$('[data-ai=translateStop]')");assert len(told())==had+2
       # It is made with what was chosen when it was asked for. What cannot be stored, or was stopped, is still shown.
       kept=tmp/'data/assistant/papers'/sha/'translation-ko.json';kept.unlink();kept.mkdir();field.fill('3');field.press('Enter');turned.filter(has_text='3쪽 번역하기').wait_for()
-      p.evaluate("()=>{const words=paperText;talksOf(reader.paper.sha).info.text=false;window.paperText=async()=>{translator.effort='max';window.paperText=words;return true}}")
+      p.evaluate("()=>{const words=paperText;talksOf(reader.paper.sha).info.text=false;window.paperText=async()=>{prefs.ai={...prefs.ai,translate:{effort:'max'}};window.paperText=words;return true}}")
       with p.expect_request(lambda r:'"translate":true' in (r.post_data or '')) as sent:turned.locator('[data-ai=translate]').click()
-      assert '"effort":"low"' in sent.value.post_data,sent.value.post_data
+      assert '"model":"sonnet","effort":"low","daybreak":false' in sent.value.post_data,sent.value.post_data
       turned.locator('.aiNote',has_text='저장하지 못했습니다').wait_for();assert '옮김' in turned.inner_text()
       # Another try that is refused leaves it, and the tool that would get the page is named beside the button.
-      p.evaluate("()=>{const words=paperText;talksOf(reader.paper.sha).info.text=false;window.paperText=async()=>{window.paperText=words;throw Error('안 됨')}}");assert 'Claude Code' in turned.locator('.aiHead').inner_text()
+      p.evaluate("()=>{const words=paperText;talksOf(reader.paper.sha).info.text=false;window.paperText=async()=>{window.paperText=words;throw Error('안 됨')}}");assert 'Claude Sonnet · max' in turned.locator('.aiHead').inner_text()
       turned.locator('[data-ai=translate]').click();p.locator('.toast.err',has_text='안 됨').click();turned.locator('.aiNote',has_text='저장하지 못했습니다').wait_for();assert '옮김' in turned.inner_text()
       kept.rmdir();p.evaluate("sha=>(talksOf(sha).info.text=true)&&api('assistant',{op:'text',paper:sha,pages:['','','셋','넷','기다려','','','']})",sha);(bin/'go').unlink();field.fill('4');field.press('Enter');turned.filter(has_text='4쪽 번역하기').locator('[data-ai=translate]').click()
       turned.filter(has_text='기다리는 중').locator('[data-ai=translateStop]').click();turned.locator('.aiNote',has_text='중지했습니다').wait_for();assert '기다리는 중' in turned.inner_text() and not kept.exists()

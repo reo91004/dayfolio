@@ -293,7 +293,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		// Only the changed fields arrive, so another window's settings survive.
 		p := a.p
 		p.Folders = nil // decoded afresh, never into the list in use
-		p.PDFPages, p.Folded, p.Sizes = maps.Clone(p.PDFPages), maps.Clone(p.Folded), maps.Clone(p.Sizes)
+		p.PDFPages, p.Folded, p.Sizes, p.AI = maps.Clone(p.PDFPages), maps.Clone(p.Folded), maps.Clone(p.Sizes), maps.Clone(p.AI)
 		if len(v.Prefs) > 0 {
 			if e := json.Unmarshal(v.Prefs, &p); e != nil {
 				return nil, errors.New("설정 내용을 확인해 주세요")

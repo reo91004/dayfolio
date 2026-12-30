@@ -30,6 +30,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         return page
 
     def click(page, a, v=None):
+        # The settings have the sidebar to themselves, with one button that leads into them and one back.
+        if a == "view" and (v == "backup") != bool(page.locator(".settings").count()):
+            page.locator("[data-a=" + ("settings" if v == "backup" else "leaveSettings") + "]").click()
         page.locator(f'[data-a="{a}"]' + (f'[data-v="{v}"]' if v else "")).first.click()
         page.locator(".lock").wait_for(state="detached")
 

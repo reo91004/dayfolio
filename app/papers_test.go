@@ -176,7 +176,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 		return out
 	}
 	ask := func(ctx context.Context, chat, text string) string {
-		body, _ := json.Marshal(Obj{"paper": paperSHA, "chat": chat, "name": "a.pdf", "tool": "claude", "text": text, "date": "2026-12-30", "passage": "the passage", "page": 2})
+		body, _ := json.Marshal(Obj{"paper": paperSHA, "chat": chat, "name": "a.pdf", "tool": "claude", "effort": "low", "text": text, "date": "2026-12-30", "passage": "the passage", "page": 2})
 		w := httptest.NewRecorder()
 		a.ask(w, httptest.NewRequest("POST", "/", bytes.NewReader(body)).WithContext(ctx))
 		return w.Body.String()
@@ -282,7 +282,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	}
 	// A question by its passage is not among the conversations of the tool until it becomes one, and goes after a week.
 	temp := func(id string) string {
-		body, _ := json.Marshal(Obj{"paper": paperSHA, "chat": id, "temp": true, "name": "a.pdf", "tool": "claude", "text": "in short", "date": "2026-12-30", "passage": "mark", "page": 1, "nth": 2})
+		body, _ := json.Marshal(Obj{"paper": paperSHA, "chat": id, "temp": true, "name": "a.pdf", "tool": "claude", "effort": "low", "text": "in short", "date": "2026-12-30", "passage": "mark", "page": 1, "nth": 2})
 		w := httptest.NewRecorder()
 		a.ask(w, httptest.NewRequest("POST", "/", bytes.NewReader(body)))
 		return w.Body.String()
