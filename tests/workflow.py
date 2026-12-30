@@ -499,7 +499,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
   p.set_viewport_size({'width':1440,'height':940})
   # Without its text the day counts as empty. What was chosen for its items stays until the day is deleted.
-  p.fill('#part-'+own+' .cm-content','');p.fill('#part-'+extra+' .cm-content','');p.wait_for_timeout(900)
+  p.fill('#part-'+own+' .cm-content','');p.fill('#part-'+extra+' .cm-content','');saved()
   assert p.evaluate("d=>!!entry(d)&&blank(entry(d))&&!days().includes(d)",E) and parts(E)[extra]['title']=='그날만'
   click('daymenu');click('daydelete');click('clearentry');settle();assert E not in state()['entries']
   rename('learn','오늘 읽은 논문');go(F);go(E);assert titles()[1]=='오늘 읽은 논문'
@@ -515,7 +515,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert T['items'].split(' ')[:3]==['learn','work','files'] and p.input_value('#dayTemplate')==T['id'],T
   assert titles()[:3]==['오늘 읽은 논문',titles()[1],'첨부 자료'] and '강의' not in titles()
   go(F);assert p.input_value('#dayTemplate')=='' and '다음 할 일' in titles()
-  p.locator('#dayTemplate').click();p.locator('#picker .menuitem',has_text='논문 읽는 날').click();p.wait_for_timeout(800)
+  p.locator('#dayTemplate').click();p.locator('#picker .menuitem',has_text='논문 읽는 날').click();saved()
   assert '다음 할 일' not in titles() and T['id'] in parts(F),titles()
   p.fill('#work .cm-content','읽은 논문');saved();p.reload();p.locator('#work').wait_for();go(F);assert '다음 할 일' not in titles()
   assert '다음 할 일' not in p.evaluate('dailyText(selected)')
