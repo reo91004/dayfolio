@@ -296,6 +296,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   <div class="pdfSel" role="toolbar" aria-label="고른 문장" hidden>${[
     ['mark', 'highlighter', '표시'],
     ['note', 'sticky-note', '주석'],
+    ['hide', 'eye-off', '가리기'],
     ['ask', 'messages-square', '질문'],
     ['korean', 'languages', '번역'],
     ['quote', 'notebook-pen', '인용'],
@@ -816,7 +817,9 @@ function pdfMore(button) {
   menu(
     button,
     paper.name,
-    paper.shared ? row('keep', 'download', '내 일지에 저장') : row('outside', 'arrow-up-right', '다른 앱으로 열기') + row('save', 'download', '저장'),
+    paper.shared
+      ? row('keep', 'download', '내 일지에 저장')
+      : row('outside', 'arrow-up-right', '다른 앱으로 열기') + row('save', 'download', '저장') + (isPdf(paper.name) ? row('copy', 'notebook-pen', '내 주석을 넣은 사본 만들기…') : ''),
   );
   $('#overlay .modal').onclick = (e) => {
     const a = e.target.closest('[data-pdf]')?.dataset.pdf;
@@ -824,6 +827,7 @@ function pdfMore(button) {
     closeModal();
     if (a === 'keep') pdfKeep();
     if (a === 'outside') pdfOutside();
+    if (a === 'copy') copyDialog();
     if (a === 'save') {
       if (native) saveToDownloads({ date: paper.date, id: paper.id });
       else Object.assign(document.createElement('a'), { href: paper.url.replace('&view=1', ''), download: paper.name }).click();
@@ -867,12 +871,14 @@ function pdfSelection() {
   if (bar.hidden) return;
   bar.querySelectorAll('.quote, .quoteTo').forEach((b) => (b.hidden = reader.view !== 'home' || !!reader.paper.shared));
   bar.querySelectorAll('.mark, .note').forEach((b) => (b.hidden = !paperBySha(reader.paper.sha)));
-  bar.querySelectorAll('.ask, .korean').forEach((b) => (b.hidden = !isPdf(reader.paper.name) || !paperBySha(reader.paper.sha)));
+  bar.querySelectorAll('.hide, .ask, .korean').forEach((b) => (b.hidden = !isPdf(reader.paper.name) || !paperBySha(reader.paper.sha)));
   bar.style.setProperty('--tone', noteColor(lastLabel()));
+  bar.querySelector('.hide').title = '이 자리를 비우거나 내 말로 바꿉니다';
   bar.querySelector('.mark').title = `‘${lastLabel()}’ 라벨로 표시합니다`;
   bar.querySelector('.quote').title = `‘${quoteBox()?.getAttribute('aria-label') || '일지'}’에 넣습니다`;
   const rect = last,
     at = reader.el.getBoundingClientRect();
+  bar.classList.toggle('bare', at.width < 510);
   bar.style.left = Math.max(8, Math.min(rect.right - at.left - bar.offsetWidth / 2, at.width - bar.offsetWidth - 8)) + 'px';
   bar.style.top = (rect.bottom + bar.offsetHeight + 8 < innerHeight ? rect.bottom + 6 : found.rects[0].top - bar.offsetHeight - 6) - at.top + 'px';
 }
@@ -966,8 +972,8 @@ function pdfMark(n) {
   const page = reader?.box.querySelector(`.page[data-page-number="${n}"]`),
     layer = page?.querySelector('.textLayer, .docText');
   if (!layer) return;
-  page.querySelectorAll('.pdfMarks, .noteSign').forEach((x) => x.remove());
-  const quotes = [...(paperMarks().pages.get(n) || []), ...askedOn(n)];
+  page.querySelectorAll('.pdfMarks, .cut, .noteSign').forEach((x) => x.remove());
+  const quotes = [...(paperMarks().pages.get(n) || []), ...askedOn(n)].sort((a, b) => !!a.cut - !!b.cut);
   if (!quotes.length) return;
   const { text, places } = pageLetters(layer),
     marks = document.createElement('div'),
@@ -975,6 +981,7 @@ function pdfMark(n) {
     hint = pdfLetters(reader.quoted || ''),
     known = reader.places.size;
   marks.className = 'pdfMarks';
+  page.append(marks); // what is covered lies over it
   let jump;
   for (const q of quotes) {
     const want = pdfLetters(q.text),
@@ -987,6 +994,12 @@ function pdfMark(n) {
     range.setStart(...places[at].slice(0, 2));
     range.setEnd(end, after);
     const rects = [...range.getClientRects()].filter((r) => r.width >= 1 && r.width <= base.width * 0.98);
+    if (q.cut && rects.length) {
+      const [start] = places[at],
+        drawn = drawCut(q, rects, [...piecesOf([layer, 0], [start, places[at][1]]), ...piecesOf([end, after], [layer, layer.childNodes.length])], page, base);
+      if (reader.seek === n && q.id === reader.target) jump ||= drawn;
+      continue;
+    }
     if ((q.comment?.trim() || q.question) && rects.length) page.append(noteSign(q, rects[0], base, page));
     if (q.talk && q.talk !== reader.card && !hot) continue;
     for (const r of rects) {
@@ -1003,7 +1016,6 @@ function pdfMark(n) {
       marks.append(m);
     }
   }
-  page.append(marks);
   if (jump) {
     reader.seek = 0;
     reader.target = '';

@@ -192,6 +192,8 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	if key == "upload" || key == "restore" {
 		v.Rev = q.Get("rev")
 		v.Date = q.Get("date")
+	} else if key == "download" && r.Header.Get("Content-Type") == "application/octet-stream" {
+		return toDownloads(q.Get("name"), r.Body) // made in the window
 	} else if key == "space" && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 		// A post with files from this computer. The server removes the temporary copies after the answer.
 		r.Body = http.MaxBytesReader(nil, r.Body, postLimit+1<<20)

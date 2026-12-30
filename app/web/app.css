@@ -3824,6 +3824,34 @@ body:has(#pdfReader) #toasts {
   background: var(--tone);
   box-shadow: 0 0 0 1.5px var(--tone);
 }
+/* Over a passage that is hidden, or stands there in own words */
+.cut {
+  position: absolute;
+  z-index: 1;
+  background: white;
+  box-shadow: 0 0 0 1px white;
+  pointer-events: none;
+}
+.cut.bare {
+  background: repeating-linear-gradient(-45deg, #e9eeed 0 1px, white 1px 6px);
+}
+i.cut.on {
+  background: #eaf3f0;
+  box-shadow: 0 0 0 2px #eaf3f0;
+}
+canvas.cut.on {
+  mix-blend-mode: multiply;
+}
+.detail + .detail {
+  margin-top: 10px;
+}
+/* A page that is measured for the copy of a paper */
+.copying {
+  position: fixed;
+  inset: 0 auto auto 0;
+  visibility: hidden;
+  contain: strict;
+}
 .noteSign {
   position: absolute;
   z-index: 3;
@@ -4245,8 +4273,12 @@ body.pdfSplit #main {
   z-index: 6;
   width: min(372px, 100% - 16px);
 }
-#pdfReader > .noteCard .notePassage {
+#pdfReader > .noteCard:not(.ofCut) .notePassage {
   display: none;
+}
+/* The words are no longer to be read on the page. */
+.ofCut .notePassage {
+  -webkit-line-clamp: 6;
 }
 .noteList .noteCard {
   margin: 4px 2px 8px;
@@ -4306,6 +4338,9 @@ body.pdfSplit #main {
 }
 .pdfSel .quoteTo {
   padding: 0 5px;
+}
+.pdfSel.bare .quiet:not(.quoteTo) .ic {
+  display: none;
 }
 #pdfPeek {
   position: fixed;

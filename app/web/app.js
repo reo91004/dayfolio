@@ -1428,12 +1428,10 @@ async function copyText(s) {
     $('#copybox').select();
   }
 }
-function download(name, text) {
-  if (native) {
-    saveToDownloads({ title: name, text });
-    return;
-  }
-  let u = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+// data is text, or the bytes of a PDF.
+function download(name, data) {
+  if (native) return saveToDownloads(...(typeof data === 'string' ? [{ title: name, text: data }] : [null, data, { name }]));
+  let u = URL.createObjectURL(new Blob([data], { type: typeof data === 'string' ? 'text/markdown;charset=utf-8' : 'application/pdf' }));
   let a = document.createElement('a');
   a.href = u;
   a.download = name;
@@ -2232,7 +2230,7 @@ function copyJob(work) {
   const job = work.catch((e) => toast(e.message, true)).finally(() => copying.delete(job));
   copying.add(job);
 }
-const saveToDownloads = (body) => copyJob(api('download', body).then((r) => toast('저장했습니다. ' + r.path)));
+const saveToDownloads = (...what) => copyJob(api('download', ...what).then((r) => toast('저장했습니다. ' + r.path)));
 document.addEventListener('click', (e) => {
   // A link in a text box is not one of the page.
   const written = e.target.closest?.('.mdA')?.dataset.href;

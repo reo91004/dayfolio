@@ -8,7 +8,9 @@ const journalDays = () => [[selected, draft], ...Object.entries(state.entries).f
 
 const noteColors = new Map([['배경지식', '#4782ea'], ['핵심', '#e0a100'], ['방법', '#17a48a'], ['결과', '#9166d8'], ['질문', '#db668f']]),
   furtherColors = ['#35a3cc', '#e57153', '#5c9e3a', '#b455b0', '#96684a', '#4968b2', '#80905e'];
-const noteColor = (label) => noteColors.get(label) || furtherColors[[...label].reduce((n, c) => (n * 31 + c.codePointAt()) % 9973, 7) % furtherColors.length];
+// A passage that is hidden, or stands there in own words (cuts.js), has one of these in place of a label.
+const cutTitles = ['가림', '내 말'];
+const noteColor = (label) => (cutTitles.includes(label) ? '#7c8b88' : noteColors.get(label)) || furtherColors[[...label].reduce((n, c) => (n * 31 + c.codePointAt()) % 9973, 7) % furtherColors.length];
 const noteTag = (label) => tag({ name: label, color: noteColor(label) });
 
 // The quotes from papers in a text: the quoted lines above each link to a place. nth tells which of the same
@@ -32,7 +34,7 @@ function readNote(day, p) {
   const [, head, comment] = /^((?:>.*(?:\n|$))*)([^]*)$/.exec(p.text),
     // A saved answer names its paper and no passage of it.
     place = quotesIn(head)[0] || { where: /\[([^\]]*)\]\(#pdf-/.exec(head)?.[1] || '', page: 0, nth: 1, text: '' };
-  return { ...place, id: p.id, day, sha: p.id.split('-')[1], label: p.title || '주석', head: head.trimEnd(), comment: comment.replace(/^\n+/, '') };
+  return { ...place, id: p.id, day, sha: p.id.split('-')[1], cut: p.id.startsWith('cut-'), label: p.title || '주석', head: head.trimEnd(), comment: comment.replace(/^\n+/, '') };
 }
 const notesIn = (day, v) => (v?.parts || []).filter(onPaper).map((p) => readNote(day, p));
 // Word keeps no pages in its files, so a quote from one names none.
@@ -65,7 +67,8 @@ document.addEventListener('click', (e) => {
 });
 // The same as text, for reports. The place is named in words, as the link leads nowhere outside the app.
 function notesText(day, v, mark, text) {
-  return byPaper(notesIn(day, v))
+  // What was hidden is not wanted there either.
+  return byPaper(notesIn(day, v).filter((n) => !n.cut || n.comment.trim()))
     .map(([name, list]) => `${mark}# ${name}\n\n` + list.map((n) => [`**${n.label}**${pageOf(n) && ' · ' + pageOf(n)}`, n.head.split('\n').filter((l) => !l.includes('](#pdf-')).join('\n'), n.comment.trim() && text(n.comment)].filter(Boolean).join('\n\n')).join('\n\n'))
     .join('\n\n');
 }
@@ -122,12 +125,12 @@ async function seekNotes(R) {
 // The label that was used last, also before the app was started again. Saved answers (chats.js) have their own.
 const savedAnswer = '답변';
 let usedLabel = '';
-const labelsOf = (days) => days.flatMap(([, v]) => (v.parts || []).filter((p) => onPaper(p) && p.title).map((p) => p.title));
+const labelsOf = (days) => days.flatMap(([, v]) => (v.parts || []).filter((p) => onPaper(p) && p.title && !p.id.startsWith('cut-')).map((p) => p.title));
 const lastLabel = () => usedLabel || labelsOf(journalDays().sort(([a], [b]) => a.localeCompare(b))).findLast((l) => l !== savedAnswer) || '핵심';
 const noteLabels = () => [...new Set([...noteColors.keys(), ...labelsOf(journalDays()).sort((a, b) => a.localeCompare(b, 'ko'))])];
 
-function addNote(paper, title, text) {
-  const id = `note-${paper.sha}-${uid().replaceAll('-', '').slice(0, 12)}`;
+function addNote(paper, title, text, kind = 'note') {
+  const id = `${kind}-${paper.sha}-${uid().replaceAll('-', '').slice(0, 12)}`;
   Object.assign(addPart(draft, id), { title, text });
   mark();
   copyJob(keepPaper(selected, paper));
@@ -149,16 +152,16 @@ function nthOf({ layer, text: words, range }) {
   for (let at = -1; want && (at = text.indexOf(want, at + 1)) >= 0 && at <= start; ) nth++;
   return Math.max(1, nth);
 }
-// Marks the selected passage. write opens the note to write in it.
-function newNote(write) {
+// Marks the selected passage, or hides it. write opens the note to write in it.
+function newNote(write, cut = false) {
   const R = reader,
     paper = paperBySha(R.paper.sha);
   if (!paper) return;
   const found = onePage();
   if (!found || !pdfLetters(found.text)) return;
   const head = pdfPassage(paper, found, nthOf(found)),
-    same = paperMarks().notes.find((n) => n.head === head);
-  const id = same?.id || addNote(paper, lastLabel(), head);
+    same = paperMarks().notes.find((n) => n.head === head && n.cut === cut);
+  const id = same?.id || (cut ? addNote(paper, cutTitles[0], head, 'cut') : addNote(paper, lastLabel(), head));
   pdfUnselect();
   openNote(write || same ? id : '');
   notesChanged();
@@ -213,6 +216,11 @@ function openNote(id, go = false) {
   pdfGo(n.page);
 }
 function noteCard(n) {
+  if (n.cut)
+    return `<section class="noteCard ofCut" data-note="${n.id}" data-day="${n.day}" style="--tone:${noteColor(n.label)}" aria-label="가린 부분">
+   <div class="flex"><span class="xs muted grow">${placeOf(n)}</span><button class="quiet drop">${ic('undo-2', 14)}되돌리기</button>${icon('x', '', '닫기', '', 'small shut', 15)}</div>
+   <p class="notePassage">${esc(n.text)}</p>
+   <md-text class="txt" aria-label="내 말" placeholder="여기에 쓰면 이 자리에 내 말로 보입니다" value="${esc(n.comment)}"></md-text></section>`;
   return `<section class="noteCard" data-note="${n.id}" data-day="${n.day}" style="--tone:${noteColor(n.label)}" aria-label="주석">
    <div class="flex"><span class="xs muted grow">${placeOf(n)}</span>${icon('trash-2', '', '주석 삭제', '', 'small drop', 15)}${icon('x', '', '닫기', '', 'small shut', 15)}</div>
    ${n.text && `<p class="notePassage">${esc(n.text)}</p>`}
@@ -232,7 +240,7 @@ function drawNotes(now = false) {
   if (writing && !now) return;
   const place = (n) => R.places.get(n.head) ?? Infinity,
     notes = [...paperMarks().notes].sort((a, b) => a.page - b.page || place(a) - place(b) || 0),
-    labels = noteLabels().filter((l) => notes.some((n) => n.label === l)),
+    labels = [...noteLabels(), ...cutTitles].filter((l) => notes.some((n) => n.label === l)),
     lost = notes.filter((n) => place(n) < 0).length,
     open = notes.find((n) => n.id === R.note);
   if (!labels.includes(R.label)) R.label = '';
@@ -259,7 +267,7 @@ function drawNotes(now = false) {
 }
 function placeNote() {
   const card = reader?.el.querySelector(':scope > .noteCard');
-  if (card) stayBy(card, [...reader.box.querySelectorAll(`.pdfMarks [data-note="${reader.note}"]`)].map((m) => m.getBoundingClientRect()));
+  if (card) stayBy(card, [...reader.box.querySelectorAll(`:is(.pdfMarks *, .cut)[data-note="${reader.note}"]`)].map((m) => m.getBoundingClientRect()));
 }
 // A card stays by its passage, and at the edge of the paper when that is out of sight.
 function stayBy(card, marks, below) {
@@ -294,6 +302,7 @@ function noteEvents(R, on) {
   const { el } = R;
   on('.pdfSel .mark', 'click', () => newNote(false));
   on('.pdfSel .note', 'click', () => newNote(true));
+  on('.pdfSel .hide', 'click', () => newNote(true, true));
   on('.noteToggle', 'click', () => ((R.sheet = !R.sheet), pdfPlace()));
   on('.noteShut', 'click', () => ((R.sheet = false), pdfPlace()));
   on('.besideTabs', 'click', (e) => {
@@ -317,8 +326,10 @@ function noteEvents(R, on) {
     else if (at('.newLabel')) newLabel(at('.newLabel'), id);
     else if (at('.shut')) closeNote();
     else if (at('.drop')) {
-      if (theNote(id)?.comment.trim()) confirmBox('주석을 삭제할까요?', '적어 둔 메모도 함께 삭제합니다. 이 작업은 되돌릴 수 없습니다.', 'notedrop', '삭제', id);
-      else dropNote(id);
+      const n = theNote(id);
+      if (!n?.comment.trim()) dropNote(id);
+      else if (n.cut) confirmBox('원문을 다시 보일까요?', '적어 둔 내 말은 삭제합니다. 이 작업은 되돌릴 수 없습니다.', 'notedrop', '되돌리기', id);
+      else confirmBox('주석을 삭제할까요?', '적어 둔 메모도 함께 삭제합니다. 이 작업은 되돌릴 수 없습니다.', 'notedrop', '삭제', id);
     }
   });
   el.addEventListener('input', (e) => {
@@ -326,7 +337,16 @@ function noteEvents(R, on) {
     if (!card) return;
     const { note, day } = card.dataset,
       words = e.target.value;
-    changeNote(note, day, (p) => (p.text = readNote(day, p).head + (words.trim() && '\n\n' + words)), card.read);
+    changeNote(
+      note,
+      day,
+      (p) => {
+        const n = readNote(day, p);
+        p.text = n.head + (words.trim() && '\n\n' + words);
+        if (n.cut) p.title = cutTitles[+!!words.trim()];
+      },
+      card.read,
+    );
   });
   // The marks lie under the pointer without taking it, so that text below them can be selected. No click may come
   // from an empty place, as pdf.js moves its sign for the end of the text away during it.
@@ -334,7 +354,7 @@ function noteEvents(R, on) {
   R.box.addEventListener('mousedown', (e) => (pressed = e.button ? null : e));
   R.box.addEventListener('mouseup', (e) => {
     if (!pressed || Math.hypot(e.clientX - pressed.clientX, e.clientY - pressed.clientY) > 3 || e.target.closest('a, .noteSign')) return;
-    const hit = [...R.box.querySelectorAll('.pdfMarks [data-note]')].findLast((m) => {
+    const hit = [...R.box.querySelectorAll(':is(.pdfMarks *, .cut)[data-note]')].findLast((m) => {
       const b = m.getBoundingClientRect();
       return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
     });
