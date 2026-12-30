@@ -56,7 +56,8 @@ paper=pdf([['A study of efficient ma-','chine learning','[3 쪽으로]'],['연�
 big=pdf([[f'Section {n}','연구 결과를 정리한 쪽'] for n in range(1,301)],pad=40000)
 
 with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
-  tmp=Path(tmp);files={'paper.pdf':paper,'big.pdf':big,'broken.pdf':b'%PDF-1.7\nnot a paper','locked.pdf':pdf([['secret']],locked=True)}
+  tmp=Path(tmp);files={'paper.pdf':paper,'big.pdf':big,'broken.pdf':b'%PDF-1.7\nnot a paper',
+  'hollow.pdf':b'%PDF-1.7\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','locked.pdf':pdf([['secret']],locked=True)}
   for name,data in files.items():(tmp/name).write_bytes(data)
   app=subprocess.Popen([os.environ['DAYFOLIO_BIN'],'--no-open'],env={**os.environ,'DAYFOLIO_HOME':str(tmp/'data')},stdout=subprocess.PIPE)
   try:
@@ -74,7 +75,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         p.wait_for_timeout(100)
       raise AssertionError((js,arg))
     workers=lambda n:(until('true'),[p.wait_for_timeout(100) for _ in range(30) if len(p.workers)!=n],len(p.workers)==n)[-1]
-    p.set_input_files('#files',[str(tmp/n) for n in files]);until('draft.files.length===4&&saved===version');p.locator('.lock').wait_for(state='detached')
+    p.set_input_files('#files',[str(tmp/n) for n in files]);until('draft.files.length===5&&saved===version');p.locator('.lock').wait_for(state='detached')
     line=lambda name:p.locator('#book .fileline a.grow',has_text=name)
     reader=p.locator('#pdfReader');card=p.locator('#pdfPeek')
     assert not any('pdfjs' in u for u in requests),'pdf.js loads with the first PDF only'
@@ -91,6 +92,15 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     if not webkit:
       line('paper.pdf').focus();p.keyboard.press('Shift+Tab');p.keyboard.press('Tab');card.locator('canvas').wait_for();p.keyboard.press('Tab');card.wait_for(state='detached');assert workers(0)
 
+    if not webkit:
+      line('paper.pdf').focus();p.keyboard.press('Shift+Tab');p.keyboard.press('Tab');p.keyboard.press('Enter');p.locator('#pdfReader .textLayer span').first.wait_for()
+      p.keyboard.press('Escape');p.wait_for_timeout(700);assert reader.count()==0 and card.count()==0 and workers(0)
+    # A search typed while the file is still on its way, and a file with no first page.
+    p.evaluate("()=>{window.realSource=pdfSource;pdfSource=async(...a)=>{await new Promise(r=>setTimeout(r,800));return realSource(...a)}}")
+    line('paper.pdf').click();p.keyboard.press('ControlOrMeta+f');reader.locator('.pdfFind input').fill('연구');until("/\\d+ \\/ 6$/.test($('.pdfFound').textContent)");p.evaluate('()=>{pdfSource=realSource}')
+    reader.locator('.pdfPage').fill('1');reader.locator('.pdfPage').press('Enter');until("$('.pdfPage').value==='1'")
+    reader.locator('.pdfClose').click()
+
     # The reader, beside the day.
     t=time.time();line('paper.pdf').click();p.locator('#pdfReader .page[data-page-number="1"] .textLayer span').first.wait_for();first=time.time()-t
     assert p.evaluate("document.body.classList.contains('pdfSplit')") and p.locator('#book').is_visible() and not p.locator('.board').is_visible()
@@ -99,6 +109,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     field=reader.locator('.pdfPage');number=lambda n:until("n=>$('.pdfPage').value===String(n)",n)
     field.fill('5');field.press('Enter');number(5);p.locator('.page[data-page-number="5"] canvas').first.wait_for()
     scale=lambda:int(reader.locator('.pdfScale').inner_text()[:-1])
+    # Saving the page leaves a zoom that waits to be saved alone.
+    assert p.evaluate("async()=>{prefs.zoom=1.3;pdfRemember();await new Promise(r=>setTimeout(r,500));const z=prefs.zoom;delete prefs.zoom;return z}")==1.3
     fit=scale();reader.locator('.pdfZoom .in').click();until("s=>parseInt($('.pdfScale').textContent)>s",fit);reader.locator('.pdfScale').click();until("s=>parseInt($('.pdfScale').textContent)===s",fit)
     p.locator('.pdfScroll').focus();p.keyboard.press('ControlOrMeta+=');until("s=>parseInt($('.pdfScale').textContent)>s",fit);p.keyboard.press('ControlOrMeta+0');until("s=>parseInt($('.pdfScale').textContent)===s",fit)
     p.evaluate("$('.pdfScroll').dispatchEvent(new WheelEvent('wheel',{ctrlKey:true,deltaY:-60,bubbles:true,cancelable:true,clientX:300,clientY:400}))");until("s=>parseInt($('.pdfScale').textContent)>s",fit);reader.locator('.pdfScale').click()
@@ -123,24 +135,52 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     field.fill('1');field.press('Enter');number(1);p.locator('.page[data-page-number="1"] .textLayer span').first.wait_for()
     choose="""([page,a,b])=>{const s=[...document.querySelectorAll(`.page[data-page-number="${page}"] .textLayer span`)],r=document.createRange();
       r.setStart(s.find(e=>e.textContent.startsWith(a)).firstChild,0);const end=s.find(e=>e.textContent.startsWith(b)).firstChild;r.setEnd(end,end.length);
-      getSelection().removeAllRanges();getSelection().addRange(r);document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))}"""
+      document.querySelector('.pdfScroll').focus();getSelection().removeAllRanges();getSelection().addRange(r);document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))}"""
     p.click('#learn .cm-content')
     p.evaluate(choose,[1,'A study','chine']);p.locator('.pdfSel').wait_for();assert p.evaluate('pdfSelected().text')=='A study of efficient machine learning';shot('select')
     p.locator('.pdfSel .quote').click();until('saved===version')
     sha=hashlib.sha256(paper).hexdigest()[:12]
     want=f'> A study of efficient machine learning\n> [paper.pdf 1쪽](#pdf-{sha}-1)\n';got=p.evaluate("$('#learn').value");assert got==want,(got,want,errors)
     p.locator('.pdfMarks i').first.wait_for();assert p.locator('.pdfMarks i').count()>=2
+    # A new drag starts on a clear page, and Escape puts the toolbar away for good.
+    p.evaluate(choose,[1,'A study','chine']);p.locator('.pdfSel').wait_for()
+    p.locator('.pdfScroll').dispatch_event('mousedown');assert not p.locator('.pdfSel').is_visible()
+    p.locator('.pdfScroll').dispatch_event('mouseup');p.locator('.pdfSel').wait_for();p.locator('.pdfScroll').focus();p.keyboard.press('Escape');p.wait_for_timeout(200);assert not p.locator('.pdfSel').is_visible() and reader.count()==1
+    # A word that has another hyphen keeps the one at the line's end.
+    assert p.evaluate("pdfClean('a ma-\\nchine of the state-\\nof-the-art, state-of-\\nthe-art')")=='a machine of the state-of-the-art, state-of-the-art'
+    # A notice does not lie over the toolbar.
+    assert p.evaluate("toast('알림');$('#toasts').getBoundingClientRect().top>innerHeight/2")
+
     # The next one goes where the cursor was last, in the other field too.
     p.click('#work .cm-content');p.keyboard.press('ControlOrMeta+End');field.fill('2');field.press('Enter');number(2);p.locator('.page[data-page-number="2"] .textLayer span').first.wait_for()
     p.evaluate(choose,[2,'연구','반복한다']);p.locator('.pdfSel .quote').click();until('saved===version')
     work=p.evaluate("$('#work').value");assert work==f'메모\n\n> 연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.\n> [paper.pdf 2쪽](#pdf-{sha}-2)\n',work
     p.locator('.page[data-page-number="2"] .pdfMarks i').first.wait_for();shot('quote');toolbar()
     assert p.locator('#learn .mdA').inner_text()=='paper.pdf 1쪽'
+    # A quote goes after code and tables, not into them, and into no box of another day.
+    for block in ('```\ncode\n```','| a |\n|---|\n| 1 |'):
+      p.evaluate("t=>{const e=$('#work');e.value=t;e.view.dispatch({selection:{anchor:t.indexOf('\\n')+1}});e.dispatchEvent(new Event('input',{bubbles:true}));e.focus()}",block)
+      p.evaluate(choose,[2,'연구','반복한다']);p.locator('.pdfSel .quote').click()
+      assert p.evaluate("$('#work').value").startswith(block+'\n\n> 연구 방법'),p.evaluate("[$('#work').value,$('#learn').value,pdfField&&pdfField.id]")
+    today=p.evaluate('selected');p.evaluate('d=>goDate(d)',p.evaluate('offset(selected,-1)'));p.locator('#work .cm-content').wait_for()
+    p.evaluate("()=>{for(const [id,v] of [['#work','첫째\\n둘째'],['#learn','배움']]){const e=$(id);e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))}}")
+    p.evaluate(choose,[2,'연구','반복한다']);p.locator('.pdfSel .quote').click()
+    assert p.evaluate("$('#work').value")=='첫째\n둘째' and p.evaluate("$('#learn').value").startswith('배움\n\n> ')
+    p.evaluate("()=>{for(const id of ['#work','#learn']){const e=$(id);e.value='';e.dispatchEvent(new Event('input',{bubbles:true}))}}");until('saved===version');p.evaluate('d=>goDate(d)',today)
+    p.evaluate("([s])=>{const e=$('#work');e.value=`메모\\n\\n> 연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.\\n> [paper.pdf 2쪽](#pdf-${s}-2)\\n`;e.dispatchEvent(new Event('input',{bubbles:true}))}",[sha]);until('saved===version')
+
     # Closing ends the worker, and the paper opens again where it was left.
     reader.locator('.pdfClose').click();assert reader.count()==0 and workers(0),p.workers
     until(f"prefs.pdfPages?.['{sha}']===2");line('paper.pdf').click();number(2);p.keyboard.press('Escape');assert reader.count()==0
     # The link in the note leads to the page, with the passage marked.
     p.locator('#learn .mdA').click();number(1);p.locator('.page[data-page-number="1"] .pdfMarks i.hot').first.wait_for();shot('jump')
+    # The same from the keyboard, with the cursor on the line of the link.
+    p.keyboard.press('Escape');reader.locator('.pdfClose').click() if reader.count() else None
+    p.evaluate("()=>{const e=$('#learn');e.view.dispatch({selection:{anchor:e.value.indexOf('[paper')}});e.focus()}");p.keyboard.press('ControlOrMeta+Enter');number(1);p.locator('.page[data-page-number="1"] .pdfMarks i.hot').first.wait_for()
+    # A link in a post being written stays where it is.
+    p.evaluate("s=>{modal('글',`<md-text id=\"postText\" value=\"[a](#pdf-${s}-3)\"></md-text>`)}",sha);assert p.evaluate("$('#pdfReader').inert")
+    p.locator('#postText .mdA').click();assert p.locator('#postText').count()==1;p.evaluate('closeModal()');assert not p.evaluate("$('#pdfReader').inert")
+
     # Removing the quote removes the mark.
     p.evaluate("()=>{const e=$('#learn');e.value='';e.dispatchEvent(new Event('input',{bubbles:true}))}");until("!document.querySelector('.page[data-page-number=\"1\"] .pdfMarks')")
     assert p.evaluate("md('> 글\\n> [a.pdf 2쪽](#pdf-0123456789ab-2)')").count('href="#pdf-0123456789ab-2"')==1 and 'href' not in p.evaluate("md('[a](#pdf-x)')")
@@ -152,7 +192,9 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       p.set_viewport_size(dict(width=width,height=800));line('paper.pdf').click();p.locator('#pdfReader .textLayer span').first.wait_for()
       assert p.evaluate('r=>{const b=$("#pdfReader").getBoundingClientRect();return b.left===0&&b.width>=r-20}',width)
       assert p.evaluate("[...document.querySelectorAll('.pdfBar button, .pdfBar input')].every(e=>!e.offsetWidth||e.getBoundingClientRect().right<=$('#pdfReader').getBoundingClientRect().right)")
-      shot(f'narrow{width}');toolbar();reader.locator('.pdfNotes').click();assert not reader.is_visible();p.click('#work .cm-content');p.keyboard.type(' 좁게');shot(f'notes{width}')
+      shot(f'narrow{width}');toolbar();assert p.evaluate("$('#main').inert")
+      for _ in range(14):p.keyboard.press('Tab');assert not p.evaluate("!!document.activeElement.closest('#main')")
+      reader.locator('.pdfNotes').click();assert not reader.is_visible();p.click('#work .cm-content');p.keyboard.type(' 좁게');shot(f'notes{width}')
       p.click('#pdfBack');assert reader.is_visible() and not p.locator('#pdfBack').is_visible()
       reader.locator('.pdfSideBtn').click();p.locator('.pdfThumb canvas').first.wait_for();shot(f'side{width}');reader.locator('.pdfClose').click()
     p.set_viewport_size(dict(width=1280,height=860));assert '좁게' in p.evaluate("$('#work').value")
@@ -162,7 +204,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     reader.locator('.pdfMore').click();assert p.locator('.modal.menu [data-pdf]').count()==2;shot('more');p.keyboard.press('Escape');assert reader.count()==1
     reader.locator('.pdfClose').click();p.evaluate("goView('home')")
 
-    for name,words in (('broken.pdf','손상'),('locked.pdf','암호')):
+    for name,words in (('broken.pdf','손상'),('hollow.pdf','손상'),('locked.pdf','암호')):
       line(name).click();p.locator('.pdfState.failed').wait_for();assert words in p.locator('.pdfState').inner_text(),p.locator('.pdfState').inner_text()
       assert p.locator('.pdfState button').inner_text()=='다른 앱으로 열기';shot(name[:-4]);reader.locator('.pdfClose').click()
 
@@ -177,7 +219,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
 
     # A shared post's file opens without joining the journal, its bytes checked against its sha256.
     p.route('**/api/peek',lambda r:r.fulfill(body=paper,content_type='application/octet-stream'))
-    p.evaluate("""([sha,size])=>{app.demo=false;setTeam({me:'me',people:[{id:'me',nick:'나'}],edges:[],rooms:{r:{id:'r',name:'공간',mode:'group',owner:'me',people:['me'],posts:[
+    p.evaluate("""([sha,size])=>{app.demo=false;setTeam({me:'me',people:{me:{id:'me',nick:'나'}},edges:[],rooms:{r:{id:'r',name:'공간',mode:'group',owner:'me',people:['me'],posts:[
       {id:'p',date:selected,author:'me',created:new Date().toISOString(),files:[{id:'f',name:'shared.pdf',kind:'paper',size,sha256:sha}]}]}}});
       view='spaces';spaceID='r';spaceTab='log';render()}""",[hashlib.sha256(paper).hexdigest(),len(paper)])
     shared=p.locator('[data-shared-pdf]');shared.hover();card.locator('canvas').wait_for();p.mouse.move(5,5);card.wait_for(state='detached')

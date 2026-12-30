@@ -101,7 +101,8 @@ function pdfProblem(e) {
   if (e?.name === 'PasswordException') return '암호가 걸린 PDF라서 여기서는 볼 수 없습니다.';
   if (e?.name === 'InvalidPDFException') return 'PDF를 읽지 못했습니다. 파일이 손상되었을 수 있습니다.';
   if (e?.name === 'ResponseException' || e?.name === 'MissingPDFException') return '이 컴퓨터에 없는 파일입니다. 동기화가 끝나면 다시 열어 보세요.';
-  return e?.message || 'PDF를 열지 못했습니다.';
+  // The app's own messages are plain errors. What else pdf.js throws is about a file it cannot read.
+  return e?.name === 'Error' ? e.message : 'PDF를 읽지 못했습니다. 파일이 손상되었을 수 있습니다.';
 }
 
 // Buttons made by the app's helpers name an action of the page, which these do not have.
@@ -222,8 +223,9 @@ document.addEventListener('pointerover', (e) => {
   else if (peek) peekLeaving();
 });
 document.documentElement.addEventListener('pointerleave', peekLeaving);
+let pdfReturning = false;
 document.addEventListener('focusin', (e) => {
-  if (e.target.matches?.(':focus-visible')) {
+  if (!pdfReturning && e.target.matches?.(':focus-visible')) {
     const found = paperAt(e.target);
     if (found) peekSoon(found);
   }
@@ -238,7 +240,7 @@ let reader = null;
 async function openPdf(paper, { page = 0, quoted = '', from = document.activeElement } = {}) {
   peekEnd();
   if (reader?.paper.sha === paper.sha) {
-    reader.el.classList.remove('away');
+    pdfAway(false);
     reader.quoted = quoted;
     if (page) pdfGo(page, true);
     return;
@@ -273,8 +275,8 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
   const R = (reader = { el, back, paper, from, view, quoted, stop: new AbortController(), box: el.querySelector('.pdfScroll') });
   const on = (sel, type, fn) => el.querySelector(sel).addEventListener(type, fn);
   on('.pdfClose', 'click', closePdf);
-  on('.pdfNotes', 'click', () => el.classList.add('away'));
-  back.onclick = () => el.classList.remove('away');
+  on('.pdfNotes', 'click', () => pdfAway(true));
+  back.onclick = () => pdfAway(false);
   on('.pdfMore', 'click', (e) => pdfMore(e.currentTarget));
   on('.pdfSideBtn', 'click', () => pdfSide(!el.querySelector('.pdfSide').hidden));
   on('.pdfTabs', 'click', (e) => {
@@ -330,7 +332,15 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
   });
   const signal = R.stop.signal;
   document.addEventListener('keydown', pdfKeys, { capture: true, signal });
-  const chosen = () => setTimeout(pdfSelection);
+  const chosen = () => ((R.dragging = false), setTimeout(pdfSelection));
+  document.addEventListener(
+    'mousedown',
+    (e) => {
+      const bar = el.querySelector('.pdfSel');
+      if (!bar.contains(e.target)) (R.dragging = true), (bar.hidden = true);
+    },
+    { capture: true, signal },
+  );
   document.addEventListener('mouseup', chosen, { signal });
   document.addEventListener('keyup', chosen, { signal });
   R.box.addEventListener('scroll', pdfSelection, { passive: true }); // the toolbar goes with its passage
@@ -353,6 +363,7 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
     if (reader !== R) return;
     R.task = pdfLoad(lib, source);
     R.doc = await R.task.promise;
+    await R.doc.getPage(1); // a damaged file may fail only here, and the viewer would wait for ever
     if (reader !== R) return;
     const bus = new lib.EventBus(),
       links = new lib.PDFLinkService({ eventBus: bus, externalLinkTarget: 2, externalLinkRel: 'noopener noreferrer nofollow' }),
@@ -375,6 +386,8 @@ async function openPdf(paper, { page = 0, quoted = '', from = document.activeEle
       el.querySelector('.pdfCount').textContent = '/ ' + R.doc.numPages;
       el.querySelector('.pdfPage').disabled = false;
       pdfGo(page || prefs.pdfPages?.[paper.sha] || 1, false);
+      if (!el.querySelector('.pdfFind').hidden) pdfSearch('');
+      if (!el.querySelector('.pdfSide').hidden) pdfSide(false);
     });
     bus.on('pagechanging', ({ pageNumber }) => {
       el.querySelector('.pdfPage').value = pageNumber;
@@ -425,15 +438,25 @@ function closePdf() {
   R.el.remove();
   R.back.remove();
   document.body.classList.remove('pdfSplit');
+  $('#main').inert = false;
   if (view === 'home') fitBoard();
+  pdfReturning = true;
   if (R.from?.isConnected) R.from.focus({ preventScroll: true });
+  pdfReturning = false;
 }
 // Where the paper was left, kept with the settings: the window itself forgets everything when it closes.
 function pdfRemember() {
   const R = reader;
   if (!R?.viewer) return;
   const n = R.viewer.currentPageNumber;
-  if ((prefs.pdfPages?.[R.paper.sha] || 1) !== n) savePrefs({ pdfPages: { [R.paper.sha]: n } }).catch(() => {});
+  if ((prefs.pdfPages?.[R.paper.sha] || 1) === n) return;
+  (prefs.pdfPages ||= {})[R.paper.sha] = n;
+  api('prefs', { prefs: { pdfPages: { [R.paper.sha]: n } } }).catch(() => {});
+}
+// The notes in a narrow window, or the paper over them.
+function pdfAway(away) {
+  reader.el.classList.toggle('away', away);
+  pdfPlace();
 }
 function pdfPlace() {
   const R = reader;
@@ -445,6 +468,7 @@ function pdfPlace() {
   R.el.classList.toggle('cover', !split);
   R.el.classList.toggle('notesBelow', view === 'home' && !split);
   if (view !== 'home' || split) R.el.classList.remove('away');
+  $('#main').inert = !split && !R.el.classList.contains('away');
   R.el.style.left = desk.left + 'px';
   R.el.style.width = (split ? desk.width - notes : desk.width) + 'px';
   document.body.style.setProperty('--pdf', desk.width - notes + 'px');
@@ -470,7 +494,7 @@ function pdfKeys(e) {
   else if (mod && within && step) R.viewer?.[step]();
   else if (mod && within && e.key === '0') R.viewer && (R.viewer.currentScaleValue = 'page-width');
   else if (e.key === 'Escape' && !picker && (within || document.activeElement === document.body)) {
-    if (!R.el.querySelector('.pdfSel').hidden) R.el.querySelector('.pdfSel').hidden = true;
+    if (!R.el.querySelector('.pdfSel').hidden) getSelection().removeAllRanges(), (R.el.querySelector('.pdfSel').hidden = true);
     else if (!R.el.querySelector('.pdfFind').hidden) pdfFindClose();
     else closePdf();
   } else return;
@@ -498,7 +522,7 @@ window.readyToClose = async () => {
 };
 function pdfFindOpen() {
   const bar = reader.el.querySelector('.pdfFind');
-  reader.el.classList.remove('away');
+  pdfAway(false);
   bar.hidden = false;
   const field = bar.querySelector('input');
   field.focus();
@@ -623,7 +647,12 @@ function pdfMore(button) {
 const pdfClean = (s) =>
   s
     .replace(/[\ufb00-\ufb06]/g, (c) => c.normalize('NFKC'))
-    .replace(/(\p{L})[-\u00ad\u2010]\s*\n\s*(\p{Ll})/gu, '$1$2')
+    // A hyphen stays when the word has another one, as in state-of-the-art. A compound broken at its only
+    // hyphen reads like a broken word, and is joined.
+    .replace(
+      /((?:\p{L}+[-\u2010])*\p{L}+)([-\u00ad\u2010])\s*\n\s*(?=(\p{Ll}[\p{L}\u2010-]*))/gu,
+      (_, before, hyphen, after) => before + (hyphen !== '\u00ad' && /[-\u2010]/.test(before + after) ? '-' : ''),
+    )
     .replace(/\u00ad/g, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -642,7 +671,7 @@ function pdfSelection() {
     found = pdfSelected(),
     last = found?.rects[found.rects.length - 1],
     shown = reader.box.getBoundingClientRect();
-  bar.hidden = !found || last.bottom < shown.top || last.top > shown.bottom;
+  bar.hidden = !found || reader.dragging || last.bottom < shown.top || last.top > shown.bottom;
   if (bar.hidden) return;
   bar.querySelector('.quote').hidden = reader.view !== 'home' || !!reader.paper.shared;
   const rect = last,
@@ -651,14 +680,16 @@ function pdfSelection() {
   bar.style.top = (rect.bottom + bar.offsetHeight + 8 < innerHeight ? rect.bottom + 6 : found.rects[0].top - bar.offsetHeight - 6) - at.top + 'px';
 }
 // Where the cursor was last written, for the next quote.
-let pdfField = '';
+let pdfField = null;
 document.addEventListener('focusin', (e) => {
   const box = e.target.closest?.('md-text#work, md-text#learn');
-  if (box) pdfField = box.id;
+  if (box) pdfField = box;
 });
 function pdfQuote() {
   const found = pdfSelected(),
-    box = $('#' + (pdfField || 'learn'));
+    // A box of another day is gone from the page.
+    field = pdfField?.isConnected ? pdfField : null,
+    box = field || $('#learn');
   if (!found || !box) return;
   const { paper } = reader,
     name = paper.name.replace(/[[\]\\`*~]/g, ' '),
@@ -667,8 +698,11 @@ function pdfQuote() {
     quote = `> ${passage}\n> [${name} ${found.page}쪽](#pdf-${paper.sha}-${found.page})\n`;
   const { view: editor } = box,
     { doc, selection } = editor.state,
-    line = doc.lineAt(pdfField ? selection.main.head : doc.length),
-    empty = !line.text.trim(),
+    at = doc.lineAt(field ? selection.main.head : doc.length),
+    block = mdBlocks(doc.toString()).find(([a, b]) => at.from <= b && at.to >= a),
+    // Inside code or a table the quote would be part of it, so it goes after.
+    line = block ? doc.lineAt(block[1]) : at,
+    empty = !block && !line.text.trim(),
     from = empty ? line.from : line.to,
     above = empty ? (line.number > 1 ? doc.line(line.number - 1).text : '') : line.text,
     insert = (empty ? (/^\s*>/.test(above) ? '\n' : '') : '\n\n') + quote;
@@ -749,8 +783,13 @@ document.addEventListener(
   (e) => {
     if (locked || app?.demo || e.button) return;
     const link = e.target.closest?.('.mdA[data-href^="#pdf-"], a[href^="#pdf-"]');
-    let found;
-    if (link) {
+    let found = !link && paperAt(e.target);
+    if ((link || found) && $('#postText')) {
+      // Opening would close the post being written.
+      e.preventDefault();
+      e.stopPropagation();
+      toast('글 작성을 마친 뒤 열 수 있습니다.');
+    } else if (link) {
       e.preventDefault();
       e.stopPropagation();
       const [, sha, page] = /^#pdf-([0-9a-f]{12})-(\d+)$/.exec(link.dataset.href || link.getAttribute('href')) || [],
@@ -760,7 +799,7 @@ document.addEventListener(
       const above = (link.closest('.cm-line')?.previousElementSibling || link.closest('p')?.previousElementSibling)?.textContent;
       if (link.closest('#overlay')) closeModal();
       openPdf(paper, { page: +page, quoted: above || ' ' });
-    } else if ((found = paperAt(e.target))) {
+    } else if (found) {
       e.preventDefault();
       e.stopPropagation();
       const from = found.el;

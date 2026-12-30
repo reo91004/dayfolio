@@ -71,7 +71,7 @@ function closeModal(replaced = false) {
     vanish(veil, { opacity: 0 }, 130);
   }
   document.body.classList.remove('modalOn');
-  $('#shell').inert = false;
+  $$('#shell, #pdfReader').forEach((e) => (e.inert = false));
   if (opener?.isConnected) opener.focus({ preventScroll: true });
   opener = null;
 }
@@ -81,7 +81,7 @@ function modal(t, body, foot = '', sz = '') {
   closeModal(true);
   opener = from;
   document.body.classList.add('modalOn');
-  $('#shell').inert = true;
+  $$('#shell, #pdfReader').forEach((e) => (e.inert = true));
   $('#overlay').innerHTML =
     `<div class="veil"><section role="dialog" tabindex="-1" aria-modal="true" class="modal ${sz}" aria-label="${esc(t)}"><div class="row modalHead"><h2>${esc(t)}</h2>${icon('x', 'close', '닫기')}</div><div class="modalBody">${body}</div>${foot ? `<div class="modalFoot">${foot}</div>` : ''}</section></div>`;
   if (!replaced && !sz.startsWith('menu')) {

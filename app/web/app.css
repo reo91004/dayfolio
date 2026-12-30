@@ -3079,6 +3079,11 @@ body.pdfSplit #main {
   text-align: left;
   border-radius: 6px;
 }
+/* Above the reader's toolbar a notice would hide the page number and the zoom. */
+body:has(#pdfReader) #toasts {
+  top: auto;
+  bottom: 18px;
+}
 .pdfMarks {
   position: absolute;
   inset: 0;

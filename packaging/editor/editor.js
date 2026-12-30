@@ -383,6 +383,13 @@ function toggle(view, pos) {
   view.dispatch({ changes: { from: at, to: at + 1, insert: m[2] === ' ' ? 'x' : ' ' }, userEvent: 'input' });
   return true;
 }
+// The keyboard's way along a link to a page of a PDF, on the line of the cursor.
+function followPdf(view) {
+  const { number } = view.state.doc.lineAt(view.state.selection.main.head);
+  const link = [...view.contentDOM.querySelectorAll('.mdA[data-href^="#pdf-"]')].find((a) => view.state.doc.lineAt(view.posAtDOM(a)).number === number);
+  link?.click();
+  return !!link;
+}
 // At the beginning of a heading, an item or a quote, Backspace makes it plain text again.
 function plain({ state, dispatch }) {
   const { main } = state.selection,
@@ -491,7 +498,7 @@ class MarkdownText extends HTMLElement {
             : [
                 { key: 'Enter', run: openCode },
                 { key: 'Enter', run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) },
-                { key: 'Mod-Enter', run: (view) => toggle(view, view.state.selection.main.head) },
+                { key: 'Mod-Enter', run: (view) => toggle(view, view.state.selection.main.head) || followPdf(view) },
                 { key: 'Backspace', run: plain },
                 { key: 'ArrowLeft', run: left },
                 { key: 'Tab', run: inList(indentMore), shift: inList(indentLess) },
