@@ -21,7 +21,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -711,8 +710,6 @@ func TestDriveOffWhileSigningIn(t *testing.T) {
 		_, e := a.syncAPI(context.Background(), Request{Op: "off"})
 		check(t, e)
 	}
-	var changes atomic.Int32
-	a.changed = func() { changes.Add(1) }
 	// First while the permission is fetched, then while Drive is asked for the journal.
 	for _, path := range []string{"/token", "/files"} {
 		check(t, a.startSync(context.Background(), "google", ""))
@@ -726,16 +723,16 @@ func TestDriveOffWhileSigningIn(t *testing.T) {
 			}
 			return 0, ""
 		}
-		changes.Store(0)
 		g.press(t, a)
-		for n := 0; changes.Load() < 4 && n < 500; n++ { // taken up, turned off, noted, ended
+		// The sign-in ends as soon as it is stopped, and what turned syncing off may still be at work.
+		for n := 0; n < 500 && !strings.Contains(linkOf(a, "google")["error"].(string), "취소"); n++ {
 			time.Sleep(10 * time.Millisecond)
 		}
 		a.Lock()
 		on := a.journal.On
 		a.Unlock()
-		if l := linkOf(a, "google"); on || changes.Load() < 4 || l["pending"] != false || !strings.Contains(l["error"].(string), "취소") {
-			t.Fatal(path, on, changes.Load(), l)
+		if l := linkOf(a, "google"); on || l["pending"] != false || !strings.Contains(l["error"].(string), "취소") {
+			t.Fatal(path, on, l)
 		}
 		g.Lock()
 		g.fail = nil

@@ -615,6 +615,12 @@ func TestMergeTemplatesAndOrder(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
+	done := func(first, second bool) []Task {
+		return []Task{{Text: "A", Done: first}, {Text: "B", Done: second}, {Text: "A"}}
+	}
+	if got := mergeEntry(Entry{Tasks: done(false, false)}, Entry{Tasks: done(true, false)}, Entry{Tasks: done(false, true)}).Tasks; !slices.Equal(got, done(true, true)) {
+		t.Fatal(got)
+	}
 	// The text was removed here while the title of the item changed there.
 	memo := []Part{{ID: "memo", Text: "지운 글"}}
 	if got := mergeParts(memo, nil, []Part{{ID: "memo", Title: "메모", Text: "지운 글"}}); !slices.Equal(got, []Part{{ID: "memo", Title: "메모"}}) {

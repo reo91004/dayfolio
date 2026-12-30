@@ -2787,6 +2787,13 @@ details[open] > summary {
 .mdSign[data-level]::before {
   margin: 0 0.2em 0 0;
 }
+/* Before a quote, a table or another list the browser's own mark stays on the line. */
+.md ul > li:not(.todo):has(> :not(p, h1, h2, h3, h4, h5, h6):first-child) {
+  list-style: disc;
+}
+.md ol > li:not(.todo):has(> :not(p, h1, h2, h3, h4, h5, h6):first-child) {
+  list-style: decimal;
+}
 md-text .mdMark input[type],
 .md li.todo > p > input {
   width: 1.08em;
