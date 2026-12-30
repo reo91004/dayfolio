@@ -25,15 +25,15 @@ function aiDraft(id) {
 }
 // What was read for an answer, in words.
 const stepLabel = { list_files: '파일 목록', read_file: '파일', search_text: '찾기', git_log: '커밋 기록', git_show: '커밋', read_journal: '일지', search_paper: '찾기' };
-const stepWords = (s) => s.replace(/^read_pages (\d+)-(\d+)$/, (_, a, b) => (a === b ? a : a + '–' + b) + '쪽 읽음').replace(/^\w+/, (t) => stepLabel[t] || t);
+const stepWords = (s) => s.replace(/^read_pages (\d+)-(\d+)$/, (_, a, b) => (a === b ? a : a + '–' + b) + '쪽 읽기').replace(/^\w+/, (t) => stepLabel[t] || t);
 const turnTo = (n, label) => `<button class="link" data-turn="${n}">${label}</button>`;
 // An answer names pages as (p. 3) or (p. 4, 6-7). Each that the paper has becomes a button that turns to it. Links and
 // tags stay as they are.
 const pageLinks = (html, pages) =>
   html.replace(/<a\b[^]*?<\/a>|<[^>]*>|\(pp?\.\s?\d+(?:\s?[-–,]\s?(?:pp?\.\s?)?\d+)*\)/g, (s) => {
     if (s[0] === '<') return s;
-    const named = s.slice(1, -1).replace(/pp?\.\s?/g, '').replace(/\s?-\s?/g, '–').split(/\s?,\s?/),
-      there = (t) => +parseInt(t) > 0 && parseInt(t) <= pages;
+    const named = s.slice(1, -1).replace(/pp?\.\s?/g, '').replace(/\s?[-–]\s?/g, '–').split(/\s?,\s?/),
+      there = (t) => t.split('–').every((n) => +n && +n <= pages);
     return named.some(there) ? named.map((t) => (there(t) ? turnTo(parseInt(t), 'p. ' + t) : 'p. ' + t)).join(' ') : s;
   });
 // pages is how many the paper has, in a conversation about one.
@@ -50,7 +50,8 @@ function aiMessage(m, i, pages) {
  ${m.text && i !== undefined ? `<div class="aiActs">${act('copy', 'copy', '복사')}${pages ? act('remember', 'bookmark-plus', '기억하기') : ''}${act('keep', 'notebook-pen', '일지에 넣기')}</div>` : ''}</div>`;
 }
 function aiLive({ message: m }, pages) {
-  return aiMessage(m, undefined, pages) + `<p class="hint flex waiting" role="status">${ic('loader-circle', 14)}답변을 받는 중…</p>`;
+  const last = m.steps.length > 1 ? esc(stepWords(m.steps.at(-1))) + ' · ' : '';
+  return aiMessage(m, undefined, pages) + `<p class="hint flex waiting" role="status">${ic('loader-circle', 14)}${last}답변을 받는 중…</p>`;
 }
 // Part of an answer can be marked, and then only that part is taken.
 function aiChosen(b, text) {
@@ -63,10 +64,17 @@ function aiSelect(id, label, options, value, off) {
 }
 const aiTools = (id, tools, value, off) => (tools.length ? aiSelect(id, '도구', tools.map((t) => [t, toolLabel[t]]), value, off) : '');
 const toolsIn = (info) => Object.keys(toolLabel).filter((t) => info.tools[t]);
-// As tall as what is written in it, up to eight lines.
-function fitText(text) {
+const atEnd = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+// The box is as tall as what is written in it, up to eight lines, and only words can be sent.
+function fitForm(form) {
+  const text = form.querySelector('textarea'),
+    send = form.querySelector('[data-ai=send]'),
+    log = form.parentNode.querySelector('.aiLog'),
+    low = atEnd(log);
   text.style.height = 'auto';
   text.style.height = Math.min(text.scrollHeight, 176) + 'px';
+  if (low) log.scrollTop = 1e9;
+  if (send) send.disabled = !!send.dataset.off || !text.value.trim();
 }
 // A conversation in which nothing was said yet is a new one itself.
 const newTalkButton = (c) => (c.messages?.length || c.broken ? `<button class="quiet" data-ai="new" ${c.off ? 'disabled' : ''}>${ic('square-pen', 15)}새 대화</button>` : '');
@@ -76,7 +84,7 @@ function drawTalk(box, c) {
   const next = document.createElement('div'),
     old = box.querySelector('.aiLog'),
     // Who reads further up stays there when the answer ends.
-    at = old && !c.live && box.talk === c.id && old.scrollHeight - old.scrollTop - old.clientHeight > 40 ? old.scrollTop : c.messages.length ? 1e9 : 0,
+    at = old && !c.live && box.talk === c.id && !atEnd(old) ? old.scrollTop : c.messages.length ? 1e9 : 0,
     off = c.live || c.off ? 'disabled' : '',
     ready = c.tools.length && c.consent && !c.broken,
     start =
@@ -96,17 +104,16 @@ function drawTalk(box, c) {
          : `<div class="aiForm"><div class="aiAbove">${c.about || ''}</div><textarea id="${c.name}Text" rows="1" aria-label="도우미에게 보낼 말" placeholder="${c.ask}">${esc(c.input)}</textarea><div class="aiBar">${c.pick}${
              c.live
                ? `<button class="aiSend" data-ai="stop" title="중지" aria-label="중지">${ic('square', 14)}</button>`
-               : `<button class="aiSend" data-ai="send" title="보내기 (Enter)" aria-label="보내기" ${off}>${ic('arrow-up', 17)}</button>`
+               : `<button class="aiSend" data-ai="send" title="보내기 (Enter)" aria-label="보내기" data-off="${off}">${ic('arrow-up', 17)}</button>`
            }</div></div>`
  }`;
   // The box for typing stays where it is. A new one would move the cursor and break off a Hangul syllable.
-  let text = box.querySelector('textarea');
+  const text = box.querySelector('textarea');
   if (text && next.querySelector('textarea')) {
     for (const part of ['.aiHead', '.aiLog', '.aiAbove', '.aiBar']) box.querySelector(part).replaceWith(next.querySelector(part));
     if (text.value !== c.input) text.value = c.input;
   } else box.replaceChildren(...next.childNodes);
-  text = box.querySelector('textarea');
-  if (text) fitText(text);
+  if (box.querySelector('.aiForm')) fitForm(box.querySelector('.aiForm'));
   box.talk = c.id;
   box.querySelector('.aiLog').scrollTop = at;
 }
@@ -115,8 +122,10 @@ function drawAnswer(name, live, pages) {
   const log = $(`#${name}Log`),
     el = $(`#${name}Answer`);
   if (!el) return;
-  const bottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  const bottom = atEnd(log),
+    open = el.querySelector('details')?.open;
   el.innerHTML = aiLive(live, pages);
+  if (open) el.querySelector('details').open = true;
   if (bottom) log.scrollTop = 1e9;
 }
 // Sends a question and fills live.message as the answer arrives. Returns the finished message. An error that is
@@ -273,7 +282,7 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'aiText') ai.input = e.target.value;
-  if (e.target.matches('.aiForm textarea')) fitText(e.target);
+  if (e.target.matches('.aiForm textarea')) fitForm(e.target.closest('.aiForm'));
 });
 document.addEventListener('keydown', (e) => {
   // The Enter that ends Hangul composition must not send.

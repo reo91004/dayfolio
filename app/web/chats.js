@@ -156,14 +156,16 @@ function talkMenu(button, P) {
           }</div>`,
       )
       .join(''),
-    '',
+    // Also beside a question that was only begun, where the button above is not yet.
+    blankTalk(P.open) ? '' : `<button class="menuitem" data-talk="">${ic('square-pen', 14)}새 대화</button>`,
     'broad',
   );
   $('#overlay .modal').onclick = (e) => {
     const i = e.target.closest('[data-talk]')?.dataset.talk;
     if (i === undefined) return;
     closeModal();
-    openTalk(P, P.chats[i]);
+    if (i) openTalk(P, P.chats[i]);
+    else addTalk(P);
   };
 }
 async function dropTalk(id) {

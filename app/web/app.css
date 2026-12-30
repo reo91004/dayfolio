@@ -753,6 +753,9 @@ kbd {
   position: relative;
   min-width: 0;
 }
+.pop > .ic {
+  stroke-width: 2.5;
+}
 .pop > select:is(:enabled, :disabled) {
   position: absolute;
   inset: 0;
@@ -2001,6 +2004,9 @@ details[open] > summary {
   background: none;
 }
 .modal.menu {
+  box-shadow:
+    0 0 0 0.5px rgb(16 45 41 / 18%),
+    0 8px 26px rgb(16 45 41 / 17%);
   position: absolute;
   width: 230px;
   padding: 5px;
@@ -3364,8 +3370,12 @@ p.aiSteps,
 .aiConsent p {
   margin: 0;
 }
-/* One field for all that a question is made of: the chosen passage, the words, the tool and the button. */
+/* One field for all that a question is made of: the chosen passage, the words, the tool and the button. Where
+   there is no room for all of it, the first two scroll. */
 .aiForm {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   padding: 4px 6px 6px;
   border: 1px solid var(--edge);
   border-radius: 16px;
@@ -3376,8 +3386,12 @@ p.aiSteps,
 .aiForm:focus-within {
   border-color: var(--accent);
 }
+.aiAbove {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
 .aiForm textarea {
-  display: block;
   width: 100%;
   min-height: 29px;
   padding: 5px 7px 3px;
@@ -3400,6 +3414,7 @@ p.aiSteps,
   cursor: default;
 }
 .aiBar {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3419,10 +3434,10 @@ p.aiSteps,
 .aiSend:hover {
   background: var(--hover);
 }
-.aiForm:has(:placeholder-shown) [data-ai='send'],
 .aiSend:disabled {
   background: var(--press);
   color: var(--muted);
+  opacity: 1;
 }
 @container desk (min-width: 600px) {
   .aiHome .ai {
@@ -3808,6 +3823,10 @@ body:has(#pdfReader) #toasts {
   align-self: center;
   margin: 9px 0;
 }
+/* In one line with the bar of the paper */
+#pdfReader:not(.cover) .besideTabs {
+  margin: 4px 0 14px;
+}
 .besideTabs button {
   min-width: 64px;
 }
@@ -3866,6 +3885,9 @@ body.pdfSplit #main {
 }
 .talk:hover {
   background: var(--press);
+}
+.menu.broad .modalFoot .menuitem {
+  gap: 8px;
 }
 .talk .menuitem {
   gap: 8px;
