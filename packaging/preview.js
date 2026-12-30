@@ -40,7 +40,7 @@ for (let i = 310; i >= 0; i--) {
   n.work = sampleNotes[(i + Math.floor(i / 4)) % sampleNotes.length];
   if (!i) {
     n.work =
-      '논문 3절에서 실험에 쓰인 데이터 분할 기준을 정리했다.\n비교할 항목을 표로 만들고 랩 미팅에서 다룰 질문을 추렸다.';
+      '논문 3절에서 실험에 쓰인 **데이터 분할 기준**을 정리했다.\n- 분할 비율은 `8:1:1`, 사용자 단위로 나눔\n- 비교할 항목을 표로 만들고 랩 미팅에서 다룰 질문을 추림';
     n.learn = '사용자별 샘플 수가 다를 때도 같은 지표로 비교할 수 있을까?';
     n.tasks = [{ text: '실험 조건을 정리한 표 공유하기', done: false }];
     n.projects = ['study', 'reading'];

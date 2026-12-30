@@ -16,64 +16,6 @@ const starters = [
   ['최근 결과 같이 보기', '최근에 바뀐 실험 결과 파일을 찾아 읽고, 무엇이 나왔는지와 확인할 점을 정리해 줘.'],
 ];
 
-// Enough Markdown for an answer. Everything is escaped first, and only http links become links.
-function md(text) {
-  const codes = [];
-  const keep = (html) => `\u0000${codes.push(html) - 1}\u0000`;
-  const inline = (s) =>
-    s
-      .replace(/`([^`\n]+)`/g, (_, c) => keep(`<code>${c}</code>`))
-      .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => keep(`<a href="${u}" title="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`))
-      .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
-  const cells = (row) => row.trim().replace(/^\||\|$/g, '').split('|');
-  const lines = esc(String(text).replaceAll('\u0000', '')).split('\n');
-  let out = '',
-    para = [],
-    list = '';
-  const flush = () => {
-    if (para.length) out += `<p>${para.map(inline).join('<br>')}</p>`;
-    if (list) out += `</${list}>`;
-    para = [];
-    list = '';
-  };
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    let m;
-    if (/^\s*```/.test(line)) {
-      flush();
-      const code = [];
-      while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
-      out += `<pre><code>${code.join('\n')}</code></pre>`;
-    } else if ((m = line.match(/^#{1,6}\s+(.*)/))) {
-      flush();
-      out += `<h4>${inline(m[1])}</h4>`;
-    } else if (/^\s*\|/.test(line) && /^\s*\|?[\s:|-]*-[\s:|-]*$/.test(lines[i + 1] || '')) {
-      flush();
-      out += `<div class="mdTable"><table><tr>${cells(line).map((c) => `<th>${inline(c)}</th>`).join('')}</tr>`;
-      for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++)
-        out += `<tr>${cells(lines[i]).map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`;
-      i--;
-      out += '</table></div>';
-    } else if ((m = line.match(/^\s*(?:([-*])|\d+[.)])\s+(.*)/))) {
-      const kind = m[1] ? 'ul' : 'ol';
-      if (list !== kind) {
-        flush();
-        list = kind;
-        out += `<${kind}${kind === 'ol' ? ` start="${parseInt(line)}"` : ''}>`;
-      }
-      out += `<li>${inline(m[2])}</li>`;
-    } else if (!line.trim()) flush();
-    else {
-      if (list) flush();
-      para.push(line);
-    }
-  }
-  flush();
-  // A kept piece may hold another one, as in a link named with code.
-  const back = (s) => s.replace(/\u0000(\d+)\u0000/g, (_, n) => back(codes[n]));
-  return back(out);
-}
-
 function aiDraft(id) {
   const p = items.find((x) => x.id === id);
   return p
@@ -117,7 +59,7 @@ function drawAI() {
    !tools.length
      ? '<p class="aiNote">Claude Code나 Codex를 찾지 못했습니다. 하나를 설치하고 터미널에서 로그인한 뒤 앱을 다시 여세요.</p>'
      : !info.consent
-       ? `<div class="aiConsent"><p>도우미가 읽는 폴더의 글과 일지의 날짜는 고른 도구의 AI 서비스(Anthropic 또는 OpenAI)로 전송됩니다.</p><button class="btn primary" data-ai="consent">시작하기</button></div>`
+       ? `<div class="aiConsent"><p>도우미는 고른 폴더와 저장된 일지를 읽을 수 있습니다. 읽은 내용과 열어 둔 날짜는 고른 도구의 AI 서비스(Anthropic 또는 OpenAI)로 전송됩니다.</p><button class="btn primary" data-ai="consent">시작하기</button></div>`
        : `<div class="aiStart">${starters.map(([t], i) => `<button class="btn tiny" data-ai="starter" data-v="${i}" ${ai.live ? 'disabled' : ''}>${t}</button>`).join('')}</div>
  <div class="aiForm"><textarea class="txt" id="aiText" rows="2" aria-label="도우미에게 보낼 말" placeholder="Enter로 보내기, Shift+Enter로 줄 바꿈">${esc(ai.input)}</textarea>${
    sending ? '<button class="btn" data-ai="stop">중지</button>' : `<button class="btn primary" data-ai="send" ${ai.live ? 'disabled' : ''}>보내기</button>`

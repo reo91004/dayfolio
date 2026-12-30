@@ -62,16 +62,16 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   dt2=str(date-datetime.timedelta(days=1))
   click('pickprojects')
   p.check('[data-choose="study"]');p.check('[data-choose="reading"]');click('picksave')
-  p.fill('#work','논문 3절 정리\n실험 결과 비교')
-  p.fill('#learn','측정 단위와 표본 수를 확인하기')
-  p.fill('[data-task="0"]','서론 수정')
-  p.press('[data-task="0"]','Enter')
-  p.fill('[data-task="1"]','그래프 점검')
+  p.fill('#work .cm-content','논문 3절 정리\n실험 결과 비교')
+  p.fill('#learn .cm-content','측정 단위와 표본 수를 확인하기')
+  p.fill('[data-task="0"] .cm-content','서론 수정')
+  p.press('[data-task="0"] .cm-content','Enter')
+  p.fill('[data-task="1"] .cm-content','그래프 점검')
   p.check('[data-check="0"]')
   click('day',dt2,'.cal ')
-  p.fill('#work','다른 날 기록')
+  p.fill('#work .cm-content','다른 날 기록')
   click('today')
-  assert p.input_value('#work').startswith('논문 3절')
+  assert p.locator('#work').evaluate('e=>e.value').startswith('논문 3절')
   assert p.is_checked('[data-check="0"]')
   data={'연구 노트.md':'메모 내용'.encode(),'example.pdf':b'%PDF-1.7\nTest doc','graph.csv':b'a,b\n1,2','x.html':b'<script>alert(1)</script>'}
   load_files('#files',data)
@@ -96,9 +96,9 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.fill('#aq','example');assert p.locator('.fileline').count()==1
   click('view','stats');exists('연간 기록');shot('stats')
   click('view','reports');exists('보고서 초안')
-  assert '그래프 점검' in p.input_value('#reportText')
+  assert '그래프 점검' in p.locator('#reportText').evaluate('e=>e.value')
   click('reportKind','full');p.fill('#rangeStart',dt2);p.fill('#rangeEnd',D);p.locator('#rangeEnd').blur()
-  assert '다른 날 기록' in p.input_value('#reportText')
+  assert '다른 날 기록' in p.locator('#reportText').evaluate('e=>e.value')
   shot('report')
   p.evaluate('window.print=()=>window.didPrint=true')
   click('print')
@@ -125,7 +125,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   resp=[json.loads(l) for l in result.splitlines()]
   assert len(resp)==3 and len(resp[1]['result']['tools'])==1 and resp[-1]['result']['isError']==False
   click('inbox');click('review');click('accept')
-  assert '저장한 작업 요약' in p.input_value('#work')
+  assert '저장한 작업 요약' in p.locator('#work').evaluate('e=>e.value')
   assert 'experiment' in state()['entries'][D]['projects']
   assert not list((home/'data/inbox').glob('*.json'))
   raw=[
@@ -158,7 +158,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
     assert not json.loads(out)['result']['isError']
     click('import');click('pullbox');p.fill('#pullhost','testlab');click('pull')
     exists('서버 작업 요약');click('review');click('accept')
-    assert '서버 작업 요약' in p.input_value('#work')
+    assert '서버 작업 요약' in p.locator('#work').evaluate('e=>e.value')
     click('import');click('pullbox');p.fill('#pullhost','testlab');click('pull')
     exists('새 초안이 없습니다');click('close')
     print('Remote MCP inbox (idempotent import) OK')
@@ -196,7 +196,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    click('view','home','#side ');p.locator('#book [data-a=view][data-v=assistant]').click();p.locator('#ai').wait_for()
    p.select_option('#aiFolder',label='실험 폴더');p.locator('[data-ai=consent]').wait_for();assert p.locator('#aiText').count()==0
    p.locator('[data-ai=consent]').click();p.locator('#aiText').wait_for()
-   work=p.input_value('#work')
+   work=p.locator('#work').evaluate('e=>e.value')
    # Shift+Enter and the Enter that ends Hangul composition do not send.
    p.fill('#aiText','결과를 알려 줘');p.press('#aiText','Shift+Enter')
    p.evaluate("$('#aiText').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true}))")
@@ -204,7 +204,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    p.press('#aiText','Enter');p.locator('.aiDraft').wait_for(timeout=15000)
    assert p.locator('.msg.reply td').last.inner_text()=='0.91' and p.locator('.msg.reply code').first.inner_text()=='accuracy=0.91'
    assert p.locator('.msg.reply img').count()==0 and p.locator('.msg.reply a').evaluate_all('a=>a.map(x=>x.getAttribute("href"))')==['https://example.com/a']
-   assert p.input_value('#work')==work,'the assistant changed the journal'
+   assert p.locator('#work').evaluate('e=>e.value')==work,'the assistant changed the journal'
    # An answer is as tall as what it says.
    assert p.evaluate("(()=>{const m=$('.msg.reply');return m.getBoundingClientRect().bottom-m.lastElementChild.getBoundingClientRect().bottom<30})()")
    exists('읽은 것 3건');shot('assistant')
@@ -214,11 +214,11 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    p.set_viewport_size({'width':1440,'height':940})
    assert p.locator('#ai').bounding_box()['x']<p.locator('#book').bounding_box()['x']
    click('review',None,'#ai ');click('accept')
-   assert '도우미가 정리한 결과' in p.input_value('#work') and p.locator('#ai').count()==1
+   assert '도우미가 정리한 결과' in p.locator('#work').evaluate('e=>e.value') and p.locator('#ai').count()==1
    exists('일지 초안은 처리했습니다.')
    p.locator('[data-ai=keep]').click();assert '정확도' in p.input_value('#addText');click('close',None,'#overlay ')
    p.fill('#aiText','기다려');p.press('#aiText','Enter');p.locator('#aiAnswer').get_by_text('기다리는 중').first.wait_for()
-   p.fill('#learn','답을 기다리며 쓰기');saved()
+   p.fill('#learn .cm-content','답을 기다리며 쓰기');saved()
    # The next question is typed meanwhile, and the end of the answer leaves the box and the typing place alone.
    p.locator('#aiText').click();p.keyboard.type('abc')
    p.evaluate("$('[data-ai=stop]').click()");exists('중지했습니다');p.locator('[data-ai=send]').wait_for()
@@ -233,7 +233,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    p.locator('[data-ai=new]').click();p.locator('.msg').first.wait_for(state='detached')
    print('Research assistant OK')
   # A narrow window, half of a small screen, half of a large one, and a whole one.
-  p.keyboard.press('Escape');click('view','home','#side ');p.fill('#work','좁은 화면에서도 끝까지 보여야 하는 글입니다. '*4);saved()
+  p.keyboard.press('Escape');click('view','home','#side ');p.fill('#work .cm-content','좁은 화면에서도 끝까지 보여야 하는 글입니다. '*4);saved()
   for width in (480,756,960,1440):
    p.set_viewport_size({'width':width,'height':860})
    inline=width>=1000
@@ -245,7 +245,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
     if view in ('connect','backup'):
      # The controls of a group end on one line.
      for edges in p.evaluate("[...document.querySelectorAll('.rows')].map(g=>[...new Set([...g.querySelectorAll(':scope>.line>:first-child:is(.grow,.control)~:last-child:is(.btn,.switch),:scope>.line>.control:last-child>input')].map(e=>Math.round(e.getBoundingClientRect().right)))])"):assert len(edges)<2,(width,view,edges)
-   assert p.evaluate("$('#work').clientHeight>=$('#work').scrollHeight"),width
+   assert p.evaluate("$('#work .cm-scroller').clientHeight>=$('#work .cm-scroller').scrollHeight"),width
    if width>600:assert p.locator('#work').bounding_box()['y']<400,width
   # In a tall window the days keep their shape, and the month's list stands below them.
   for size,tall in (((1200,1077),True),((900,1077),True),((1440,860),False)):
@@ -258,7 +258,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.locator('#bar [data-a=sidebar]').focus();p.keyboard.press('Enter');assert focus()==[True,False]
   p.keyboard.press('Escape');assert focus()==[False,True]
   # The usual shortcut opens the settings, also from the text, and leaves an open page of them alone.
-  p.locator('#work').focus();p.keyboard.press('Control+,');assert p.locator('.barTitle').inner_text()=='설정'
+  p.locator('#work .cm-content').focus();p.keyboard.press('Control+,');assert p.locator('.barTitle').inner_text()=='설정'
   click('view','backup','.settings ');p.fill('#localBackup','x');p.keyboard.press('Control+,');assert p.input_value('#localBackup')=='x'
   p.evaluate("editProject()");p.keyboard.press('Control+,');assert p.locator('#pname').count()==1
   p.keyboard.press('Escape');p.evaluate("goView('home')")
@@ -297,7 +297,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    p.goto(second.stdout.readline().decode().strip())
    # The system's folder chooser cannot be driven, so the window is told that there is none.
    p.route('**/api/folder*',lambda r:r.fulfill(json={'typed':True}) if r.request.post_data_json['op']=='choose' else r.continue_())
-   p.fill('#work','옮겨 갈 글');saved()
+   p.fill('#work .cm-content','옮겨 갈 글');saved()
    load_files('#files',{'move.txt':b'moved attachment'})
    click('view','backup','#side ')
    if sys.platform=='darwin':
@@ -312,7 +312,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    p.set_viewport_size({'width':756,'height':860});shot('move-756');p.set_viewport_size({'width':1440,'height':940})
    with p.expect_navigation(timeout=30000):p.locator('[data-a=moveGo]').click()
    p.locator('#work').wait_for()
-   assert p.input_value('#work')=='옮겨 갈 글'
+   assert p.locator('#work').evaluate('e=>e.value')=='옮겨 갈 글'
    assert json.loads((default/'location.json').read_text())=={'Folder':str(user/'disk/Dayfolio')}
    assert not (default/'journal.json').exists() and (user/'disk/Dayfolio/journal.json').exists() and (user/'disk/other').read_text()=='x'
    click('view','backup','#side ');exists(str(user/'disk/Dayfolio'));shot('moved')

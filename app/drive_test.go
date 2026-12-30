@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -646,8 +647,15 @@ func TestDriveRefusals(t *testing.T) {
 	if a.journal.On || !strings.Contains(linkOf(a, "google")["error"].(string), "저장 공간") {
 		t.Fatal(linkOf(a, "google"))
 	}
+	// Turning it on fails for the same reason, which stays on the page beside the way to sign in again.
+	a.linkMu.Lock()
+	delete(a.failed, "google")
+	a.linkMu.Unlock()
+	if _, e := a.syncAPI(context.Background(), Request{Op: "on", Where: "google"}); e == nil || linkOf(a, "google")["error"] != e.Error() {
+		t.Fatal(e, linkOf(a, "google"))
+	}
 	g.fail = nil
-	g.signIn(t, a)
+	check(t, a.startSync(context.Background(), "google", ""))
 	if linkOf(a, "google")["error"] != "" {
 		t.Fatal(linkOf(a, "google"))
 	}
@@ -689,6 +697,48 @@ func TestDriveRefusals(t *testing.T) {
 	g.press(t, a)
 	if a.journal.Seq != 2 || len(g.named("root")) != 1 {
 		t.Fatal(a.journal.Seq)
+	}
+}
+
+// Turning syncing off while the user signs in again counts, however late the answer comes.
+func TestDriveOffWhileSigningIn(t *testing.T) {
+	g := fakeGoogle(t)
+	a := computer(t)
+	work(t, a, sample, "글")
+	g.signIn(t, a)
+	off := func() {
+		_, e := a.syncAPI(context.Background(), Request{Op: "off"})
+		check(t, e)
+	}
+	var changes atomic.Int32
+	a.changed = func() { changes.Add(1) }
+	// First while the permission is fetched, then while Drive is asked for the journal.
+	for _, path := range []string{"/token", "/files"} {
+		check(t, a.startSync(context.Background(), "google", ""))
+		waitFiles(a)
+		g.fail = func(r *http.Request) (int, string) {
+			if strings.HasSuffix(r.URL.Path, path) && linkOf(a, "google")["pending"] == true {
+				if e := a.connect(context.Background(), "google"); e == nil {
+					t.Error("a second sign-in took the place of the one being finished")
+				}
+				off()
+			}
+			return 0, ""
+		}
+		changes.Store(0)
+		g.press(t, a)
+		for n := 0; changes.Load() < 4 && n < 500; n++ { // taken up, turned off, noted, ended
+			time.Sleep(10 * time.Millisecond)
+		}
+		a.Lock()
+		on := a.journal.On
+		a.Unlock()
+		if l := linkOf(a, "google"); on || changes.Load() < 4 || l["pending"] != false || !strings.Contains(l["error"].(string), "취소") {
+			t.Fatal(path, on, changes.Load(), l)
+		}
+		g.Lock()
+		g.fail = nil
+		g.Unlock()
 	}
 }
 

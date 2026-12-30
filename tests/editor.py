@@ -1,0 +1,94 @@
+"""The Markdown text box, what reports make of its text, and the buttons that change the page's size."""
+import os,subprocess,sys,tempfile
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
+  app=subprocess.Popen([os.environ['DAYFOLIO_BIN'],'--no-open'],env={**os.environ,'DAYFOLIO_HOME':str(Path(tmp)/'data')},stdout=subprocess.PIPE)
+  try:
+    browser=api.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-zygote','--disable-dev-shm-usage'])
+    p=browser.new_page(viewport=dict(width=1280,height=900),locale='ko-KR');p.set_default_timeout(16000)
+    errors=[];p.on('pageerror',lambda e:errors.append(str(e)))
+    # Stands in for the app's own window, which changes the size of its page.
+    p.add_init_script('window.sizes=[];window.webkit={messageHandlers:{zoom:{postMessage:v=>sizes.push(v)}}}')
+    p.goto(app.stdout.readline().decode().strip());box=p.locator('#work .cm-content');box.wait_for();k=p.keyboard;mod='ControlOrMeta+'
+    def text(want):
+      got=p.evaluate("$('#work').value");assert got==want,(sys._getframe(1).f_lineno,got,want)
+    def start(s=''):
+      p.evaluate("s=>{const e=$('#work');e.value=s;e.dispatchEvent(new Event('input',{bubbles:true}))}",s);box.click();k.press(mod+'End')
+    def keys(*ks):
+      for x in ks:k.press(x)
+    def until(js):
+      for _ in range(100):
+        if p.evaluate(js):return
+        p.wait_for_timeout(100)
+      raise AssertionError(js)
+    shown=lambda:box.inner_text().split('\n')
+
+    # Lists go on with Enter and end with a second one. The marks are not shown, and Backspace takes them away.
+    start();k.type('## 정리');keys('Enter');k.type('- 첫째');keys('Enter');k.type('둘째');keys('Enter','Tab');k.type('안쪽');keys('Enter','Enter','Enter');k.type('끝')
+    text('## 정리\n- 첫째\n- 둘째\n  - 안쪽\n끝');assert shown()[0]=='정리',shown()
+    start('# 제목');keys('Home');k.type('새 ');text('# 새 제목');keys('Home','Backspace');text('새 제목')
+    start();k.type('[] 할 일');keys('Enter');k.type('다음');text('- [ ] 할 일\n- [ ] 다음')
+    p.locator('#work .mdMark input').first.click();text('- [x] 할 일\n- [ ] 다음')
+    start();k.type('```py');keys('Enter');k.type('# 주석');text('```py\n# 주석\n```')
+    start('가나');keys(mod+'a',mod+'b');text('**가나**');keys(mod+'z');text('가나')
+    # Code stays what it is: no to-dos in it, and a pasted address takes the place of the chosen words.
+    paste="s=>{const d=new DataTransfer();d.setData('text/plain',s);document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))}"
+    start('```\n- [ ] 예\n```');keys('ArrowUp','End',mod+'Enter');text('```\n- [ ] 예\n```')
+    start('- [ ] `x`');keys(mod+'Enter');text('- [x] `x`')
+    start('```\n- [ ] 예\n```');keys('ArrowUp','End','Shift+Home');p.evaluate(paste,'');text('```\n- [ ] 예\n```')
+    p.evaluate(paste,'https://a.test');text('```\nhttps://a.test\n```')
+    keys('Shift+Home');k.type('[] 가');text('```\n[] 가\n```')
+    start('단어');keys('Shift+Home');p.evaluate(paste,'https://a.test');text('[단어](https://a.test)')
+    # A box that the page took away and put back goes on with its text.
+    p.evaluate("()=>{const e=$('#work'),at=e.nextSibling,up=e.parentNode;e.remove();up.insertBefore(e,at)}");box.click();keys(mod+'End');k.type(' 끝');text('[단어](https://a.test) 끝');assert p.locator('#work .cm-editor').count()==1
+    # A link opens beside the journal once the cursor is elsewhere.
+    start('[단어](https://a.test)\n끝');p.evaluate("window.open=u=>window.opened=u");p.locator('#work .mdA').click();assert p.evaluate('opened')=='https://a.test'
+    # What only looks like a mark stays as it was typed.
+    start('#태그 2*3*4 __init__.py\n---\n');assert shown()[0]=='#태그 2*3*4 __init__.py',shown()
+    # Marks beside a Hangul syllable hide only when it is done: the input method of macOS counts the letters before it.
+    start('**굵게**')
+    for old,new in (('','ㄹ'),('ㄹ','르'),('르','를')):
+      if old:keys('Shift+ArrowLeft')
+      p.evaluate("s=>document.execCommand('insertText',false,s)",new)
+      if not old:assert shown()==['**굵게**ㄹ'],shown()
+    text('**굵게**를');k.type(' ');assert shown()==['굵게를 '] or shown()==['굵게를\xa0'],shown()
+    # An input method that says when it composes.
+    ime=p.context.new_cdp_session(p)
+    for before in ('','- ','## ','**굵게**'):
+      start(before)
+      for word in ('ㅎㅏ','ㄱㅡ'):
+        word={'ㅎㅏ':('ㅎ','하','한'),'ㄱㅡ':('ㄱ','그','글')}[word]
+        for s in word:ime.send('Input.imeSetComposition',{'text':s,'selectionStart':1,'selectionEnd':1})
+        ime.send('Input.insertText',{'text':word[-1]})
+      text(before+'한글')
+
+    # Reading. Nothing in a text becomes HTML of its own.
+    for source,want in (('**굵게(bold)**를','<p><b>굵게(bold)</b>를</p>'),('*p<0.05, **p<0.01','<p>*p&lt;0.05, **p&lt;0.01</p>'),
+      ('<img src=x onerror=alert(1)> [a](javascript:alert(1))','<p>&lt;img src=x onerror=alert(1)&gt; [a](javascript:alert(1))</p>'),
+      ('- [x] 끝\n\n1. 하나','<ul><li class="todo"><p><input type="checkbox" disabled checked> 끝</p></li></ul><div class="gap"></div><ol start="1"><li><p>하나</p></li></ol>')):
+      got=p.evaluate('s=>md(s)',source);assert got==want,got
+
+    # Titles of the day rank below those of the report, and code stays as it is.
+    start('# 큰 제목\n- [x] 끝낸 일\n```\n# 주석\n```\n| 시드 |\n|---|\n| 7 |')
+    until('saved===version')
+    day=p.evaluate('dailyText(selected)');assert '\n### 큰 제목\n' in day and '\n# 주석\n' in day,day
+    week=p.evaluate("weeklyText([selected])");d=p.evaluate("selected.slice(5).replace('-','.')")
+    assert f'- {d}  큰 제목\n- [x] {d}  끝낸 일\n  ```\n  # 주석\n  ```\n  | 시드 |' in week,week
+    # A day of only a table keeps its date. Tables and code are told as the editor tells them, whatever the line breaks.
+    start('A | B\n---|---\n1 | 2\n~~~\n```\n# 주석\n~~~');until('saved===version')
+    week=p.evaluate("weeklyText([selected])");assert f'- {d}\n  A | B\n  ---|---\n  1 | 2\n  ~~~\n  ```\n  # 주석\n  ~~~' in week,week
+    assert p.evaluate("eachLine('a\\u2028b\\r\\nc',(l)=>'<'+l+'>').join('')")=='<a><b><c>'
+    start('# 큰 제목\n\n| 시드 |\n|---|\n| 7 |');until('saved===version')
+    p.evaluate("window.print=()=>{};printReport('# 보고서\\n\\n'+dailyText(selected,2))")
+    assert p.locator('#printing h1').count()==1 and p.locator('#printing h4').text_content()=='큰 제목' and p.locator('#printing td').text_content().strip()=='7'
+
+    # The size of the page: the buttons and the keys, kept for the next start.
+    p.click('[data-zoom="1"]');p.click('[data-zoom="1"]');p.click('[data-zoom="-1"]');assert p.evaluate('sizes')==[1.1,1.2,1.1] and p.inner_text('.zoomNow')=='110%'
+    if p.evaluate("app.os!=='darwin'"):keys('Control+=','Control+0','Control+-');assert p.evaluate('sizes.slice(3)')==[1.2,1,.9];keys('Control+0','Control+=')
+    # Closing at once keeps the size, too.
+    p.evaluate('readyToClose()');p.reload();box.wait_for();until('sizes.length');assert p.evaluate('sizes')==[1.1] and p.inner_text('.zoomNow')=='110%'
+    p.click('.zoomNow');assert p.evaluate('sizes')==[1.1,1]
+    assert not errors,errors
+  finally:app.terminate()
+print('Markdown text box, report text, page size OK')

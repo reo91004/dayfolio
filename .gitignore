@@ -28,3 +28,4 @@ hub.json
 *.p12
 .env
 .env.*
+node_modules/

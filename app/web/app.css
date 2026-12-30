@@ -69,10 +69,8 @@ select {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.write:focus-visible,
 .txt:focus-visible,
 select:focus-visible,
-.taskinput:focus-visible,
 .searchBox input:focus-visible,
 .modal:focus-visible {
   outline: none;
@@ -348,6 +346,26 @@ p {
   padding: 0 8px;
   color: var(--muted);
   text-align: left;
+}
+.zoomer {
+  flex: none;
+  gap: 0;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--press);
+  color: #4d5e60;
+}
+.zoomer button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+.zoomer .zoomNow {
+  width: 42px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 kbd {
   font: 11.5px Pret, sans-serif;
@@ -866,14 +884,8 @@ button.square:hover {
   font-weight: 650;
 }
 .write {
-  padding: 0;
-  border: 0;
-  background: transparent;
   margin-top: 6px;
-  resize: none;
-  width: 100%;
   line-height: 1.7;
-  display: block;
   font-size: 15px;
   max-height: 40vh;
   min-height: 52px;
@@ -882,8 +894,7 @@ button.square:hover {
   min-height: 80px;
 }
 
-.write::placeholder,
-.taskinput::placeholder,
+.cm-placeholder,
 input::placeholder,
 textarea::placeholder {
   color: #667579;
@@ -903,19 +914,15 @@ textarea::placeholder {
   align-items: flex-start;
 }
 .taskinput {
-  border: 0;
   font-size: 15px;
-  resize: none;
-  overflow: hidden;
-  padding: 0;
   line-height: 23px;
-  min-height: 23px;
+  min-width: 0;
   flex: 1;
 }
 .task input[type='checkbox'] {
   margin-top: 3px;
 }
-.task.done textarea {
+.task.done .taskinput {
   text-decoration: line-through;
   color: var(--muted);
 }
@@ -1234,6 +1241,7 @@ input[type='checkbox']:disabled {
 }
 input.txt,
 textarea.txt,
+md-text.txt,
 .searchBox {
   border: 1px solid var(--edge);
   border-radius: 7px;
@@ -1249,6 +1257,7 @@ textarea.txt,
   line-height: 1.45;
 }
 .txt:focus,
+md-text.txt:focus-within,
 select:focus-visible,
 .searchBox:focus-within {
   border-color: var(--accent);
@@ -1433,7 +1442,6 @@ select.txt {
   margin: 0;
   max-width: 200px;
 }
-.report .txt.longtext,
 .txt.longtext {
   border-radius: 10px;
   background: var(--grey);
@@ -1444,7 +1452,7 @@ select.txt {
   line-height: 1.85;
   font-size: 15px;
 }
-.report .txt.longtext:focus {
+.report .txt.longtext {
   background: white;
 }
 .integration {
@@ -1797,7 +1805,6 @@ details[open] > summary {
 }
 .postText {
   margin: 13px 0 0;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.65;
   font-size: 15px;
@@ -1991,7 +1998,7 @@ details[open] > summary {
 .sharedCompose {
   padding: 15px 0 17px;
 }
-.sharedCompose textarea {
+.sharedCompose .write {
   min-height: 55px;
   margin-bottom: 8px;
   line-height: 1.62;
@@ -2332,39 +2339,112 @@ details[open] > summary {
   border-radius: 10px;
   background: var(--pale);
 }
-.md :is(p, ul, ol, pre, .mdTable, h4) {
-  margin: 0 0 8px;
+/* Markdown, being read (.md) and being written (md-text). Both must look the same. */
+.md > :first-child {
+  margin-top: 0;
+}
+.md :is(p, ul, ol, blockquote) {
+  margin: 0;
+}
+.md .gap {
+  height: 8px;
 }
 .md :is(ul, ol) {
-  padding-left: 20px;
+  padding-left: 1.6em;
 }
-.md h4 {
-  font-size: 14px;
+.md ul {
+  list-style: '•  ';
 }
-.md code {
-  font-size: 12.5px;
-  background: var(--press);
+.md ul ul {
+  list-style: '◦  ';
+}
+.md li.todo {
+  list-style: none;
+}
+.md li.todo > p > input {
+  margin: 0 7px 0 -1.6em;
+  vertical-align: -2px;
+}
+.md li.todo:has(> p > input:checked) > p {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.md :is(h1, h2, h3, h4, h5, h6),
+.mdH1,
+.mdH2,
+.mdH3 {
+  font-weight: 680;
+  line-height: 1.45;
+}
+.md :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.09em;
+  margin: 10px 0 3px;
+}
+.md h1,
+.mdH1 {
+  font-size: 1.42em;
+}
+.md h2,
+.mdH2 {
+  font-size: 1.24em;
+}
+.mdH3 {
+  font-size: 1.09em;
+}
+.md :is(b, th),
+.mdB {
+  font-weight: 660;
+}
+.mdI {
+  font-style: italic;
+}
+.mdS {
+  text-decoration: line-through;
+}
+.md :is(code, pre),
+.mdC,
+.mdCode {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Ubuntu Mono', monospace, Pret;
+  font-size: 0.88em;
+}
+.md code,
+.mdC {
+  background: #eef2f1;
   border-radius: 4px;
-  padding: 1px 4px;
+  padding: 0.15em 0.35em;
 }
 .md pre {
+  margin: 4px 0;
   background: var(--grey);
-  border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 8px 10px;
+  padding: 0.9em 12px;
   overflow-x: auto;
   overflow-wrap: normal;
 }
 .md pre code {
   background: none;
   padding: 0;
+  font-size: 1em;
 }
-.md a {
+.md a,
+.mdA {
   color: var(--accent);
   text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.md blockquote {
+  border-left: 3px solid var(--edge);
+  padding-left: 12px;
+}
+.md hr {
+  border: 0;
+  border-top: 1px solid var(--edge);
+  margin: 10px 0;
 }
 .mdTable {
   overflow-x: auto;
+  padding: 4px 0;
 }
 .md table {
   border-collapse: collapse;
@@ -2372,8 +2452,88 @@ details[open] > summary {
 }
 .md :is(td, th) {
   border: 1px solid var(--line);
-  padding: 3px 8px;
+  padding: 3px 9px;
   text-align: left;
+}
+.md th {
+  background: var(--grey);
+}
+md-text {
+  display: flex;
+  flex-direction: column;
+  cursor: text;
+}
+md-text.txt {
+  display: flex;
+  min-height: 104px;
+}
+md-text .cm-editor {
+  flex: 1;
+  min-height: 0;
+}
+md-text .cm-editor.cm-focused {
+  outline: none;
+}
+md-text .cm-editor .cm-scroller {
+  font: inherit;
+  line-height: inherit;
+}
+md-text .cm-editor .cm-content {
+  align-self: stretch;
+  padding: 0;
+  caret-color: var(--accent);
+  word-break: keep-all;
+}
+md-text .cm-editor .cm-line {
+  padding: 0;
+}
+md-text .cm-editor .mdItem {
+  padding-left: calc(var(--depth) * 1.6em);
+}
+.mdMark {
+  display: inline-block;
+  min-width: 1.6em;
+  margin-left: -1.6em;
+  text-indent: 0.25em;
+}
+.mdNumber,
+.mdMark:has(input) {
+  text-indent: 0;
+}
+.mdMark input {
+  margin: 0;
+  vertical-align: -2px;
+}
+.mdDone {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+md-text .cm-editor .mdQuote {
+  border-left: 3px solid var(--edge);
+  padding-left: 12px;
+}
+md-text .cm-editor .mdCode {
+  background: var(--grey);
+  padding: 0 12px;
+}
+.mdFirst {
+  border-radius: 8px 8px 0 0;
+}
+.mdLast {
+  border-radius: 0 0 8px 8px;
+}
+.mdFirst.mdLast {
+  border-radius: 8px;
+}
+.mdFence {
+  color: var(--muted);
+  line-height: 1.1;
+}
+.mdRule {
+  display: inline-block;
+  width: 100%;
+  border-top: 1px solid var(--edge);
+  vertical-align: middle;
 }
 .aiSteps {
   font-size: 12px;
@@ -2431,6 +2591,26 @@ details[open] > summary {
     gap: 16px;
   }
 }
+@container desk (max-width: 799.98px) {
+  .spaceNav + .zoomer .zoomNow {
+    display: none;
+  }
+}
+/* A page made larger becomes narrower, so the way back stays and the words go. */
+@container desk (max-width: 699.98px) {
+  .spaceNav .segment .ic + span,
+  .spaceTitle .demoTag,
+  .spaceNav > [data-a='refreshSpace'] {
+    display: none;
+  }
+  .spaceNav > .btn {
+    width: 32px;
+    overflow: hidden;
+    font-size: 0;
+    gap: 0;
+    padding: 0;
+  }
+}
 /* Too narrow for words next to icons */
 @container desk (max-width: 599.98px) {
   .searchbar {
@@ -2441,18 +2621,15 @@ details[open] > summary {
   }
   .searchbar span,
   .searchbar kbd,
+  .zoomer .zoomNow,
   .segment .ic + span,
-  .spaceTitle .demoTag,
-  .spaceNav > [data-a='refreshSpace'],
   .sharedBody .post .tag {
     display: none;
   }
-  .spaceNav > .btn {
-    width: 32px;
-    overflow: hidden;
-    font-size: 0;
-    gap: 0;
-    padding: 0;
+  .spaceNav {
+    flex-shrink: 1;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
   .filterPill {
     max-width: 90px;
@@ -2516,6 +2693,7 @@ details[open] > summary {
     color: #192729;
     line-height: 1.65;
     font-size: 10.8pt;
+    print-color-adjust: exact;
   }
   #printing .letterhead {
     font-weight: 750;
@@ -2525,9 +2703,7 @@ details[open] > summary {
     padding: 0 0 10pt;
     border-bottom: 2px solid #087567;
   }
-  #printing h1,
-  #printing h2,
-  #printing h3 {
+  #printing :is(h1, h2, h3, h4, h5, h6) {
     break-after: avoid;
   }
   #printing h1 {
@@ -2546,7 +2722,6 @@ details[open] > summary {
     margin: 10pt 0 5pt;
   }
   #printing p {
-    white-space: pre-wrap;
     orphans: 3;
     widows: 3;
     margin: 3pt 0;

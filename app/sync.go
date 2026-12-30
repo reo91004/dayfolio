@@ -205,6 +205,14 @@ func (db *Store) account() string {
 	return digest(strings.Join([]string{db.journal.Where, member, google.Name, db.journal.Vault}, "\x00"))[:16]
 }
 
+// signInNote stays beside Google Drive until syncing works.
+func (db *Store) signInNote(text string) {
+	db.linkMu.Lock()
+	db.failed["google"] = text
+	db.linkMu.Unlock()
+	db.changed()
+}
+
 func (db *Store) syncAPI(ctx context.Context, v Request) (Obj, error) {
 	var e error
 	if v.Account != "" && (v.Op == "on" || v.Op == "off" || v.Op == "clear") {
@@ -217,15 +225,25 @@ func (db *Store) syncAPI(ctx context.Context, v Request) (Obj, error) {
 	}
 	switch v.Op {
 	case "on":
-		e = db.startSync(ctx, v.Where, v.Password)
+		if e = db.startSync(ctx, v.Where, v.Password); e != nil && v.Where == "google" {
+			// Stays on the page, which then offers to sign in again.
+			db.signInNote(e.Error())
+		}
 	case "off":
-		e = db.pauseSync()
+		// A sign-in that is still open would turn it on again.
+		open := db.linkInfo()["google"].(Obj)["pending"] == true
+		db.stopSignIn("google")
+		if e = db.pauseSync(); open {
+			db.signInNote("동기화를 꺼서 로그인을 취소했습니다")
+		}
 	case "now":
 		e = db.syncNow(ctx)
 	case "look":
 		// The window came to the front. The user may have written on another device.
 		db.Lock()
-		if db.journal.On && time.Since(db.sync.tried) > 30*time.Second {
+		if wait := 30*time.Second - time.Since(db.sync.tried); wait > 0 {
+			db.syncSoon(wait)
+		} else if db.journal.On {
 			go db.syncNow(context.Background())
 		}
 		db.Unlock()
@@ -395,6 +413,9 @@ func (db *Store) startSync(ctx context.Context, where, password string) error {
 	before, _ := json.Marshal(db.s)
 	e = atom(db.path("history", "before-sync-"+time.Now().Format("20060102-150405")+".json"), before)
 	if e == nil {
+		e = ctx.Err() // turned off meanwhile
+	}
+	if e == nil {
 		s := db.journal.at(where)
 		// What this computer knows about one place or copy says nothing about another.
 		if s.Chain.Root != at.Root {
@@ -413,6 +434,10 @@ func (db *Store) startSync(ctx context.Context, where, password string) error {
 	if e = db.syncNow(ctx); e != nil {
 		return errors.Join(e, db.pauseSync())
 	}
+	// What an earlier sign-in could not finish is done now.
+	db.linkMu.Lock()
+	delete(db.failed, where)
+	db.linkMu.Unlock()
 	return nil
 }
 

@@ -46,7 +46,7 @@ var (
 func normalized(content string) string {
 	in := strings.Split(content, "\n")
 	code, out := fenced(in), []string{}
-	inside := false
+	end := ""
 	drop := strings.NewReplacer(`\\`, `\\`, `\_`, "_", `\(`, "(", `\)`, ")")
 	for i, l := range in {
 		if !code[i] {
@@ -78,10 +78,14 @@ func normalized(content string) string {
 			l = strings.ReplaceAll(fakeCut.ReplaceAllString(l, "<b>$1</b><b><code>$2</code></b><b>$3</b>"), "<b></b>", "")
 		} else {
 			t := strings.TrimSpace(l)
-			if name := fakeFences[t]; !inside && name != "" {
+			if name := fakeFences[t]; end == "" && name != "" {
 				l = name
 			}
-			inside = !inside || t != "```" && t != "$$"
+			if end == "" {
+				end = fenceEnd(t)
+			} else if t == end {
+				end = ""
+			}
 		}
 		out = append(out, l)
 	}
@@ -105,8 +109,10 @@ func TestNotionMarkdownRoundTrip(t *testing.T) {
 		page := append([]string{"## " + noteHeads[0]}, encodeLines(text)...)
 		page = append(page, "## "+noteHeads[1], "뒤")
 		got := parsePage(page)
-		// Notion joins neighbours that are formatted alike.
-		alike := slices.ContainsFunc(text, func(l string) bool { return strings.Contains(l, "~~~~") || strings.Contains(l, "****") })
+		// Notion joins neighbours that are formatted alike, and a large heading comes back smaller.
+		alike := slices.ContainsFunc(text, func(l string) bool {
+			return strings.Contains(l, "~~~~") || strings.Contains(l, "****") || mdTitle.MatchString(l)
+		})
 		if !slices.Equal(got[0].plain, want) && !(alike && slices.Equal(lineKeys(got[0].plain), lineKeys(want))) && !(len(got[0].plain)+len(want) == 0) {
 			t.Fatalf("%d: %q\nsent %q\ngot %q", n, text, page, got[0].plain)
 		}
@@ -142,6 +148,9 @@ func TestNotionRealAnswers(t *testing.T) {
 		{"**굵게 [링크](https://example.com) 안**", "<b>굵게 </b>[<b>링크</b>](https://example.com)<b> 안</b>", "<b>굵게 </b>[**링크**](https://example.com)<b> 안</b>"},
 		{"<b>태그 굵게</b>", "<b>태그 굵게</b>", "**태그 굵게**"},
 		{"<code>태그 코드</code>", "\\<code>태그 코드\\</code>", ""},
+		{"*기울임*은 이렇게, 2*3*4 와 *p<0.05", "<i>기울임</i>은 이렇게, 2\\*3\\*4 와 \\*p\\<0.05", ""},
+		{"글자a<i>붙은</i> 기울임", "글자a<i>붙은</i> 기울임", ""},
+		{"*기울임 [링크](https://example.com) 안*", "<i>기울임 </i>[<i>링크</i>](https://example.com)<i> 안</i>", "<i>기울임 </i>[*링크*](https://example.com)<i> 안</i>"},
 		{"**결과(1)**는 좋다", "<b>결과(1)</b>는 좋다", ""},
 		{"@이름 #태그 :smile:", "@이름 #태그 \\:smile\\:", ""},
 		{"  들여 쓴 글 ", "들여 쓴 글", "들여 쓴 글"},
@@ -645,7 +654,7 @@ func TestNotionSync(t *testing.T) {
 		t.Fatal(n.databases, len(n.rows))
 	}
 	id, row := n.only(sample)
-	for _, s := range []string{"## 오늘 한 일", "첫 줄 a_b \\*c\\* \\<d\\>", "- [ ] 할 일", "- [x] 끝낸 일", "## 강의", "2강"} {
+	for _, s := range []string{"## 오늘 한 일", "첫 줄 a_b <i>c</i> \\<d\\>", "- [ ] 할 일", "- [x] 끝낸 일", "## 강의", "2강"} {
 		if !strings.Contains(row.content, s) {
 			t.Fatalf("%q not in %q", s, row.content)
 		}
@@ -1058,6 +1067,38 @@ func TestNotionParagraphsAndTags(t *testing.T) {
 	n.settle(db)
 	if !strings.Contains(row.content, "<u>새 밑줄</u>") || strings.Count(row.content, "배운 점과 질문") != 1 {
 		t.Fatalf("%q", row.content)
+	}
+}
+
+// The two largest headings divide the day in Notion, so those of the text are smaller there and keep their size here.
+func TestNotionKeepsHeadings(t *testing.T) {
+	n, db, id, row := synced(t, Entry{Work: "# 큰 제목\n## 작은 제목\n글"})
+	if !strings.Contains(row.content, "### 큰 제목\n### 작은 제목\n") {
+		t.Fatal(row.content)
+	}
+	n.edit(id, "### 작은 제목", "사이에 쓴 글\n### 작은 제목")
+	n.settle(db)
+	if v := db.s.Entries[sample].Work; v != "# 큰 제목\n사이에 쓴 글\n## 작은 제목\n글" {
+		t.Fatal(v)
+	}
+	n.edit(id, "### 작은 제목", "### 고친 제목")
+	n.settle(db)
+	if v := db.s.Entries[sample].Work; v != "# 큰 제목\n사이에 쓴 글\n### 고친 제목\n글" {
+		t.Fatal(v)
+	}
+}
+
+// A formula written as code has the marks of the other kind of block inside.
+func TestNotionFormulaAsCode(t *testing.T) {
+	work := "```latex\n$$\nx^2\n$$\n```"
+	n, db, id, row := synced(t, Entry{Work: work})
+	if !strings.Contains(row.content, work) {
+		t.Fatal(row.content)
+	}
+	n.edit(id, "```latex", "앞 글\n```latex")
+	n.settle(db)
+	if v := db.s.Entries[sample].Work; v != "앞 글\n"+work {
+		t.Fatal(v)
 	}
 }
 

@@ -76,7 +76,7 @@ def press(*keys):
     time.sleep(1)
 
 
-ALT, CONTROL, ESCAPE, F4, F5 = 0x12, 0x11, 0x1B, 0x73, 0x74
+ALT, CONTROL, ESCAPE, F4, F5, MINUS = 0x12, 0x11, 0x1B, 0x73, 0x74, 0xBD
 
 
 def shot(name, h):
@@ -155,6 +155,11 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-window-", ignore_cleanup_error
         press(CONTROL, ord("K"))
         page.locator("#search").wait_for()
         press(ESCAPE)
+        wide = page.evaluate("innerWidth")
+        page.click('[data-zoom="1"]')
+        until("a larger page", lambda: abs(page.evaluate("innerWidth") * 1.1 - wide) < 3)
+        press(CONTROL, MINUS)
+        until("the page in its own size", lambda: page.evaluate("innerWidth") == wide)
 
         u.ShowWindow(wintypes.HWND(h), 6)  # minimize
         second = subprocess.Popen([exe], env=env, **QUIET)
@@ -184,7 +189,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-window-", ignore_cleanup_error
         page.locator('[data-a="picksave"]').click()
         page.locator(".lock").wait_for(state="detached")
         before = rect(h)
-        page.fill("#work", "창을 닫기 직전에 쓴 글")
+        page.fill("#work .cm-content", "창을 닫기 직전에 쓴 글")
         close(h)
         assert "창을 닫기 직전에 쓴 글" in (data / "journal.json").read_text(encoding="utf-8")
 
@@ -231,13 +236,13 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-window-", ignore_cleanup_error
         page = connect()
         kill("Dayfolio.exe", "*--shell*")
         dismiss("server-stopped")
-        page.fill("#work", "서버가 멈춘 뒤에 남은 글")
+        page.fill("#work .cm-content", "서버가 멈춘 뒤에 남은 글")
         post(h, WM_CLOSE)
         box = until("the question", lambda: windows("#32770"), 15)[0]
         post(box, WM_COMMAND, IDNO)
         until("the question to leave", lambda: not windows("#32770"))
         assert windows("Dayfolio") == [h]
-        assert page.input_value("#work") == "서버가 멈춘 뒤에 남은 글"
+        assert page.locator("#work").evaluate("e=>e.value") == "서버가 멈춘 뒤에 남은 글"
         shot("server-kept", h)
         post(h, WM_CLOSE)
         box = until("the question", lambda: windows("#32770"), 15)[0]

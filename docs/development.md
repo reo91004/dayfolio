@@ -1,6 +1,6 @@
 # 개발 안내
 
-Dayfolio 1.7의 구조, 빌드, 테스트, 배포 방법입니다. 앱을 쓰는 방법은 [사용 안내](guide.md)에, 서버 운영은 [서버 안내](server.md)에 있습니다.
+Dayfolio 1.8의 구조, 빌드, 테스트, 배포 방법입니다. 앱을 쓰는 방법은 [사용 안내](guide.md)에, 서버 운영은 [서버 안내](server.md)에 있습니다.
 
 ## 구조
 
@@ -35,7 +35,7 @@ flowchart LR
 | hub | 공동 공간의 글, 파일, 계정을 관리합니다. 멤버가 동기화하는 개인 일지는 암호화된 상태로만 보관합니다. |
 | relay | 외부 연결을 별도 포트에서 받아 공동 공간 API로만 넘깁니다. 앱은 코드에 든 서버 인증서를 확인합니다. |
 
-업데이트로 앱이 교체되면 엔진이 종료 코드 75로 끝나고, 창 프로그램이 새 버전을 다시 실행합니다.
+업데이트로 앱이 교체되면 엔진이 종료 코드 75로 끝나고, 창 프로그램이 새 버전을 다시 실행합니다. macOS에서는 지금 창 프로그램이 완전히 끝난 다음에 엽니다. 둘이 함께 떠 있으면 Dock이 다른 앱으로 보고 아이콘을 하나 더 만듭니다.
 
 | TCP 포트 | 쓰임 |
 | --- | --- |
@@ -50,14 +50,14 @@ flowchart LR
 | --- | --- |
 | [app/](../app) | Go 엔진. 화면은 [app/web/](../app/web), 라이선스는 [app/licenses/](../app/licenses)에 있습니다. |
 | [mac/](../mac), [linux/](../linux) | macOS와 Linux의 창 프로그램. Windows 창은 엔진 실행 파일에 들어 있습니다. |
-| [packaging/](../packaging) | 배포 파일 제작, Windows 설치 프로그램, 앱 아이콘, 원격 서버용 스크립트, 체험판 |
+| [packaging/](../packaging) | 배포 파일 제작, Windows 설치 프로그램, 앱 아이콘, 원격 서버용 스크립트, 체험판, 글 편집기의 소스 |
 | [tests/](../tests) | 앱을 실제로 실행하는 통합 테스트 |
 | `docs/` | 문서 |
 | [install.sh](../install.sh) | macOS와 Linux 설치 스크립트 |
 
 ## 빌드
 
-Go 1.24 이상이 필요합니다. Node.js는 필요 없습니다.
+Go 1.24 이상이 필요합니다. Node.js는 [글 편집기](#글-편집기)를 고칠 때만 필요합니다.
 
 ```sh
 go test ./app
@@ -74,6 +74,16 @@ go build -trimpath -ldflags='-H=windowsgui' -o Dayfolio.exe ./app
 ```
 
 macOS와 Linux에서는 이렇게 만든 실행 파일이나 `go run ./app`에 창 프로그램이 없어 기본 브라우저로 엽니다. 창까지 확인하려면 [배포 파일](#배포-파일-만들기)을 만드세요.
+
+### 글 편집기
+
+[editor.js](../app/web/editor.js)는 [packaging/editor/editor.js](../packaging/editor/editor.js)와 CodeMirror 6을 esbuild로 묶은 파일이며 저장소에 함께 둡니다. 소스를 고쳤으면 다시 묶어 같이 커밋하세요.
+
+```sh
+cd packaging/editor && npm ci --ignore-scripts && npm run build
+```
+
+`<md-text>` 요소 하나와 함수 두 개를 만듭니다. `md(글)`은 Markdown을 HTML로, `plainText(글)`은 앞부분을 기호 없이 돌려줍니다. 한글을 치는 동안에는 주변의 모양을 바꾸지 않습니다. macOS는 조합 이벤트 없이 기억한 위치의 글자를 바꿔 넣으므로, 그 사이 기호가 숨으면 다른 글자를 지웁니다. WebKitGTK에서는 조합을 끝낸 바로 뒤의 Enter를 CodeMirror가 버리므로 그 표시를 지웁니다.
 
 ### 명령
 
@@ -108,6 +118,7 @@ macOS와 Linux에서는 이렇게 만든 실행 파일이나 `go run ./app`에 �
 python3 -m pip install playwright
 python3 -m playwright install chromium
 DAYFOLIO_BIN="$PWD/Dayfolio" CHECK_GIT=1 python3 tests/workflow.py
+DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/editor.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/teams.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/headless.py
 python3 tests/update.py
@@ -122,6 +133,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 | 파일 | 확인하는 것 |
 | --- | --- |
 | [workflow.py](../tests/workflow.py) | 일지, 첨부, 보고서, 백업 등 개인 일지의 흐름 |
+| [editor.py](../tests/editor.py) | Markdown 글 상자, 보고서로 옮긴 글, 화면 크기 버튼 |
 | [teams.py](../tests/teams.py) | 두 사용자와 서버 하나로 공동 공간 사용 |
 | [headless.py](../tests/headless.py) | 화면 없는 서버의 실행, 관리자 기기 연결, 재시작. `HUB_IP`에 이 컴퓨터의 NetBird 주소를 넣으면 실제 망을 시험합니다. |
 | [update.py](../tests/update.py) | 로컬 릴리스 서버로 실행 중인 앱과 서버를 실제로 교체 |
@@ -143,7 +155,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 2. 같은 번호의 태그를 올립니다.
 
    ```sh
-   git tag v1.8.1 && git push origin v1.8.1
+   git tag v1.8.2 && git push origin v1.8.2
    ```
 
 [release.yml](../.github/workflows/release.yml)이 태그와 `version`이 같은지 확인하고, 테스트한 뒤 모든 설치 파일을 만들어 릴리스로 게시합니다. 설치된 앱은 최신 릴리스를 확인하고, GitHub가 기록한 SHA-256과 맞는 파일만 설치합니다.
@@ -233,7 +245,7 @@ iCloud Drive에는 늦게 온 쓰기를 거절하는 기능이 없고, 두 Mac�
 
 일지 폴더를 옮기면 기본 위치의 `location.json`이 새 폴더를 가리킵니다. 복사본에는 `journal.json`을 마지막에 넣고, 전환하는 순간 이전 폴더의 `journal.json`은 `journal.moved.json`이 됩니다. 이전 폴더는 새 폴더를 연 다음 실행에서 지웁니다.
 
-Google Drive 동기화를 빌드하려면 Google Cloud에서 Drive API를 켜고 ‘데스크톱 앱’ OAuth 클라이언트를 만들어 ID와 보안 비밀번호를 넣습니다. 요청하는 범위는 `openid`, `email`, `drive.appdata`입니다. 값이 없으면 앱은 정상으로 빌드되고 Google Drive 연결만 꺼집니다.
+Google Drive 동기화를 빌드하려면 Google Cloud에서 Drive API를 켜고 ‘데스크톱 앱’ OAuth 클라이언트를 만들어 ID와 보안 비밀번호를 넣습니다. 요청하는 범위는 `openid`, `email`, `drive.appdata`입니다. 값이 없으면 앱은 정상으로 빌드되고 Google Drive 연결만 꺼집니다. ‘OAuth 동의 화면 → 대상’의 게시 상태가 ‘테스트 중’이면 등록한 테스트 사용자만 로그인할 수 있고 로그인이 7일 뒤 만료되므로 ‘앱 게시’로 ‘프로덕션’에 두세요. 위 범위는 민감하지 않아 심사가 필요 없습니다. 게시하려면 브랜딩에 홈페이지와 [개인정보처리방침](privacy.md) 주소를 먼저 넣습니다.
 
 ```sh
 go build -ldflags "-X main.googleClientID=ID -X main.googleClientSecret=SECRET" -o Dayfolio ./app
@@ -247,7 +259,8 @@ Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날
 
 | 파일 | 맡은 일 |
 | --- | --- |
-| [app.js](../app/web/app.js) | 달력과 편집기 |
+| [app.js](../app/web/app.js) | 달력과 하루의 기록 |
+| [editor.js](../app/web/editor.js) | Markdown 글 상자. [묶어서 만든 파일](#글-편집기)입니다. |
 | [views.js](../app/web/views.js) | 자료 보관함, 통계, 보고서 |
 | [connect.js](../app/web/connect.js) | 연동과 백업 화면 |
 | [extra.js](../app/web/extra.js) | 보관함 연결, 강의, Slack 전송 설정 |
@@ -266,4 +279,4 @@ Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날
 | [dayfolio_remote.py](../packaging/dayfolio_remote.py) | 원격 Linux 서버용 초안 전용 MCP 서버 |
 | [preview.py](../packaging/preview.py), [preview.js](../packaging/preview.js) | 체험판 |
 
-글꼴 Pretendard Variable과 아이콘 Lucide의 라이선스는 [app/licenses/](../app/licenses)에 있습니다.
+글꼴 Pretendard Variable, 아이콘 Lucide, 글 상자에 쓰는 CodeMirror의 라이선스는 [app/licenses/](../app/licenses)에 있습니다.

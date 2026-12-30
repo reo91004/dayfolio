@@ -104,7 +104,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         # The journal stays on this computer until the user turns syncing on.
         def write(page, text, box="#work"):
             click(page, "view", "home")
-            page.fill(box, text)
+            page.fill(box + " .cm-content", text)
             page.get_by_text("저장됨", exact=True).wait_for()
 
         def sync_now(name):
@@ -128,8 +128,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         sync_now("a")
         for page in (a, b):
             click(page, "view", "home")
-            expect(page.locator("#work")).to_have_value("연구실에서 쓴 글")
-            expect(page.locator("#learn")).to_have_value("집에서 쓴 글")
+            expect(page.locator("#work")).to_have_js_property("value","연구실에서 쓴 글")
+            expect(page.locator("#learn")).to_have_js_property("value","집에서 쓴 글")
         b.locator(".fileline").wait_for()
         for _ in range(50):
             if not sync_now("b")["missing"]:
@@ -139,7 +139,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
 
         # Text arrives while the user writes on the same day. Neither the text nor the typing is lost.
         write(a, "연구실에서 쓴 글\n측정 끝")
-        b.locator("#work").click()
+        b.locator("#work .cm-content").click()
         b.keyboard.press("Control+End")
         b.keyboard.press("End")
         b.keyboard.type("\n저녁에")
@@ -148,12 +148,12 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         b.wait_for_timeout(1200)
         b.keyboard.type("함")
         b.wait_for_timeout(1200)
-        b.locator("#work").blur()
+        b.locator("#work .cm-content").blur()
         both = "연구실에서 쓴 글\n측정 끝\n저녁에 정리함"
-        expect(b.locator("#work")).to_have_value(both, timeout=8000)
+        expect(b.locator("#work")).to_have_js_property("value",both, timeout=8000)
         sync_now("b"), sync_now("a")
-        a.locator("#work").blur()
-        expect(a.locator("#work")).to_have_value(both, timeout=8000)
+        a.locator("#work .cm-content").blur()
+        expect(a.locator("#work")).to_have_js_property("value",both, timeout=8000)
 
         # A new computer needs only the nickname and password.
         e = desktop("e")
@@ -165,7 +165,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         e.press("#syncPass", "Enter")
         e.get_by_role("button", name="지금 맞추기").wait_for()
         click(e, "view", "home")
-        assert e.input_value("#work") == both
+        assert e.locator("#work").evaluate("e=>e.value") == both
         shot(e, "sync-home")
         for path in (tmp / "server/hub").rglob("*"):
             assert not path.is_file() or "연구실에서".encode() not in path.read_bytes(), path
@@ -230,7 +230,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         a.get_by_role("button", name="지금 맞추기").wait_for()
         assert sync_now("d")["error"] == ""
         click(d, "view", "home")
-        expect(d.locator("#work")).to_have_value(both)
+        expect(d.locator("#work")).to_have_js_property("value",both)
         click(d, "view", "spaces")
         click(d, "serverSettings")
         click(d, "signOut")

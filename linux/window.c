@@ -167,17 +167,8 @@ static void print_page(void) {
   g_object_unref(op);
 }
 
-static gboolean on_key(GtkWidget *w, GdkEventKey *e, gpointer data) {
-  if (!(e->state & GDK_CONTROL_MASK)) return FALSE;
-  double zoom = webkit_web_view_get_zoom_level(view);
-  switch (e->keyval) {
-    case GDK_KEY_plus: case GDK_KEY_equal: case GDK_KEY_KP_Add: zoom = MIN(zoom + 0.1, 3); break;
-    case GDK_KEY_minus: case GDK_KEY_KP_Subtract: zoom = MAX(zoom - 0.1, 0.5); break;
-    case GDK_KEY_0: case GDK_KEY_KP_0: zoom = 1; break;
-    default: return FALSE;  // editing keys are WebKit's own
-  }
-  webkit_web_view_set_zoom_level(view, zoom);
-  return TRUE;
+static void page_zoom(WebKitUserContentManager *m, WebKitJavascriptResult *r, gpointer data) {
+  webkit_web_view_set_zoom_level(view, jsc_value_to_double(webkit_javascript_result_get_js_value(r)));
 }
 
 // --- the window
@@ -228,6 +219,8 @@ static void on_activate(GtkApplication *app, gpointer data) {
   webkit_user_content_manager_register_script_message_handler(content, "close");
   g_signal_connect(content, "script-message-received::print", G_CALLBACK(print_page), NULL);
   webkit_user_content_manager_register_script_message_handler(content, "print");
+  g_signal_connect(content, "script-message-received::zoom", G_CALLBACK(page_zoom), NULL);
+  webkit_user_content_manager_register_script_message_handler(content, "zoom");
   WebKitUserScript *script = webkit_user_script_new("window.print=()=>window.webkit.messageHandlers.print.postMessage(0)",
       WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
   webkit_user_content_manager_add_script(content, script);
@@ -236,7 +229,6 @@ static void on_activate(GtkApplication *app, gpointer data) {
   g_signal_connect(view, "decide-policy", G_CALLBACK(on_policy), NULL);
   g_signal_connect(view, "load-failed", G_CALLBACK(on_load_failed), NULL);
   g_signal_connect(view, "web-process-terminated", G_CALLBACK(on_crash), NULL);
-  g_signal_connect(window, "key-press-event", G_CALLBACK(on_key), NULL);
   g_signal_connect(window, "delete-event", G_CALLBACK(on_close), NULL);
   g_signal_connect(window, "size-allocate", G_CALLBACK(on_size), NULL);
 

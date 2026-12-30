@@ -39,8 +39,8 @@ const (
 	wmEngineStopped = 0x8002 // wParam: which WebView2 process ended
 )
 
-// blockKeys stops browser shortcuts that make no sense in an app, such as reload. Editing, find,
-// print and zoom stay. The library cannot do this: it marks every accelerator key as unhandled.
+// blockKeys stops browser shortcuts that make no sense in an app, such as reload. Editing, find and
+// print stay, and the page handles zoom itself. The library cannot do this: it marks every accelerator key as unhandled.
 const blockKeys = `addEventListener('keydown', e => {
   if (['F5', 'F7', 'F12'].includes(e.key) || e.ctrlKey && !e.altKey &&
     (e.shiftKey ? /^Key[CIJR]$/ : /^Key[HJLNORTU]$/).test(e.code)) e.preventDefault();
@@ -322,6 +322,10 @@ func (d *desktop) embed() {
 		if e != nil {
 			return
 		}
+		if answer == "zoom" {
+			v.GetController().PutZoomFactor(float64(n) / 100)
+			return
+		}
 		safe := uintptr(0)
 		if answer == "close" {
 			safe = 1
@@ -332,7 +336,7 @@ func (d *desktop) embed() {
 
 	settings, e := v.GetSettings()
 	if e == nil {
-		e = errors.Join(settings.PutAreDevToolsEnabled(false), settings.PutIsStatusBarEnabled(false))
+		e = errors.Join(settings.PutAreDevToolsEnabled(false), settings.PutIsStatusBarEnabled(false), settings.PutIsZoomControlEnabled(false))
 	}
 	if e != nil {
 		fail(e.Error())

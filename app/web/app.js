@@ -307,6 +307,7 @@ function sameDay(a, b) {
   };
   return plain(a) === plain(b);
 }
+const typing = () => document.activeElement?.matches('input,textarea,select,[contenteditable]');
 function resetDraft() {
   clearTimeout(timer);
   draft = normalize(entry(selected));
@@ -324,18 +325,12 @@ function daysIn(m = month) {
   return days().filter((d) => d.startsWith(m));
 }
 function summary(v) {
-  return (
-    [
-      v.work,
-      v.learn,
-      ...(v.lectures || []).map((l) => l.title),
-      ...(v.tasks || []).map((t) => t.text),
-      ...(v.files || []).map((f) => f.name),
-    ]
-      .find((s) => s?.trim())
-      ?.trim()
-      .replace(/^[-#*>\s]+/, '') || ''
-  );
+  const texts = [v.work, v.learn, ...(v.lectures || []).map((l) => l.title), ...(v.tasks || []).map((t) => t.text)];
+  for (const s of texts) {
+    const words = plainText(s || '');
+    if (words) return words;
+  }
+  return v.files?.[0]?.name || '';
 }
 function fileURL(d, f, open = false) {
   return `file?date=${d}&id=${f.id}${open ? '&view=1' : ''}`;
@@ -432,8 +427,7 @@ async function run(f, msg = '') {
   el.className = 'lock';
   if (msg) el.innerHTML = `<div class="spinner">${ic('loader-circle', 20)}${esc(msg)}</div>`;
   document.body.append(el);
-  const active = document.activeElement;
-  if (active?.matches('input,textarea')) active.blur();
+  if (typing()) document.activeElement.blur();
   try {
     await saveNow();
     await f();
@@ -519,8 +513,12 @@ function header() {
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}
  <h1 class="barTitle">${settingsOpen() ? '설정' : tabs[view][1]}${filter && view !== 'spaces' ? `<button class="filterPill" data-a="filter" data-v="">${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span>${ic('x', 13)}</button>` : ''}</h1>
  <button class="searchbar push" data-a="search">${ic('search', 16)}<span>검색</span><kbd class="push">${app.os === 'darwin' ? '⌘' : 'Ctrl'} K</kbd></button>
- <div id="inboxBtn">${inboxIcon()}</div>
+ ${scaleWindow ? zoomer() : ''}<div id="inboxBtn">${inboxIcon()}</div>
  ${btn('가져오기', 'import', 'arrow-down-to-line')}`;
+}
+function zoomer() {
+  const key = app.os === 'darwin' ? '⌘' : 'Ctrl ';
+  return `<div class="zoomer flex" role="group" aria-label="화면 크기"><button data-zoom="-1" title="화면 작게 (${key}−)" aria-label="화면 작게">${ic('minus', 15)}</button><button data-zoom="0" class="zoomNow" title="원래 크기로 (${key}0)">${Math.round((prefs.zoom || 1) * 100)}%</button><button data-zoom="1" title="화면 크게 (${key}+)" aria-label="화면 크게">${ic('plus', 15)}</button></div>`;
 }
 const inboxIcon = () =>
   icon(
@@ -640,21 +638,12 @@ function landscape() {
 }
 const art = landscape();
 function taskLine(t, i) {
-  return `<div class="task flex ${t.done ? 'done' : ''}"><input aria-label="완료" type="checkbox" data-check="${i}" ${t.done ? 'checked' : ''}><textarea rows="1" placeholder="할 일 추가" class="taskinput" data-task="${i}">${esc(t.text)}</textarea>${icon('x', 'taskremove', '할 일 삭제', i, 'small', 14)}</div>`;
-}
-function reflow(el) {
-  const p = el.scrollTop,
-    win = window.scrollY;
-  el.style.height = '0';
-  el.style.height = el.scrollHeight + 1 + 'px';
-  if (p) el.scrollTop = p;
-  if (window.scrollY !== win) window.scrollTo(0, win);
+  return `<div class="task flex ${t.done ? 'done' : ''}"><input aria-label="완료" type="checkbox" data-check="${i}" ${t.done ? 'checked' : ''}><md-text oneline placeholder="할 일 추가" aria-label="할 일" class="taskinput" data-task="${i}" value="${esc(t.text)}"></md-text>${icon('x', 'taskremove', '할 일 삭제', i, 'small', 14)}</div>`;
 }
 function drawTasks(focus = false) {
   $('#tasks').innerHTML = (draft.tasks.length ? draft.tasks : [{ text: '', done: false }])
     .map(taskLine)
     .join('');
-  $$('.taskinput').forEach(reflow);
   if (focus) $$('.taskinput').at(-1)?.focus();
 }
 function field(t) {
@@ -666,8 +655,8 @@ function dateBanner(d, tools) {
 function drawBook() {
   $('#book').innerHTML = `${dateBanner(selected, icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19))}
  <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '추가' : '프로젝트 선택'}</button></div>
- <div class="field"><div class="row">${field('오늘 한 일')}${view === 'assistant' ? '' : '<button class="link" data-a="view" data-v="assistant">연구 도우미</button>'}</div><textarea class="write" id="work" aria-label="오늘 한 일" rows="1" placeholder="진행한 일, 결과">${esc(draft.work)}</textarea></div>
- <div class="field">${field('배운 점과 질문')}<textarea class="write" id="learn" aria-label="배운 점과 질문" rows="1" placeholder="새로 안 것, 남은 질문">${esc(draft.learn)}</textarea></div>
+ <div class="field"><div class="row">${field('오늘 한 일')}${view === 'assistant' ? '' : '<button class="link" data-a="view" data-v="assistant">연구 도우미</button>'}</div><md-text class="write" id="work" aria-label="오늘 한 일" placeholder="진행한 일, 결과" value="${esc(draft.work)}"></md-text></div>
+ <div class="field">${field('배운 점과 질문')}<md-text class="write" id="learn" aria-label="배운 점과 질문" placeholder="새로 안 것, 남은 질문" value="${esc(draft.learn)}"></md-text></div>
  <div class="field"><div class="row">${field('다음 할 일')}${icon('plus', 'taskadd', '할 일 추가', '', 'small', 17)}</div><div class="tasks" id="tasks"></div></div>
  ${studyField()}
  <div class="field"><div class="row wrap">${field('첨부 자료' + (draft.files.length ? ' · ' + draft.files.length : ''))}<div class="flex gap12"><button data-a="reuseBox" class="link">이전 자료에서 고르기</button></div></div>
@@ -675,7 +664,6 @@ function drawBook() {
  <div class="flex zoneRow"><button data-a="upload" class="dropzone"><span>파일을 끌어다 놓거나 <b>눌러서 추가</b></span></button><button data-a="deck" class="dropzone deck" title="${esc(deckStatus(selected))}">발표 PPT</button></div>${slackHint()}</div></div>
  <div class="row editorFooter"><span id="saved"></span><button class="link push" data-a="shareDay">${ic('users', 15)}공유</button><button class="link" data-a="dayreport">${ic('notebook-text', 15)}보고서로 보기</button></div>`;
   drawTasks();
-  $$('.write').forEach(reflow);
   showStatus();
 }
 function kindOptions(k) {
@@ -1098,8 +1086,45 @@ async function action(a, v, el) {
         await connectActions(a, v, el);
   }
 }
+// In the desktop app, links and attachments open in the system's own programs.
+const native = navigator.userAgent.includes('DayfolioApp');
+// How the app's own window changes the size of its page. A browser has its own buttons for that.
+const scaleWindow = window.webkit?.messageHandlers?.zoom
+  ? (z) => webkit.messageHandlers.zoom.postMessage(z)
+  : native && window.chrome?.webview
+    ? (z) => chrome.webview.postMessage('zoom:' + Math.round(z * 100))
+    : null;
+let zoomTimer = 0;
+function saveZoom() {
+  clearTimeout(zoomTimer);
+  zoomTimer = 0;
+  return savePrefs({ zoom: prefs.zoom }).catch((e) => toast(e.message, true));
+}
+function setZoom(z) {
+  prefs.zoom = Math.round(Math.min(Math.max(z, 0.5), 2) * 10) / 10;
+  scaleWindow(prefs.zoom);
+  $('#bar .zoomNow').textContent = Math.round(prefs.zoom * 100) + '%';
+  clearTimeout(zoomTimer);
+  zoomTimer = setTimeout(saveZoom, 500);
+}
+const zoomBy = (step) => setZoom(step ? (prefs.zoom || 1) + step / 10 : 1);
+const zoomSteps = { zoomOut: -1, zoomReset: 0, zoomIn: 1 };
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-zoom]');
+  if (b) zoomBy(+b.dataset.zoom);
+});
+document.addEventListener(
+  'wheel',
+  (e) => {
+    if (!scaleWindow || !e.ctrlKey || app.os === 'darwin') return;
+    e.preventDefault();
+    zoomBy(e.deltaY < 0 ? 1 : -1);
+  },
+  { passive: false },
+);
 // The menu bar of the macOS window calls this.
 window.menuAction = (a) => {
+  if (a in zoomSteps) return zoomBy(zoomSteps[a]);
   if (locked || $('#overlay .modal')) return;
   // Typing goes on when the sidebar beside the page comes or goes.
   if (a === 'sidebar') toggleSide();
@@ -1172,13 +1197,11 @@ document.addEventListener('input', (e) => {
         `<button data-a="pickprojects">${tag(project(filter))}</button>`,
       );
     }
-    reflow(t);
     mark();
   } else if (t.dataset.task !== undefined) {
     let i = +t.dataset.task;
     draft.tasks[i] ??= { text: '', done: false };
     draft.tasks[i].text = t.value;
-    reflow(t);
     mark();
   } else if (t.id === 'search') searchResults(t.value);
   else if (t.id === 'aq') {
@@ -1275,6 +1298,13 @@ document.addEventListener('keydown', (e) => {
     search();
     return;
   }
+  // On macOS these keys belong to the menu.
+  const step = { '+': 1, '=': 1, '-': -1, 0: 0 }[e.key];
+  if (scaleWindow && app.os !== 'darwin' && e.ctrlKey && !e.altKey && step !== undefined) {
+    e.preventDefault();
+    zoomBy(step);
+    return;
+  }
   if ((e.metaKey || e.ctrlKey) && e.key === ',') {
     e.preventDefault();
     menuAction('settings');
@@ -1286,7 +1316,7 @@ document.addEventListener('keydown', (e) => {
     if ($('#overlay .modal')) closeModal();
     else if ($('.sideOpen')) toggleSide();
   }
-  if (e.key === 'Enter' && e.target.matches('textarea.taskinput') && !e.shiftKey) {
+  if (e.key === 'Enter' && e.target.closest('.taskinput') && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     addTask();
   }
@@ -1324,14 +1354,12 @@ document.addEventListener('visibilitychange', () => {
 // The desktop window asks before it closes. It stays open while something could be lost.
 window.readyToClose = async () => {
   if (locked) return false;
-  await Promise.all([saveNow(), ...copying]);
+  await Promise.all([saveNow(), zoomTimer && saveZoom(), ...copying]);
   return saved === version && !unsent();
 };
-// In the desktop app, links and attachments open in the system's own programs.
-const native = navigator.userAgent.includes('DayfolioApp');
 // A web page's own menu, with "Reload", has no place in an app. Text keeps the system's menu.
 document.addEventListener('contextmenu', (e) => {
-  if (native && !e.target.closest('input,textarea,a') && getSelection().isCollapsed) e.preventDefault();
+  if (native && !e.target.closest('input,textarea,a,[contenteditable]') && getSelection().isCollapsed) e.preventDefault();
 });
 // Copies on their way to the Downloads folder. Closing the window waits for them.
 const copying = new Set();
@@ -1343,13 +1371,16 @@ function saveToDownloads(body) {
   copying.add(job);
 }
 document.addEventListener('click', (e) => {
-  const link = native && e.target.closest?.('a[href]');
+  // A link in a text box is not one of the page.
+  const written = e.target.closest?.('.mdA')?.dataset.href;
+  if (written && !native) window.open(written, '_blank', 'noopener');
+  const link = native && (written ? { href: written } : e.target.closest?.('a[href]'));
   if (!link) return;
   e.preventDefault();
   const u = new URL(link.href);
   const file = u.origin === location.origin && u.pathname.endsWith('/file') && Object.fromEntries(u.searchParams);
   if (file && !file.view) saveToDownloads(file);
-  else api('open', file || { link: link.href }).catch((x) => toast(x.message, true));
+  else api('open', file || { link: u.href }).catch((x) => toast(x.message, true));
 });
 let offline = false,
   staleWarned = false;
@@ -1404,7 +1435,7 @@ async function loadChanges() {
         locked ||
         saved !== version ||
         $('#overlay .modal') ||
-        document.activeElement?.matches('input,textarea,select') ||
+        typing() ||
         ['reports', 'connect', 'backup'].includes(view);
       if (!busy()) {
         const now = await api('status');
@@ -1434,6 +1465,7 @@ async function loadChanges() {
 window.addEventListener('DOMContentLoaded', async () => {
   try {
     await reloadData();
+    if (scaleWindow && prefs.zoom) scaleWindow(prefs.zoom);
     render();
     if (!app.demo) listen();
     // A member's first answer can take seconds, so it is asked for before the page is opened.
@@ -1448,10 +1480,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       width = e.contentRect.width;
       if (view === 'spaces' && team && spaceTab === 'log' && roomNow()) roomGrass();
       if (view === 'home') miniGrass();
-      $$('.write,.taskinput').forEach(reflow);
     }).observe($('#main'));
-    // The first lines were measured in a stand-in font.
-    document.fonts.addEventListener('loadingdone', () => $$('.write,.taskinput').forEach(reflow));
     window.addEventListener('resize', () => {
       fitBoard();
       // A menu belongs to the place where its button was.

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // The headings of a day's page. The first three go both ways, the others only to Notion.
@@ -30,9 +31,13 @@ var (
 	mdVerbatim = regexp.MustCompile("^(\\$`[^`]+`\\$|`[^`]+`|</?(span|br|b|i|s|u|date|h[3-6]|mention(-[a-z-]+)?)(\\s+[a-zA-Z-]+=\"[^\"<>\\\\`]*\")*\\s*/?>)")
 	mdEntity   = regexp.MustCompile(`^&(lt|gt|amp);`)
 	mdPair     = regexp.MustCompile(`^(\*\*|~~)([^*~\s](?:[^*~]*[^*~\s])?)(\*\*|~~)`)
-	mdLink     = regexp.MustCompile("^\\[([^][]*)\\](\\(https?://[^\\s()<>\\\\`]*\\))")
-	mdNumber   = regexp.MustCompile(`^[0-9]+[.)]( |$)`)
-	mdKept     = regexp.MustCompile(`^(#{3,6} |> )`)
+	// One star on each side, and not between letters or digits as in 2*3*4. editor.js reads it the same way.
+	mdItalic = regexp.MustCompile("(^|[^A-Za-z0-9*\\\\])\\*([^*~`\\s](?:[^*~`]*[^*~`\\s])?)\\*($|[^A-Za-z0-9*])")
+	mdLink   = regexp.MustCompile("^\\[([^][]*)\\](\\(https?://[^\\s()<>\\\\`]*\\))")
+	mdNumber = regexp.MustCompile(`^[0-9]+[.)]( |$)`)
+	mdKept   = regexp.MustCompile(`^(#{3,6} |> )`)
+	// The two largest headings of a page divide the day, so those in the text take the next size there.
+	mdTitle = regexp.MustCompile(`^\s*##? `)
 )
 
 const mdSpecial = "\\*_~`$<>[]{}|^"
@@ -49,6 +54,9 @@ func encodeInline(s string) string {
 			tag := map[string]string{"**": "b", "~~": "s"}[m[1]]
 			b.WriteString("<" + tag + ">" + encodeInline(m[2]) + "</" + tag + ">")
 			i += len(m[0])
+		} else if at := italicAt(s, i); at != nil {
+			b.WriteString("<i>" + encodeInline(s[at[4]:at[5]]) + "</i>")
+			i = at[5] + 1
 		} else if m := mdLink.FindStringSubmatch(rest); m != nil {
 			b.WriteString("[" + encodeInline(m[1]) + "]" + m[2])
 			i += len(m[0])
@@ -64,10 +72,26 @@ func encodeInline(s string) string {
 	return b.String()
 }
 
+// italicAt finds italic text whose first star is at i. A star in an address is part of it.
+func italicAt(s string, i int) []int {
+	if s[i] != '*' || strings.Contains(s[strings.LastIndexAny(s[:i], " \t\n")+1:i], "://") {
+		return nil
+	}
+	_, before := utf8.DecodeLastRuneInString(s[:i])
+	at := mdItalic.FindStringSubmatchIndex(s[i-before:])
+	if at == nil || at[4] != before+1 {
+		return nil
+	}
+	for n := range at {
+		at[n] += i - before
+	}
+	return at
+}
+
 // Notion gives formatting back as tags, cut where the formatting inside changes, and makes links of
 // addresses and of file names: [train.py](http://train.py). What follows takes both back.
 var (
-	mdTags    = [][2]string{{"b", "**"}, {"s", "~~"}, {"code", "`"}}
+	mdTags    = [][2]string{{"b", "**"}, {"s", "~~"}, {"i", "*"}, {"code", "`"}}
 	mdAddress = regexp.MustCompile(`\[((?:[^\]\[\\]|\\.)+)\]\((<[^<>\s]*>|[^\s()<>]*)\)`)
 	mdStyle   = regexp.MustCompile("</?(?:b|i|s|u|code|span)(?:\\s[^<>]*)?>|\\*\\*([^*~]+)\\*\\*|~~([^*~]+)~~|`([^`]+)`")
 )
@@ -95,7 +119,7 @@ func tagged(s, tag string) (inner string, size int) {
 
 func unstyled(s string) string {
 	for {
-		t := mdStyle.ReplaceAllString(s, "$1$2$3")
+		t := mdItalic.ReplaceAllString(mdStyle.ReplaceAllString(s, "$1$2$3"), "$1$2$3")
 		if t == s {
 			return s
 		}
@@ -111,22 +135,26 @@ func selfLink(words, address string) bool {
 		}
 		return strings.TrimSuffix(s, "/")
 	}
-	words, address = plain(unstyled(words)), plain(strings.Trim(address, "<>"))
-	return slices.Contains([]string{words, "http://" + words, "https://" + words, "mailto:" + words}, address)
+	address = plain(strings.Trim(address, "<>"))
+	return slices.ContainsFunc([]string{plain(words), plain(unstyled(words))}, func(w string) bool {
+		return slices.Contains([]string{w, "http://" + w, "https://" + w, "mailto:" + w}, address)
+	})
 }
 
 // lineKeys gives what each line says without how it is written, to know a line again that Notion
 // rewrote. Code counts to the letter, except for the language, which Notion renames.
 func lineKeys(text []string) []string {
 	code, out := fenced(text), make([]string, len(text))
-	inside := false
+	end := ""
 	for i, l := range text {
 		t := strings.TrimSpace(l)
 		switch {
-		case code[i] && !inside:
-			inside, out[i] = true, t[:min(3, len(t))]+"\n"+text[i+1]
+		case code[i] && end == "":
+			end, out[i] = fenceEnd(t), t[:min(3, len(t))]+"\n"+text[i+1]
 		case code[i]:
-			inside = t != "```" && t != "$$"
+			if t == end {
+				end = ""
+			}
 			out[i] = "\n" + l
 		default:
 			l = mdAddress.ReplaceAllStringFunc(l, func(link string) string {
@@ -135,7 +163,7 @@ func lineKeys(text []string) []string {
 				}
 				return link
 			})
-			out[i] = strings.Join(strings.Fields(unstyled(breaks(l))), " ")
+			out[i] = strings.Join(strings.Fields(unstyled(breaks(mdTitle.ReplaceAllString(l, "### ")))), " ")
 		}
 	}
 	return out
@@ -199,7 +227,14 @@ next:
 				if t[0] == "code" && strings.Contains(inner, "`") {
 					break
 				}
-				if t[0] != "code" && mdPair.FindString(md) != md {
+				plain := mdPair.FindString(md) == md
+				if t[0] == "i" {
+					// Beside another star or a letter it would no longer be read as italic.
+					whole := b.String() + md + s[i+size:min(i+size+1, len(s))]
+					at := italicAt(whole, b.Len())
+					plain = at != nil && at[5] == b.Len()+len(md)-1 && !strings.ContainsAny(whole[b.Len()+len(md):], `<\\`)
+				}
+				if t[0] != "code" && !plain {
 					md = "<" + t[0] + ">" + inner + "</" + t[0] + ">"
 				}
 				b.WriteString(md)
@@ -220,19 +255,23 @@ next:
 	return b.String()
 }
 
+// fenceEnd is the line that ends the block which open begins. The other mark inside is a part of it.
+func fenceEnd(open string) string {
+	if open == "$$" {
+		return open
+	}
+	return "```"
+}
+
 // fenced marks the lines of closed code and equation blocks, which are copied as they are.
 func fenced(lines []string) []bool {
 	out := make([]bool, len(lines))
 	for i := 0; i < len(lines); i++ {
 		open := strings.TrimSpace(lines[i])
-		var end string
-		if open == "$$" {
-			end = "$$"
-		} else if strings.HasPrefix(open, "```") && !strings.Contains(open[3:], "`") {
-			end = "```"
-		} else {
+		if open != "$$" && (!strings.HasPrefix(open, "```") || strings.Contains(open[3:], "`")) {
 			continue
 		}
+		end := fenceEnd(open)
 		for j := i + 1; j < len(lines); j++ {
 			if strings.TrimSpace(lines[j]) == end {
 				for ; i <= j; i++ {
@@ -250,15 +289,19 @@ func fenced(lines []string) []bool {
 func encodeLines(text []string) []string {
 	code := fenced(text)
 	out := make([]string, len(text))
-	inside := false
+	end := ""
 	for i, line := range text {
 		if code[i] {
 			out[i] = line
 			t := strings.TrimSpace(line)
-			if !inside && t == "```" {
+			if end == "" && t == "```" {
 				out[i] = strings.Replace(line, t, "```txt", 1) // or Notion takes it for JavaScript
 			}
-			inside = !inside || t != "```" && t != "$$"
+			if end == "" {
+				end = fenceEnd(t)
+			} else if t == end {
+				end = ""
+			}
 			continue
 		}
 		rest := strings.TrimLeft(line, " \t")
@@ -268,6 +311,8 @@ func encodeLines(text []string) []string {
 		}
 		head := line[:len(line)-len(rest)]
 		switch {
+		case mdTitle.MatchString(rest):
+			head, rest = head+"### ", rest[strings.Index(rest, " ")+1:]
 		case mdKept.MatchString(rest):
 			m := mdKept.FindString(rest)
 			head, rest = head+m, rest[len(m):]
@@ -556,13 +601,19 @@ func sameLines(a, b []string) bool {
 }
 
 // overlay applies what changed from base to theirs onto mine, which says the same as base in other
-// words. Where both differ, theirs counts, and only lines that mine alone added are kept beside it.
+// words. Where both differ, theirs counts, except for the lines of base in it. Only lines that mine
+// alone added are kept beside it.
 func overlay(base, mine, theirs []string) []string {
 	return walkChanges(base, mine, theirs, func(from, to int, m, t []edit) []string {
 		if len(t) == 0 {
 			return apply(base, from, to, m)
 		}
 		out := apply(base, from, to, t)
+		for i, l := range reword(out, apply(base, from, to, m)) {
+			if slices.Contains(base[from:to], out[i]) {
+				out[i] = l
+			}
+		}
 		if from == to {
 			for _, l := range written(nil, m) {
 				if strings.TrimSpace(l) != "" && !slices.Contains(out, l) {
