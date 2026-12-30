@@ -23,7 +23,8 @@
   box-sizing: border-box;
 }
 html {
-  overscroll-behavior: none;
+  /* Only sideways: up and down, the WebKit of a macOS window would then not scroll the page at all. */
+  overscroll-behavior-x: none;
   /* Classic scrollbars must not push the page around when a dialog opens. */
   scrollbar-gutter: stable;
 }

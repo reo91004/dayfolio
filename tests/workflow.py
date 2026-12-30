@@ -56,6 +56,8 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
  def state():return json.loads((home/'data/journal.json').read_text())
  try:
   p.locator('#work').wait_for()
+  # Any other value stops the wheel over the page in a macOS window, which no test browser shows.
+  assert p.evaluate("getComputedStyle(document.documentElement).overscrollBehaviorY")=='auto'
   D=p.evaluate("selected");y,m,j=map(int,D.split('-'))
   date=datetime.date(y,m,j)
   first=date.replace(day=1)
