@@ -232,7 +232,13 @@ async function drawBoard(background = null) {
     sizes.observe(area);
   });
 }
-// The journal's own attachments. A click of its own, so that no waiting screen covers the board.
+// The journal's own attachments get the button after each drawing of the day, as the demo adds its tag.
+const bookWithoutDrawing = drawBook;
+drawBook = (...args) => {
+  bookWithoutDrawing(...args);
+  $('#book .zoneRow')?.insertAdjacentHTML('beforeend', '<button data-draw="journal" class="dropzone deck">그림 그리기</button>');
+};
+// A click of its own, so that no waiting screen covers the board.
 document.addEventListener('click', async (e) => {
   if (!e.target.closest('[data-draw="journal"]') || locked) return;
   const file = await drawBoard();
