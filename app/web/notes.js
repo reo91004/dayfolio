@@ -30,7 +30,8 @@ function quotesIn(text) {
 // Only the first quote tells the place, so a comment can quote other papers.
 function readNote(day, p) {
   const [, head, comment] = /^((?:>.*(?:\n|$))*)([^]*)$/.exec(p.text),
-    place = quotesIn(head)[0] || { where: '', page: 0, nth: 1, text: '' };
+    // A saved answer names its paper and no passage of it.
+    place = quotesIn(head)[0] || { where: /\[([^\]]*)\]\(#pdf-/.exec(head)?.[1] || '', page: 0, nth: 1, text: '' };
   return { ...place, id: p.id, day, sha: p.id.split('-')[1], label: p.title || '주석', head: head.trimEnd(), comment: comment.replace(/^\n+/, '') };
 }
 const notesIn = (day, v) => (v?.parts || []).filter(onPaper).map((p) => readNote(day, p));
@@ -103,7 +104,7 @@ async function seekNotes(R) {
   if (!R.doc.getPage) return;
   const pages = new Map();
   for (const n of paperMarks().notes) {
-    if (R.places.has(n.head)) continue;
+    if (!n.text || R.places.has(n.head)) continue;
     if (!pages.has(n.page))
       pages.set(
         n.page,
@@ -118,25 +119,34 @@ async function seekNotes(R) {
   if (pages.size) drawNotes();
 }
 
-// The label that was used last, also before the app was started again.
+// The label that was used last, also before the app was started again. Saved answers (chats.js) have their own.
+const savedAnswer = '답변';
 let usedLabel = '';
 const labelsOf = (days) => days.flatMap(([, v]) => (v.parts || []).filter((p) => onPaper(p) && p.title).map((p) => p.title));
-const lastLabel = () => usedLabel || labelsOf(journalDays().sort(([a], [b]) => a.localeCompare(b))).at(-1) || '핵심';
+const lastLabel = () => usedLabel || labelsOf(journalDays().sort(([a], [b]) => a.localeCompare(b))).findLast((l) => l !== savedAnswer) || '핵심';
 const noteLabels = () => [...new Set([...noteColors.keys(), ...labelsOf(journalDays()).sort((a, b) => a.localeCompare(b, 'ko'))])];
 
+function addNote(paper, title, text) {
+  const id = `note-${paper.sha}-${uid().replaceAll('-', '').slice(0, 12)}`;
+  Object.assign(addPart(draft, id), { title, text });
+  mark();
+  copyJob(keepPaper(selected, paper));
+  return id;
+}
+// The selected passage. It has one place, so what was selected on the next page stays out.
+function onePage() {
+  const found = pdfSelected();
+  if (!found || found.layer.contains(found.range.endContainer)) return found;
+  getSelection().setBaseAndExtent(found.range.startContainer, found.range.startOffset, found.layer, found.layer.childNodes.length);
+  return pdfSelected() || void toast('한 쪽 안에서 문장을 골라 주세요.', true);
+}
 // Marks the selected passage. write opens the note to write in it.
 function newNote(write) {
   const R = reader,
-    { sha } = R.paper,
-    paper = paperBySha(sha);
-  let found = pdfSelected();
-  if (!found || !paper) return;
-  if (!found.layer.contains(found.range.endContainer)) {
-    // A note has one place, so what was selected on the next page stays out.
-    getSelection().setBaseAndExtent(found.range.startContainer, found.range.startOffset, found.layer, found.layer.childNodes.length);
-    found = pdfSelected();
-    if (!found) return toast('한 쪽 안에서 문장을 골라 주세요.', true);
-  }
+    paper = paperBySha(R.paper.sha);
+  if (!paper) return;
+  const found = onePage();
+  if (!found) return;
   const { text, places } = pageLetters(found.layer),
     want = pdfLetters(found.text),
     start = places.findIndex(([node, i]) => found.range.comparePoint(node, i) >= 0);
@@ -145,13 +155,7 @@ function newNote(write) {
   for (let at = -1; (at = text.indexOf(want, at + 1)) >= 0 && at <= start; ) nth++;
   const head = pdfPassage(paper, found, Math.max(1, nth)),
     same = paperMarks().notes.find((n) => n.head === head);
-  let id = same?.id;
-  if (!same) {
-    id = `note-${sha}-${uid().replaceAll('-', '').slice(0, 12)}`;
-    Object.assign(addPart(draft, id), { title: lastLabel(), text: head });
-    mark();
-    copyJob(keepPaper(selected, paper));
-  }
+  const id = same?.id || addNote(paper, lastLabel(), head);
   pdfUnselect();
   openNote(write || same ? id : '');
   notesChanged();
@@ -199,7 +203,7 @@ function openNote(id, go = false) {
     n = id && theNote(id);
   R.note = n ? id : '';
   drawNotes(true);
-  if (!n || !go) return;
+  if (!n?.text || !go) return;
   R.quoted = '';
   R.target = id;
   pdfGo(n.page);
@@ -207,7 +211,7 @@ function openNote(id, go = false) {
 function noteCard(n) {
   return `<section class="noteCard" data-note="${n.id}" data-day="${n.day}" style="--tone:${noteColor(n.label)}" aria-label="주석">
    <div class="flex"><span class="xs muted grow">${placeOf(n)}</span>${icon('trash-2', '', '주석 삭제', '', 'small drop', 15)}${icon('x', '', '닫기', '', 'small shut', 15)}</div>
-   <p class="notePassage">${esc(n.text)}</p>
+   ${n.text && `<p class="notePassage">${esc(n.text)}</p>`}
    <div class="flex wrap noteLabels" role="group" aria-label="라벨">${noteLabels().map((l) => `<button data-label="${esc(l)}" aria-pressed="${l === n.label}">${noteTag(l)}</button>`).join('')}<button class="link newLabel">새 라벨…</button></div>
    <md-text class="txt" aria-label="주석" placeholder="메모" value="${esc(n.comment)}"></md-text></section>`;
 }
@@ -273,6 +277,13 @@ function newLabel(button, id) {
     labelNote(id, name);
   };
 }
+// What stands beside the paper: its notes, the conversations about it, or the day.
+function showBeside(tab) {
+  prefs.paperTab = tab === 'day' ? '' : tab;
+  reader.sheet ||= reader.el.classList.contains('cover');
+  pdfPlace();
+  savePrefs({ paperTab: prefs.paperTab }).catch((x) => toast(x.message, true));
+}
 // What the reader does with notes. openPdf calls it once for each paper.
 function noteEvents(R, on) {
   const { el } = R;
@@ -283,9 +294,7 @@ function noteEvents(R, on) {
   on('.besideTabs', 'click', (e) => {
     const tab = e.target.closest('[data-beside]')?.dataset.beside;
     if (!tab) return;
-    prefs.paperNotes = tab === 'notes';
-    pdfPlace();
-    savePrefs({ paperNotes: prefs.paperNotes }).catch((x) => toast(x.message, true));
+    if (tab !== (R.tab || 'day')) showBeside(tab);
   });
   el.addEventListener('click', (e) => {
     const at = (s) => e.target.closest(s),

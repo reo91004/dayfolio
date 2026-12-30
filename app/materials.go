@@ -67,6 +67,8 @@ func (db *Store) sweep(old State) {
 		if e := os.Remove(db.path("objects", sha)); e != nil && !os.IsNotExist(e) {
 			db.stale = append(db.stale, sha)
 		}
+		// The words that questions about it were answered from are a copy, too.
+		os.Remove(db.path("assistant", "papers", sha[:min(12, len(sha))], "text.json"))
 	}
 }
 

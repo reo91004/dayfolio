@@ -271,7 +271,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
    <span class="flex pdfPages"><input class="txt pdfPage" inputmode="numeric" aria-label="쪽 번호" value="1" disabled><span class="muted pdfCount">/ –</span></span>
    <span class="flex pdfZoom">${icon('minus', '', '축소', '', 'small out', 15)}<button class="pdfScale" title="너비에 맞춤">너비</button>${icon('plus', '', '확대', '', 'small in', 15)}</span>
    ${icon('search', '', '문서에서 찾기', '', 'small pdfFindBtn')}
-   ${icon('sticky-note', '', '주석', '', 'small noteToggle')}
+   ${icon('sticky-note', '', '주석과 질문', '', 'small noteToggle')}
    ${icon('ellipsis', '', '더 보기', '', 'small pdfMore')}
    ${icon('notebook-pen', '', '노트 쓰기', '', 'small pdfNotes')}
    ${icon('x', '', '닫기', '', 'small pdfClose')}
@@ -282,15 +282,17 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
    <nav class="pdfSide" hidden><div class="segment pdfTabs"><button data-tab="thumbs" class="current"><span>쪽</span></button><button data-tab="outline" disabled><span>목차</span></button></div><div class="pdfThumbs"></div><div class="pdfOutline" hidden></div></nav>
    <div class="pdfWrap"><div class="pdfScroll" tabindex="0"><div class="pdfViewer"></div></div><div class="pdfState"><span class="waiting">${ic('loader-circle', 22)}</span><span class="hint"></span></div></div>
   </div>
-  <section class="paperNotes" aria-label="주석">
+  <section class="paperNotes" aria-label="주석과 질문">
    ${grip.replace('"grip"', '"grip low"').replace('vertical', 'horizontal').replace('너비', '높이')}
-   <div class="segment besideTabs"><button data-beside="day"><span>일지</span></button><button data-beside="notes"><span>주석</span></button></div>
-   <div class="row noteHead"><b class="sm noteCount"></b>${icon('x', '', '주석 닫기', '', 'small noteShut')}</div>
+   <div class="segment besideTabs"><button data-beside="day"><span>일지</span></button><button data-beside="notes"><span>주석</span></button><button data-beside="ask"><span>질문</span></button></div>
+   ${icon('x', '', '닫기', '', 'small noteShut')}
+   <div class="row noteHead"><b class="sm noteCount"></b></div>
    <div class="flex wrap noteFilter" role="group" aria-label="라벨로 고르기"></div>
    <div class="noteList"></div>
+   <div class="ai paperAsk"></div>
   </section>
   ${grip}
-  <div class="pdfSel" hidden>${btn('표시', '', 'highlighter', 'tiny mark')}${btn('주석', '', 'sticky-note', 'tiny note')}${btn('인용', '', 'notebook-pen', 'tiny quote')}${icon('chevron-down', '', '인용할 항목 고르기', '', 'small quoteTo', 15)}${btn('복사', '', 'copy', 'tiny copy')}</div>`;
+  <div class="pdfSel" hidden>${btn('표시', '', 'highlighter', 'tiny mark')}${btn('주석', '', 'sticky-note', 'tiny note')}${btn('질문', '', 'messages-square', 'tiny ask')}${btn('인용', '', 'notebook-pen', 'tiny quote')}${icon('chevron-down', '', '인용할 항목 고르기', '', 'small quoteTo', 15)}${btn('복사', '', 'copy', 'tiny copy')}</div>`;
   const back = document.createElement('button');
   back.id = 'pdfBack';
   back.className = 'btn primary';
@@ -325,6 +327,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   on('.next', 'click', () => pdfSearch('again', false));
   on('.done', 'click', pdfFindClose);
   on('.pdfSel', 'mousedown', (e) => e.preventDefault()); // the selection stays
+  on('.ask', 'click', askAbout);
   on('.quote', 'click', () => pdfQuote(pdfSelected()));
   on('.quoteTo', 'click', (e) => pdfQuoteTo(e.currentTarget));
   on('.copy', 'click', async () => {
@@ -333,6 +336,11 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
     await navigator.clipboard.writeText(text);
     toast('복사했습니다.');
     el.querySelector('.pdfSel').hidden = true;
+  });
+  // A page that an answer names
+  el.addEventListener('click', (e) => {
+    const n = e.target.closest('[data-turn]')?.dataset.turn;
+    if (n) pdfGo(+n);
   });
   // A jump inside the paper is pdf.js's business. The app would open its address in the browser.
   el.addEventListener('click', (e) => {
@@ -452,6 +460,7 @@ function pdfReady(R, page) {
   R.el.querySelector('.pdfCount').textContent = '/ ' + R.doc.numPages;
   R.el.querySelector('.pdfPage').disabled = false;
   seekNotes(R);
+  drawAsk(); // which pages there are to turn to
   // A note can be chosen in the list before the paper is there.
   pdfGo((R.target && theNote(R.target)?.page) || page || prefs.pdfPages?.[R.paper.sha] || 1, false);
 }
@@ -509,19 +518,23 @@ function pdfPlace() {
       : between(desk.width * 0.4, 380, 540);
   document.body.classList.toggle('pdfSplit', split);
   R.el.classList.toggle('cover', !split);
-  // The notes stand in the place of the day, or below the paper.
-  const listed = split ? !!prefs.paperNotes : !!R.sheet;
-  R.el.classList.toggle('listed', listed);
-  R.el.querySelectorAll('.besideTabs button').forEach((b) => b.classList.toggle('current', (b.dataset.beside === 'notes') === listed));
+  // The notes and the conversations stand in the place of the day, or below the paper.
+  const tab = split ? prefs.paperTab || '' : R.sheet ? prefs.paperTab || 'notes' : '';
+  R.el.classList.toggle('listed', !!tab);
+  R.el.classList.toggle('asking', tab === 'ask');
+  R.el.querySelectorAll('.besideTabs button').forEach((b) => b.classList.toggle('current', b.dataset.beside === (tab || 'day')));
   R.el.classList.toggle('notesBelow', view === 'home' && !split);
   if (view !== 'home' || split) R.el.classList.remove('away');
-  $('#main').inert = split ? listed : !R.el.classList.contains('away');
+  $('#main').inert = split ? !!tab : !R.el.classList.contains('away');
   R.el.style.left = desk.left + 'px';
   R.el.style.width = (split ? desk.width - notes : desk.width) + 'px';
   R.el.style.setProperty('--beside', notes + 'px');
   document.body.style.setProperty('--pdf', desk.width - notes + 'px');
-  if (R.listed !== listed) (R.listed = listed), drawNotes(true);
-  else placeNote();
+  if (R.tab === tab) return placeNote();
+  R.tab = tab;
+  R.listed = tab === 'notes';
+  drawNotes(true);
+  drawAsk();
 }
 function pdfGo(n, smooth) {
   const R = reader;
@@ -544,7 +557,8 @@ function pdfKeys(e) {
   else if (mod && within && step) R.viewer?.[step]();
   else if (mod && within && e.key === '0') R.viewer && (R.viewer.currentScaleValue = 'page-width');
   else if (e.key === 'Escape' && !picker && (within || document.activeElement === document.body)) {
-    if (!R.el.querySelector('.pdfSel').hidden) pdfUnselect();
+    if (document.activeElement.id === 'askText') R.box.focus({ preventScroll: true });
+    else if (!R.el.querySelector('.pdfSel').hidden) pdfUnselect();
     else if (R.note) closeNote();
     else if (!R.el.querySelector('.pdfFind').hidden) pdfFindClose();
     else closePdf();
@@ -730,6 +744,7 @@ function pdfSelection() {
   if (bar.hidden) return;
   bar.querySelectorAll('.quote, .quoteTo').forEach((b) => (b.hidden = reader.view !== 'home' || !!reader.paper.shared));
   bar.querySelectorAll('.mark, .note').forEach((b) => (b.hidden = !paperBySha(reader.paper.sha)));
+  bar.querySelector('.ask').hidden = !isPdf(reader.paper.name) || !paperBySha(reader.paper.sha);
   bar.querySelector('.mark').title = `‘${lastLabel()}’ 라벨로 표시합니다`;
   bar.querySelector('.quote').title = `‘${quoteBox()?.getAttribute('aria-label') || '일지'}’에 넣습니다`;
   const rect = last,
@@ -764,9 +779,10 @@ function pdfQuoteTo(button) {
     pdfQuote(found);
   };
 }
+const linkName = (paper) => paper.name.replace(/[[\]\\`*~]/g, ' ');
 // A passage as Markdown: quoted, with the link to its place below. nth is for one that the page has more than once.
 function pdfPassage(paper, found, nth = 1) {
-  const name = paper.name.replace(/[[\]\\`*~]/g, ' '),
+  const name = linkName(paper),
     // What Markdown would read as marks is written as the paper has it.
     passage = found.text.replace(/[\\`*~[\]]/g, '\\$&').replace(/^([#>+-])/, '\\$1').replace(/^(\d+)([.)])/, '$1\\$2'),
     // Word keeps no pages in its files, so those of the reader need not be the ones that Word shows.

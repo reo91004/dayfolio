@@ -129,6 +129,7 @@ p {
 .nav,
 .barTitle,
 .link,
+.quiet,
 .fieldTitle,
 .status,
 .pager {
@@ -568,6 +569,7 @@ kbd {
   height: 25px;
 }
 .icon:hover,
+.quiet:hover,
 .menuitem:hover {
   background: var(--press);
 }
@@ -729,6 +731,39 @@ kbd {
 }
 .link:hover {
   color: var(--accent);
+}
+/* A button without a frame, as in a toolbar: only its ground shows it under the pointer. */
+.quiet {
+  gap: 5px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 530;
+  color: #4d5e60;
+  white-space: nowrap;
+}
+.quiet:active {
+  background: rgb(20 45 42 / 13%);
+}
+.quiet:is(:disabled, :has(:disabled)) {
+  opacity: 0.45;
+}
+.pop {
+  position: relative;
+  min-width: 0;
+}
+.pop > .ic {
+  stroke-width: 2.5;
+}
+.pop > select:is(:enabled, :disabled) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+}
+.pop:has(select:focus-visible:not(.clicked, [aria-expanded='true'])) {
+  box-shadow: 0 0 0 3px rgb(10 117 99 / 18%);
 }
 .filterPill {
   display: flex;
@@ -1969,6 +2004,9 @@ details[open] > summary {
   background: none;
 }
 .modal.menu {
+  box-shadow:
+    0 0 0 0.5px rgb(16 45 41 / 18%),
+    0 8px 26px rgb(16 45 41 / 17%);
   position: absolute;
   width: 230px;
   padding: 5px;
@@ -2952,47 +2990,100 @@ details[open] > summary {
   padding: 12px;
   gap: 10px;
 }
-.aiHead,
-.aiStart,
-.aiForm {
+/* The words of the first and the last button stand in line with the text below them. */
+.aiHead {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 -7px;
 }
-.ai .aiHead .txt {
-  flex: 1;
-  width: auto;
+.aiHead > :first-child {
   min-width: 0;
-  height: 30px;
-  margin: 0;
-  padding: 3px 24px 3px 9px;
-  text-overflow: ellipsis;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 650;
 }
 .aiLog {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overflow-wrap: anywhere;
-  padding-right: 2px;
+  /* What scrolls away fades under the names above. */
+  padding-top: 8px;
+  mask-image: linear-gradient(transparent, black 8px);
+}
+.aiLog:empty {
+  display: none;
 }
 .aiEmpty {
   display: grid;
+  align-content: center;
   justify-items: center;
-  gap: 10px;
+  gap: 4px;
+  min-height: 100%;
   margin: auto;
+  text-align: center;
+}
+.aiEmpty > b,
+.aiConsent > b {
+  font-size: 15px;
+  font-weight: 650;
+}
+.aiEmpty > .hint {
+  max-width: 40ch;
+  margin: 0;
+}
+/* What can be asked: a list to begin with, and a row under an answer. */
+.aiStart {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 6px;
+}
+.aiStart .quiet {
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.aiStart .ic {
+  color: var(--accent);
+}
+.aiEmpty .aiStart {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 0;
+  width: min(100%, 300px);
+  margin-top: 12px;
+  padding: 4px;
+  border-radius: 11px;
+  background: var(--grey);
+}
+.aiEmpty .aiStart .quiet {
+  gap: 9px;
+  height: 32px;
+  padding: 0 9px;
+  border: 0;
+  font-size: 13px;
 }
 .msg {
-  margin-bottom: 14px;
+  margin-bottom: 16px;
   font-size: 13.5px;
   line-height: 1.65;
 }
 .msg.you {
+  width: fit-content;
+  max-width: 86%;
+  margin-left: auto;
+  padding: 7px 13px;
+  border-radius: 15px;
+  background: var(--press);
   white-space: pre-wrap;
-  margin-left: 32px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: var(--pale);
+}
+.aiActs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 5px -7px 0;
 }
 /* Markdown, being read (.md) and being written (md-text). Both must look the same. */
 .md > :first-child {
@@ -3222,9 +3313,29 @@ md-text .cm-editor .mdCode {
   vertical-align: middle;
 }
 .aiSteps {
+  margin: 0 0 6px;
   font-size: 12px;
   color: var(--muted);
-  margin-bottom: 6px;
+}
+p.aiSteps,
+.aiSteps summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  color: var(--muted);
+}
+.aiSteps summary::-webkit-details-marker {
+  display: none;
+}
+.aiSteps[open] > summary {
+  margin-bottom: 2px;
+}
+.aiSteps[open] summary .ic:last-child {
+  transform: rotate(90deg);
+}
+.aiSteps div {
+  padding-left: 19px;
 }
 .aiNote {
   color: #a4442f;
@@ -3235,10 +3346,10 @@ md-text .cm-editor .mdCode {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 8px;
+  margin: 8px 0;
   padding: 9px 11px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
+  border-radius: 11px;
+  background: var(--grey);
 }
 .aiDraft b,
 .aiDraft small {
@@ -3249,20 +3360,84 @@ md-text .cm-editor .mdCode {
 }
 .aiConsent {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   justify-items: start;
+  max-width: 460px;
+  margin: auto;
   font-size: 13px;
   line-height: 1.6;
 }
-.aiForm {
-  flex-wrap: nowrap;
-  align-items: flex-end;
-}
-.ai .aiForm .txt {
-  flex: 1;
-  min-width: 0;
+.aiConsent p {
   margin: 0;
+}
+/* One field for all that a question is made of: the chosen passage, the words, the tool and the button. Where
+   there is no room for all of it, the first two scroll. */
+.aiForm {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 4px 6px 6px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: white;
+  box-shadow: 0 1px 4px rgb(16 45 41 / 7%);
+  cursor: text;
+}
+.aiForm:focus-within {
+  border-color: var(--accent);
+}
+.aiAbove {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.aiForm textarea {
+  width: 100%;
+  min-height: 29px;
+  padding: 5px 7px 3px;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 14px;
+  line-height: 1.5;
   resize: none;
+}
+.aiAbout {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0;
+  padding: 5px 5px 5px 8px;
+  border-radius: 10px;
+  background: var(--grey);
+  font-size: 12.5px;
+  cursor: default;
+}
+.aiBar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+/* Round, and grey until there is something to send. */
+.aiSend {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--accent);
+  color: white;
+}
+.aiSend:hover {
+  background: var(--hover);
+}
+.aiSend:disabled {
+  background: var(--press);
+  color: var(--muted);
+  opacity: 1;
 }
 @container desk (min-width: 600px) {
   .aiHome .ai {
@@ -3630,10 +3805,16 @@ body:has(#pdfReader) #toasts {
 #pdfReader:not(.cover).listed .paperNotes {
   bottom: 0;
 }
-#pdfReader:not(.listed) :is(.noteHead, .noteFilter, .noteList),
-#pdfReader.cover .besideTabs,
+#pdfReader:is(:not(.listed), .asking) :is(.noteHead, .noteFilter, .noteList),
+#pdfReader:not(.asking) .paperAsk,
+#pdfReader.cover [data-beside='day'],
 #pdfReader:not(.cover) :is(.noteToggle, .noteShut, .grip.low) {
   display: none;
+}
+.noteShut {
+  position: absolute;
+  top: 11px;
+  right: 10px;
 }
 #pdfReader.cover.listed .noteToggle {
   background: var(--press);
@@ -3641,6 +3822,10 @@ body:has(#pdfReader) #toasts {
 .besideTabs {
   align-self: center;
   margin: 9px 0;
+}
+/* In one line with the bar of the paper */
+#pdfReader:not(.cover) .besideTabs {
+  margin: 4px 0 14px;
 }
 .besideTabs button {
   min-width: 64px;
@@ -3661,10 +3846,93 @@ body.pdfSplit #main {
 }
 .noteHead {
   flex: none;
-  padding: 8px 12px 6px 16px;
+  padding: 0 12px 6px 16px;
 }
-#pdfReader:not(.cover) .noteHead {
-  padding-top: 0;
+.paperAsk {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  /* A line of an answer is never too long to read. */
+  padding: 0 max(16px, 50% - 380px) 12px;
+}
+/* Below the paper there is little height, so the names stand beside the tabs. */
+#pdfReader.cover :is(.aiHead, .noteHead) {
+  position: absolute;
+  top: 9px;
+  left: 16px;
+  right: 44px;
+  height: 29px;
+  padding: 0;
+  pointer-events: none;
+}
+#pdfReader.cover .aiHead > * {
+  max-width: calc(50% - 76px);
+  pointer-events: auto;
+}
+#pdfReader.cover .aiEmpty .hint {
+  max-width: none;
+}
+#pdfReader.cover .aiEmpty .aiStart {
+  flex-flow: row wrap;
+  justify-content: center;
+  gap: 2px;
+  width: auto;
+}
+.talk {
+  gap: 0;
+  padding-right: 6px;
+  border-radius: 7px;
+}
+.talk:hover {
+  background: var(--press);
+}
+/* In line with the names above it */
+.menu .modalFoot:has(> .menuitem) {
+  padding: 5px 0 0;
+}
+.menu .modalFoot > .menuitem {
+  gap: 8px;
+}
+.talk .menuitem {
+  gap: 8px;
+  background: none;
+}
+.talk .menuitem .ic {
+  color: var(--accent);
+}
+.talk .menuitem:not([aria-current]) .ic {
+  visibility: hidden;
+}
+.modal.menu .waiting {
+  padding: 6px;
+}
+/* A page that an answer names is a small button in its line. */
+[data-turn] {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--pale);
+  color: var(--accent);
+  font-size: 0.86em;
+  font-weight: 560;
+  line-height: 1.55;
+}
+[data-turn]:hover {
+  background: #d2ebe2;
+}
+.aiPassage {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  padding-left: 9px;
+  color: var(--muted);
+  border-left: 3px solid var(--edge);
+  white-space: normal;
+}
+/* In the field for the question, where there is little room */
+.aiAbout .aiPassage {
+  -webkit-line-clamp: 2;
 }
 .noteFilter {
   flex: none;

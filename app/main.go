@@ -41,7 +41,7 @@ type App struct {
 	stopping     chan struct{}
 	updating     sync.Mutex
 	answering    sync.Mutex
-	answers      map[string]answering // the research folders with an answer on its way
+	answers      map[string]answering // the conversations with an answer on its way, by their key
 	restart      chan struct{}
 }
 
@@ -168,7 +168,8 @@ type Request struct {
 	Days                                                               []string
 	Shared                                                             File
 	Project, Channel, Room, Nick, Mode, Peer, Goal, Next, Link, Post   string
-	Parent                                                             string
+	Parent, Paper                                                      string
+	Pages                                                              []string // the words of a paper
 	Replies                                                            int
 	uploads                                                            []*multipart.FileHeader // files of a post that are not in the journal
 	Files                                                              []string

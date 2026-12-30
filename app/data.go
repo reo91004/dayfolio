@@ -92,8 +92,8 @@ type Prefs struct {
 	Sizes  map[string]int  `json:"sizes,omitempty"`
 	// QuoteTo is the item that takes quotes from papers, or empty for the one written in last.
 	QuoteTo string `json:"quoteTo,omitempty"`
-	// PaperNotes means that the notes on a paper stand beside it, and not the day.
-	PaperNotes bool `json:"paperNotes,omitempty"`
+	// PaperTab is what stands beside a paper: its notes, the questions about it (ask), or the day when empty.
+	PaperTab string `json:"paperTab,omitempty"`
 }
 type Store struct {
 	sync.Mutex
