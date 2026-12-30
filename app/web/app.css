@@ -3677,6 +3677,7 @@ body.pdfSplit #main {
 }
 .paperAsk .aiHead select.txt {
   flex: 0 1 138px;
+  font-size: 14px;
 }
 .talks {
   min-width: 0;

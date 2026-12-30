@@ -133,18 +133,20 @@ function addNote(paper, title, text) {
   copyJob(keepPaper(selected, paper));
   return id;
 }
+// The selected passage. It has one place, so what was selected on the next page stays out.
+function onePage() {
+  const found = pdfSelected();
+  if (!found || found.layer.contains(found.range.endContainer)) return found;
+  getSelection().setBaseAndExtent(found.range.startContainer, found.range.startOffset, found.layer, found.layer.childNodes.length);
+  return pdfSelected() || void toast('한 쪽 안에서 문장을 골라 주세요.', true);
+}
 // Marks the selected passage. write opens the note to write in it.
 function newNote(write) {
   const R = reader,
     paper = paperBySha(R.paper.sha);
-  let found = pdfSelected();
-  if (!found || !paper) return;
-  if (!found.layer.contains(found.range.endContainer)) {
-    // A note has one place, so what was selected on the next page stays out.
-    getSelection().setBaseAndExtent(found.range.startContainer, found.range.startOffset, found.layer, found.layer.childNodes.length);
-    found = pdfSelected();
-    if (!found) return toast('한 쪽 안에서 문장을 골라 주세요.', true);
-  }
+  if (!paper) return;
+  const found = onePage();
+  if (!found) return;
   const { text, places } = pageLetters(found.layer),
     want = pdfLetters(found.text),
     start = places.findIndex(([node, i]) => found.range.comparePoint(node, i) >= 0);

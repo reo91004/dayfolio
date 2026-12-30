@@ -378,6 +378,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       p.set_viewport_size(dict(width=1280,height=860));p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();ask.wait_for();assert '기다려 하나' in p.locator('[data-ai=talks]').inner_text() and answers.count()==1
       chats();row=p.locator('.modal .flex',has=p.locator('[data-talk]',has_text='무엇을 고정했나?'));row.locator('[data-a=talkdrop]').click();p.locator('.modal [data-a=talkdropped]').click();p.locator('.modal').wait_for(state='detached')
       chats();assert p.locator('.modal [data-talk]').count()==5 and len(list((tmp/'data/assistant/papers'/sha).glob('chat-*.json')))==4;p.keyboard.press('Escape')
+      # What is chosen in one conversation stays when another one is answered, and a starter leaves what was being typed.
+      (bin/'go').unlink();p.locator('.paperAsk [data-ai=new]').click();send('기다려 넷');p.locator('#askAnswer',has_text='기다리는 중').wait_for()
+      p.locator('.paperAsk [data-ai=new]').click();ask.fill('쓰던 질문');p.locator('.paperAsk .aiStart .btn').first.click();until("$$('.paperAsk .msg.reply').length===1&&!$('.paperAsk [data-ai=stop]')");assert ask.input_value()=='쓰던 질문'
+      p.evaluate("getSelection().selectAllChildren($('.msg.reply .md b'))");(bin/'go').touch();until("talksOf(reader.paper.sha).chats.every(c=>!c.live)");assert '연구 방법' in p.evaluate('getSelection().toString()')
       p.locator('.besideTabs [data-beside=day]').click();reader.locator('.pdfClose').click();until('!prefs.paperTab')
 
     # A long paper: the first page needs only a part of the file, and far pages are dropped.

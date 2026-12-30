@@ -109,15 +109,12 @@ func TestPaperMemory(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 	// Only what is new or changed is told again.
-	told := map[string]string{}
-	for _, m := range s.memos(paperSHA) {
-		told[m.id] = m.text
-	}
-	if recall(s.memos(paperSHA), told) != "" {
+	_, told := recall(s.memos(paperSHA), nil)
+	if out, _ := recall(s.memos(paperSHA), told); out != "" || len(told) != 4 {
 		t.Fatal("told twice")
 	}
 	s.Entries["2026-12-30"].Parts[0].Text = quote("new", 3) + "\n\nbecause"
-	if out := recall(s.memos(paperSHA), told); !strings.Contains(out, "because") || strings.Contains(out, "saved") || strings.Count(out, "\n- ") != 1 {
+	if out, _ := recall(s.memos(paperSHA), told); !strings.Contains(out, "because") || strings.Contains(out, "saved") || strings.Count(out, "\n- ") != 1 {
 		t.Fatal(out)
 	}
 	// The first kinds take the room, and the last one that fits in part is cut.
@@ -125,12 +122,14 @@ func TestPaperMemory(t *testing.T) {
 	for n := range 5 {
 		long.Parts = append(long.Parts, paperNote(n, "답변", answer+strings.Repeat("가", 1400)), paperNote(10+n, "핵심", quote("mark", n+1)))
 	}
-	size, memos := 0, State{Entries: map[string]Entry{"2026-12-30": long}}.memos(paperSHA)
-	for _, m := range memos {
-		size += len([]rune(m.text))
+	memos := State{Entries: map[string]Entry{"2026-12-30": long}}.memos(paperSHA)
+	first, told := recall(memos, nil)
+	if n := strings.Count(first, "\n- "); n != 5 || len(told) != 5 || !strings.HasSuffix(first, "가…\n\n") || strings.Contains(first, "mark") || len([]rune(first)) > memoMost+200 {
+		t.Fatal(n, len(told), len([]rune(first)))
 	}
-	if len(memos) != 5 || size != memoMost || !strings.HasSuffix(memos[4].text, "가…") {
-		t.Fatal(len(memos), size)
+	// What had no room comes next, and nothing twice.
+	if next, told := recall(memos, told); strings.Count(next, "\n- ") != 5 || strings.Contains(next, "가") || len(told) != 10 {
+		t.Fatal(next)
 	}
 }
 

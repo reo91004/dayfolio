@@ -178,7 +178,7 @@ func toml(s string) string {
 // toolArgs builds the command for one message. The message itself goes to standard input, so no text of
 // the user is ever on a command line. Built-in tools are switched off where the tool allows it. subject
 // says what this program's MCP server shows, and config names its file for Claude Code.
-func (db *Store) toolArgs(tool, config string, subject []string, session string) ([]string, error) {
+func (db *Store) toolArgs(ctx context.Context, tool, path, config string, subject []string, session string) ([]string, error) {
 	exe, e := engineExecutable()
 	if e != nil {
 		return nil, e
@@ -226,6 +226,10 @@ func (db *Store) toolArgs(tool, config string, subject []string, session string)
 	} {
 		args = append(args, "-c", c)
 	}
+	// This one opens any picture on the computer. A version of Codex without the switch would stop at its name.
+	if known, e := runTool(ctx, path, "features", "list"); e == nil && strings.Contains(known, "view_image ") {
+		args = append(args, "-c", "features.view_image=false")
+	}
 	return append(args, "-"), nil
 }
 
@@ -257,7 +261,7 @@ func (a *reply) step(tool string, args map[string]any) {
 	}
 	if from, ok := args["from"].(float64); ok {
 		to, _ := args["to"].(float64)
-		s += fmt.Sprintf(" %g-%g", from, max(from, to))
+		s += fmt.Sprintf(" %g-%g", from, max(from, min(to, from+pagesMost-1)))
 	}
 	a.Steps = append(a.Steps, s)
 	a.emit(Obj{"t": "step", "d": s})
@@ -504,7 +508,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	if c.Tool != v.Tool {
 		c.Tool, c.Session = v.Tool, "" // a session belongs to its tool
 	}
-	args, e := a.toolArgs(v.Tool, config, subject, c.Session)
+	args, e := a.toolArgs(ctx, v.Tool, path, config, subject, c.Session)
 	if e != nil {
 		fail(e)
 		return
@@ -533,11 +537,14 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	before := drafts()
+	var told map[string]string
 	attempt := func(args []string) (*reply, error) {
-		prompt := recall(kept, c.Told) + turn
+		start, notes := "", ""
 		if c.Session == "" {
-			prompt = brief + earlier(history) + "\n\n" + recall(kept, nil) + turn
+			c.Told, start = nil, brief+earlier(history)+"\n\n"
 		}
+		notes, told = recall(kept, c.Told)
+		prompt := start + notes + turn
 		out := &reply{message: message{Role: "ai"}, emit: emit}
 		return out, a.run(ctx, v.Tool, path, args, prompt, out)
 	}
@@ -546,18 +553,15 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	restarted := false
 	if e != nil && c.Session != "" && out.session == "" && ctx.Err() == nil {
 		c.Session, restarted = "", true
-		if args, e = a.toolArgs(v.Tool, config, subject, ""); e == nil {
+		if args, e = a.toolArgs(ctx, v.Tool, path, config, subject, ""); e == nil {
 			out, e = attempt(args)
 		}
 	}
 	if out.session != "" && ident.MatchString(out.session) {
 		c.Session = out.session
 	}
-	if e == nil && len(kept) > 0 {
-		c.Told = map[string]string{}
-		for _, m := range kept {
-			c.Told[m.id] = m.text
-		}
+	if e == nil {
+		c.Told = told
 	}
 	switch {
 	case errors.Is(e, context.Canceled):

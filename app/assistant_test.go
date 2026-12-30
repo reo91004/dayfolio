@@ -365,7 +365,8 @@ cat <<'E'
 {"type":"result","subtype":"success","is_error":false,"result":"하세요"}
 E
 `)
-	fake("codex", `cat <<'E'
+	fake("codex", `case "$1" in features) echo 'view_image   stable   true'; exit;; esac
+cat <<'E'
 {"type":"thread.started","thread_id":"t-1"}
 {"type":"item.started","item":{"type":"mcp_tool_call","server":"dayfolio","tool":"git_log","arguments":{}}}
 {"type":"item.completed","item":{"type":"agent_message","text":"done"}}
@@ -430,7 +431,7 @@ E
 		t.Fatal(out)
 	}
 	args = read("codex.args")
-	for _, want := range []string{"sandbox_mode='read-only'", "approval_policy='never'", "--ignore-user-config", "features.shell_tool=false", "default_tools_approval_mode='approve'"} {
+	for _, want := range []string{"sandbox_mode='read-only'", "approval_policy='never'", "--ignore-user-config", "features.shell_tool=false", "features.view_image=false", "default_tools_approval_mode='approve'"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("no %q in %q", want, args)
 		}

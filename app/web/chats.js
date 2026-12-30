@@ -19,7 +19,7 @@ function talksOf(sha) {
     (info) => {
       const { about } = P.open,
         tool = [info.chats.find((c) => c.tool)?.tool, 'claude', 'codex'].find((t) => info.tools[t]);
-      P.chats = info.chats.map((c) => ({ ...newTalk(tool), ...c, messages: c.messages || [] }));
+      P.chats = info.chats.map((c) => ({ ...newTalk(), ...c, tool: info.tools[c.tool] ? c.tool : tool, messages: c.messages || [] }));
       if (!P.chats.length) P.chats = [newTalk(tool)];
       P.open = P.chats[0];
       P.open.about = about;
@@ -55,7 +55,7 @@ function drawAsk() {
     consent: info.consent,
     head: `<button class="btn tiny grow talks" data-ai="talks" aria-haspopup="dialog"><span class="grow truncate">${esc(talkName(c))}</span>${ic('chevron-down', 14)}</button>${aiTools('askTool', tools, c.tool, c.live)}${icon('plus', '', '새 대화', '', 'small', 16).replace('data-a=""', 'data-ai="new"')}`,
     hint: '논문을 읽고 답하며, 근거가 있는 쪽을 함께 알려 줍니다. 내 주석과 기억한 답변도 참고합니다.',
-    terms: '질문하면 논문의 글자, 이 논문에 쓴 주석, 질문이 고른 도구의 AI 서비스(Anthropic 또는 OpenAI)로 전송됩니다. 비공개로 심사하는 원고에는 쓰지 마세요.',
+    terms: '질문하면 논문의 파일 이름과 글자, 이 논문에 쓴 주석, 이 대화가 고른 도구의 AI 서비스(Anthropic 또는 OpenAI)로 전송됩니다. 도구를 바꾸면 그때까지의 대화도 새 도구로 갑니다. 비공개로 심사하는 원고에는 쓰지 마세요.',
     starters: c.messages.length ? [] : paperStarters,
     about: c.about && `<div class="aiAbout"><span class="grow truncate">${esc(c.about.passage)}</span><span class="xs muted">${c.about.page}쪽</span>${icon('x', '', '고른 문장 빼기', '', 'small', 13).replace('data-a=""', 'data-ai="unquote"')}</div>`,
   });
@@ -84,10 +84,11 @@ async function sendAsk(text) {
   text = text.trim();
   if (!text || c.live || !c.tool || !info?.consent) return;
   const { about } = c,
-    question = { role: 'you', text, ...about },
+    typed = text === c.input.trim(),
+    shown = () => reader?.tab === 'ask' && paperTalks.get(reader.paper.sha)?.open === c,
     live = (c.live = newAnswer());
-  c.messages.push(question);
-  c.input = '';
+  c.messages.push({ role: 'you', text, ...about });
+  if (typed) c.input = '';
   c.about = null;
   drawAsk();
   let sent = false;
@@ -99,7 +100,7 @@ async function sendAsk(text) {
       sent = true;
       c.messages.push(
         await askTool({ paper: paper.sha, chat: c.id, name: paper.name, tool: c.tool, text, ...about }, live, () => {
-          if (reader?.tab === 'ask' && paperTalks.get(reader.paper.sha)?.open === c) drawAnswer('ask', live, reader.doc?.numPages || Infinity);
+          if (shown()) drawAnswer('ask', live, reader.doc?.numPages || Infinity);
         }),
       );
     }
@@ -112,15 +113,16 @@ async function sendAsk(text) {
     c.live = null;
     if (!sent) {
       c.messages.pop();
-      c.input ||= text;
+      if (typed) c.input = [text, c.input].filter(Boolean).join('\n');
       c.about ||= about;
     }
-    drawAsk();
+    // Another conversation keeps what is selected in it.
+    if (shown() || info.scanned) drawAsk();
   }
 }
 // The button beside a selected passage: the next question is about it.
 function askAbout() {
-  const found = pdfSelected();
+  const found = onePage();
   if (!found) return;
   talksOf(reader.paper.sha).open.about = { passage: found.text, page: found.page };
   pdfUnselect();
