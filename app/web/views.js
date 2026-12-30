@@ -28,7 +28,7 @@ function grass(a, b, ds, shared = null) {
             ? Math.min(
                 4,
                 1 +
-                  Math.floor((v.work.length + v.learn.length) / 150) +
+                  Math.floor(dayTexts(v).reduce((n, t) => n + t.text.length, 0) / 150) +
                   Math.min(2, v.files.length) +
                   Number(v.tasks.some((t) => t.done)),
               )
@@ -151,6 +151,11 @@ function dailyText(d, level = 1) {
     mark = '#'.repeat(level + 1);
   // Titles inside a text rank below the title of its section.
   const text = (s) => eachLine(s, (l) => l.replace(/^#+(?= )/, (own) => (mark + own).slice(0, 6))).join('\n');
+  const rest = {
+    tasks: () => taskText(v),
+    lectures: () => v.lectures.map(lectureText).join('\n'),
+    files: () => v.files.map((f) => '- [' + kinds[f.kind] + '] ' + f.name).join('\n'),
+  };
   return (
     '#'.repeat(level) +
     ' ' +
@@ -160,16 +165,15 @@ function dailyText(d, level = 1) {
     '\n' +
     (v.projects.length ? '\n' + v.projects.map((p) => project(p)?.name).join(' · ') + '\n' : '') +
     '\n' +
-    section(v.workTitle || sections.work, text(v.work), mark) +
-    section(v.learnTitle || sections.learn, text(v.learn), mark) +
-    section('다음 할 일', taskText(v), mark) +
-    section('강의', v.lectures.map(lectureText).join('\n'), mark) +
-    section('첨부 자료', v.files.map((f) => '- [' + kinds[f.kind] + '] ' + f.name).join('\n'), mark)
+    dayLayout(v)
+      .map((x) => section(x.title, isText(x.id) ? text(textOf(v, x.id)) : rest[x.id](), mark))
+      .join('')
   );
 }
 function weeklyText(ds) {
   let groups = new Map(),
     learn = [],
+    more = new Map(),
     todo = [],
     done = [],
     files = [];
@@ -192,6 +196,8 @@ function weeklyText(ds) {
     };
     groups.get(p).push(...items(v.work));
     learn.push(...items(v.learn));
+    for (const t of dayTexts(v))
+      if (t.key !== 'work' && t.key !== 'learn') more.set(t.title, [...(more.get(t.title) || []), ...items(t.text)]);
     for (let t of v.tasks) (t.done ? done : todo).push(t.text.trim());
     for (let l of v.lectures) files.push('- ' + prefix + '[강의] ' + lectureText(l).slice(2));
     for (let f of v.files) files.push('- ' + prefix + '[' + kinds[f.kind] + '] ' + f.name);
@@ -205,6 +211,7 @@ function weeklyText(ds) {
     section('프로젝트별 진행 내용', top) +
     section('완료한 할 일', uniq(done)) +
     section('배운 점과 논의할 질문', learn.join('\n')) +
+    [...more].map(([title, ls]) => section(title, ls.join('\n'))).join('') +
     section('다음 할 일', uniq(todo)) +
     section('참고 자료', files.join('\n'))
   );
@@ -319,7 +326,7 @@ function openTodos() {
     .flatMap((d) => {
       const x = d === selected ? draft : entry(d);
       return [
-        ...['work', 'learn'].flatMap((k) => mdTodos(x[k]).map((t) => ({ d, k, ...t }))),
+        ...dayTexts(x).flatMap(({ key: k, text }) => mdTodos(text).map((t) => ({ d, k, ...t }))),
         ...(x.tasks || []).flatMap((t, at) => (t.done || !t.text.trim() ? [] : [{ d, k: 'tasks', at, text: t.text }])),
       ];
     });
@@ -361,7 +368,7 @@ async function checkTodo(i, done) {
   const { d, k, at, text } = listed[i];
   const change = (x) => {
     if (k === 'tasks') x.tasks[at].done = done;
-    else x[k] = x[k].slice(0, at) + (done ? 'x' : ' ') + x[k].slice(at + 1);
+    else setText(x, k, textOf(x, k).slice(0, at) + (done ? 'x' : ' ') + textOf(x, k).slice(at + 1));
   };
   if (d === selected) {
     change(draft);
@@ -372,7 +379,7 @@ async function checkTodo(i, done) {
   await queue(async () => {
     const x = normalize(entry(d));
     // An earlier save can have brought what another window wrote, and the place now holds something else.
-    if (k === 'tasks' ? x.tasks[at]?.text !== text : x[k][at - 1] !== '[' || !x[k].slice(at + 2).trimStart().startsWith(text)) return;
+    if (k === 'tasks' ? x.tasks[at]?.text !== text : textOf(x, k)[at - 1] !== '[' || !textOf(x, k).slice(at + 2).trimStart().startsWith(text)) return;
     change(x);
     state = (await api('save', { date: d, entry: x, base: normalize(entry(d)) })).state;
   });

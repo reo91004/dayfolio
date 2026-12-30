@@ -13,13 +13,14 @@ import (
 )
 
 // The headings of a day's page. The first three go both ways, the others only to Notion.
-var noteHeads = [...]string{"오늘 한 일", "배운 점과 질문", "다음 할 일", "강의", "첨부 자료"}
+var noteHeads = [...]string{"오늘 한 일", "배운 점과 질문", "다음 할 일", "강의", "첨부 자료", "추가 항목"}
 
 const (
 	noteWork = iota
 	noteLearn
 	noteTasks
 	noteTwoWay
+	noteExtra = 5
 )
 
 // dayText is a day as lines of plain text under each heading.
@@ -382,7 +383,7 @@ func textTasks(list []string) []Task {
 
 // encodeSection gives one line of Markdown for each plain line under a heading.
 func encodeSection(i int, text []string) []string {
-	if i == noteWork || i == noteLearn {
+	if i == noteWork || i == noteLearn || i == noteExtra {
 		return encodeLines(text)
 	}
 	out := make([]string, len(text))

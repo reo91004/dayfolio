@@ -116,6 +116,13 @@ func content(v journalItem) []byte {
 	if v.Date != "" && v.Entry.blank() {
 		v.Entry = Entry{}
 	}
+	v.V = 0
+	if len(v.Sections) == 0 {
+		v.Sections = nil
+	}
+	if len(v.Entry.Parts) == 0 {
+		v.Entry.Parts = nil
+	}
 	if len(v.Entry.Tasks) == 0 {
 		v.Entry.Tasks = nil
 	}
@@ -145,16 +152,13 @@ func containsAll[T comparable](all, part []T) bool {
 // covers reports that nothing in b is missing from a, apart from the order.
 func covers(a, b journalItem) bool {
 	x, y := a.Entry, b.Entry
-	// Up to 1.8.2 a computer writes the list back without parents, and a day without titles, under the same clock.
-	titled := func(of, part string) bool { return part == "" || of == part }
-	projects := slices.Clone(a.Projects)
-	for _, p := range a.Projects {
-		if p.Parent != "" {
-			p.Parent = ""
-			projects = append(projects, p)
+	for _, p := range y.Parts {
+		i := partIn(x.Parts, p.ID)
+		if i < 0 || x.Parts[i].Title != p.Title || x.Parts[i].Off != p.Off || !containsAll(lines(x.Parts[i].Text), lines(p.Text)) {
+			return false
 		}
 	}
-	return titled(x.WorkTitle, y.WorkTitle) && titled(x.LearnTitle, y.LearnTitle) && containsAll(projects, b.Projects) && containsAll(lines(x.Work), lines(y.Work)) && containsAll(lines(x.Learn), lines(y.Learn)) &&
+	return containsAll(a.Projects, b.Projects) && containsAll(a.Sections, b.Sections) && containsAll(lines(x.Work), lines(y.Work)) && containsAll(lines(x.Learn), lines(y.Learn)) &&
 		containsAll(x.Tasks, y.Tasks) && containsAll(x.Lectures, y.Lectures) && containsAll(x.Projects, y.Projects) && containsAll(x.Files, y.Files)
 }
 
@@ -172,7 +176,10 @@ func merge(a, b cloudRecord, untouched []Project) journalItem {
 		}
 	}
 	if a.Item.Date == "" {
-		return journalItem{Projects: mergeProjects(base.Item.Projects, a.Item.Projects, b.Item.Projects)}
+		if base.VV == nil {
+			base.Item.Projects = joinBase(untouched, a.Item.Projects, b.Item.Projects)
+		}
+		return journalItem{Projects: mergeProjects(base.Item.Projects, a.Item.Projects, b.Item.Projects), Sections: mergeSections(base.Item.Sections, a.Item.Sections, b.Item.Sections)}
 	}
 	v := mergeEntry(base.Item.Entry, a.Item.Entry, b.Item.Entry)
 	if v.blank() {
@@ -204,6 +211,15 @@ func latestBases(all []cloudVersion, theirs map[string]cloudRecord) []cloudVersi
 
 // fold makes one version of all those of a day.
 func fold(list []cloudRecord, device string, untouched []Project) cloudRecord {
+	// An old version's record is completed from the newest one that knows everything, before clocks drop any.
+	list = slices.Clone(list)
+	marked := slices.DeleteFunc(slices.Clone(list), func(r cloudRecord) bool { return r.Item.V < itemFormat })
+	if len(marked) > 0 {
+		newest := slices.MaxFunc(marked, func(a, b cloudRecord) int { return a.VV.sum() - b.VV.sum() })
+		for i := range list {
+			list[i].Item = restore(list[i].Item, newest.Item)
+		}
+	}
 	latest := slices.DeleteFunc(slices.Clone(list), func(a cloudRecord) bool {
 		return slices.ContainsFunc(list, func(b cloudRecord) bool { return a.VV.within(b.VV) && !b.VV.within(a.VV) })
 	})
@@ -232,6 +248,7 @@ func fold(list []cloudRecord, device string, untouched []Project) cloudRecord {
 	for _, v := range list {
 		out.Base = bases(out.Base, v.Base)
 	}
+	out.Item.V = itemFormat
 	return out
 }
 
@@ -431,7 +448,7 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 	for date, list := range found {
 		for path, r := range list {
 			if s.Device != "" && strings.HasPrefix(path, s.Device+"/") && r.VV[s.Device] > s.Days[date].VV[s.Device] {
-				s.Device, s.Days, s.Entries, s.Projects = "", map[string]cloudDay{}, map[string]Entry{}, nil
+				s.Device, s.Days, s.Entries, s.Projects, s.Sections = "", map[string]cloudDay{}, map[string]Entry{}, nil, nil
 			}
 		}
 	}
@@ -452,9 +469,10 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 	// The project list comes first: a day waits until the list that its tags belong to has arrived.
 	for _, date := range append([]string{""}, slices.Sorted(maps.Keys(dates))...) {
 		day, known := s.Days[date]
-		mine, agreed := journalItem{Date: date}, journalItem{Date: date}
+		mine, agreed := journalItem{Date: date, V: itemFormat}, journalItem{Date: date, V: itemFormat}
 		if date == "" {
 			mine.Projects, agreed.Projects = n.Projects, s.Projects
+			mine.Sections, agreed.Sections = n.Sections, s.Sections
 		} else {
 			mine.Entry, agreed.Entry = n.Entries[date], s.Entries[date]
 		}
@@ -487,6 +505,7 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 		s.Days[date] = got.cloudDay
 		if date == "" {
 			n.Projects, s.Projects = got.Item.Projects, got.Item.Projects
+			n.Sections, s.Sections = got.Item.Sections, got.Item.Sections
 		} else {
 			if !bytes.Equal(content(got.Item), content(mine)) {
 				n.put(date, got.Item.Entry)
@@ -515,9 +534,9 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 	dir := filepath.Join(cloudFolder, copyID, s.Device)
 	for date, day := range s.Days {
 		name := dayName(date)
-		item := journalItem{Date: date, Entry: s.Entries[date]}
+		item := journalItem{Date: date, Entry: s.Entries[date], V: itemFormat}
 		if date == "" {
-			item = journalItem{Projects: s.Projects}
+			item = journalItem{Projects: s.Projects, Sections: s.Sections, V: itemFormat}
 		}
 		// A file of its own that cannot be read is written again.
 		if r, there := found[date][s.Device+"/"+name]; there && maps.Equal(r.VV, day.VV) && bytes.Equal(content(r.Item), content(item)) {

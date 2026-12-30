@@ -201,8 +201,8 @@ function lectureLink(l) {
     ? `<a class="grow lecAnchor" target="_blank" rel="noopener noreferrer" href="${esc(l.url)}"><span class="truncate strong">${esc(l.title)}</span><small class="truncate muted">${esc(new URL(l.url).hostname)}${l.progress ? ' · ' + esc(l.progress) : ''}</small></a>`
     : `<span class="grow">${esc(l.title)}</span>`;
 }
-function studyField() {
-  return `<div class="field study"><div class="row wrap">${field('강의')}<div class="flex gap12"><button class="link" data-a="resume">이어서 기록</button><button class="link" data-a="lecture">${ic('plus', 14)}강의 추가</button></div></div>
+function studyField(title) {
+  return `<div class="field study"><div class="row wrap">${title}<div class="flex gap12"><button class="link" data-a="resume">이어서 기록</button><button class="link" data-a="lecture">${ic('plus', 14)}강의 추가</button></div></div>
  ${draft.lectures.map((l, i) => `<div class="flex lectureLine">${ic('circle-play', 17)}${lectureLink(l)}${icon('pencil', 'lecture', '강의 수정', i, 'small', 15)}${icon('x', 'rmlecture', '강의 삭제', i, 'small', 15)}</div>`).join('')}</div>`;
 }
 let previousLectures = [];

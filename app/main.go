@@ -167,6 +167,7 @@ type Request struct {
 	Remote, Write, Forget                                              bool
 	Entry                                                              Entry
 	Projects                                                           []Project
+	Sections, KnownSections                                            []Section
 	Base                                                               *Entry    // the day an edit started from
 	Known                                                              []Project // the projects an edit started from
 	Prefs                                                              json.RawMessage
@@ -281,10 +282,6 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		} else if e := validFolders(p.Folders); e != nil {
 			return nil, e
 		}
-		p.WorkTitle, p.LearnTitle = strings.TrimSpace(p.WorkTitle), strings.TrimSpace(p.LearnTitle)
-		if !validTitle(p.WorkTitle) || !validTitle(p.LearnTitle) {
-			return nil, errors.New(badTitle)
-		}
 		p.Last = a.p.Last
 		if err := a.preferences(p); err != nil {
 			return nil, err
@@ -342,7 +339,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	}
 	// A day and the project list join what changed elsewhere since the window read them. Attaching
 	// only adds. Everything else needs the journal that the window shows.
-	merges := key == "save" && v.Base != nil || key == "projects" && v.Known != nil || key == "upload" || key == "reuse" || key == "remote-file"
+	merges := key == "save" && v.Base != nil || key == "projects" && v.Known != nil || key == "sections" || key == "upload" || key == "reuse" || key == "remote-file"
 	if a.s.Rev != v.Rev && key == "restore" {
 		// The page sends the revision it showed when the dialog opened.
 		return nil, errors.New("확인하는 동안 일지가 바뀌었습니다. 내용을 다시 확인한 뒤 복원하세요")
@@ -369,6 +366,11 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 			v.Projects = mergeProjects(v.Known, v.Projects, a.s.Projects)
 		}
 		e = a.projects(v.Projects)
+	case "sections":
+		if len(v.Sections) > maxSections {
+			return nil, errors.New("항목은 20개까지 만들 수 있습니다")
+		}
+		e = a.sections(mergeSections(v.KnownSections, v.Sections, a.s.Sections))
 	case "upload":
 		e = a.attach(v.Date, q.Get("kind"), q.Get("name"), r.Body, maxFile)
 	case "remote-file":

@@ -168,7 +168,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     assert p.evaluate("$('#work').value")=='첫째\n둘째' and p.evaluate("$('#learn').value").startswith('배움\n\n> ')
     p.evaluate("()=>{for(const id of ['#work','#learn']){const e=$(id);e.value='';e.dispatchEvent(new Event('input',{bubbles:true}))}}");until('saved===version');p.evaluate('d=>goDate(d)',today)
     p.evaluate("([s])=>{const e=$('#work');e.value=`메모\\n\\n> 연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.\\n> [paper.pdf 2쪽](#pdf-${s}-2)\\n`;e.dispatchEvent(new Event('input',{bubbles:true}))}",[sha]);until('saved===version')
-
+    # A further section takes a quote as well, and its passage lights up.
+    p.evaluate("async()=>{await run(async()=>{addPart(draft,'memo').title='인용 메모';mark();drawBook()})}");p.locator('#part-memo .cm-content').click()
+    field.fill('2');field.press('Enter');number(2);p.locator('.page[data-page-number="2"] .textLayer span').first.wait_for();p.locator('#part-memo .cm-content').click()
+    p.evaluate(choose,[2,'Results','Results']);p.locator('.pdfSel .quote').click();until('saved===version')
+    memo=p.evaluate("textOf(draft,'memo')");assert memo.startswith('> Results were reproduced'),memo
+    until("pdfQuotes('"+sha+"').length===3");p.evaluate("()=>{setText(draft,'memo','');$('#part-memo').value='';mark()}");until('saved===version')
     # Closing ends the worker, and the paper opens again where it was left.
     reader.locator('.pdfClose').click();assert reader.count()==0 and workers(0),p.workers
     until(f"prefs.pdfPages?.['{sha}']===2");line('paper.pdf').click();number(2);p.keyboard.press('Escape');assert reader.count()==0

@@ -933,7 +933,7 @@ button.square:hover {
   flex-direction: column;
 }
 /* What was done today takes the free height. */
-.editor .field:nth-child(2) {
+.editor .mainText {
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
@@ -1018,6 +1018,23 @@ textarea::placeholder {
 .titleBtn:hover .ic,
 .titleBtn:focus-visible .ic {
   opacity: 1;
+}
+.sectionRow {
+  gap: 4px;
+}
+.sectionRow .txt {
+  min-width: 0;
+  margin: 0 4px 0 0;
+}
+.col:has(> .sectionRow) {
+  gap: 8px;
+}
+.col:has(> .sectionRow) + .row {
+  margin-top: 14px;
+}
+.dropGap {
+  width: 25px;
+  flex: none;
 }
 .outside {
   margin: -4px 0 11px;

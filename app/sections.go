@@ -1,0 +1,235 @@
+package main
+
+import (
+	"cmp"
+	"errors"
+	"slices"
+	"strings"
+)
+
+// Section is one item of the list that all days follow.
+type Section struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Off   bool   `json:"off,omitempty"`
+}
+
+// Part is what differs from the list on one day, and the text of an item beside Work and Learn.
+type Part struct {
+	ID    string `json:"id"`
+	Title string `json:"title,omitempty"`
+	Text  string `json:"text,omitempty"`
+	Off   bool   `json:"off,omitempty"`
+}
+
+// The list as long as nobody changed it. A journal stores none then.
+var standardSections = []Section{{ID: "work", Title: "오늘 한 일"}, {ID: "learn", Title: "배운 점과 질문"}, {ID: "tasks", Title: "다음 할 일"}, {ID: "lectures", Title: "강의"}, {ID: "files", Title: "첨부 자료"}}
+
+const maxSections = 20
+
+func allSections(list []Section) []Section {
+	if len(list) == 0 {
+		return standardSections
+	}
+	return list
+}
+
+func storedSections(list []Section) []Section {
+	if slices.Equal(list, standardSections) {
+		return nil
+	}
+	return list
+}
+
+func sectionIn(list []Section, id string) int {
+	return slices.IndexFunc(list, func(x Section) bool { return x.ID == id })
+}
+
+func partIn(list []Part, id string) int {
+	return slices.IndexFunc(list, func(x Part) bool { return x.ID == id })
+}
+
+func validSections(list []Section) error {
+	seen := map[string]bool{}
+	for _, x := range list {
+		if !ident.MatchString(x.ID) || seen[x.ID] || x.Title == "" || x.Title != strings.TrimSpace(x.Title) || !validTitle(x.Title) {
+			return errors.New(badTitle)
+		}
+		seen[x.ID] = true
+	}
+	if len(list) > 0 && slices.ContainsFunc(standardSections, func(x Section) bool { return !seen[x.ID] }) {
+		return errors.New("기본 항목은 지울 수 없습니다")
+	}
+	return nil
+}
+
+// title is what the day calls an item.
+func (s State) title(v Entry, id string) string {
+	if i := partIn(v.Parts, id); i >= 0 && v.Parts[i].Title != "" {
+		return v.Parts[i].Title
+	}
+	list := allSections(s.Sections)
+	if i := sectionIn(list, id); i >= 0 {
+		return list[i].Title
+	}
+	return "이름 없는 항목"
+}
+
+// layout returns the items of a day in their order. One that holds something is always among them.
+func (s State) layout(v Entry) (out []Section) {
+	list := allSections(s.Sections)
+	has := map[string]bool{"work": v.Work != "", "learn": v.Learn != "", "tasks": len(v.Tasks) > 0, "lectures": len(v.Lectures) > 0, "files": len(v.Files) > 0}
+	for _, p := range v.Parts {
+		has[p.ID] = has[p.ID] || p.Text != ""
+	}
+	for _, x := range list {
+		off := x.Off
+		if i := partIn(v.Parts, x.ID); i >= 0 {
+			off = v.Parts[i].Off
+		}
+		if !off || has[x.ID] {
+			out = append(out, Section{ID: x.ID, Title: s.title(v, x.ID)})
+		}
+	}
+	for _, p := range v.Parts {
+		if sectionIn(list, p.ID) < 0 && (!p.Off || has[p.ID]) {
+			out = append(out, Section{ID: p.ID, Title: s.title(v, p.ID)})
+		}
+	}
+	return out
+}
+
+// extras are the day's texts beside Work and Learn, under their titles.
+func (s State) extras(v Entry) (out []Part) {
+	for _, x := range s.layout(v) {
+		if i := partIn(v.Parts, x.ID); i >= 0 && strings.TrimSpace(v.Parts[i].Text) != "" {
+			out = append(out, Part{ID: x.ID, Title: x.Title, Text: v.Parts[i].Text})
+		}
+	}
+	return out
+}
+
+// keepSections keeps a removed item switched off while some day has text in it, so its title stays known.
+func (s *State) keepSections(old []Section) {
+	list := slices.Clone(allSections(s.Sections))
+	for _, x := range old {
+		if sectionIn(list, x.ID) >= 0 {
+			continue
+		}
+		for _, v := range s.Entries {
+			if i := partIn(v.Parts, x.ID); i >= 0 && v.Parts[i].Text != "" {
+				x.Off = true
+				list = append(list, x)
+				break
+			}
+		}
+	}
+	s.Sections = storedSections(list)
+}
+
+// pick is the three-way merge of one value. Changed on both sides, it becomes the remote one.
+func pick[T comparable](base, local, remote T) T {
+	if remote == base {
+		return local
+	}
+	return remote
+}
+
+func mergeSections(base, local, remote []Section) []Section {
+	return storedSections(mergeList(allSections(base), allSections(local), allSections(remote), func(x Section) string { return x.ID }))
+}
+
+func mergeParts(base, local, remote []Part) []Part {
+	if slices.Equal(local, remote) || slices.Equal(remote, base) {
+		return slices.Clone(local)
+	}
+	if slices.Equal(local, base) {
+		return slices.Clone(remote)
+	}
+	var out []Part
+	for _, p := range slices.Concat(remote, local) {
+		if partIn(out, p.ID) >= 0 {
+			continue
+		}
+		b, l, r := partIn(base, p.ID), partIn(local, p.ID), partIn(remote, p.ID)
+		was := Part{ID: p.ID}
+		if b >= 0 {
+			was = base[b]
+		}
+		mine, theirs := was, was
+		if l >= 0 {
+			mine = local[l]
+		}
+		if r >= 0 {
+			theirs = remote[r]
+		}
+		// Removed on one side and left alone on the other.
+		if b >= 0 && (l < 0 && theirs == was || r < 0 && mine == was) {
+			continue
+		}
+		out = append(out, Part{p.ID, pick(was.Title, mine.Title, theirs.Title), mergeText(was.Text, mine.Text, theirs.Text), pick(was.Off, mine.Off, theirs.Off)})
+	}
+	return out
+}
+
+func mergeProjects(base, local, remote []Project) []Project {
+	in := func(list []Project, id string) int {
+		return slices.IndexFunc(list, func(p Project) bool { return p.ID == id })
+	}
+	// A child that only moved up because its parent was deleted does not outlive its own deletion elsewhere.
+	kept := func(side, other []Project) []Project {
+		return slices.DeleteFunc(slices.Clone(side), func(p Project) bool {
+			i := in(base, p.ID)
+			if i < 0 || base[i].Parent == "" || in(other, p.ID) >= 0 || in(side, base[i].Parent) >= 0 {
+				return false
+			}
+			moved := base[i]
+			moved.Parent = p.Parent
+			return moved == p
+		})
+	}
+	out := mergeList(base, kept(local, remote), kept(remote, local), func(p Project) string { return p.ID })
+	for i, p := range out {
+		b, l, r := in(base, p.ID), in(local, p.ID), in(remote, p.ID)
+		if b >= 0 && l >= 0 && r >= 0 {
+			was, mine, theirs := base[b], local[l], remote[r]
+			out[i] = Project{ID: p.ID, Name: pick(was.Name, mine.Name, theirs.Name), Color: pick(was.Color, mine.Color, theirs.Color), Parent: pick(was.Parent, mine.Parent, theirs.Parent)}
+		}
+	}
+	return out
+}
+
+// joinBase is what journals without a common version start from: the projects every new journal has that
+// are unused here, and those that both sides hold, so that a change on one of them is seen as one.
+func joinBase(untouched, a, b []Project) []Project {
+	out := slices.Clone(untouched)
+	for _, p := range firstProjects {
+		same := func(x Project) bool { return x.ID == p.ID }
+		if !slices.ContainsFunc(out, same) && slices.ContainsFunc(a, same) && slices.ContainsFunc(b, same) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// itemFormat marks what this version writes to the other computers.
+const itemFormat = 2
+
+// restore gives back to an item of a version up to 1.8.2 what that version does not know and so dropped:
+// the parents of projects, the list of items and the day's parts.
+func restore(v, known journalItem) journalItem {
+	if v.V >= itemFormat {
+		return v
+	}
+	if v.Date != "" {
+		v.Entry.Parts = known.Entry.Parts
+		return v
+	}
+	v.Projects, v.Sections = slices.Clone(v.Projects), known.Sections
+	for i, p := range v.Projects {
+		if j := slices.IndexFunc(known.Projects, func(k Project) bool { return k.ID == p.ID }); j >= 0 {
+			v.Projects[i].Parent = cmp.Or(p.Parent, known.Projects[j].Parent)
+		}
+	}
+	return v
+}

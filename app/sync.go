@@ -27,6 +27,7 @@ type JournalSync struct {
 	Seqs  map[string]int64
 	// The journal as this computer and the server last agreed on it.
 	Projects []Project
+	Sections []Section
 	Entries  map[string]Entry
 	// Requests without an answer yet. Each may still have changed the server's copy.
 	Sent []journalPush
@@ -41,11 +42,13 @@ type journalPush struct {
 	Items []journalItem
 }
 
-// journalItem is one day, or the list of projects when it has no date.
+// journalItem is one day, or the lists of projects and of items when it has no date.
 type journalItem struct {
 	Date     string
 	Entry    Entry
 	Projects []Project
+	Sections []Section
+	V        int // itemFormat of the version that wrote it, none up to 1.8.2
 }
 
 func (s JournalSync) copy() JournalSync {
@@ -657,22 +660,30 @@ func (db *Store) pull(ctx context.Context, at journalChain) error {
 	s, n := db.journal.copy(), db.clone()
 	for _, v := range got {
 		mine, arrived := s.arrived(v.Date, v.pushes)
+		// What an old version dropped comes back from here. The server's copy still lacks it, so it is
+		// remembered as it is there and goes up again.
+		full := restore(v.journalItem, journalItem{Projects: n.Projects, Sections: n.Sections, Entry: n.Entries[v.Date]})
 		if v.Date == "" {
-			base := s.Projects
+			base, sections := s.Projects, s.Sections
 			if arrived {
-				base = mine.Projects
+				base, sections = mine.Projects, mine.Sections
 			} else if s.Vault == "" {
-				base = db.untouchedProjects()
+				base = joinBase(db.untouchedProjects(), n.Projects, full.Projects)
 			}
-			n.Projects = mergeProjects(base, n.Projects, v.Projects)
-			s.Projects = v.Projects
+			n.Projects = mergeProjects(base, n.Projects, full.Projects)
+			n.Sections = mergeSections(sections, n.Sections, full.Sections)
+			s.Projects, s.Sections = v.Projects, v.Sections
 			continue
 		}
 		base := s.Entries[v.Date]
 		if arrived {
 			base = mine.Entry
 		}
-		n.put(v.Date, mergeEntry(base, n.Entries[v.Date], v.Entry))
+		if v.V < itemFormat {
+			// The old version never had the parts, so their absence is no removal.
+			base.Parts = full.Entry.Parts
+		}
+		n.put(v.Date, mergeEntry(base, n.Entries[v.Date], full.Entry))
 		s.Entries[v.Date] = v.Entry
 	}
 	n.dropUnknownProjects()
@@ -704,14 +715,14 @@ func (db *Store) untouchedProjects() []Project {
 	})
 }
 func sameState(a, b State) bool {
-	return slices.Equal(a.Projects, b.Projects) && maps.EqualFunc(a.Entries, b.Entries, sameEntry)
+	return slices.Equal(a.Projects, b.Projects) && slices.Equal(a.Sections, b.Sections) && maps.EqualFunc(a.Entries, b.Entries, sameEntry)
 }
 
 // unsent lists what the server does not have yet. Projects go alone and first, so that no other
 // device meets a day with a project it does not know. The caller holds the journal lock.
 func (db *Store) unsent() []journalItem {
-	if !slices.Equal(db.s.Projects, db.journal.Projects) {
-		return []journalItem{{Projects: db.s.Projects}}
+	if !slices.Equal(db.s.Projects, db.journal.Projects) || !slices.Equal(db.s.Sections, db.journal.Sections) {
+		return []journalItem{{Projects: db.s.Projects, Sections: db.s.Sections}}
 	}
 	out := []journalItem{}
 	for d, v := range db.s.Entries {
@@ -735,6 +746,7 @@ func (db *Store) push(ctx context.Context, at journalChain) (sent, late bool, e 
 	list := db.unsent()
 	push, refs, body := id(), []VaultRef{}, []byte{}
 	for i, v := range list {
+		list[i].V, v.V = itemFormat, itemFormat
 		b, _ := json.Marshal(v)
 		name := key.itemName(v.Date)
 		b = key.seal(name, b)
@@ -774,7 +786,7 @@ func (db *Store) push(ctx context.Context, at journalChain) (sent, late bool, e 
 		}
 		s.Seqs[name] = n
 		if v.Date == "" {
-			s.Projects = v.Projects
+			s.Projects, s.Sections = v.Projects, v.Sections
 		} else {
 			s.Entries[v.Date] = v.Entry
 		}

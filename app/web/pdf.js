@@ -683,15 +683,16 @@ function pdfSelection() {
 // Where the cursor was last written, for the next quote.
 let pdfField = null;
 document.addEventListener('focusin', (e) => {
-  const box = e.target.closest?.('md-text#work, md-text#learn');
+  const box = e.target.closest?.(textBoxes);
   if (box) pdfField = box;
 });
 function pdfQuote() {
   const found = pdfSelected(),
     // A box of another day is gone from the page.
     field = pdfField?.isConnected ? pdfField : null,
-    box = field || $('#learn');
-  if (!found || !box) return;
+    box = field || boxOf('learn') || $(textBoxes);
+  if (!found) return;
+  if (!box) return toast('이 날짜에는 글을 쓰는 항목이 없습니다.', true);
   const { paper } = reader,
     name = paper.name.replace(/[[\]\\`*~]/g, ' '),
     // What Markdown would read as marks is written as the paper has it.
@@ -716,9 +717,9 @@ function pdfQuote() {
 function pdfQuotes(sha) {
   const out = [];
   for (const [, v] of journalDays())
-    for (const text of [v.work, v.learn]) {
+    for (const { text } of dayTexts(v)) {
       let lines = [];
-      for (const line of (text || '').split('\n')) {
+      for (const line of text.split('\n')) {
         const quoted = /^\s*>\s?(.*)$/.exec(line)?.[1];
         const ref = quoted !== undefined && /\]\(#pdf-([0-9a-f]{12})-(\d+)\)/.exec(quoted);
         if (quoted !== undefined && !ref) lines.push(quoted);

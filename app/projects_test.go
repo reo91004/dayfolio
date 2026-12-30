@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"math/rand"
 	"os"
@@ -86,18 +87,9 @@ func TestCloudRecordOfOldVersion(t *testing.T) {
 	check(t, e)
 	var r cloudRecord
 	check(t, json.Unmarshal(plain, &r))
-	strip := func(ps []Project) {
-		for i := range ps {
-			ps[i].Parent = ""
-		}
-	}
-	strip(r.Item.Projects)
-	for _, v := range r.Base {
-		strip(v.Item.Projects)
-	}
 	b, _ := json.Marshal(r)
 	other := filepath.Join(a.dir, a.journal.Chain.Root, id(), "projects")
-	check(t, atom(other, key.seal("icloud", b)))
+	check(t, atom(other, key.seal("icloud", asOld(b))))
 	vv := a.journal.Days[""].VV
 	for range 3 {
 		a.sync(t)
@@ -109,34 +101,178 @@ func TestCloudRecordOfOldVersion(t *testing.T) {
 	}
 }
 
-// 1.8.2 reads a day without titles and writes it back under the clock it got.
-func TestCloudTitlesAndOldVersion(t *testing.T) {
+// asOld is an item or record as 1.8.2 writes it back: without the fields it does not know.
+func asOld(b []byte) []byte {
+	var v any
+	if e := json.Unmarshal(b, &v); e != nil {
+		panic(e)
+	}
+	var strip func(any)
+	strip = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			for _, k := range []string{"parent", "parts", "Sections", "V"} {
+				delete(v, k)
+			}
+			for _, x := range v {
+				strip(x)
+			}
+		case []any:
+			for _, x := range v {
+				strip(x)
+			}
+		}
+	}
+	strip(v)
+	b, _ = json.Marshal(v)
+	return b
+}
+
+// filled has all that 1.8.2 would drop.
+func filledAll(t *testing.T, d *Store) {
+	t.Helper()
+	setParent(t, d, "reading", "study")
+	d.Lock()
+	check(t, d.sections(append(slices.Clone(standardSections), Section{ID: "own", Title: "내 항목"})))
+	d.Unlock()
+	write(t, d, sample, func(v *Entry) {
+		v.Work, v.Parts = "x", []Part{{ID: "own", Text: "지키는 글"}, {ID: "work", Title: "실험 기록"}}
+	})
+}
+
+func kept(t *testing.T, d *Store) {
+	t.Helper()
+	v := d.s.Entries[sample]
+	if d.s.Projects[1].Parent != "study" || len(d.s.Sections) != 6 || len(v.Parts) != 2 || v.Parts[0].Text != "지키는 글" || v.Parts[1].Title != "실험 기록" {
+		t.Fatal(d.s.Projects, d.s.Sections, v)
+	}
+}
+
+// memory is the place of the server and of Google Drive, held in memory.
+type memory struct {
+	journalChain
+	seq   int64
+	items map[string]VaultItem
+	key   journalKey
+}
+
+func (m *memory) pull(_ context.Context, s JournalSync) (journalPage, error) {
+	p := journalPage{ID: "v", Seq: m.seq, Items: map[string]VaultItem{}, Key: WrappedKey{ID: m.key.id()}}
+	for k, v := range m.items {
+		if v.Seq > s.Seq {
+			p.Items[k] = v
+		}
+	}
+	return p, nil
+}
+func (m *memory) push(_ context.Context, _ JournalSync, _ string, refs []VaultRef, body []byte) (pushed, error) {
+	m.seq++
+	out := pushed{Seq: m.seq, Saved: map[string]int64{}}
+	for _, r := range refs {
+		m.items[r.Name], body = VaultItem{Seq: m.seq, Data: slices.Clone(body[:r.Size])}, body[r.Size:]
+		out.Saved[r.Name] = m.seq
+	}
+	return out, nil
+}
+func (m *memory) with(t *testing.T, d *Store) {
+	t.Helper()
+	check(t, d.saveSync(JournalSync{On: true, Where: "google", Key: m.key}))
+}
+func (m *memory) sync(t *testing.T, d *Store) (sent bool) {
+	t.Helper()
+	check(t, d.pull(context.Background(), m))
+	for {
+		s, _, e := d.push(context.Background(), m)
+		check(t, e)
+		if !s {
+			return sent
+		}
+		sent = true
+	}
+}
+
+// old rewrites an item as 1.8.2 would after a change of its own.
+func (m *memory) old(t *testing.T, date string, change func(*journalItem)) {
+	t.Helper()
+	name := m.key.itemName(date)
+	b, e := m.key.open(name, m.items[name].Data)
+	check(t, e)
+	var v journalItem
+	check(t, json.Unmarshal(asOld(b), &v))
+	change(&v)
+	b, _ = json.Marshal(v)
+	m.seq++
+	m.items[name] = VaultItem{Seq: m.seq, Data: m.key.seal(name, asOld(b))}
+}
+
+func TestOldVersionThroughServer(t *testing.T) {
+	m := &memory{items: map[string]VaultItem{}, key: cloudKey("test")}
+	a, b := computer(t), computer(t)
+	filledAll(t, a)
+	m.with(t, a)
+	m.sync(t, a)
+	m.old(t, "", func(v *journalItem) { v.Projects[0].Name = "새 이름" })
+	m.old(t, sample, func(v *journalItem) { v.Entry.Work = "x\n옛 버전에서 쓴 줄" })
+	if !m.sync(t, a) {
+		t.Fatal("the server's copy was not completed")
+	}
+	kept(t, a)
+	if a.s.Projects[0].Name != "새 이름" || a.s.Entries[sample].Work != "x\n옛 버전에서 쓴 줄" || m.sync(t, a) {
+		t.Fatal(a.s.Projects, a.s.Entries[sample])
+	}
+	m.with(t, b)
+	m.sync(t, b)
+	kept(t, b)
+
+	// An old version clears the day's text: the further text it never had stays.
+	m.old(t, sample, func(v *journalItem) { v.Entry = Entry{} })
+	m.sync(t, a)
+	if v := a.s.Entries[sample]; v.Work != "" || v.Parts[0].Text != "지키는 글" {
+		t.Fatal(v)
+	}
+
+	// The first exchange of a computer that moved one of the standard projects keeps its place.
+	n := &memory{items: map[string]VaultItem{}, key: cloudKey("other")}
+	c, d := computer(t), computer(t)
+	work(t, c, "2026-07-02", "y")
+	n.with(t, c)
+	n.sync(t, c)
+	setParent(t, d, "reading", "study")
+	write(t, d, sample, func(v *Entry) { v.Work, v.Projects = "z", []string{"reading"} })
+	n.with(t, d)
+	n.sync(t, d)
+	if d.s.Projects[1].Parent != "study" {
+		t.Fatal(d.s.Projects)
+	}
+}
+
+// A Mac with 1.8.2 that joins writes under a newer clock what it read without the new fields.
+func TestCloudOldVersionJoins(t *testing.T) {
 	fakeCloud(t)
 	a := newMac(t)
+	filledAll(t, a.Store)
 	a.on(t)
-	write(t, a.Store, sample, func(v *Entry) { v.Work, v.WorkTitle, v.LearnTitle = "x", "실험 기록", "읽은 것" })
-	a.sync(t)
-	own := filepath.Join(a.dir, a.journal.Chain.Root, a.journal.Device, dayName(sample))
-	key := cloudKey(a.journal.Chain.Root)
-	sealed, e := os.ReadFile(own)
-	check(t, e)
-	plain, e := key.open("icloud", sealed)
-	check(t, e)
-	var r cloudRecord
-	check(t, json.Unmarshal(plain, &r))
-	r.Item.Entry.WorkTitle, r.Item.Entry.LearnTitle = "", ""
-	for i := range r.Base {
-		r.Base[i].Item.Entry.WorkTitle, r.Base[i].Item.Entry.LearnTitle = "", ""
+	root := filepath.Join(a.dir, a.journal.Chain.Root)
+	key, old := cloudKey(a.journal.Chain.Root), id()
+	for _, name := range []string{"projects", dayName(sample)} {
+		sealed, e := os.ReadFile(filepath.Join(root, a.journal.Device, name))
+		check(t, e)
+		plain, e := key.open("icloud", sealed)
+		check(t, e)
+		var r cloudRecord
+		check(t, json.Unmarshal(asOld(plain), &r))
+		r.VV = r.VV.join(clock{old: 1})
+		b, _ := json.Marshal(r)
+		check(t, atom(filepath.Join(root, old, name), key.seal("icloud", asOld(b))))
 	}
-	b, _ := json.Marshal(r)
-	check(t, atom(filepath.Join(a.dir, a.journal.Chain.Root, id(), dayName(sample)), key.seal("icloud", b)))
-	vv := a.journal.Days[sample].VV
 	for range 3 {
 		a.sync(t)
 	}
-	now, e := os.ReadFile(own)
-	check(t, e)
-	if v := a.s.Entries[sample]; v.WorkTitle != "실험 기록" || v.LearnTitle != "읽은 것" || v.Work != "x" || !a.journal.Days[sample].VV.within(vv) || !slices.Equal(now, sealed) {
-		t.Fatal(v, vv, a.journal.Days[sample].VV)
-	}
+	kept(t, a.Store)
+	// A computer that joins now gets it all as well.
+	b := newMac(t)
+	deliver(t, rand.New(rand.NewSource(1)), a, b, 1, 0)
+	b.on(t)
+	settle(t, a, b)
+	kept(t, b.Store)
 }
