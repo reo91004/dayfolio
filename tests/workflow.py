@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.reload();exists('example.pdf');other.click();assert '회의록' not in names();p.keyboard.press('Escape')
   with p.expect_download() as down:p.locator('a[download]').first.click()
   assert Path(down.value.path()).read_bytes()==data['연구 노트.md']
-  click('search');p.fill('#search','실험 결과 비교');p.keyboard.press('Enter');assert p.evaluate('selected')==D and p.locator('.modal').count()==0
+  click('search');p.fill('#search','실험 결과 비교');p.keyboard.press('Enter');p.locator('.modal').wait_for(state='detached');p.locator('.lock').wait_for(state='detached');assert p.evaluate('selected')==D
   click('rmfile');click('unbind')
   assert len(state()['entries'][D]['files'])==3
   click('projectmenu','');click('projectadd');p.fill('#pname','새 연구');click('projectsave')
