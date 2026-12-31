@@ -221,6 +221,13 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	switch key {
 	case "assistant":
 		return a.assistant(r.Context(), v)
+	case "looks":
+		if e := a.keepLooks(v.Text); e != nil {
+			return nil, e
+		}
+		a.Lock()
+		defer a.Unlock()
+		return Obj{"sync": a.syncInfo()}, nil
 	case "ssh-hosts":
 		return Obj{"hosts": sshHosts()}, nil
 	case "folders":
@@ -294,7 +301,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		p := a.p
 		p.Folders = nil // decoded afresh, never into the list in use
 		p.Keys = nil    // the changed keys arrive whole, so that one can go back to its usual key
-		p.PDFPages, p.Folded, p.Sizes = maps.Clone(p.PDFPages), maps.Clone(p.Folded), maps.Clone(p.Sizes)
+		p.PDFPages, p.Folded, p.Sizes, p.Outlines = maps.Clone(p.PDFPages), maps.Clone(p.Folded), maps.Clone(p.Sizes), maps.Clone(p.Outlines)
 		p.AI.Ask.Models, p.AI.Translate.Models = maps.Clone(p.AI.Ask.Models), maps.Clone(p.AI.Translate.Models)
 		if len(v.Prefs) > 0 {
 			if e := json.Unmarshal(v.Prefs, &p); e != nil {

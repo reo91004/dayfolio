@@ -104,14 +104,64 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # Nothing is written while the app has a longer task, and the cursor is there again after it.
     p.evaluate("()=>{run(()=>new Promise(r=>window.taskDone=r))}");until("!!window.taskDone");assert o.evaluate("document.body.inert");w.type('잃을 글');p.evaluate("taskDone()");until("!document.body.inert&&document.activeElement.matches('.cm-content')",o);assert saved()==[whole]
     # Another project has its own.
-    o.locator('.outlinePick').click();shot(o,'outlinepick');o.locator('.outlineChoices [data-of]').first.click();w.press('ControlOrMeta+z');assert o.evaluate("document.querySelector('md-text').value")=='';w.type('다른 주제');assert saved()==[whole]
-    o.locator('.outlinePick').click();o.locator(f'.outlineChoices [data-of="{of}"]').click();assert o.evaluate("document.querySelector('md-text').value")==whole
+    o.locator('.outlinePick').click();shot(o,'outlinepick');o.locator('.outlineMenu [data-of]').first.click();w.press('ControlOrMeta+z');assert o.evaluate("document.querySelector('md-text').value")=='';w.type('다른 주제');assert saved()==[whole]
+    o.locator('.outlinePick').click();o.locator(f'.outlineMenu [data-of="{of}"]').click();assert o.evaluate("document.querySelector('md-text').value")==whole
     # Closed, its lines go to the end, which is said.
     o.close();until('outlineWindow.closed');p.locator('[data-beside=notes]').click();pick(0);p.keyboard.press('o');p.locator('.toast',has_text='목차표에 넣었습니다').wait_for();assert saved()==[whole+'\n1. Learning with Errors '+page] and side.locator('md-text').evaluate('e=>e.value')==saved()[0]
     o=window(lambda:(p.locator('[data-beside=outline]').click(),side.locator('[data-do=window]').click()));w=o.keyboard;assert o.locator('.outSource').count()==3
 
+    # --- pages. What is below the cursor begins a new one, the numbers go on, and the keys lead across.
+    texts=lambda:o.evaluate("[...document.querySelectorAll('md-text')].map(e=>e.value)");numbers=lambda:o.evaluate("[...document.querySelectorAll('.outNumber')].map(e=>e.innerText)")
+    start=saved()[0];page1='# 가\n1. 나\n1. 다';page2='1. 라\n   1. 마'
+    p.evaluate("t=>{writeOutline(t);drawOutline()}",page1+'\n'+page2);o.locator('.cm-line').nth(2).click();w.press('End');o.locator('[data-do=page]').click()
+    assert texts()==[page1,page2] and numbers()==['1.','2.','3.','1)'] and saved()==[page1+'\n---\n'+page2],(texts(),numbers(),saved());shot(o,'outlinepages')
+    assert side.locator('md-text').count()==2 and side.locator('.across').is_hidden()
+    k=o.keyboard;k.press('ArrowUp');k.type('!');k.press('ArrowRight');k.type('?');assert texts()==[page1+'!','1. ?라\n   1. 마'],texts()
+    k.press('Home');k.press('Backspace');assert texts()[1].startswith('# ?라');k.press('Home');k.press('Backspace');assert texts()==[page1+'!\n# ?라\n1. 마'],texts()
+    k.type('|');assert texts()[0].split('\n')[3]=='# |?라',texts()
+    # At the end it is an empty page, and taking that away leaves nothing behind.
+    k.press('ControlOrMeta+End');o.locator('[data-do=page]').click();assert len(texts())==2;k.type('새 쪽');assert saved()[0].endswith('\n1. 마\n---\n# 새 쪽');k.press('ControlOrMeta+a');k.press('Backspace');k.press('Backspace');k.press('Backspace');assert len(texts())==1 and '---' not in saved()[0],(texts(),saved())
+    # An empty page is no new topic: the numbers go on behind it. One with an empty page before it is joined at its beginning.
+    p.evaluate("()=>{writeOutline('# 가\\n1. 나\\n---\\n1. 다');drawOutline()}");o.locator('.cm-line').nth(1).click();k.press('End');o.locator('[data-do=page]').click();assert len(texts())==3 and numbers()==['1.','2.'],(texts(),numbers())
+    p.evaluate("()=>{writeOutline('# \\n---\\n# 나');drawOutline()}");o.locator('.cm-line').nth(1).click();k.press('Home');k.press('Backspace');k.type('가');assert texts()==['# 가나'],texts()
+    # Another computer begins a page before the one that is written on. The cursor stays by its words.
+    p.evaluate("()=>{writeOutline('# 가\\n# 나\\n---\\n# 다라');drawOutline()}");o.locator('.cm-line').nth(2).click();k.press('End');k.press('ArrowLeft')
+    p.evaluate("()=>{writeOutline('# 가\\n---\\n# 나\\n---\\n# 다라');drawOutline()}");k.type('|');assert texts()==['# 가','# 나','# 다|라'],texts()
+    p.evaluate("()=>{writeOutline('# 가\\n# 나\\n# 다|라');drawOutline()}");k.type('!');assert texts()==['# 가\n# 나\n# 다|!라'],texts()
+    # A page more from elsewhere, and how many stand side by side
+    p.evaluate("()=>{writeOutline('# 가\\n---\\n# 나\\n---\\n# 다');drawOutline()}");assert texts()==['# 가','# 나','# 다'];o.set_viewport_size(dict(width=1000,height=700));o.locator('[data-across="3"]').click()
+    tops=o.evaluate("[...document.querySelectorAll('.outlinePage')].map(e=>e.getBoundingClientRect().top)");assert len(set(tops))==1,tops
+    o.locator('.outlinePage').nth(1).locator('[data-do=join]').click();assert texts()==['# 가\n# 나','# 다']
+
+    # --- the looks: at once in every place, and only what was changed is kept
+    look=lambda prop,i=0:o.evaluate("([p,i])=>getComputedStyle(document.querySelectorAll('.outLine')[i])[p]",[prop,i])
+    o.locator('[data-do=looks]').click();o.locator('.outlineMenu [data-look=level][data-v="0"]').click();o.locator('[title="보라"]').click();o.locator('[data-look=italic0]').click();o.locator('[data-look=bold0]').click();size=o.locator('[name=size0]');size.focus();o.keyboard.press('ArrowRight');o.locator('[data-look=paper][data-v=lines]').click();shot(o,'outlinelooks')
+    assert [look(x) for x in ('color','fontStyle','fontWeight','fontSize')]==['rgb(116, 64, 184)','italic','400','19.5px'],[look(x) for x in ('color','fontStyle','fontWeight','fontSize')]
+    rows=o.evaluate("[...document.querySelectorAll('.outLine')].map(e=>e.offsetHeight)");assert len(set(rows))==1,rows
+    assert side.locator('.outLine').first.evaluate('e=>getComputedStyle(e).color')=='rgb(116, 64, 184)'
+    until("looksText===null");assert p.evaluate("JSON.parse(app.sync.looks)")=={'color0':'#7440b8','italic0':True,'bold0':False,'size0':19.5,'paper':'lines'},p.evaluate("app.sync.looks")
+    o.locator('[data-look=plain]').click();o.keyboard.press('Escape');assert o.locator('.outlineMenu').is_hidden() and look('color')=='rgb(194, 49, 31)';until("looksText===null&&app.sync.looks==='{}'")
+    # What was chosen just before the window closes is kept, too, and what comes from elsewhere is seen without more ado.
+    assert p.evaluate("async()=>{setLook('indent',40);const free=await readyToClose();return [free,looksText,app.sync.looks]}")==[True,None,'{"indent":40}'];p.evaluate("()=>{app.sync={...app.sync,looks:'{\"color0\":\"#1d5bc4\"}'};render()}");assert look('color')=='rgb(29, 91, 196)'
+    p.evaluate("async()=>{setLook('plain');await saveLooks()}")
+
+    # --- another one of the same project, with a name. The key and the tab stay with the one that was open last.
+    ids=lambda:p.evaluate("of=>outlinesOf(of).map(x=>[outlineTitle(x),x.text])",of);both=saved()[0]
+    o.locator('.outlinePick').click();o.locator('[data-do=new]').click();o.keyboard.type('기법');o.locator('.outlinePick').click();o.locator('[data-do=rename]').click();o.locator('.outlineMenu input').fill('증명 기법');o.keyboard.press('Enter')
+    assert ids()==[['목차표',both],['증명 기법','# 기법']] and o.title().startswith('증명 기법 · '),(ids(),o.title())
+    until('saved===version');assert p.evaluate("of=>[prefs.outlines[of],outlineNow().id]",of)[0]==p.evaluate("outlineNow().id")
+    p.locator('[data-beside=notes]').click();pick(0);p.keyboard.press('o');assert ids()[1][1].endswith('Learning with Errors '+page)
+    # Whether to delete one is asked for that one only. The question goes when another one is opened in the tab.
+    p.locator('[data-beside=outline]').click();o.locator('.outlinePick').click();o.locator('[data-do=drop]').click();side.locator('.outlinePick').click();side.locator('.outlineMenu [data-to]').first.click();assert o.locator('.outlineMenu').is_hidden() and o.title().startswith('목차표 · ')
+    side.locator('.outlinePick').click();side.locator('.outlineMenu [data-to]').nth(1).click();p.locator('[data-beside=notes]').click()
+    o.locator('.outlinePick').click();shot(o,'outlinetwo');o.locator('[data-do=drop]').click();o.locator('[data-do=dropped]').click();assert ids()==[['목차표',both]] and texts()==both.split('\n---\n')
+    p.evaluate("t=>{writeOutline(t);drawOutline()}",start);until('saved===version');p.locator('[data-beside=outline]').click()
+
     # --- the day on which it was begun names it, and is no day of the journal by it once it is empty. It goes with its page.
-    p.locator('.pdfClose').click();p.evaluate("goView('home')");row=p.locator('#dayNotes [data-outline]');assert row.count()==2 and '목차표' in p.locator('.dayFiles').inner_text();shot(p,'outlineday')
+    p.locator('.pdfClose').click();card=p.locator('#archive [data-outline]');assert card.count()==1 and '공개키 암호' in card.inner_text();shot(p,'outlinecard');card.click();assert o.evaluate("document.querySelector('md-text').value")==start
+    # The journal keeps an outline with a name and no words without a field for these.
+    p.evaluate("()=>{state.entries['2020-01-03']={parts:[{id:'outline-'+filter+'_0123456789ab',title:'빈 것'}]};render()}");assert card.count()==2 and '빈 것' in card.first.inner_text();p.evaluate("()=>{delete state.entries['2020-01-03'];render()}")
+    p.evaluate("goView('home')");row=p.locator('#dayNotes [data-outline]');assert row.count()==2 and '목차표' in p.locator('.dayFiles').inner_text();shot(p,'outlineday')
     o.locator('md-text .cm-content').click();w.press('ControlOrMeta+a');w.press('Backspace');until("$$('#dayNotes [data-outline]').length===1");assert saved()==[''];w.press('ControlOrMeta+z');until("$$('#dayNotes [data-outline]').length===2");until('saved===version')
     p.reload();p.locator('#work .cm-content').wait_for()
     for _ in range(50):
@@ -121,7 +171,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # Emptied, it is nothing that the calendar has to know.
     o.locator('md-text .cm-content').click();o.keyboard.press('ControlOrMeta+a');o.keyboard.press('Backspace');until('saved===version');assert saved()==[''];p.reload();p.locator('#work .cm-content').wait_for();assert not errors,errors
     # On another day than today a new one begins today, which has nothing yet. It is that of the project at hand.
-    p.evaluate("()=>{state.entries={};others.clear();selected='2020-01-02';draft=normalize({});draftBase=normalize({});outlineOn={of:'all',day:''};filter=taggable()[2].id}");o=window(lambda:p.evaluate("openOutline()"));o.keyboard.type('처음 쓰는 목차',delay=15)
+    p.evaluate("()=>{state.entries={};others.clear();selected='2020-01-02';draft=normalize({});draftBase=normalize({});outlineOn={id:'outline-all'};filter=taggable()[2].id}");o=window(lambda:p.evaluate("openOutline()"));o.keyboard.type('처음 쓰는 목차',delay=15)
     assert p.evaluate("[outlineNow().id==='outline-'+taggable()[2].id,outlineNow().day===dayNow(),outlineNow().text]")==[True,True,'# 처음 쓰는 목차']
     assert not errors,errors
   finally:app.terminate()

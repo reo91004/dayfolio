@@ -230,7 +230,7 @@ func (db *Store) syncInfo() Obj {
 	if text == "" {
 		text = cmp.Or(db.sync.fileErr, db.sync.talkErr)
 	}
-	return Obj{"on": db.journal.On, "key": len(db.journal.at("").Key) > 0, "where": db.journal.Where, "icloud": cloudAvailable(), "waiting": db.sync.waiting, "account": db.account(), "error": text, "last": last, "missing": missing, "limit": shareFileLimit, "talked": maps.Clone(db.sync.talked)}
+	return Obj{"on": db.journal.On, "key": len(db.journal.at("").Key) > 0, "where": db.journal.Where, "icloud": cloudAvailable(), "waiting": db.sync.waiting, "account": db.account(), "error": text, "last": last, "missing": missing, "limit": shareFileLimit, "talked": maps.Clone(db.sync.talked), "looks": db.looks()}
 }
 
 // account names the place, the member and the copy that a dialog shows. Another window may sign in to

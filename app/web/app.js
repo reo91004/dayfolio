@@ -2205,7 +2205,7 @@ document.addEventListener('click', (e) => {
     $('#decks').click();
     return;
   }
-  if (a === 'outline') return openOutline(filterTag());
+  if (a === 'outline') return openOutline(lastOutline(filterTag()));
   if (a === 'upload') {
     uploadKind = v;
     $('#files').click();
@@ -2486,7 +2486,7 @@ document.addEventListener('visibilitychange', () => {
 // The desktop window asks before it closes. It stays open while something could be lost.
 window.readyToClose = async () => {
   if (locked) return false;
-  await Promise.all([saveNow(), zoomTimer && saveZoom(), ...copying]);
+  await Promise.all([saveNow(), zoomTimer && saveZoom(), saveLooks(), ...copying]);
   return saved === version && !unsent();
 };
 // A web page's own menu, with "Reload", has no place in an app. Text keeps the system's menu.

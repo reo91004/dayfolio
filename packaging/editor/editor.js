@@ -6,7 +6,7 @@ import { ensureSyntaxTree, indentUnit, syntaxTree } from '@codemirror/language';
 import { EditorSelection, EditorState, Facet, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, keymap, placeholder } from '@codemirror/view';
 import { InlineContext } from '@lezer/markdown';
-import { addLine, drawOutline, levelOf, lineParts, lineText, ofHeading, outline, outlineKeys, relevel, strong } from './outline.js';
+import { addLine, countLines, drawOutline, levelOf, lineParts, lineText, number, numbering, ofHeading, outline, outlineKeys, relevel, strong } from './outline.js';
 
 // Every line is a block of its own, as in Notion, so lines never run together. What would surprise people
 // who only write plain text is left out: underlined titles, indented code, tags and link definitions.
@@ -370,7 +370,7 @@ const look = StateField.define({
     // Marks that came up under a pressed mouse would move the words, and the click would select some.
     if (held && !tr.docChanged) return { ...value, active, held };
     if (held) held = { ...held, from: tr.changes.mapPos(held.from) };
-    return tr.docChanged || tr.selection || held !== value.held || active !== value.active || tr.effects.some((e) => e.is(settled)) || syntaxTree(tr.state) !== syntaxTree(tr.startState)
+    return tr.docChanged || tr.selection || held !== value.held || active !== value.active || tr.effects.some((e) => e.is(settled) || e.is(numbering)) || syntaxTree(tr.state) !== syntaxTree(tr.startState)
       ? { ...decorate(tr.state, active), held }
       : value;
   },
@@ -594,6 +594,14 @@ class MarkdownText extends HTMLElement {
   set level(n) {
     relevel(this.view, () => n);
   }
+  // How many lines of each level stand on the pages before this one
+  set counts(counts) {
+    number(this.view, counts);
+  }
+  enter(at) {
+    this.view.focus();
+    this.view.dispatch({ selection: { anchor: Math.min(at, this.view.state.doc.length) }, scrollIntoView: true });
+  }
   addLine(words, link) {
     addLine(this.view, words, link);
   }
@@ -611,5 +619,5 @@ class MarkdownText extends HTMLElement {
     this.view.dispatch({ changes: { from, to: old.length - end, insert: text.slice(from, text.length - end) } });
   }
 }
-Object.assign(window, { outlineParts: lineParts, outlineLine: lineText, headingOf: ofHeading });
+Object.assign(window, { outlineParts: lineParts, outlineLine: lineText, outlineCount: countLines, headingOf: ofHeading });
 customElements.define('md-text', MarkdownText);

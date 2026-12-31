@@ -207,16 +207,28 @@ func TestTalksOverTheServer(t *testing.T) {
 	check(t, a.dropTalk(talkPaper, "early"))
 	journeys(t, a, b, func() { t.Helper(); talkRounds(t, a, b); same(t, a, b) })
 	have := spoken(a)
+	// The looks of outlines go the same way, and the last ones count.
+	check(t, a.keepLooks(`{"font":"serif"}`))
+	talkRounds(t, a, b)
+	check(t, b.keepLooks(`{"font":"mono"}`))
 	turnOn(t, list[2], "correct horse")
-	talkRounds(t, list[2])
+	talkRounds(t, list[2], b, a)
 	says(t, have, list[2])
+	for _, d := range list {
+		if x := d.syncInfo()["looks"]; x != `{"font":"mono"}` {
+			t.Fatal(x)
+		}
+	}
+	if a.keepLooks("{") == nil {
+		t.Fatal("kept what is no JSON")
+	}
 
 	// What 1.24 gets to know of the server is what it can use. It deletes everything else there.
 	var page journalPage
 	_, e := a.hub().ask(context.Background(), HubRequest{Op: "journal"}, nil, 0, &page)
 	check(t, e)
 	// And they take nothing of the room that the text of the journal has.
-	if len(page.Talks) != 1 || len(page.Files) != 1 || len(page.Items) != 2 {
+	if len(page.Talks) != 2 || len(page.Files) != 1 || len(page.Items) != 2 {
 		t.Fatal(page.Files, page.Talks, len(page.Items))
 	}
 }

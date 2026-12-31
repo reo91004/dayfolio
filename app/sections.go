@@ -61,14 +61,15 @@ var paperPart = regexp.MustCompile(`^(note|cut|own)-[0-9a-f]{12}-`)
 
 func (p Part) onPaper() bool { return paperPart.MatchString(p.ID) }
 
-// outline is a table of contents that people write for a project, outline-<project>, or for none, outline-all. The day
-// is only the one on which it was begun, so it is no item of it. Its links lead to pages: [p.3](#pdf-<12 of sha>-<page>).
+// outline is a table of contents that people write for a project, outline-<project>, or for none, outline-all. Any more
+// of a project end in _<12 random>. The day is only the one on which it was begun, so it is no item of it. A line of
+// three dashes ends a page. The links lead to pages of papers: [p.3](#pdf-<12 of sha>-<page>).
 func (p Part) outline() bool { return strings.HasPrefix(p.ID, "outline-") }
 
 // outlined is the name of the project that an outline is for.
 func (s State) outlined(p Part) string {
 	for _, x := range s.Projects {
-		if "outline-"+x.ID == p.ID {
+		if own := "outline-" + x.ID; p.ID == own || len(p.ID) == len(own)+13 && strings.HasPrefix(p.ID, own+"_") {
 			return x.Name
 		}
 	}

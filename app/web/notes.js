@@ -72,7 +72,7 @@ function drawDayNotes() {
   if (!box) return;
   box.innerHTML = byPaper(notes)
     .map(([name, list]) => `<button class="paperRow" data-note="${list[0].id}">${ic('file-text', 15)}<span class="grow truncate">${esc(name)}</span><span class="muted">주석 ${list.length}개</span>${ic('chevron-right', 14)}</button>`)
-    .concat(outlinesIn(draft).map((p) => `<button class="paperRow" data-outline="${p.id}">${ic('list-tree', 15)}<span class="grow truncate">${esc(outlineOwner(p.id)?.name || outlineName)}</span><span class="muted">${outlineName}</span>${ic('chevron-right', 14)}</button>`))
+    .concat(outlinesIn(draft).map((p) => `<button class="paperRow" data-outline="${p.id}">${ic('list-tree', 15)}<span class="grow truncate">${esc(outlineTitle(p))}</span><span class="muted">${esc(outlineOwner(p.id)?.name || '')}</span>${ic('chevron-right', 14)}</button>`))
     .join('');
   const row = box.closest('.dayFiles'),
     sum = row.querySelector('.fileSum'),

@@ -14,7 +14,7 @@ func TestOutlineIsNoItemOfItsDay(t *testing.T) {
 	p := db.s.Projects[0]
 	write(t, db, sample, func(v *Entry) {
 		v.Work = "한 일"
-		v.Parts = []Part{{ID: "memo", Title: "메모", Text: "글"}, {ID: "outline-" + p.ID, Title: "목차표", Text: anOutline}, {ID: "outline-all", Title: "목차표", Text: "# 두루"}, {ID: "outline-gone", Title: "목차표", Text: " \n"}}
+		v.Parts = []Part{{ID: "memo", Title: "메모", Text: "글"}, {ID: "outline-" + p.ID, Title: "목차표", Text: anOutline}, {ID: "outline-" + p.ID + "_0123456789ab", Title: "증명 기법", Text: "# 귀류법"}, {ID: "outline-all", Title: "목차표", Text: "# 두루"}, {ID: "outline-gone", Title: "목차표", Text: " \n"}}
 	})
 	db.Lock()
 	defer db.Unlock()
@@ -27,7 +27,7 @@ func TestOutlineIsNoItemOfItsDay(t *testing.T) {
 	if x := db.s.extras(v); len(x) != 1 {
 		t.Fatal(x)
 	}
-	if md := noteMD(sample, v, db.s, nil); !strings.HasSuffix(md, "\n## 목차표 · "+p.Name+"\n\n"+anOutline+"\n\n## 목차표\n\n# 두루\n") {
+	if md := noteMD(sample, v, db.s, nil); !strings.HasSuffix(md, "\n## 목차표 · "+p.Name+"\n\n"+anOutline+"\n\n## 증명 기법 · "+p.Name+"\n\n# 귀류법\n\n## 목차표\n\n# 두루\n") {
 		t.Fatal(md)
 	}
 	_, e := db.setPersonalLock(false)
@@ -36,10 +36,10 @@ func TestOutlineIsNoItemOfItsDay(t *testing.T) {
 	check(t, e)
 	var days map[string]struct {
 		Sections []Obj
-		Outlines []struct{ Project, Text string }
+		Outlines []struct{ Project, Title, Text string }
 	}
 	check(t, json.Unmarshal([]byte(text), &days))
-	if got := days[sample]; len(got.Sections) != 1 || !slices.Equal(got.Outlines, []struct{ Project, Text string }{{p.Name, anOutline}, {"", "# 두루"}}) {
+	if got := days[sample]; len(got.Sections) != 1 || !slices.Equal(got.Outlines, []struct{ Project, Title, Text string }{{p.Name, "목차표", anOutline}, {p.Name, "증명 기법", "# 귀류법"}, {"", "목차표", "# 두루"}}) {
 		t.Fatal(text)
 	}
 }
