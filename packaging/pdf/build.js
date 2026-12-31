@@ -13,16 +13,24 @@ const options = { bundle: true, minify: true, target: ['safari16', 'chrome118'],
 const sorting = 'this.#textChildren.sort(TextAccessibilityManager.#compareElementPositions);',
   askedOnce =
     'this.#textChildren = this.#textChildren.map((word) => { const place = word.getBoundingClientRect(); return { word, getBoundingClientRect: () => place }; }).sort(TextAccessibilityManager.#compareElementPositions).map(({ word }) => word);';
-const quickSort = {
-  name: 'quick-sort',
+// At every key that goes up and every step of the cursor, wherever it is, pdf.js moves an element of each page it holds,
+// and the browser then lays out and draws the words of all of them again. Only pages with a selection need it.
+const reset = 'const reset = (end, textLayer) => {',
+  onlySelected = reset + 'if (!textLayer.classList.contains("selecting")) return;';
+const swaps = [
+  [sorting, askedOnce],
+  [reset, onlySelected],
+];
+const quicker = {
+  name: 'quicker',
   setup: (b) =>
     b.onLoad({ filter: /legacy[\\/]web[\\/]pdf_viewer\.mjs$/ }, ({ path }) => {
       const source = readFileSync(path, 'utf8');
-      if (source.split(sorting).length !== 2) throw Error('pdf_viewer.mjs changed: ' + sorting);
-      return { contents: source.replace(sorting, askedOnce), loader: 'js' };
+      for (const [from] of swaps) if (source.split(from).length !== 2) throw Error('pdf_viewer.mjs changed: ' + from);
+      return { contents: swaps.reduce((text, [from, to]) => text.replace(from, to), source), loader: 'js' };
     }),
 };
-await build({ ...options, entryPoints: ['view.js'], format: 'esm', outfile: out + 'view.js', plugins: [quickSort] });
+await build({ ...options, entryPoints: ['view.js'], format: 'esm', outfile: out + 'view.js', plugins: [quicker] });
 // The pictures of the style sheet belong to pdf.js's own toolbar and editor, which the app does not show.
 const css = await build({ ...options, entryPoints: [lib + 'legacy/web/pdf_viewer.css'], external: ['*.svg', '*.gif'], write: false });
 // WebKit works out this colour again for each piece of selected text whenever it draws, which took a third of the time.
