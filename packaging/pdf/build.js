@@ -8,11 +8,31 @@ const lib = 'node_modules/pdfjs-dist/',
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out + 'images', { recursive: true });
 const options = { bundle: true, minify: true, target: ['safari16', 'chrome118'], legalComments: 'none' };
-await build({ ...options, entryPoints: ['view.js'], format: 'esm', outfile: out + 'view.js' });
+// pdf.js asks the browser for the places of two words at every step while it sorts those of a page, which held up the
+// scrolling at each new one. Here every word is asked for once.
+const sorting = 'this.#textChildren.sort(TextAccessibilityManager.#compareElementPositions);',
+  askedOnce =
+    'this.#textChildren = this.#textChildren.map((word) => { const place = word.getBoundingClientRect(); return { word, getBoundingClientRect: () => place }; }).sort(TextAccessibilityManager.#compareElementPositions).map(({ word }) => word);';
+const quickSort = {
+  name: 'quick-sort',
+  setup: (b) =>
+    b.onLoad({ filter: /legacy\/web\/pdf_viewer\.mjs$/ }, ({ path }) => {
+      const source = readFileSync(path, 'utf8');
+      if (source.split(sorting).length !== 2) throw Error('pdf_viewer.mjs changed: ' + sorting);
+      return { contents: source.replace(sorting, askedOnce), loader: 'js' };
+    }),
+};
+await build({ ...options, entryPoints: ['view.js'], format: 'esm', outfile: out + 'view.js', plugins: [quickSort] });
 // The pictures of the style sheet belong to pdf.js's own toolbar and editor, which the app does not show.
 const css = await build({ ...options, entryPoints: [lib + 'legacy/web/pdf_viewer.css'], external: ['*.svg', '*.gif'], write: false });
+// WebKit works out this colour again for each piece of selected text whenever it draws, which took a third of the time.
+// Its own colour lets the page through as well. In Chromium the words of the layer would show in white.
+const colour = /\.textLayer ::selection\{[^}]*\}/g;
+let styles = css.outputFiles[0].text.trim();
+if (styles.match(colour)?.length !== 1) throw Error('pdf_viewer.css changed: ' + colour);
+styles = styles.replace(colour, '@supports not (-webkit-nbsp-mode:space){$&}');
 // In a layer, so that the app's own styles win wherever both say something.
-writeFileSync(out + 'view.css', '@layer pdfjs{' + css.outputFiles[0].text.trim() + '}\n');
+writeFileSync(out + 'view.css', '@layer pdfjs{' + styles + '}\n');
 // A paper closed while parts of it are on their way asks for them again, waits for ever and keeps the worker. Here it is
 // refused, as in later versions of pdf.js.
 const worker = readFileSync(lib + 'legacy/build/pdf.worker.min.mjs', 'utf8'),

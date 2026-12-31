@@ -249,7 +249,7 @@ async function paperCopy(paper, notes, typed, stiff = []) {
             ...more,
           });
         },
-        beside = { box: [], line: [] };
+        beside = { right: [], left: [] };
       // What is covered comes last, over the marks.
       for (const x of notes.filter((x) => x.page === n).sort((a, b) => a.cut - b.cut)) {
         const at = placeIn(text, x),
@@ -260,6 +260,7 @@ async function paperCopy(paper, notes, typed, stiff = []) {
         }
         const words = plainWords(x.comment),
           popup = (rect, contents) => ({ popup: { contents, rect: [rect[2], rect[1], rect[2] + 180, rect[3] + 60] } });
+        if (x.side && words) beside[x.side].push({ at, words, tone: toneOf(x), top: Math.min(...rects.map((r) => r.top)) - base.top });
         if (x.shape === 'box' || x.shape === 'line') {
           const found = { rects, others, ends, covered: () => coversOf(rects, others()) },
             strokes = strokesOf(x, found, 2).map((s) => s.map(([a, b]) => points({ left: a, right: a, top: b, bottom: b }).slice(0, 2))),
@@ -276,7 +277,6 @@ async function paperCopy(paper, notes, typed, stiff = []) {
             paths: { points: strokes.map((s) => s.flat()), lines: strokes.map((s) => s.flatMap((p) => [NaN, NaN, NaN, NaN, ...p])) },
             ...(words && popup(rect, words)),
           });
-          if (words) beside[x.shape].push({ at, words, tone: toneOf(x), top: Math.min(...rects.map((r) => r.top)) - base.top });
           continue;
         }
         if (!x.cut) {
@@ -312,9 +312,9 @@ async function paperCopy(paper, notes, typed, stiff = []) {
       for (const [side, list] of Object.entries(beside)) {
         if (!list.length) continue;
         let from, to;
-        if (side === 'box') [from, to] = words ? [Math.max(...words.map((r) => r.right)) - base.left + 16, end - 12] : [end + 12, end + 292];
+        if (side === 'right') [from, to] = words ? [Math.max(...words.map((r) => r.right)) - base.left + 16, end - 12] : [end + 12, end + 292];
         else [from, to] = words ? [12, Math.min(...words.map((r) => r.left)) - base.left - 16] : [-232, -12];
-        if (!words) room[side === 'box' ? 'right' : 'left'] = side === 'box' ? 154 : 122; // points
+        if (!words) room[side] = side === 'right' ? 154 : 122; // points
         if (to - from < 112) continue;
         g.font = `500 ${size}px Pret, sans-serif`;
         for (const c of list) {
@@ -324,7 +324,7 @@ async function paperCopy(paper, notes, typed, stiff = []) {
         }
         stackNotes(list, viewport.height, 8);
         for (const { words, tone, top, wide, high } of list) {
-          const x = base.left + (side === 'box' ? from : to - wide);
+          const x = base.left + (side === 'right' ? from : to - wide);
           await picture({ left: x, right: x + wide, top: base.top + top, bottom: base.top + top + high }, words, size / 0.86, { tone });
         }
       }
@@ -352,7 +352,7 @@ function copyDialog() {
   if (!notes.length) return toast('이 논문에 표시하거나 가린 곳이 없습니다.', true);
   modal(
     '주석 넣은 사본 저장',
-    `<p class="detail">${count.join(', ')}를 넣은 사본을 ${native ? '다운로드 폴더에 ' : ''}저장합니다. 상자와 취소선에 메모가 있는 쪽은 메모가 들어가게 옆으로 넓힙니다. 원본은 바뀌지 않습니다.</p>${
+    `<p class="detail">${count.join(', ')}를 넣은 사본을 ${native ? '다운로드 폴더에 ' : ''}저장합니다. 본문 옆에 메모나 답변이 있는 쪽은 그만큼 옆으로 넓힙니다. 원본은 바뀌지 않습니다.</p>${
       cuts ? '<p class="noteBox"><b>가린 글은 사본에 남습니다.</b> 흰 상자로 덮기만 하므로 사본을 받은 사람이 꺼내 볼 수 있습니다. 비밀을 지우는 데 쓰지 마세요.</p>' : ''
     }`,
     btn('취소', 'close') + btn('저장', '', 'download', 'primary'),

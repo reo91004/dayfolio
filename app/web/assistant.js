@@ -50,8 +50,8 @@ const readable = (html) =>
       return index ? `<${tag}><span class="marks">${index}{</span>${readable(words)}<span class="marks">}</span></${tag}>` : s;
     },
   );
-// pages is how many the paper has, in a conversation about one.
-function aiMessage(m, i, pages) {
+// pages is how many the paper has, in a conversation about one, and about the passage that was asked about.
+function aiMessage(m, i, pages, about) {
   if (m.role === 'you') return `<div class="msg you">${m.passage ? `<button class="aiQuote" data-ai="pinAt" data-v="${i}" title="이 구절 고정"><span class="aiPassage">${esc(m.passage)}</span></button>` : ''}${esc(m.text)}</div>`;
   const text = readable(md(m.text || '')),
     steps = (m.steps || []).map((x) => esc(stepWords(x))),
@@ -62,7 +62,7 @@ function aiMessage(m, i, pages) {
         : steps.length && `<p class="aiSteps">${ic('book-open', 14)}${steps[0]}</p>`;
   return `<div class="msg reply">${read || ''}<div class="md">${pages ? pageLinks(text, pages) : text}</div>
  ${m.note ? `<p class="aiNote">${esc(m.note)}</p>` : ''}${(m.drafts || []).map(aiDraft).join('')}
- ${m.text && i !== undefined ? `<div class="aiActs">${act('copy', 'copy', '복사')}${pages ? act('remember', 'bookmark-plus', '주석에 저장') : ''}${act('keep', 'notebook-pen', '일지에 넣기')}</div>` : ''}</div>`;
+ ${m.text && i !== undefined ? `<div class="aiActs">${act('copy', 'copy', '복사')}${pages ? (about ? act('leave', 'sticky-note', '옆에 남기기') : act('remember', 'bookmark-plus', '주석에 저장')) : ''}${act('keep', 'notebook-pen', '일지에 넣기')}</div>` : ''}</div>`;
 }
 function aiLive({ message: m }, pages) {
   const last = m.steps.length > 1 ? esc(stepWords(m.steps.at(-1))) + ' · ' : '';
@@ -205,7 +205,7 @@ function drawTalk(box, c) {
         ? `<div class="aiStart">${c.starters.map(([t, , n], i) => `<button class="quiet" data-ai="starter" data-v="${i}" ${off}>${ic(n, 15)}${t}</button>`).join('')}</div>`
         : '',
     // A passage is named where it changes, not before every question on it.
-    log = c.messages.map((m, i) => aiMessage(m.passage && samePassage(c.messages, i) ? { ...m, passage: '' } : m, i, c.pages)).join('') + (c.live ? `<div id="${c.name}Answer">${aiLive(c.live, c.pages)}</div>` : '');
+    log = c.messages.map((m, i) => aiMessage(m.passage && samePassage(c.messages, i) ? { ...m, passage: '' } : m, i, c.pages, c.messages[i - 1]?.passage)).join('') + (c.live ? `<div id="${c.name}Answer">${aiLive(c.live, c.pages)}</div>` : '');
   next.innerHTML = `<div class="aiHead">${c.head}</div>
  <div class="aiLog" id="${c.name}Log">${log ? log + start : ready ? `<div class="aiEmpty">${c.title ? `<b>${c.title}</b><p class="hint">${c.hint}</p>` : ''}${start}</div>` : ''}</div>
  ${

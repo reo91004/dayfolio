@@ -3,7 +3,7 @@
 // typed, its own tool and its own answer on its way. They belong to the window, so an answer goes on while another
 // conversation, tab or paper is open. The engine is that of the research assistant (assistant.js, papers.go).
 // A question by a passage is a conversation of the same kind in a card on the paper (temp). It is kept for a week,
-// or for good once it is moved to the others.
+// or for good once it is moved to the others. Its answer can be left beside the text.
 const paperTalks = new Map(); // by paper: what is known about it, its conversations, and the open one
 const newTalk = () => ({ id: uid(), tool: '', messages: [], input: '', about: null, live: null });
 const blankTalk = (c) => !c.messages.length && !c.input && !c.broken && (c.temp || !c.about);
@@ -204,7 +204,8 @@ function drawCard() {
   }
   const not = askNot(),
     { page } = c.messages[0] || c.about || {},
-    head = `<span class="xs muted truncate" title="끌어서 옮기기 · 두 번 눌러 문장 옆으로">임시 질문${page ? ` · ${page}쪽` : ''} · 7일 보관</span><span class="flex">${not || c.broken ? '' : `<button class="quiet" data-ai="keepTalk" title="‘질문’에서 이어서 대화합니다. 계속 보관합니다." ${c.moving ? 'disabled' : ''}>${ic('messages-square', 14)}채팅으로 열기</button>`}${icon('x', '', '닫기', '', 'small', 15).replace('data-a=""', 'data-ai="shutCard"')}</span>`;
+    tool = (name, label, act) => icon(name, '', label, '', 'small', 15).replace('data-a=""', `data-ai="${act}"`),
+    head = `<span class="xs muted truncate" title="끌어서 옮기기 · 두 번 눌러 문장 옆으로">임시 질문${page ? ` · ${page}쪽` : ''} · 7일 보관</span><span class="flex">${not || c.broken ? '' : `<button class="quiet" data-ai="keepTalk" title="‘질문’에서 이어서 대화합니다. 계속 보관합니다." ${c.moving ? 'disabled' : ''}>${ic('messages-square', 14)}채팅으로 열기</button>`}${c.messages.length && !c.live ? tool('trash-2', '바로 삭제', 'dropCard') : ''}${tool('x', '닫기', 'shutCard')}</span>`;
   if (not) box.innerHTML = `<div class="aiHead">${head}</div>${not}`;
   else
     drawTalk(box, {
@@ -495,12 +496,14 @@ function showTalk(P, c, at, still) {
     row = log?.children[at];
   if (row) log.scrollTop += row.getBoundingClientRect().top - log.getBoundingClientRect().top - 8;
 }
-// The passages of a page that were asked about: each has a sign in the margin, and the one of the card is marked.
+// The passages of a page that were asked about: each has a sign in the margin, and the one of the card is marked. Where
+// the answer of a card was left beside the text, that tells it.
 function askedOn(n) {
   const P = paperTalks.get(reader.paper.sha),
     pin = pinShown(),
     asked = (P?.chats || []).flatMap((c) => {
       const list = c.messages.length ? c.messages : c === reader.card && c.about ? [c.about] : [];
+      if (c.temp && c !== reader.card && leftAt(list[0])) return [];
       // What was asked on about the same passage has one sign.
       return list.flatMap((m, at) => (m.passage && m.page === n && !samePassage(list, at) ? [{ text: m.passage, nth: m.nth, talk: c, at, asked: m, question: m.text }] : []));
     });
@@ -566,6 +569,19 @@ function rememberAnswer(text) {
   addNote(paper, savedAnswer, `> [${linkName(paper)}](#pdf-${paper.sha}-1)\n\n${text}`);
   notesChanged();
   toast('‘답변’ 주석으로 저장했습니다. 다음 질문부터 참고합니다.');
+}
+// An answer about a passage stays beside it, as the comment on a box does.
+const leftAt = (m, comment) =>
+  paperMarks().notes.some((n) => n.shape === 'answer' && n.page === m?.page && n.nth === (m.nth || 1) && pdfLetters(n.text) === pdfLetters(m.passage) && (!comment || n.comment === comment));
+function leaveAnswer(asked, text, card) {
+  const paper = paperBySha(reader.paper.sha);
+  text = text.trim();
+  if (!paper) return toast('내 일지에 없는 논문입니다.', true);
+  if (leftAt(asked, text)) return toast('이미 옆에 남긴 답변입니다.');
+  addNote(paper, savedAnswer, `${pdfPassage(paper, { text: asked.passage, page: asked.page }, asked.nth)}\n\n${text}`, 'answer');
+  if (card) closeCard();
+  notesChanged();
+  toast('본문 옆에 남겼습니다. 누르면 고치거나 지울 수 있습니다.');
 }
 // The page on the screen in Korean, beside it. A page is translated once, and only when it is asked for.
 // What was translated of a page. What came only in part or could not be stored is shown until the app is closed.
@@ -664,6 +680,8 @@ async function askAction(b, v) {
       return addTalk(P);
     case 'shutCard':
       return closeCard();
+    case 'dropCard':
+      return dropTalk(c.id).then(() => reader?.box.focus({ preventScroll: true }), (e) => toast(e.message, true));
     case 'keepTalk':
       return keepTalk(c).catch((e) => toast(e.message, true));
     case 'unpin':
@@ -695,6 +713,8 @@ async function askAction(b, v) {
       return preview({ source: '논문 질문', text: aiChosen(b, c.messages[v].text) });
     case 'remember':
       return rememberAnswer(aiChosen(b, c.messages[v].text));
+    case 'leave':
+      return leaveAnswer(c.messages[v - 1], aiChosen(b, c.messages[v].text), card);
     case 'translate':
       return translatePage(page);
     case 'translateStop':
