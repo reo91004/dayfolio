@@ -1950,7 +1950,7 @@ function edge(el) {
   if (el.id === 'sideGrip') return { key: 'side', column: $('#side'), way: 1, least: 180, most: 400 };
   if (el.matches('.pinGrip'))
     return { key: el.closest('#pdfReader.cover') ? 'pinnedLow' : 'pinned', column: el.parentElement, way: 1, least: 90, most: el.closest('.paperAsk').offsetHeight * 0.6, size: 'offsetHeight', at: 'clientY' };
-  if (el.matches('.low')) return { key: 'sheet', column: el.parentElement, way: -1, least: 200, most: $('#pdfReader').offsetHeight - 210, size: 'offsetHeight', at: 'clientY' };
+  if (el.matches('.low')) return { key: 'sheet', column: el.parentElement, way: -1, least: 230, most: $('#pdfReader').offsetHeight - 210, size: 'offsetHeight', at: 'clientY' };
   if (el.closest('#pdfReader')) return { key: 'notes', column: $('#main'), way: -1, least: 320, most: desk - 380 };
   const home = el.parentElement;
   return desk >= 900

@@ -18,9 +18,10 @@ const passageStarters = [
   ['근거 찾기', '이 내용의 근거가 논문 어디에 있는지 찾아 줘.', 'search'],
   ['번역', toKorean, 'languages'],
 ];
-// The passage over a conversation: the one about to be asked about, one picked in the log, or that of its last question
-// that had one. It stays until it is taken off.
-const pinnedIn = (c) => (!c || c.unpinned ? null : c.about || c.pin || c.messages.findLast((m) => m.passage) || null);
+// The passage over a conversation: the one about to be asked about, one picked in the log, or that of its last question.
+// It stays until it is taken off.
+const lastAsked = (c) => c.messages.findLast((m) => m.role === 'you');
+const pinnedIn = (c) => (!c || c.unpinned ? null : c.about || c.pin || (lastAsked(c)?.passage ? lastAsked(c) : null));
 const pinShown = () => (reader?.tab === 'ask' ? pinnedIn(paperTalks.get(reader.paper.sha)?.open) : null);
 // Whether a question is about the same passage as the one before it, and so needs no line of its own.
 function samePassage(messages, i) {
@@ -122,9 +123,9 @@ function markPin() {
   if ((reader.marked || '') !== key) (reader.marked = key), pdfMarkAll();
 }
 // The Korean of a passage: what was translated for it, or what was answered when its card asked for it.
-const pinKorean = (c, P, p) =>
-  P.info.passages[p.passage] ||
-  c.messages.find((a, i) => a.role === 'ai' && !a.note && c.messages[i - 1]?.text === toKorean && c.messages[i - 1].passage === p.passage)?.text;
+const passageKey = (p) => `${p.page} ${p.passage}`; // as in papers.go. No page alone has such a key.
+const asksKorean = (m, p) => m?.text === toKorean && m.passage && passageKey(m) === passageKey(p);
+const pinKorean = (c, P, p) => P.info.passages[passageKey(p)] || c.messages.find((a, i) => a.role === 'ai' && !a.note && asksKorean(c.messages[i - 1], p))?.text;
 const pinButton = (act, name, title) => icon(name, '', title, '', 'small', 14).replace('data-a=""', `data-ai="${act}"`);
 // The passage over the conversation, as it is, in Korean or both. Only its head and words are drawn anew, so that the
 // edge being dragged and the place to which the words were scrolled stay.
@@ -151,7 +152,7 @@ function drawPin() {
     }
     const mode = prefs.pinShow || '',
       folded = !!prefs.pinFolded,
-      key = '“' + p.passage,
+      key = passageKey(p),
       live = P.turning[key],
       saved = pinKorean(c, P, p),
       // In 'both' the translation is read as it is written. Alone it takes the place of the original once it is whole.
@@ -176,7 +177,8 @@ function drawPin() {
     if (pin.shows !== shows) (pin.shows = shows), (textBox.scrollTop = 0);
     pin.classList.toggle('folded', folded);
     textBox.classList.toggle('both', mode === 'both' && !!korean);
-    wanted = mode && !folded && !saved && !live && !P.unkept[key] && P.info.consent && !!toolsIn(P.info).length;
+    // Its card can have become this conversation while the translation was being written in it.
+    wanted = mode && !folded && !saved && !live && !P.unkept[key] && !(c.live && asksKorean(lastAsked(c), p)) && P.info.consent && !!toolsIn(P.info).length;
   }
   // The log keeps what is read in it where it was, and its end when it was there.
   if (low && c.messages.length) log.scrollTop = 1e9;
@@ -330,7 +332,6 @@ async function sendAsk(text, c) {
   if (!text || c.live || c.moving || !c.tool || !info?.consent) return;
   // What is asked on is about the same passage, in a card as in the tab, until that is taken off.
   const { about: asked, pin } = c,
-    temp = !!c.temp,
     p = pinnedIn(c),
     about = p && { passage: p.passage, page: p.page, nth: p.nth },
     typed = text === c.input.trim(),
@@ -351,16 +352,16 @@ async function sendAsk(text, c) {
   c.saved = Date.now();
   draw();
   pdfMarkAll();
-  let sent = false;
+  c.sent = false;
   try {
     info.text ||= await paperText(paper, live.abort.signal);
     info.scanned = !info.text;
     if (!info.scanned) {
       await saveNow(); // the notes on the paper are read as they are stored
       live.abort.signal.throwIfAborted();
-      sent = true;
+      c.sent = true;
       c.messages.push(
-        await askTool({ paper: paper.sha, chat: c.id, temp, name: paper.name, ...askedAs('ask', c.tool), text, ...about }, live, () => {
+        await askTool({ paper: paper.sha, chat: c.id, temp: !!c.temp, name: paper.name, ...askedAs('ask', c.tool), text, ...about }, live, () => {
           const name = talkPlace(paper.sha, c);
           if (name) drawAnswer(name, live, reader.doc?.numPages || Infinity);
         }),
@@ -368,12 +369,12 @@ async function sendAsk(text, c) {
     }
   } catch (e) {
     // One reason can be that the words are gone, as they are when the file was deleted and attached again.
-    if (e.unsent) sent = info.text = false;
+    if (e.unsent) c.sent = info.text = false;
     if (e.name !== 'AbortError') toast(e.message, true);
-    else if (sent) c.messages.push({ ...live.message, note: '중지했습니다' });
+    else if (c.sent) c.messages.push({ ...live.message, note: '중지했습니다' });
   } finally {
     c.live = null;
-    if (!sent) {
+    if (!c.sent) {
       c.messages.pop();
       if (typed) c.input = [text, c.input].filter(Boolean).join('\n');
       c.about ||= asked;
@@ -383,13 +384,6 @@ async function sendAsk(text, c) {
     // Another conversation keeps what is selected in it.
     if (info.scanned && reader?.paper.sha === paper.sha) drawTalks();
     else draw();
-    // Its card was opened in the tab while it was answered: what was saved as temporary is kept.
-    if (temp && !c.temp && c.messages.length) {
-      c.moving = true;
-      await api('assistant', { op: 'keep', paper: paper.sha, id: c.id })
-        .catch((e) => toast(e.message, true))
-        .finally(() => (c.moving = false));
-    }
   }
 }
 // What a button asked for before the terms were agreed to or the conversations were there.
@@ -449,16 +443,17 @@ async function keepTalk(c) {
     P = talksOf(sha);
   if (c.moving) return;
   if (c.messages.length) {
-    // One that is still being answered is moved on disk when the answer is saved (sendAsk).
-    if (!c.live) {
-      c.moving = true;
-      try {
-        await api('assistant', { op: 'keep', paper: sha, id: c.id });
-      } finally {
-        c.moving = false;
-      }
-    }
+    c.moving = true;
     c.temp = false;
+    try {
+      // While the paper is read for its first question nothing of it is stored yet, and it will be as one that is kept.
+      if (!c.live || c.sent || c.messages.length > 1) await api('assistant', { op: 'keep', paper: sha, id: c.id });
+    } catch (e) {
+      c.temp = true;
+      throw e;
+    } finally {
+      c.moving = false;
+    }
     P.open = c;
   } else {
     // A conversation that is open keeps what it has and what is being typed in it.
@@ -602,12 +597,12 @@ function drawTranslation() {
   const log = box.querySelector('.aiLog');
   if (log) log.scrollTop = at;
 }
-// One page, or a passage of it, which is kept under its words with a mark that no number of a page has.
+// One page, or a passage of it.
 async function translatePage(n, passage) {
   const { paper } = reader,
     P = talksOf(paper.sha),
     { info } = P,
-    key = passage ? '“' + passage : n,
+    key = passage ? passageKey({ page: n, passage }) : n,
     live = (P.turning[key] = newAnswer()),
     how = askedAs('translate', toolOf(info, 'translate')),
     shown = () => reader?.paper.sha === paper.sha && reader.tab === 'translation' && reader.viewer?.currentPageNumber === n,
@@ -622,7 +617,7 @@ async function translatePage(n, passage) {
     info.scanned = !info.text;
     if (info.scanned) return;
     const { text, note } = await askTool({ paper: paper.sha, translate: true, page: n, passage, ...how }, live, () => (passage ? drawPin() : shown() && drawAnswer('translation', live)));
-    if (!note) (passage ? info.passages : info.translated)[passage || n] = text;
+    if (!note) (passage ? info.passages : info.translated)[key] = text;
     else if (!passage && text && !info.translated[n]) keep({ text, note });
     else toast(note, true);
   } catch (e) {
@@ -632,7 +627,7 @@ async function translatePage(n, passage) {
   } finally {
     delete P.turning[key];
     // One that failed is asked for again only by its button.
-    if (passage && !info.passages[passage]) P.unkept[key] = true;
+    if (passage && !info.passages[key]) P.unkept[key] = true;
     if (passage || shown() || info.scanned) draw();
   }
 }
@@ -681,7 +676,7 @@ async function askAction(b, v) {
     case 'pinFold': {
       const change = b.dataset.ai === 'pinShow' ? { pinShow: v } : { pinFolded: !prefs.pinFolded };
       Object.assign(prefs, change);
-      if (change.pinShow) delete P.unkept['“' + pin.passage]; // choosing it asks again
+      if (change.pinShow) delete P.unkept[passageKey(pin)]; // choosing it asks again
       drawAsk();
       return savePrefs(change).catch((e) => toast(e.message, true));
     }
@@ -690,7 +685,7 @@ async function askAction(b, v) {
       reader.target = pin;
       return pdfGo(pin.page);
     case 'pinStop':
-      return P.turning['“' + pin.passage]?.abort.abort();
+      return P.turning[passageKey(pin)]?.abort.abort();
     case 'pinRetry':
       return translatePage(pin.page, pin.passage);
     case 'copy':

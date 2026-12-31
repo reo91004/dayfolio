@@ -129,6 +129,7 @@ func foundTools() Obj {
 type answering struct {
 	stop context.CancelFunc
 	done chan struct{}
+	key  string // where it is saved, which changes when the card of a question becomes a conversation
 }
 
 // stopAnswers ends every answer on its way and waits for them, so that nothing writes a conversation
@@ -490,17 +491,23 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.answers == nil {
-		a.answers = map[string]answering{}
+		a.answers = map[string]*answering{}
 	}
 	finished := make(chan struct{})
-	a.answers[key] = answering{stop, finished}
+	running := &answering{stop, finished, key}
+	a.answers[key] = running
 	a.answering.Unlock()
 	defer func() {
 		a.answering.Lock()
-		delete(a.answers, key)
+		delete(a.answers, running.key)
 		a.answering.Unlock()
 		close(finished)
 	}()
+	save := func(c chat) error {
+		a.answering.Lock()
+		defer a.answering.Unlock()
+		return a.saveChat(running.key, c)
+	}
 	// Only now, so that the lock stops this answer or is seen here.
 	if personalLocked(a.root) {
 		fail(lockMessage)
@@ -569,7 +576,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	history := c.Messages
 	c.Messages = append(c.Messages, message{Role: "you", Text: v.Text, Passage: v.Passage, Page: v.Page, Nth: v.Nth})
-	if e = a.saveChat(key, c); e != nil {
+	if e = save(c); e != nil {
 		fail(e)
 		return
 	}
@@ -618,7 +625,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	c.Messages = append(c.Messages, out.message)
-	if e = a.saveChat(key, c); e != nil {
+	if e = save(c); e != nil {
 		out.Note = e.Error()
 	}
 	emit(Obj{"t": "done", "message": out.message, "items": a.waiting()})

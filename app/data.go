@@ -111,6 +111,8 @@ type Prefs struct {
 	AskTool string `json:"askTool,omitempty"`
 	// PaperFit is how a paper is sized when it opens: text, page-width or page-fit. Empty means the width.
 	PaperFit string `json:"paperFit,omitempty"`
+	// The paper has the whole window, without the day or the notes beside it.
+	PaperWide bool `json:"paperWide,omitempty"`
 }
 
 // Asking is a tool, the model chosen for each tool, how long it thinks (models and efforts in assistant.go), and

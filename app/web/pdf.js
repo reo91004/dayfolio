@@ -275,6 +275,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
    <button class="barBtn noteToggle" title="주석, 질문, 번역">${ic('sticky-note', 16)}<span>주석·질문·번역</span></button>
    <button class="barBtn pdfNotes" title="일지 쓰기">${ic('notebook-pen', 16)}<span>일지</span></button>
    ${icon('ellipsis', '', '더 보기', '', 'small pdfMore')}
+   ${icon('panel-left', '', '', '', 'small pdfWide')}
    ${icon('x', '', '닫기', '', 'small pdfClose')}
   </div>
   <div class="pdfFind" hidden><input type="search" class="txt" aria-label="문서에서 찾기" placeholder="문서에서 찾기" autocomplete="off"><span class="xs muted pdfFound" role="status"></span>
@@ -313,13 +314,19 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   back.innerHTML = ic('file-text', 16) + (isPdf(paper.name) ? '논문으로' : '문서로');
   pdfOwn(el);
   document.body.append(el, back);
-  const R = (reader = { el, back, paper, from, view, quoted, places: new Map(), stop: new AbortController(), box: el.querySelector('.pdfScroll') });
+  const R = (reader = { el, back, paper, from, view, project: filter, quoted, places: new Map(), stop: new AbortController(), box: el.querySelector('.pdfScroll') });
   askNot(); // reads what was asked about the paper, for the signs in its margins
   R.zoom = pdfFits[prefs.paperFit] ? prefs.paperFit : 'page-width';
   if (R.zoom === 'text' && !isPdf(paper.name)) R.zoom = 'page-width';
   const on = (sel, type, fn) => el.querySelector(sel).addEventListener(type, fn);
   noteEvents(R, on);
   on('.pdfClose', 'click', closePdf);
+  on('.pdfWide', 'click', () => {
+    prefs.paperWide = !prefs.paperWide;
+    R.sheet = false;
+    pdfPlace();
+    savePrefs({ paperWide: prefs.paperWide }).catch((x) => toast(x.message, true));
+  });
   on('.pdfNotes', 'click', () => pdfAway(true));
   back.onclick = () => pdfAway(false);
   on('.pdfMore', 'click', (e) => pdfMore(e.currentTarget));
@@ -400,8 +407,8 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   // Quotes and notes that are written or removed while the paper is open show at once.
   let redraw = 0;
   document.addEventListener('input', (e) => e.target.matches?.('md-text') && (clearTimeout(redraw), (redraw = setTimeout(notesChanged, 300))), { signal });
-  // Another view ends the reading. The same one was drawn anew, as after a change elsewhere.
-  R.views = new MutationObserver(() => (view !== R.view ? closePdf() : notesChanged()));
+  // Another view or project ends the reading. The same one was drawn anew, as after a change elsewhere.
+  R.views = new MutationObserver(() => (view !== R.view || (view === 'project' && filter !== R.project) ? closePdf() : notesChanged()));
   R.views.observe($('#main'), { childList: true });
   R.sizes = new ResizeObserver(pdfPlace);
   R.sizes.observe($('#desk'));
@@ -498,6 +505,7 @@ async function pdfMeasure(R, n) {
   if (read.has(n)) return;
   const lefts = [],
     rights = [],
+    heights = (R.heights ||= []),
     first = Math.max(1, Math.min(n - 2, pages - 4));
   R.wide ||= (await R.doc.getPage(n)).getViewport({ scale: 1 }).width;
   for (let i = first; i <= Math.min(pages, first + 4); i++) {
@@ -506,13 +514,14 @@ async function pdfMeasure(R, n) {
     const page = await R.doc.getPage(i),
       view = page.getViewport({ scale: 1 });
     if (Math.abs(view.width - R.wide) > 1) continue; // see pdfAlign
-    for (const { str, transform: [a, b, , , e, f], width } of (await page.getTextContent()).items) {
+    for (const { str, transform: [a, b, , , e, f], width, height } of (await page.getTextContent()).items) {
       const [x, y] = view.convertToViewportPoint(e, f),
         [x2, y2] = view.convertToViewportPoint(e + a, f + b);
       // Text that runs up or down, as the stamp of arXiv, is not the body, and neither is what lies off the page.
       if (!str.trim() || x2 <= x || Math.abs(y2 - y) > (x2 - x) * 0.05 || x < 0 || x + width > view.width) continue;
       lefts.push(x);
       rights.push(x + width);
+      for (let k = str.length; k > 0; k -= 10) heights.push(height); // the most of the letters tell
     }
   }
   const rare = Math.floor(lefts.length * 0.005),
@@ -522,6 +531,7 @@ async function pdfMeasure(R, n) {
   // shortcut: text narrower than a third of the page is taken for page numbers on a scan, not for a body.
   if (!(right - left > R.wide / 3) || (left > was[0] - 1 && right < was[1] + 1)) return;
   R.edges = [Math.min(left, was[0]), Math.max(right, was[1])];
+  R.letters = heights.sort((a, b) => a - b)[heights.length >> 1] || 10;
   return true;
 }
 // Sizes the paper as chosen. A paper without text takes the width of the window.
@@ -620,7 +630,11 @@ function closePdf() {
   pdfReturning = true;
   if (R.from?.isConnected) R.from.focus({ preventScroll: true });
   // The list says where the paper was left and how many notes it has.
-  if (view === 'project' || view === 'archive') drawArchive();
+  if (view === 'project' || view === 'archive') {
+    drawArchive();
+    justRead = [...$('#archive').querySelectorAll('a')].find((a) => paperAt(a)?.paper.sha === R.paper.sha) || null;
+    justRead?.focus({ preventScroll: true });
+  }
   pdfReturning = false;
 }
 // Where the paper was left, kept with the settings: the window itself forgets everything when it closes.
@@ -641,12 +655,18 @@ function pdfPlace() {
   const R = reader;
   if (!R) return;
   const desk = $('#desk').getBoundingClientRect(),
-    split = desk.width >= 900 && (view === 'home' || !R.paper.shared),
+    able = desk.width >= 900 && (view === 'home' || !R.paper.shared),
+    split = able && !prefs.paperWide,
+    fold = R.el.querySelector('.pdfWide'),
     notes = prefs.sizes?.notes
       ? between(prefs.sizes.notes, 320, desk.width - 380)
       : between(desk.width * 0.4, 380, 540);
   document.body.classList.toggle('pdfSplit', split);
   R.el.classList.toggle('cover', !split);
+  fold.hidden = !able;
+  fold.title = split ? '옆 화면 접고 넓게 읽기' : '옆 화면 펼치기';
+  fold.setAttribute('aria-label', fold.title);
+  fold.setAttribute('aria-pressed', !split);
   // The notes and the conversations stand in the place of the day, or below the paper. Outside the journal, as when a
   // project is studied, there is no day beside it.
   const tab = split ? prefs.paperTab || (view === 'home' ? '' : 'notes') : R.sheet ? prefs.paperTab || 'notes' : '';
@@ -1002,11 +1022,14 @@ function pageLetters(layer) {
 }
 // The page as it is drawn now, and what is known of the places on it. They are read from the browser once: it lays out
 // the whole page for every such question, which took long on Ubuntu while own words were written.
+const pageShapes = new WeakMap(); // by the text layer, which pdf.js drops with pages that are far away
 function pageShape(page, layer) {
   const { width, height } = pageBox(page),
-    was = page.shape;
-  if (was?.layer === layer && was.count === layer.childNodes.length && Math.abs(was.width - width) < 0.5) return was;
-  return (page.shape = { page, layer, count: layer.childNodes.length, width, height, found: new Map() });
+    was = pageShapes.get(layer);
+  if (was?.count === layer.childNodes.length && Math.abs(was.width - width) < 0.5) return was;
+  const shape = { page, layer, count: layer.childNodes.length, width, height, found: new Map() };
+  pageShapes.set(layer, shape);
+  return shape;
 }
 // Without the room beside it, which is a border of the page.
 function pageBox(page) {
@@ -1015,17 +1038,17 @@ function pageBox(page) {
 }
 // Where a passage stands on its page: at among the letters, its pieces, and what covers it.
 function passageOn(shape, q) {
-  const key = (q.nth || 1) + q.text;
+  const key = `${q.nth || 1} ${q.text}`;
   if (shape.found.has(key)) return shape.found.get(key);
   // pdf.js takes the text apart for a search, so the letters are read anew.
   const { text, places } = pageLetters(shape.layer),
     at = placeIn(text, q),
-    base = pageBox(shape.page),
-    here = (list) => list.map((r) => ({ left: r.left - base.left, top: r.top - base.top, right: r.right - base.left, bottom: r.bottom - base.top })),
-    { rects, others } = at < 0 ? { rects: [] } : passagePieces(shape.layer, places, at, q.text),
-    found = { at, rects: here(rects) };
-  let covered;
-  found.covered = () => (covered ||= coversOf(found.rects, here(others())));
+    // Some are read later, when the page has moved.
+    here = (list, base = pageBox(shape.page)) => list.map((r) => ({ left: r.left - base.left, top: r.top - base.top, right: r.right - base.left, bottom: r.bottom - base.top })),
+    { rects, others, ends } = at < 0 ? { rects: [] } : passagePieces(shape.layer, places, at, q.text),
+    once = (read, value) => () => (value ||= read()),
+    found = { at, rects: here(rects), others: once(() => here(others())), ends: () => ends().map((r) => r && here([r])[0]) };
+  found.covered = once(() => coversOf(found.rects, found.others()));
   shape.found.set(key, found);
   return found;
 }
@@ -1033,16 +1056,40 @@ function placeOn(el, r, { width, height }) {
   el.style.cssText += `;left:${(r.left / width) * 100}%;top:${(r.top / height) * 100}%;width:${((r.right - r.left) / width) * 100}%;height:${((r.bottom - r.top) / height) * 100}%`;
   return el;
 }
+// Thinner on small letters. unit is a pixel at the size that the page is drawn in.
+const penWidth = ({ covered }, unit = 1) => Math.min(1.6 * unit, covered().line * 0.11);
 // The strokes of a box around a passage, which leaves out other words on its first and last line, or of a line through
-// each of its lines, as lists of points. unit is a pixel at the size that the page is drawn in.
-function strokesOf(n, { rects, covered }, unit = 1) {
+// each of its lines, as lists of points. A box keeps to its half of the space to the words and lines around it, so that
+// those of two sentences which meet within a line stand side by side.
+function strokesOf(n, found, unit = 1) {
+  const { rects, covered, others, ends } = found;
   if (n.shape === 'line') return linesOf(rects).map((l) => [l.left, l.right].map((x) => [x, (l.top + l.bottom) / 2]));
+  const half = penWidth(found, unit) / 2,
+    around = others(),
+    [before, after] = ends(),
+    out = (space, most) => Math.min(most * unit, Math.max(0, space) / 2 - half),
+    beside = (o, c) => o && Math.min(o.bottom, c.bottom) - Math.max(o.top, c.top) > (o.bottom - o.top) / 2,
+    lines = linesOf(rects),
+    spaces = lines.flatMap((l, i) => (lines[i + 1]?.top > l.top ? [Math.max(0, lines[i + 1].top - l.bottom)] : []));
   return stacksOf(covered().covers, unit).map((b) => {
-    const [x, y] = [4 * unit, 1.5 * unit],
-      edge = (i) => (i === b.length ? b.at(-1).bottom + y : i ? (b[i - 1].bottom + b[i].top) / 2 : b[0].top - y),
+    const [first, last] = [b[0], b.at(-1)],
+      over = around.filter((o) => o.left < Math.max(...b.map((r) => r.right)) - 1 && o.right > Math.min(...b.map((r) => r.left)) + 1),
+      above = first.top - Math.max(...over.filter((o) => o.top < first.top - 1 && !beside(o, first)).map((o) => o.bottom)),
+      below = Math.min(...over.filter((o) => o.bottom > last.bottom + 1 && !beside(o, last)).map((o) => o.top)) - last.bottom,
+      space = Math.min(above, below, ...spaces),
       // Lines end a little before or after each other, which is no step in the box.
-      side = (end, most) => b.flatMap((r, i) => [i, i + 1].map((k) => [most(...b.map((o) => o[end]).filter((v) => Math.abs(v - r[end]) < 8 * unit)), edge(k)])),
-      points = [...side('right', Math.max).map(([a, b]) => [a + x, b]), ...side('left', Math.min).map(([a, b]) => [a - x, b]).reverse()];
+      ends = (end, most) => b.map((r) => most(...b.map((o) => o[end]).filter((v) => Math.abs(v - r[end]) < 8 * unit))),
+      left = ends('left', Math.min).map((x, i) => x - (beside(before, b[i]) && before.right < b[i].left + 1 ? out(b[i].left - before.right, 4) : 4 * unit)),
+      right = ends('right', Math.max).map((x, i) => x + (beside(after, b[i]) && after.left > b[i].right - 1 ? out(after.left - b[i].right, 4) : 4 * unit)),
+      // A line that goes further than the one before it has the other sentence above it, and one before a shorter below.
+      side = (xs, sign) =>
+        b.flatMap((r, i) =>
+          [i, i + 1].map((k) => [
+            xs[i],
+            !k ? first.top - out(above, 1.5) : k === b.length ? last.bottom + out(below, 1.5) : b[k].top - Math.max(0, space) / 2 + half * Math.sign((xs[k] - xs[k - 1]) * sign),
+          ]),
+        ),
+      points = [...side(right, 1), ...side(left, -1).reverse()];
     return [...points, points[0]];
   });
 }
@@ -1052,6 +1099,7 @@ function penPath(n, found) {
   path.setAttribute('class', n.shape + (n.id === reader.note ? ' on' : ''));
   path.dataset.note = n.id;
   path.style.setProperty('--tone', toneOf(n));
+  path.style.setProperty('--pen', penWidth(found));
   return path;
 }
 // The covers of a passage that stand below each other
@@ -1066,18 +1114,33 @@ function stacksOf(covers, unit) {
 }
 
 // The comments on boxes stand to the right of the text and those on struck words to the left, so that the right side
-// alone tells what the paper says. The page gets as much room there as they need. Where the text would get too small for
-// it, in half a screen on the left and in a narrower window on both sides, a sign stands for the comment, and so it does
-// in Word and Hangul documents.
+// alone tells what the paper says. The page gets room for them there. Where there is none a sign stands for the
+// comment, and so it does in Word and Hangul documents.
 const besideGap = 22; // between the text and the comments, for the signs
 const penned = () => paperMarks().notes.some((n) => n.shape === 'box' || n.shape === 'line');
 const besideText = (n) => !!reader.room?.[n?.shape];
+// Papers have narrow margins, and two columns fill the page. So the comments get what is left when the letters of the
+// paper have a size that can be read, those on boxes first, and the paper gets smaller only down to that.
 function roomOf(R) {
   const { notes } = paperMarks(),
     wide = R.box.clientWidth,
     box = notes.some((n) => n.shape === 'box'),
     line = notes.some((n) => n.shape === 'line' && (n.comment.trim() || n.id === R.note));
-  return R.edges && wide >= 560 && (box || line) ? { box: box ? between(wide * 0.26, 150, 250) : 0, line: line && wide >= 700 ? between(wide * 0.13, 90, 170) : 0 } : null;
+  if (!R.edges || wide < 560 || !(box || line)) return null;
+  const most = [between(wide * 0.13, 90, 170), between(wide * 0.26, 150, 250)];
+  if (!pdfFitting(R)) return { box: box ? most[1] : 0, line: line && wide >= 700 ? most[0] : 0 };
+  const [from, to] = R.edges,
+    text = R.zoom === 'text',
+    gap = besideGap + 8,
+    unit = 9.5 / R.letters, // pixels of a point when the letters are that large
+    // the margins that the page keeps where no comments are
+    [left, right] = text ? [pdfMargin, pdfMargin] : [from * unit, (R.wide - to) * unit],
+    spare = wide - (text ? 0 : 24) - (to - from) * unit,
+    beside = line && spare >= gap + 84 + (box ? gap + 130 : right) ? Math.round(between((box ? spare * 0.36 : spare - right) - gap, 84, most[0])) : 0,
+    room = box ? Math.round(between(spare - (beside ? beside + gap : left) - gap, 130, most[1])) : 0;
+  // Where even that makes the letters too small, there are only signs.
+  if (spare - (beside ? beside + gap : left) - (room ? room + gap : right) < (to - from) * unit * -0.16) return null;
+  return { box: room, line: beside };
 }
 // After a change of the notes: whether the text has to move for their comments.
 async function pdfRoom() {
@@ -1085,10 +1148,13 @@ async function pdfRoom() {
   if (!R.viewer || !isPdf(R.paper.name)) return;
   if (!R.edges && penned()) await pdfMeasure(R, R.viewer.currentPageNumber).catch(() => {});
   if (reader !== R || JSON.stringify(roomOf(R)) === JSON.stringify(R.room || null)) return;
+  const beside = besideText(theNote(R.note));
   if (R.fitted && pdfFitting(R)) pdfRefit(R);
   else pdfWiden(R), pdfAlign(R);
   pdfMarkAll();
-  drawNotes(true);
+  // The field moves between the list and the paper. Otherwise it stays as it is, as a syllable can be half written in it.
+  if (R.listed && besideText(theNote(R.note)) !== beside) drawNotes(true);
+  else placeNote();
 }
 // The margins that the page has of its own count.
 const roomNeeded = (R) => [R.room?.line && R.room.line + besideGap + 8, R.room?.box && R.room.box + besideGap + 8].map((x) => x || 0);

@@ -37,7 +37,7 @@ def pdf(pages,outline=(),link=None,pad=0,locked=False,starts=(60,),extra=(),size
         objs[top-1]=f'<< /Type /Outlines /First {items[0]} 0 R /Last {items[-1]} 0 R /Count {len(items)} >>'.encode()
         root+=f' /Outlines {top} 0 R'
     objs[0]=(root+' >>').encode()
-    objs[1]=f'<< /Type /Pages /Count {len(pages)} /Kids [{" ".join(f"{k} 0 R" for k in kids)}] >>'.encode()
+    objs[1]=f'<< /Type /Pages /MediaBox [0 0 595 842] /Count {len(pages)} /Kids [{" ".join(f"{k} 0 R" for k in kids)}] >>'.encode()
     extra=''
     if locked:
         key=add('<< /Filter /Standard /V 1 /R 2 /P -4 /O <'+'11'*32+'> /U <'+'22'*32+'> >>');extra=f'/Encrypt {key} 0 R /ID [<00> <00>]'
@@ -64,6 +64,10 @@ margins=pdf([[f'{n}.{k} The quick brown fox jumps over the lazy dog and runs awa
   extra=[b'']*4+[b'BT /F1 14 Tf 0 1 -1 0 30 200 Tm (arXiv:0000.00000v1 1 Jan 2000) Tj ET\nBT /F1 14 Tf 8 40 Td (x) Tj ET\n'])
 # Far from its start this one has a wider text, and then a page on its side.
 mixed=pdf([[f'{n}.{k} The quick brown fox jumps over the lazy dog and runs' for k in range(29)] for n in range(1,9)]+[['9.0 '+'A table that is wider than the text around it '*2],['']*12+['10.0 A page on its side']],starts=(100,)*8+(20,100),sizes={10:'842 595'})
+# Two columns with narrow margins, as most papers have, in small letters. Sentences end and begin within the lines.
+dense=['The cost of a table grows with','the square of its length. A window','keeps it small. Each word sees only','those near it, and so the table has','as many rows as before but few','columns. Layers carry the rest on.']
+narrow=pdf([[]],extra=[b''.join(b'BT /F1 9.2 Tf %d %d Td 1.9 Tw (%s) Tj ET\n'%(x,720-11*j,(dense*9)[j].encode()) for x in (44,400) for j in range(54))])
+sentences=['The cost of a table grows with the square of its length.','A window keeps it small.','Each word sees only those near it, and so the table has as many rows as before but few columns.','Layers carry the rest on.']
 big=pdf([[f'Section {n}','연구 결과를 정리한 쪽'] for n in range(1,301)],pad=40000)
 
 # A stand-in for Claude Code. It keeps what it was sent, reads through the server that Dayfolio gives it, and waits when
@@ -406,8 +410,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       p.evaluate("()=>{syncLinks=async()=>{app.slack={auto:true}}}");asked.locator('[data-a=lockBox]').focus();p.keyboard.press('Enter');p.locator('.modal [data-a=toggleLocal]').click();asked.filter(has_text='비공개로 심사하는 원고').wait_for()
       assert p.evaluate("document.activeElement===$('.askCard')&&!$('.slackNote').textContent.includes('잠김')");p.evaluate("app.slack={}");assert p.locator('#cardText').count()==0;shot('askterms')
       # Before it is asked, a passage can be taken along to the conversations.
-      asked.locator('[data-ai=consent]').click();p.locator('#cardText').wait_for();assert asked.locator('.aiStart button').all_inner_texts()==['번역','쉽게 설명','근거 찾기'];shot('cardempty')
-      assert asked.locator('[data-ai=keepTalk]').inner_text()=='채팅으로 열기';asked.locator('[data-ai=keepTalk]').click();ask.wait_for();pinned=p.locator('.paperAsk .aiPin');assert asked.count()==0 and p.locator('.aiStart button').all_inner_texts()==['번역','쉽게 설명','근거 찾기'] and pinned.locator('[data-ai=pinPage]').inner_text()=='2쪽' and '연구 방법' in pinned.inner_text() and ask.get_attribute('placeholder')=='이 구절에 대해 질문하기';shot('askempty')
+      asked.locator('[data-ai=consent]').click();p.locator('#cardText').wait_for();assert asked.locator('.aiStart button').all_inner_texts()==['쉽게 설명','근거 찾기','번역'];shot('cardempty')
+      assert asked.locator('[data-ai=keepTalk]').inner_text()=='채팅으로 열기';asked.locator('[data-ai=keepTalk]').click();ask.wait_for();pinned=p.locator('.paperAsk .aiPin');assert asked.count()==0 and p.locator('.aiStart button').all_inner_texts()==['쉽게 설명','근거 찾기'] and pinned.locator('[data-ai=pinPage]').inner_text()=='2쪽' and '연구 방법' in pinned.inner_text() and ask.get_attribute('placeholder')=='이 구절에 대해 질문하기';shot('askempty')
       # The Enter that ends Hangul composition does not send, and Escape leaves the box and not the paper.
       # The box grows with what is typed, and shrinks again.
       tall=ask.bounding_box()['height'];ask.fill('한 줄\n두 줄\n세 줄');assert ask.bounding_box()['height']>tall+30 and p.evaluate('unsent()');ask.fill('');assert not p.evaluate('unsent()');assert ask.bounding_box()['height']==tall
@@ -469,13 +473,14 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       p.evaluate("$('#pdfReader').style.setProperty('--sheet','150px')");ask.fill('줄\n'*12);low=p.locator('.paperAsk [data-ai=send]').bounding_box();assert low['y']+low['height']<=860 and ask.bounding_box()['height']>=20,low
       ask.fill('  ');assert p.locator('.paperAsk [data-ai=send]').is_disabled();ask.fill('쓰던 말');assert p.locator('.paperAsk [data-ai=send]').is_enabled()
       # A pinned passage gives way to the answer below it, and that to the button.
-      for tall,least in ((285,60),(200,15)):
+      for tall,least in ((285,60),(230,30)):
         p.evaluate("h=>{Object.assign(talksOf(reader.paper.sha).open,{pin:{passage:'긴 구절 '.repeat(90),page:2,nth:1},unpinned:false});drawAsk();$('#pdfReader').style.setProperty('--sheet',h+'px')}",tall)
         low=p.locator('.paperAsk [data-ai=send]').bounding_box();log=p.locator('#askLog').bounding_box();assert low['y']+low['height']<=860 and log['height']>=least and p.locator('.aiPin').bounding_box()['height']>=40,(tall,low,log)
       p.evaluate("talksOf(reader.paper.sha).open.pin=null;drawAsk();$('#pdfReader').style.removeProperty('--sheet')")
       p.set_viewport_size(dict(width=1280,height=860));p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();ask.wait_for();
       # Only the passage of a card is where the card stands. Notes are not, before the first one is opened.
-      p.locator('.pdfMarks [data-note]').first.wait_for();assert p.locator('.pdfMarks [data-card]').count()==0
+      until('reader?.viewer?.pagesCount&&$(".page .textLayer span")');p.evaluate("()=>{const paper=paperHere(),page=reader.viewer.currentPageNumber,text=$(`.page[data-page-number=\"${page}\"] .textLayer span`).textContent;window.added=addNote(paper,'핵심',pdfPassage(paper,{text,page}));notesChanged()}")
+      p.locator('.pdfMarks [data-note]').first.wait_for();assert p.locator('.pdfMarks [data-card]').count()==0;p.evaluate('dropNote(added)');until('saved===version')
       assert '기다려 하나' in p.locator('[data-ai=talks]').inner_text() and answers.count()==1
       # All that was asked, by conversation or by page. A question leads to its place in the paper and in the conversation.
       chats();rows2=p.locator('.talkList .asked');assert talks.count()==5 and rows2.all_inner_texts()==['다음 질문\n2쪽','또 질문\n2쪽'],rows2.all_inner_texts()
@@ -557,7 +562,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
 
       # A card goes on in the tab also while it is answered, and is kept then.
       p.locator('.besideTabs [data-beside=notes]').click();(bin/'go').unlink();field.fill('5');field.press('Enter');p.locator('.page[data-page-number="5"] .textLayer span').first.wait_for();p.evaluate(pick,[5,0,'연구']);bar.locator('.ask').click();p.locator('#cardText').fill('기다려 옮김');p.locator('#cardText').press('Enter');asked.filter(has_text='기다리는 중').wait_for()
-      asked.locator('[data-ai=keepTalk]').click();p.locator('#askAnswer',has_text='기다리는 중').wait_for();assert asked.count()==0 and '연구' in pinned.inner_text() and p.evaluate("document.activeElement===$('#askText')")
+      asked.locator('[data-ai=keepTalk]').click();p.locator('#askAnswer',has_text='기다리는 중').wait_for();assert asked.count()==0 and '연구' in pinned.inner_text() and p.evaluate("document.activeElement===$('#askText')");until('!paperTalks.get(reader.paper.sha).open.moving');assert not cards()
       ask.fill('이어서 쓰던 말');(bin/'go').touch();until("talksOf(reader.paper.sha).chats.every(c=>!c.live&&!c.moving)");assert not cards() and ask.input_value()=='이어서 쓰던 말' and '기다리는 중 끝' in answers.last.inner_text()
       assert p.locator('.page[data-page-number="5"] .noteSign[data-talk]').get_attribute('title').startswith('채팅으로 열기')
       # The translation that a card asked for is that of the pinned passage.
@@ -671,7 +676,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # A mark of the highlighter becomes a box.
     passage('3.6 ','3.6 ');mark_note();p.keyboard.type('다시');note.locator('.toBox').click();until("$$('.besideNote').length===4");p.keyboard.press('Escape');assert len(set(boxes()['colours']))==3
     assert p.evaluate("(()=>{const l=paperMarks().notes.map(n=>n.label).sort();return l.join()})()")=='상자,상자,상자,취소선'
-    copied=p.evaluate('''async()=>{const {bytes,lost}=await paperCopy({...reader,paper:paperHere()},paperMarks().notes),task=pdfLoad(await pdfLib(),{data:bytes}),all=await(await(await task.promise).getPage(3)).getAnnotations();task.destroy();
+    copied=p.evaluate('''async()=>{const {bytes,lost}=await paperCopy(paperHere(),paperMarks().notes),task=pdfLoad(await pdfLib(),{data:bytes}),all=await(await(await task.promise).getPage(3)).getAnnotations();task.destroy();
       return [lost,all.filter(a=>a.subtype==='Ink').map(a=>a.contentsObj.str).sort(),all.filter(a=>a.subtype==='Stamp').length]}''');assert copied==[0,['다시','몰라도 됨','셋째 문단','첫째 문단'],4],copied
     # In a narrow window signs stand for the comments.
     p.set_viewport_size(dict(width=520,height=860));until("$$('.noteSign').length===4&&!$$('.besideNote').length");p.wait_for_timeout(300);shot('boxes520');p.set_viewport_size(dict(width=1000,height=860));until("$$('.besideNote').length===4")
@@ -704,6 +709,32 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.evaluate("prefs.paperFit='text'");line('scan.pdf').click();until("reader.viewer?.currentScaleValue==='page-width'");reader.locator('.pdfClose').click()
     p.evaluate("prefs.paperFit='spreads'");line('margins.pdf').click();until("reader.viewer?.currentScaleValue==='page-width'");reader.locator('.pdfClose').click()
     p.evaluate("prefs.paperFit='page-width';savePrefs({paperFit:'page-width'})");assert workers(0)
+
+    # Sentence by sentence in a narrow paper of two columns: each box keeps to its side where one ends and the next begins
+    # within a line, the letters stay large enough to be read, and the comments have room.
+    (tmp/'narrow.pdf').write_bytes(narrow);(tmp/'stiff.pdf').write_bytes(narrow.replace(b'/MediaBox [0 0 595 842] /Resources',b' '*24+b'/Resources'))
+    p.set_viewport_size(dict(width=1440,height=900));p.set_input_files('#files',[str(tmp/'narrow.pdf'),str(tmp/'stiff.pdf')]);until('draft.files.length===11&&saved===version')
+    def boxed(name):
+      line(name).click();until('reader.viewer?.pagesCount');p.locator('#pdfReader .textLayer span').first.wait_for()
+      p.evaluate("list=>{const paper=paperHere();list.forEach((text,i)=>addNote(paper,i<4?'상자':'취소선',pdfPassage(paper,{text,page:1},i<4?1:4)+'\\n\\n'+`${i+1}번 문장에 대한 메모`,i<4?'box'+(i+1):'line'));notesChanged()}",sentences+sentences[:1])
+      until("$$('.pdfPen path').length===5");p.wait_for_timeout(600)
+    letters=lambda:p.evaluate("reader.letters*reader.viewer.currentScale*96/72")
+    crossed='''()=>{const all=[...$$('.pdfPen .box')],inside=(a,b)=>{for(let i=0,l=a.getTotalLength();i<l;i+=3)if(b.isPointInFill(a.getPointAtLength(i)))return 1};return all.length+all.filter(a=>all.some(b=>a!==b&&inside(a,b))).length*10}'''
+    boxed('narrow.pdf');shot('narrow');assert p.evaluate(crossed)==4 and letters()>8.5 and p.evaluate("reader.box.scrollWidth<=reader.box.clientWidth+1&&$$('.besideNote').length>=4"),(p.evaluate(crossed),letters(),p.evaluate('reader.room'))
+    # The side can be folded away for larger letters. The next paper opens like that.
+    small=letters();wide=reader.locator('.pdfWide');wide.click();until("$('#pdfReader.cover')&&$$('.besideNote').length===5");p.wait_for_timeout(500);assert letters()>small*1.15 and p.evaluate(crossed)==4,(small,letters());shot('narrowwide')
+    until('prefs.paperWide===true');reader.locator('.pdfClose').click();boxed('stiff.pdf');assert reader.get_attribute('class').split().count('cover')==1;wide.click();until("!$('#pdfReader.cover')")
+    # A copy is wider where the margins have no room, and no comment lies on the text in any case.
+    copy='''async()=>{const {bytes,lost}=await paperCopy(paperHere(),paperMarks().notes),task=pdfLoad(await pdfLib(),{data:bytes}),page=await(await task.promise).getPage(1),stamps=(await page.getAnnotations()).filter(a=>a.subtype==='Stamp').map(a=>a.rect),xs=(await page.getTextContent()).items.flatMap(i=>i.str.trim()?[i.transform[4],i.transform[4]+i.width]:[]),view=page.view;task.destroy();
+      return [lost,view,stamps.length,stamps.every(r=>(r[0]>Math.max(...xs)||r[2]<Math.min(...xs))&&r[0]>=view[0]&&r[2]<=view[2])]}'''
+    got=p.evaluate(copy);assert got[0]==0 and got[1]==[0,0,595,842] and got[3],got
+    reader.locator('.pdfClose').click();line('narrow.pdf').click();until("$$('.pdfPen path').length===5");got=p.evaluate(copy);assert got[0]==0 and got[1][0]<-60 and got[1][2]>650 and got[1][1::2]==[0,842] and got[2:]==[5,True],got
+    # What was written on a paper can be read after the paper was taken off the journal.
+    reader.locator('.pdfClose').click();p.evaluate("()=>{draft.files=draft.files.filter(f=>f.name!=='stiff.pdf');mark();drawDayNotes()}");until('saved===version')
+    p.locator('#dayNotes .paperRow',has_text='stiff.pdf').click();said=p.locator('.modal',has_text='stiff.pdf');assert said.locator('.noteRow').count()==5 and '3번 문장에 대한 메모' in said.inner_text();shot('lostpaper');p.keyboard.press('Escape')
+    # Closed by the keyboard, a paper gives it back to its row in the list. Another project on the left ends the reading.
+    p.evaluate("()=>{draft.projects=[state.projects[0].id];mark();return saveNow()}");p.evaluate("()=>{filter=state.projects[0].id;openProject('')}");row=p.locator('#archive a.grow',has_text='narrow.pdf');row.focus();p.keyboard.press('Enter');until('reader?.viewer?.pagesCount');p.keyboard.press('Escape')
+    until("!reader&&document.activeElement.textContent.includes('narrow.pdf')");row.click();until('reader?.viewer?.pagesCount');p.evaluate("$$('#side [data-a=filter]')[[...$$('#side [data-a=filter]')].findIndex(b=>b.dataset.v===state.projects[1].id)].click()");until("!reader&&view==='project'&&filter===state.projects[1].id");p.evaluate("()=>{filter='';goView('home')}")
 
     # A shared post's file opens without joining the journal, its bytes checked against its sha256.
     p.route('**/api/peek',lambda r:r.fulfill(body=paper,content_type='application/octet-stream'))

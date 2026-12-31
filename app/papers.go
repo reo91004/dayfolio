@@ -33,7 +33,7 @@ const (
 	// The user agrees to what is sent. The number goes up when more is.
 	paperConsent    = "consent-papers-2"
 	translationFile = "translation-ko.json" // by page
-	passageFile     = "passages-ko.json"    // by the words of the passage
+	passageFile     = "passages-ko.json"    // by passageKey
 	tempDays        = 7                     // that a question by its passage is kept, unless it becomes a conversation
 )
 
@@ -142,27 +142,26 @@ func (a *App) paperChats(v Request) (Obj, error) {
 		return Obj{}, a.forPaper(v.Paper, func() error { return atom(filepath.Join(dir, "text.json"), b) })
 	case "delete", "keep":
 		kept, temp := talkKey(v.Paper, v.ID, false), talkKey(v.Paper, v.ID, true)
-		if v.Op == "keep" {
-			// A card can be moved while it is answered or stopped: what it says is saved first.
-			a.answering.Lock()
-			x, busy := a.answers[temp]
-			a.answering.Unlock()
-			if busy {
-				<-x.done
-			}
-		}
 		a.answering.Lock()
 		defer a.answering.Unlock()
-		for _, key := range []string{kept, temp} {
-			if _, busy := a.answers[key]; busy {
-				return nil, errors.New("답변을 마치거나 중지한 뒤 다시 누르세요")
-			}
-		}
 		if v.Op == "keep" {
 			if _, e := os.Stat(a.chatFile(kept)); e == nil {
 				return nil, errors.New("이미 대화로 옮긴 질문입니다. 앱을 다시 열면 대화 목록에 있습니다")
 			}
-			return Obj{}, os.Rename(a.chatFile(temp), a.chatFile(kept))
+			if e := os.Rename(a.chatFile(temp), a.chatFile(kept)); e != nil {
+				return nil, e
+			}
+			// An answer on its way is saved there, too.
+			if x := a.answers[temp]; x != nil {
+				delete(a.answers, temp)
+				x.key, a.answers[kept] = kept, x
+			}
+			return Obj{}, nil
+		}
+		for _, key := range []string{kept, temp} {
+			if _, busy := a.answers[key]; busy {
+				return nil, errors.New("답변을 마치거나 중지한 뒤 다시 누르세요")
+			}
 		}
 		for _, key := range []string{kept, temp} {
 			if e := os.Remove(a.chatFile(key)); e != nil && !os.IsNotExist(e) {
@@ -210,6 +209,9 @@ func keepTranslation[K comparable](dir, file string, of K, text string) error {
 	return atom(filepath.Join(dir, file), b)
 }
 
+// passageKey names a passage by its page and words. The same word can mean something else on another page.
+func passageKey(page int, passage string) string { return fmt.Sprintf("%d %s", page, passage) }
+
 // declined tells an answer that is a sentence about the page from a translation of it, by the length of the page and
 // of the translation it had. A page with little more than figures has a short one.
 func declined(page, had, answer string) bool {
@@ -239,7 +241,7 @@ func (a *App) translate(ctx context.Context, paper string, n int, passage, tool,
 	var prompt, source, had string
 	if passage != "" {
 		// The whole page is the context: the words of a selection need not be found in those of the file.
-		source, had = passage, translated[string](dir, passageFile)[passage]
+		source, had = passage, translated[string](dir, passageFile)[passageKey(n, passage)]
 		prompt = fmt.Sprintf(translating+"Here “the page” is the passage alone: translate nothing else of the page it stands on.\n\n--- the page of the passage, not to be translated ---\n%s\n--- the passage ---\n%s\n", fmt.Sprintf("a passage of page %d", n), pages[n-1], passage)
 	} else {
 		source, had = pages[n-1], translated[int](dir, translationFile)[n]
@@ -264,7 +266,7 @@ func (a *App) translate(ctx context.Context, paper string, n int, passage, tool,
 	}
 	e = a.forPaper(paper, func() error {
 		if passage != "" {
-			return keepTranslation(dir, passageFile, passage, out.Text)
+			return keepTranslation(dir, passageFile, passageKey(n, passage), out.Text)
 		}
 		return keepTranslation(dir, translationFile, n, out.Text)
 	})

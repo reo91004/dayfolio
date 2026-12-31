@@ -1307,8 +1307,10 @@ div.task input[type='checkbox'] {
 }
 .owners {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 3px;
-  flex-shrink: 0;
+  max-width: 40%;
 }
 .ownerPick .flex {
   gap: 3px;
@@ -4105,12 +4107,12 @@ body:has(#pdfReader) #toasts {
 .pdfPen path {
   fill: none;
   stroke: var(--tone);
-  stroke-width: 1.6;
+  stroke-width: calc(var(--pen, 1.6) * 1px);
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
 }
 .pdfPen :is(.on, .near) {
-  stroke-width: 2.6;
+  stroke-width: calc(var(--pen, 1.6) * 1px + 1px);
 }
 .besideNote {
   position: absolute;
@@ -4134,7 +4136,7 @@ body:has(#pdfReader) #toasts {
   color: inherit;
   font-size: inherit;
 }
-.besideNote:hover {
+.besideNote:is(:hover, .near) {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
@@ -4219,6 +4221,10 @@ canvas.cut.on {
 #pdfReader.cover [data-beside='day'],
 #pdfReader:not(.cover) :is(.noteToggle, .noteShut, .grip.low) {
   display: none;
+}
+/* The one of the sidebar, for the other side */
+.pdfWide svg {
+  transform: scaleX(-1);
 }
 .noteShut {
   position: absolute;
@@ -4312,8 +4318,9 @@ body.pdfSplit #main {
 .askCard .aiHead {
   margin-right: 0;
 }
+/* What was said gives way before the field does, whose text scrolls. */
 .askCard .aiLog {
-  flex: 0 1 auto;
+  flex: 0 99 auto;
 }
 .askCard .aiEmpty {
   justify-items: start;
@@ -4343,7 +4350,7 @@ body.pdfSplit #main {
 }
 /* The card itself is the field: a line parts what is typed from what was said. */
 .askCard .aiForm {
-  flex: none;
+  flex: 0 1 auto;
   margin: 0 -14px;
   padding: 7px 8px 8px;
   border: solid var(--line);
@@ -4718,6 +4725,13 @@ body.pdfSplit #main {
   gap: 6px;
   margin-top: 8px;
   color: var(--muted);
+}
+.modal .noteRow {
+  padding-inline: 0;
+  background: none;
+}
+.modal :is(.notePassage, .noteWords) {
+  -webkit-line-clamp: none;
 }
 #dayNotes .noteRow {
   width: calc(100% + 16px);

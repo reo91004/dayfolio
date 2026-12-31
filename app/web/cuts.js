@@ -81,6 +81,8 @@ function passagePieces(layer, places, at, passage) {
   return {
     rects: pieces(from, [end, after]),
     others: () => [...pieces([layer, 0], from), ...pieces([end, after], [layer, layer.childNodes.length])],
+    // the letters right before and after it
+    ends: () => [places[at - 1], places[at + pdfLetters(passage).length]].map((p) => (p ? pieces([p[0], p[1]], [p[0], p[2]])[0] : undefined)),
   };
 }
 function wrapWords(g, text, width) {
@@ -156,8 +158,41 @@ function drawCut(n, found, page, shape) {
   return drawn[0];
 }
 
-// The copy: the file as it is, with the marks as those of PDF programs, and pictures over what is covered.
-async function paperCopy({ paper, edges, wide }, notes, typed) {
+// How far the words of a page go, from the left and from the right edge of its text, in points. Those that run up a margin
+// count, too.
+function textEnds(items, [left, , right]) {
+  const xs = items.flatMap(({ str, transform: [a, b, c, d, x], width, height }) => {
+    if (!str?.trim() || x < left || x > right) return [];
+    const along = (a / Math.hypot(a, b)) * width,
+      up = (c / Math.hypot(c, d)) * height;
+    return [x, x + along, x + up, x + along + up];
+  });
+  return [Math.min(...xs), Math.max(...xs)];
+}
+// Makes pages of a saved copy wider. pdf.js wrote each of them anew after the first length bytes, as they got marks. What
+// comes later in the file must stay in its place, so the spaces that say nothing make the room for longer numbers.
+// Returns the pages that say nothing of their size themselves and so stay as they are.
+function widenPages(bytes, length, pages) {
+  const stiff = [];
+  const text = pages.size && new TextDecoder('latin1').decode(bytes.subarray(length));
+  for (const [n, { ref, from, to }] of pages) {
+    const m = new RegExp(`((?:^|\\s)${ref.num} ${ref.gen} obj\\s*)(<<[^]*?>>)\\s*endobj`).exec(text),
+      at = m && length + m.index + m[1].length,
+      dict = m && String.fromCharCode(...bytes.subarray(at, at + m[2].length)),
+      wider = dict
+        ?.replace(/\/(MediaBox|CropBox)\s*\[([^\]]*)\]/g, (_, name, box) => {
+          const [a, b, c, d] = box.trim().split(/\s+/);
+          return `/${name}[${Math.min(a, c, Math.floor(from))} ${b} ${Math.max(a, c, Math.ceil(to))} ${d}]`;
+        })
+        .replace(/\((?:\\.|[^\\()])*\)|\s+(?=[/[<>(])/g, (s) => s.trim());
+    if (!/\/MediaBox\[/.test(wider) || wider.length > dict.length) stiff.push(n);
+    else [...wider.padEnd(dict.length)].forEach((c, i) => (bytes[at + i] = c.charCodeAt(0)));
+  }
+  return stiff;
+}
+// The copy: the file as it is, with the marks as those of PDF programs, and pictures over what is covered. stiff are the
+// pages that cannot be made wider.
+async function paperCopy(paper, notes, typed, stiff = []) {
   const task = pdfLoad(await pdfLib(), await pdfSource(paper)),
     { TextLayer } = globalThis.pdfjsLib, // which pdf.js leaves there for its viewer
     host = document.createElement('div');
@@ -172,6 +207,7 @@ async function paperCopy({ paper, edges, wide }, notes, typed) {
         return (v) => doc.annotationStorage.setValue('pdfjs_internal_editor_' + n++, { rotation: 0, user: '', ...v });
       })();
     for (const [id, value] of typed || []) doc.annotationStorage.setValue(id, value);
+    const wider = new Map();
     let lost = 0,
       pictures = 0;
     for (const n of new Set(notes.map((x) => x.page))) {
@@ -185,7 +221,8 @@ async function paperCopy({ paper, edges, wide }, notes, typed) {
       layer.className = 'textLayer';
       host.style.cssText = `width:${viewport.width}px;height:${viewport.height}px;--scale-factor:2;--total-scale-factor:2;--scale-round-x:1px;--scale-round-y:1px`;
       host.replaceChildren(layer);
-      await new TextLayer({ textContentSource: await page.getTextContent(), container: layer, viewport }).render();
+      const content = await page.getTextContent();
+      await new TextLayer({ textContentSource: content, container: layer, viewport }).render();
       const { text, places } = pageLetters(layer),
         base = host.getBoundingClientRect(),
         // to the points of the page
@@ -213,7 +250,7 @@ async function paperCopy({ paper, edges, wide }, notes, typed) {
       // What is covered comes last, over the marks.
       for (const x of notes.filter((x) => x.page === n).sort((a, b) => a.cut - b.cut)) {
         const at = placeIn(text, x),
-          { rects, others } = at < 0 ? { rects: [] } : passagePieces(layer, places, at, x.text);
+          { rects, others, ends } = at < 0 ? { rects: [] } : passagePieces(layer, places, at, x.text);
         if (!rects.length) {
           lost++;
           continue;
@@ -221,7 +258,8 @@ async function paperCopy({ paper, edges, wide }, notes, typed) {
         const words = plainWords(x.comment),
           popup = (rect, contents) => ({ popup: { contents, rect: [rect[2], rect[1], rect[2] + 180, rect[3] + 60] } });
         if (x.shape === 'box' || x.shape === 'line') {
-          const strokes = strokesOf(x, { rects, covered: () => coversOf(rects, others()) }, 2).map((s) => s.map(([a, b]) => points({ left: a, right: a, top: b, bottom: b }).slice(0, 2))),
+          const found = { rects, others, ends, covered: () => coversOf(rects, others()) },
+            strokes = strokesOf(x, found, 2).map((s) => s.map(([a, b]) => points({ left: a, right: a, top: b, bottom: b }).slice(0, 2))),
             [xs, ys] = [0, 1].map((i) => strokes.flat().map((p) => p[i])),
             rect = [Math.min(...xs) - 1, Math.min(...ys) - 1, Math.max(...xs) + 1, Math.max(...ys) + 1];
           put({
@@ -229,7 +267,7 @@ async function paperCopy({ paper, edges, wide }, notes, typed) {
             pageIndex: n - 1,
             color: toneOf(x).match(/\w\w/g).map((h) => parseInt(h, 16)),
             opacity: 1,
-            thickness: 1.1,
+            thickness: penWidth(found, 2) / 2,
             rect,
             // Four numbers that are none stand for a straight line.
             paths: { points: strokes.map((s) => s.flat()), lines: strokes.map((s) => s.flatMap((p) => [NaN, NaN, NaN, NaN, ...p])) },
@@ -261,21 +299,38 @@ async function paperCopy({ paper, edges, wide }, notes, typed) {
         for (const r of covers) await stamp({ left: r.left - 3, top: r.top - 1, right: r.right + 3, bottom: r.bottom + 1 }, '');
         if (words) await stamp(room, words, popup(points(room), words));
       }
-      // The comments stand in the margins that the page has, as far as they have room there.
-      if (!edges || Math.abs(viewport.width / 2 - wide) > 1) continue;
+      // The comments stand beside the words of the page, which gets wider where its margins are too narrow for them.
+      // shortcut: a page that is turned has them only in its popups; turn the room with it when somebody boxes such pages.
+      if (page.rotate) continue;
       const g = document.createElement('canvas').getContext('2d'),
-        size = 14; // 7 points
+        size = 16, // 8 points
+        [left, , right] = page.view,
+        [start, end] = textEnds(content.items, page.view),
+        room = { from: left, to: right };
       for (const [side, list] of Object.entries(beside)) {
-        const [from, to] = side === 'box' ? [edges[1] * 2 + 16, viewport.width - 8] : [8, edges[0] * 2 - 16];
-        if (!list.length || to - from < size * 4) continue;
+        if (!list.length) continue;
+        let [from, to] = side === 'box' ? [end + 12, end + 152] : [start - 122, start - 12];
+        if (stiff.includes(n)) (from = Math.max(from, left + 6)), (to = Math.min(to, right - 6));
+        else (room.from = Math.min(room.from, from - 10)), (room.to = Math.max(room.to, to + 10));
+        if (to - from < 56) continue;
         g.font = `500 ${size}px Pret, sans-serif`;
-        for (const c of list) c.high = (wrapWords(g, c.words, to - from).length - 1) * size * 1.5 + size * 1.3;
+        for (const c of list) {
+          const lines = wrapWords(g, c.words, (to - from) * 2);
+          c.wide = Math.max(...lines.map((l) => g.measureText(l.trimEnd()).width)) + 1;
+          c.high = (lines.length - 1) * size * 1.5 + size * 1.3;
+        }
         stackNotes(list, viewport.height, 8);
-        for (const { words, tone, top, high } of list)
-          await picture({ left: base.left + from, right: base.left + to, top: base.top + top, bottom: base.top + top + high }, words, size / 0.86, { tone });
+        for (const { words, tone, top, wide, high } of list) {
+          const x = base.left + (side === 'box' ? (from - left) * 2 : (to - left) * 2 - wide);
+          await picture({ left: x, right: x + wide, top: base.top + top, bottom: base.top + top + high }, words, size / 0.86, { tone });
+        }
       }
+      if (room.from < left || room.to > right) wider.set(n, { ref: page.ref, ...room });
     }
-    return { bytes: await doc.saveDocument(), lost };
+    const bytes = await doc.saveDocument(),
+      not = widenPages(bytes, (await doc.getDownloadInfo()).length, wider);
+    // What stands beside the words of those would be cut off, so it is put into their margins.
+    return not.length ? paperCopy(paper, notes, typed, not) : { bytes, lost };
   } finally {
     host.remove();
     task.destroy();
@@ -291,7 +346,7 @@ function copyDialog() {
   if (!notes.length) return toast('이 논문에 표시하거나 가린 곳이 없습니다.', true);
   modal(
     '주석 넣은 사본 저장',
-    `<p class="detail">${count.join(', ')}를 넣은 사본을 ${native ? '다운로드 폴더에 ' : ''}저장합니다. 원본은 바뀌지 않습니다.</p>${
+    `<p class="detail">${count.join(', ')}를 넣은 사본을 ${native ? '다운로드 폴더에 ' : ''}저장합니다. 여백이 좁은 쪽은 메모가 들어가게 넓힙니다. 원본은 바뀌지 않습니다.</p>${
       cuts ? '<p class="noteBox"><b>가린 글은 사본에 남습니다.</b> 흰 상자로 덮기만 하므로 사본을 받은 사람이 꺼내 볼 수 있습니다. 비밀을 지우는 데 쓰지 마세요.</p>' : ''
     }`,
     btn('취소', 'close') + btn('저장', '', 'download', 'primary'),
@@ -303,7 +358,7 @@ function copyDialog() {
     b.disabled = true;
     b.textContent = '만드는 중…';
     copyJob(
-      paperCopy({ ...reader, paper }, notes, typed)
+      paperCopy(paper, notes, typed)
         .then(async ({ bytes, lost }) => {
           if (!b.closest('#overlay')) return; // cancelled
           await download(paper.name.replace(/\.pdf$/i, '') + ' (내 주석).pdf', bytes);

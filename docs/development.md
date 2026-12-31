@@ -103,7 +103,7 @@ cd packaging/pdf && npm ci --ignore-scripts && npm run build
 - 한 쪽에 같은 문장이 여러 번 나오면 링크 끝에 `-2`처럼 몇 번째인지 붙입니다. 좌표는 저장하지 않고 쪽의 글자에서 다시 찾습니다.
 - 항목이 아니므로 `sections.go`의 `layout()`과 `app.js`의 `dayLayout()`이 뺍니다. 항목을 읽는 새 코드는 두 함수를 거치세요. 주석까지 필요하면 `Entry.notes()`와 `notesIn()`을 씁니다.
 - 가린 부분은 `id`가 `cut-`으로 시작하고 나머지 형식은 같습니다. `title`은 ‘가림’ 또는 ‘내 말’이고, 메모 자리에 있는 글이 원문 대신 보입니다. `own-`도 같은 정규식이 항목에서 빼지만 쓰지 않습니다.
-- [cuts.js](../app/web/cuts.js)는 가린 자리를 화면에 그리고, 같은 그림으로 PDF 사본을 만듭니다. 사본은 PDF.js 편집기가 `annotationStorage`에 두는 형식(형광펜 9, 그림 13)을 직접 채워 `saveDocument()`로 저장합니다. 공개된 API가 아니므로 PDF.js 버전을 올리면 `tests/pdf.py`의 사본 확인을 꼭 돌리세요. macOS 미리보기는 그림의 비율을 지키고 형광펜의 불투명도를 무시하므로, 그림을 자리와 같은 크기로 만들고 색을 엷게 넣습니다.
+- [cuts.js](../app/web/cuts.js)는 가린 자리를 화면에 그리고, 같은 그림으로 PDF 사본을 만듭니다. 사본은 PDF.js 편집기가 `annotationStorage`에 두는 형식(형광펜 9, 그림 13, 상자와 취소선 15)을 직접 채워 `saveDocument()`로 저장합니다. 여백이 좁은 쪽은 저장된 파일 끝에 새로 쓰인 쪽 객체의 `MediaBox`를 같은 바이트 수 안에서 고쳐 넓힙니다. 공개된 API가 아니므로 PDF.js 버전을 올리면 `tests/pdf.py`의 사본 확인을 꼭 돌리세요. macOS 미리보기는 그림의 비율을 지키고 형광펜의 불투명도를 무시하므로, 그림을 자리와 같은 크기로 만들고 색을 엷게 넣습니다.
 
 ### Word와 한글 문서 보기
 

@@ -56,9 +56,9 @@ function byPaper(notes) {
   for (const n of [...notes].sort((a, b) => a.page - b.page)) papers.set(n.sha, [...(papers.get(n.sha) || []), n]);
   return [...papers.values()].map((list) => [list[0].where.replace(/ \d+쪽$/, '') || '문서', list]);
 }
-function noteRow(n, place = pageOf(n)) {
+function noteRow(n, place = pageOf(n), el = 'button') {
   const words = plainText(n.comment);
-  return `<button class="noteRow" data-note="${n.id}" style="--tone:${toneOf(n)}"><span class="flex">${noteTag(n.label, toneOf(n))}<span class="xs muted push">${place}</span></span>${n.text && `<span class="notePassage">${esc(n.text)}</span>`}${words && `<span class="noteWords">${esc(words)}</span>`}</button>`;
+  return `<${el} class="noteRow" data-note="${n.id}" style="--tone:${toneOf(n)}"><span class="flex">${noteTag(n.label, toneOf(n))}<span class="xs muted push">${place}</span></span>${n.text && `<span class="notePassage">${esc(n.text)}</span>`}${words && `<span class="noteWords">${esc(words)}</span>`}</${el}>`;
 }
 // The row of the day's files and notes: what it says, and one row for each paper with notes of that day.
 function drawDayNotes() {
@@ -80,7 +80,11 @@ document.addEventListener('click', (e) => {
     n = id && notesIn(selected, draft).find((n) => n.id === id),
     paper = n && paperBySha(n.sha);
   if (paper) openPdf(paper, { page: n.page, note: id });
-  else if (n) toast('이 컴퓨터의 일지에 없는 문서입니다.', true);
+  else if (n) {
+    // The file is gone from the journal. What was written on it is not.
+    const [name, list] = byPaper(toldNotes(selected, draft)).find(([, list]) => list[0].sha === n.sha);
+    modal(name, `<p class="detail">이 컴퓨터의 일지에 첨부되어 있지 않아 문서는 열 수 없습니다. 이날 적은 주석만 보여 줍니다.</p>${list.map((n) => noteRow(n, pageOf(n), 'div')).join('')}`);
+  }
 });
 // The notes of a paper from its beginning to its end. Those without a known place come last on their page.
 function inOrder(notes) {
@@ -205,8 +209,9 @@ function newNote(write, shape = 'pen') {
 }
 // The paper is attached to the day that has notes on it: so the day shows what was read, and the paper stays.
 async function keepPaper(d, paper) {
-  const has = (v) => v?.files?.some((f) => materialID(f).startsWith(paper.sha));
-  if (has(draft)) return;
+  const has = (v) => v?.files?.some((f) => materialID(f).startsWith(paper.sha)),
+    join = (added) => view === 'project' && filterTag() && (joinProject(draft, draft.files.find((f) => materialID(f).startsWith(paper.sha)), filterTag(), added), mark());
+  if (has(draft)) return join(false);
   await saveNow();
   await queue(async () => (state = (await api('reuse', { id: paper.id, date: d, where: paper.date })).state));
   if (d !== selected || has(draft)) return;
@@ -215,7 +220,7 @@ async function keepPaper(d, paper) {
   draft.files.push({ ...f });
   draftBase.files.push({ ...f });
   if (label) setKind(draft.files.at(-1), 'label:' + label), mark();
-  if (view === 'project' && filterTag()) joinProject(draft, draft.files.at(-1), filterTag(), true), mark();
+  join(true);
   if ($('#book') && !$('#book').contains(document.activeElement)) drawBook();
 }
 // read is the day as it was when the note was shown, so that what came from elsewhere since then is kept.
@@ -419,25 +424,27 @@ function noteEvents(R, on) {
       card.read,
     );
   });
-  // Which passage a comment beside the text is about
+  // The marks lie under the pointer without taking it, so that text below them can be selected.
+  const under = (e, marks) =>
+    [...R.box.querySelectorAll(marks)].findLast((m) => {
+      const b = m.getBoundingClientRect();
+      return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
+    })?.dataset.note;
+  // Which passage a comment beside the text is about, and which comment is about a passage
   R.box.addEventListener('mouseover', (e) => {
-    const id = e.target.closest('.besideNote')?.dataset.note;
-    R.box.querySelectorAll('.pdfPen path').forEach((path) => path.classList.toggle('near', path.dataset.note === id));
+    const id = e.target.closest('.besideNote')?.dataset.note || under(e, '.pdfMarks .bare');
+    R.box.querySelectorAll('.pdfPen path, .besideNote').forEach((x) => x.classList.toggle('near', x.dataset.note === id));
   });
-  // The marks lie under the pointer without taking it, so that text below them can be selected. No click may come
-  // from an empty place, as pdf.js moves its sign for the end of the text away during it.
+  // No click may come from an empty place, as pdf.js moves its sign for the end of the text away during it.
   let pressed = null;
   R.box.addEventListener('mousedown', (e) => (pressed = e.button ? null : e));
   R.box.addEventListener('mouseup', (e) => {
     if (!pressed || Math.hypot(e.clientX - pressed.clientX, e.clientY - pressed.clientY) > 3 || e.target.closest('a, .noteSign, .besideNote')) return;
-    const hit = [...R.box.querySelectorAll(':is(.pdfMarks *, .cut)[data-note]')].findLast((m) => {
-      const b = m.getBoundingClientRect();
-      return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
-    });
+    const hit = under(e, ':is(.pdfMarks *, .cut)[data-note]');
     // What was selected is let go of only after this.
     setTimeout(() => {
       if (reader !== R || !getSelection().isCollapsed) return;
-      if (hit) editNote(hit.dataset.note);
+      if (hit) editNote(hit);
       else if (R.note && (!R.listed || besideText(theNote(R.note)))) openNote('');
     });
   });
