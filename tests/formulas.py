@@ -52,9 +52,9 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # Reading, as in an answer: chosen and copied it is its source, and the marks of an index in it are left alone.
     p.evaluate("s=>{const d=document.createElement('div');d.id='answer';d.style.cssText='position:fixed;inset:60px 60px auto;z-index:99;background:#fff;padding:20px';d.innerHTML=aiMessage({role:'reply',text:s},0,9);document.body.append(d)}",'오차는 $e_{i} \\sim \\chi$이고 (p. 3) 다음과 같다.\n\n$$\n\\mathbf{b} = \\mathbf{A}\\mathbf{s} + \\mathbf{e} \\pmod q\n$$\n\n따라서 $\\frac{a}{b}$이다.')
     until("document.querySelectorAll('#answer .katex').length===3");shot('formula-answer')
-    chosen=p.evaluate("()=>{getSelection().selectAllChildren($('#answer .md'));return getSelection().toString()}");assert '오차는 $e_{i} \\sim \\chi$' in chosen and '\\mathbf{A}' in chosen and chosen.count('sim')==1,chosen
+    chosen=p.evaluate("()=>{document.activeElement.blur();getSelection().selectAllChildren($('#answer .md'));return getSelection().toString()}");assert '오차는 $e_{i} \\sim \\chi$' in chosen and '\\mathbf{A}' in chosen and chosen.count('sim')==1,chosen
     if not webkit: # there it would be the clipboard of the computer
-      p.context.grant_permissions(['clipboard-read','clipboard-write']);chosen=p.evaluate("()=>{document.execCommand('copy');return navigator.clipboard.readText()}")
+      p.context.grant_permissions(['clipboard-read','clipboard-write']);chosen=p.evaluate("()=>{document.activeElement.blur();getSelection().selectAllChildren($('#answer .md'));document.execCommand('copy');return navigator.clipboard.readText()}").replace('\r\n','\n') # as Windows has it
       assert '오차는 $e_{i} \\sim \\chi$이고' in chosen and '$$\n\\mathbf{b} = \\mathbf{A}' in chosen and chosen.strip().endswith('따라서 $\\frac{a}{b}$이다.'),chosen
       until("!$('.sources')")
     p.evaluate("()=>{getSelection().removeAllRanges();$('#answer').remove()}")
