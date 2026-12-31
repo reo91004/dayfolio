@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     until("document.querySelectorAll('#answer .katex').length===3");shot('formula-answer')
     chosen=p.evaluate("()=>{getSelection().selectAllChildren($('#answer .md'));return getSelection().toString()}");assert '오차는 $e_{i} \\sim \\chi$' in chosen and '\\mathbf{A}' in chosen and chosen.count('sim')==1,chosen
     if not webkit: # there it would be the clipboard of the computer
-      p.context.grant_permissions(['clipboard-read','clipboard-write']);chosen=p.evaluate("()=>{document.execCommand('copy');return navigator.clipboard.readText()}")
+      p.context.grant_permissions(['clipboard-read','clipboard-write']);chosen=p.evaluate("()=>{document.execCommand('copy');return navigator.clipboard.readText()}").replace('\r\n','\n') # as Windows has it
       assert '오차는 $e_{i} \\sim \\chi$이고' in chosen and '$$\n\\mathbf{b} = \\mathbf{A}' in chosen and chosen.strip().endswith('따라서 $\\frac{a}{b}$이다.'),chosen
       until("!$('.sources')")
     p.evaluate("()=>{getSelection().removeAllRanges();$('#answer').remove()}")

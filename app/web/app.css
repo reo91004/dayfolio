@@ -199,17 +199,19 @@ p {
 }
 
 /* Sidebar and top bar */
+/* No grid: whenever a letter below changes, WebKit draws all of an item of a grid again. */
 #shell {
-  display: grid;
-  grid-template-columns: var(--side, 216px) minmax(0, 1fr);
+  display: flex;
   min-height: 100vh;
 }
 /* Layouts below depend on the room beside the sidebar and not on the window. */
 #desk {
+  flex: 1;
   min-width: 0;
   container: desk / inline-size;
 }
 #side {
+  flex: none;
   display: flex;
   flex-direction: column;
   position: sticky;
@@ -514,18 +516,13 @@ kbd {
   body:not(.noSide) #bar .sideBtn {
     display: none;
   }
-  #shell {
-    transition: grid-template-columns 0.28s cubic-bezier(0.2, 0, 0, 1);
-  }
   #side {
     transition:
+      margin-right 0.28s cubic-bezier(0.2, 0, 0, 1),
       transform 0.28s cubic-bezier(0.2, 0, 0, 1),
       visibility 0.28s;
   }
-  .noSide #shell {
-    grid-template-columns: 0 minmax(0, 1fr);
-  }
-  .resizing :is(#shell, #side) {
+  .resizing #side {
     transition: none;
   }
   body:not(.noSide) #sideGrip {
@@ -537,6 +534,7 @@ kbd {
     width: 11px;
   }
   .noSide #side {
+    margin-right: calc(-1 * var(--side, 216px));
     transform: translateX(-100%);
     visibility: hidden;
   }
@@ -545,9 +543,6 @@ kbd {
   }
 }
 @media (max-width: 999.98px) {
-  #shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
   #side {
     position: fixed;
     left: 0;
@@ -4028,7 +4023,8 @@ body:has(#pdfReader.away) #main {
   border: 0 solid white;
   border-width: 0 var(--right, 0) 0 var(--left, 0);
   background: white;
-  box-shadow: 0 1px 5px rgb(16 45 41 / 16%);
+  /* No blur: without a graphics card WebKit works it out anew for each frame while the paper scrolls. */
+  box-shadow: 0 0 0 1px rgb(16 45 41 / 11%);
 }
 .pdfViewer .page::after {
   display: none !important;
