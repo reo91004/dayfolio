@@ -609,6 +609,127 @@ function backupView() {
    `바꾸기 전에 현재 기록을 자동으로 백업합니다. 연동 설정과 받은 초안은 바뀌지 않습니다.${app.sync?.on ? ' 동기화는 꺼집니다.' : ''}`,
  )}`);
 }
+// The page of the keys. A key is a button that waits for the next one that is pressed.
+let recording = null; // the button that waits
+const keyFace = (id) => (keyFor(id) ? keyParts(keyFor(id)).map((k) => `<kbd>${k}</kbd>`).join('') : '<span class="muted">없음</span>');
+const keyName = (id) => shortcuts.find((s) => s[0] === id)[1];
+const keyLabel = (id) => `${keyName(id)}, ${keyText(id) || '단축키 없음'}. 눌러서 바꾸기`;
+function keysView() {
+  settingsPage(`<div class="keyHead row"><p class="hint grow">키를 눌러 바꿉니다. Esc는 취소, Backspace는 비우기예요.</p><button class="btn tiny" id="keysReset">모두 기본값으로</button></div>
+ <div id="keyList" class="keyList"></div><div id="keySays" class="unseen" role="status"></div>`);
+  drawKeys();
+}
+function drawKeys() {
+  recording = null;
+  $('#keysReset').disabled = !Object.keys(prefs.keys || {}).length;
+  $('#keyList').innerHTML = shortcutGroups
+    .map(([title, list]) =>
+      group(
+        title,
+        '',
+        list
+          .map(([id, name, usual]) =>
+            line(
+              name,
+              `${keyFor(id) === usual ? '' : `<button class="icon small keyBack" data-key="${id}" title="기본값으로" aria-label="${name} 기본값으로">${ic('rotate-ccw', 15)}</button>`}<button class="keyBtn" data-key="${id}" aria-label="${keyLabel(id)}">${keyFace(id)}</button>`,
+            ),
+          )
+          .join(''),
+        title === '논문에서 고른 문장' ? '논문의 글을 골라 막대가 나온 동안에 듭니다.' : '',
+      ),
+    )
+    .join('');
+}
+// What a key may not be, and why.
+function keyRefused(keys) {
+  const all = keys.split(' '),
+    key = all.at(-1),
+    mod = all.includes('mod');
+  if (/^(Tab|Enter|NumpadEnter)$/.test(key)) return '옮겨 다니고 확인하는 키예요.';
+  if (/^F\d+$/.test(key)) return '시스템이 쓰는 기능 키예요.';
+  if (!/^(.|Arrow\w+)$/.test(key)) return '단축키로 쓸 수 없는 키예요.';
+  if (/^mod ([ACVXZYQWHM]|shift [ZVQ345]|alt [HM])$/.test(keys)) return '편집이나 시스템이 쓰는 키예요.';
+  if (/^mod ([BI[\]F]|P)$/.test(keys)) return '글쓰기, 찾기, 가져오기, 인쇄에 쓰는 키예요.';
+  if (key.startsWith('Arrow') && (mod ? !all.includes('alt') : !all.includes('shift'))) return '커서와 화면을 옮기는 키예요.';
+}
+const keySay = (text) => ($('#keySays').textContent = text);
+// A line under a row, for a refusal or for a key that is taken.
+function keyNote(id, html) {
+  $('#keyList .keyNote')?.remove();
+  $(`#keyList .keyBtn[data-key="${id}"]`).parentElement.insertAdjacentHTML('beforeend', `<div class="keyNote">${html}</div>`);
+  keySay($('#keyList .keyNote > span').textContent);
+}
+function stopRecording() {
+  const b = recording;
+  if (!b) return;
+  recording = null;
+  b.classList.remove('recording');
+  b.innerHTML = keyFace(b.dataset.key);
+  tellMenu();
+}
+// Saves the keys of these actions. Only what differs from the usual one is kept.
+async function saveKeys(changes, focus) {
+  const keys = changes ? { ...prefs.keys, ...changes } : {};
+  for (const [id, , usual] of shortcuts) if (keys[id] === usual) delete keys[id];
+  await savePrefs({ keys });
+  tellMenu();
+  header();
+  if (view !== 'keys') return;
+  drawKeys();
+  if (focus) $(`#keyList .keyBtn[data-key="${focus}"]`).focus();
+  keySay(changes ? `${keyName(focus)}, ${keyText(focus) || '단축키 없음'}` : '모두 기본값으로 되돌렸어요.');
+}
+// Gives an action a key. One that another action has is taken only when that is said.
+function setKey(id, key) {
+  const other = key && shortcuts.find(([x]) => x !== id && keyFor(x) === key);
+  if (!other) return run(() => saveKeys({ [id]: key }, id));
+  keyNote(id, `<span class="grow">${keyParts(key).join(' ')} 키는 ‘${other[1]}’에서 써요.</span><button class="btn tiny primary" data-give="${id}" data-from="${other[0]}" data-to="${esc(key)}">여기로 옮기기</button><button class="btn tiny keyNo" data-key="${id}">취소</button>`);
+  $('#keyList [data-give]').focus();
+}
+addEventListener(
+  'keydown',
+  (e) => {
+    if (!recording) return;
+    if (!recording.isConnected) return stopRecording();
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.repeat || /^(Shift|Control|Alt|Meta|CapsLock|Lang)/.test(e.code)) return;
+    const id = recording.dataset.key,
+      key = keyOf(e);
+    if (key === 'Escape') {
+      stopRecording();
+      return keySay('바꾸지 않았어요.');
+    }
+    const none = key === 'Backspace' || key === 'Delete',
+      why = !none && (e.metaKey && e.ctrlKey ? 'Mac 메뉴가 쓰는 조합이에요.' : keyRefused(key));
+    if (why) return keyNote(id, `<span class="grow">${why}</span>`);
+    stopRecording();
+    setKey(id, none ? '' : key);
+  },
+  true,
+);
+document.addEventListener('focusout', (e) => e.target === recording && stopRecording());
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('#keysReset, .keyBtn, .keyBack, .keyNo, [data-give]');
+  if (!b) return;
+  const id = b.dataset.key;
+  if (b.id === 'keysReset') run(() => saveKeys());
+  else if (b.matches('.keyBack')) setKey(id, shortcuts.find((s) => s[0] === id)[2]);
+  else if (b.dataset.give) run(() => saveKeys({ [b.dataset.give]: b.dataset.to, [b.dataset.from]: '' }, b.dataset.give));
+  else if (b.matches('.keyNo')) {
+    $('#keyList .keyNote').remove();
+    $(`#keyList .keyBtn[data-key="${id}"]`).focus();
+  } else {
+    stopRecording();
+    $('#keyList .keyNote')?.remove();
+    recording = b;
+    b.focus(); // Safari leaves a clicked button without it
+    b.classList.add('recording');
+    b.textContent = '새 단축키를 누르세요';
+    keySay('새 단축키를 누르세요. Esc는 취소예요.');
+    tellMenu(true);
+  }
+});
 // The version that can be installed. The settings show it where it is looked for, all other pages in the bar.
 let newer = null;
 const updateButtons = () => `<a href="${esc(newer.page)}" target="_blank" rel="noopener">바뀐 점</a>${btn('업데이트', 'applyUpdate', '', 'primary tiny')}`;

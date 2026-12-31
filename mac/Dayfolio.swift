@@ -58,6 +58,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         injectionTime: .atDocumentStart, forMainFrameOnly: true))
     c.userContentController.add(self, name: "zoom")
     c.userContentController.add(self, name: "bar")
+    c.userContentController.add(self, name: "keys")
     c.userContentController.addUserScript(
       WKUserScript(
         source: """
@@ -271,6 +272,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
 
   func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
     if m.name == "bar" { return barMessage(m.body as? String ?? "") }
+    if m.name == "keys" { return setKeys(m.body as? [String: String] ?? [:]) }
     if m.name == "zoom" {
       web.pageZoom = m.body as? CGFloat ?? 1
       return fitBar()
@@ -285,6 +287,17 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
   }
 
+  // The keys of the menu items as the page has them, changed or not: "mod shift t", or empty for none. The hidden item
+  // keeps the system's own key.
+  func setKeys(_ keys: [String: String]) {
+    let masks: [String: NSEvent.ModifierFlags] = ["mod": .command, "alt": .option, "shift": .shift]
+    for item in NSApp.mainMenu!.items.flatMap({ $0.submenu?.items ?? [] }) where !item.isHidden {
+      guard let name = item.identifier?.rawValue, let key = keys[name] else { continue }
+      let parts = key.split(separator: " ").map(String.init)
+      item.keyEquivalent = parts.last ?? ""
+      item.keyEquivalentModifierMask = NSEvent.ModifierFlags(parts.compactMap { masks[$0] })
+    }
+  }
   // The identifier of such a menu item is the name of an action in app.js.
   @objc func pageAction(_ i: NSMenuItem) { web.evaluateJavaScript("menuAction('\(i.identifier!.rawValue)')") }
 }

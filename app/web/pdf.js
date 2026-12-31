@@ -711,10 +711,10 @@ function pdfKeys(e) {
   if (!R || e.isComposing || e.keyCode === 229 || locked || $('#overlay .modal')) return;
   const mod = e.metaKey || e.ctrlKey,
     within = R.el.contains(document.activeElement),
-    step = { '+': 'increaseScale', '=': 'increaseScale', '-': 'decreaseScale' }[e.key];
+    act = keyed(e),
+    ours = act && (mod || freeKey(e));
   if (mod && !e.altKey && e.code === 'KeyF' && !e.shiftKey && isPdf(R.paper.name)) pdfFindOpen();
-  else if (mod && within && step) R.viewer?.[step]();
-  else if (mod && within && e.key === '0') R.viewer && pdfRefit(R);
+  else if (ours && within && act in zoomSteps) pdfZoom(zoomSteps[act]);
   else if (e.key === 'Escape' && !picker && (within || document.activeElement === document.body)) {
     if (/^(askText|talkTerm)$/.test(document.activeElement.id)) R.box.focus({ preventScroll: true });
     else if (!R.el.querySelector('.pdfSel').hidden) pdfUnselect();
@@ -725,9 +725,34 @@ function pdfKeys(e) {
       R.el.querySelector('.noteShut').click();
       R.box.focus({ preventScroll: true });
     } else closePdf();
-  } else return;
+  } else if (!ours || !pdfKey(act)) return;
   e.preventDefault();
   e.stopPropagation();
+}
+function pdfZoom(step) {
+  const R = reader;
+  if (step > 0) R.viewer?.increaseScale();
+  else if (step < 0) R.viewer?.decreaseScale();
+  else if (R.viewer) pdfRefit(R);
+}
+// The keys that mean the paper while it is in sight: its pages, what stands beside it, and the bar of a selection.
+function pdfKey(act) {
+  const R = reader;
+  if (R.el.matches('.away')) return;
+  const step = act === 'prev' || act === 'tabLeft' ? -1 : 1;
+  if (act.startsWith('sel:')) {
+    const b = R.el.querySelector('.pdfSel:not([hidden]) .' + act.slice(4));
+    if (!b || b.hidden) return;
+    b.click();
+  } else if (act === 'prev' || act === 'next') {
+    if (R.viewer) pdfGo(R.viewer.currentPageNumber + step, true);
+  } else if (act === 'tabLeft' || act === 'tabRight') {
+    const shown = [...R.el.querySelectorAll('.besideTabs button')].filter((b) => b.offsetParent);
+    // With the sheet closed there are no tabs yet, so the first press opens it.
+    if (!shown.length) R.el.querySelector('.noteToggle').click();
+    else shown[shown.findIndex((b) => b.matches('.current')) + step]?.click();
+  } else return;
+  return true;
 }
 // The same keys from the menu bar of the macOS window.
 const appMenu = window.menuAction;
@@ -735,12 +760,7 @@ window.menuAction = (a) => {
   const R = reader;
   if (!R || locked || $('#overlay .modal')) return appMenu(a);
   if (a === 'search' && isPdf(R.paper.name)) return pdfFindOpen();
-  if (a in zoomSteps && R.el.contains(document.activeElement) && R.viewer) {
-    if (zoomSteps[a] > 0) R.viewer.increaseScale();
-    else if (zoomSteps[a] < 0) R.viewer.decreaseScale();
-    else pdfRefit(R);
-    return;
-  }
+  if (a in zoomSteps && R.el.contains(document.activeElement) && R.viewer) return pdfZoom(zoomSteps[a]);
   appMenu(a);
 };
 const appClose = window.readyToClose;
@@ -923,6 +943,9 @@ function pdfSelection() {
   bar.querySelector('.hide').title = '이 자리를 비우거나 내 말로 바꿉니다';
   bar.querySelector('.mark').title = `‘${lastLabel()}’ 라벨로 칠합니다`;
   bar.querySelector('.quote').title = `‘${quoteBox()?.getAttribute('aria-label') || '일지'}’에 넣습니다`;
+  bar.querySelector('.ask').title = '이 문장을 두고 묻습니다';
+  bar.querySelector('.korean').title = '이 문장을 한국어로 옮깁니다';
+  for (const [id] of shortcuts) if (id.startsWith('sel:') && keyText(id)) bar.querySelector('.' + id.slice(4)).title += ` (${keyText(id)})`;
   const rect = last,
     at = reader.el.getBoundingClientRect();
   bar.classList.toggle('bare', at.width < 590);

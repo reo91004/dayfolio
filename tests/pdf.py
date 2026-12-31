@@ -195,10 +195,23 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     row=p.evaluate("[...$$('.pdfSel button:not([hidden])')].map(b=>b.getBoundingClientRect()).map(r=>[r.top,r.height].join())");assert len(row)>7 and len(set(row))==1,row
     # Such a rule makes the browser look at every word of the page after each change anywhere.
     slow=p.evaluate("()=>{const out=[],walk=l=>{for(const r of l)r.selectorText?r.selectorText.includes(':has(')&&r.selectorText.split(/,(?![^(]*\\))/).some(s=>s.includes(':has(')&&/(^|[ >+~])span(:[\\w-]+)*$/.test(s.trim()))&&out.push(r.selectorText):r.cssRules&&walk(r.cssRules)};for(const s of document.styleSheets)walk(s.cssRules);return out}");assert not slow,slow
-    p.locator('.pdfSel .quote').click();until('saved===version')
+    # The keys of the bar, named in its buttons, press them.
+    assert p.locator('.pdfSel .quote').get_attribute('title').endswith('(Q)') and p.locator('.pdfSel .box').get_attribute('title').endswith('(B)')
+    p.keyboard.press('q');until('saved===version')
+    assert not p.evaluate("$('#learn').value").startswith('q')
     sha=hashlib.sha256(paper).hexdigest()[:12]
     want=f'> A study of efficient machine learning\n> [paper.pdf 1쪽](#pdf-{sha}-1)\n';got=p.evaluate("$('#learn').value");assert got==want,(got,want,errors)
     p.locator('.pdfMarks i').first.wait_for();assert p.locator('.pdfMarks i').count()>=2
+    # Without selected words [ and ] turn the pages, and Shift with an arrow goes through what stands beside the paper.
+    p.evaluate("()=>{getSelection().removeAllRanges();pdfSelection();$('.pdfScroll').focus()}")
+    p.keyboard.press(']');number(2);p.keyboard.press('BracketLeft');number(1)
+    day=p.evaluate('selected')
+    for key,tab in (('Right','notes'),('Right','ask')):p.keyboard.press('Shift+Arrow'+key);until('t=>reader.tab===t',tab)
+    p.locator('.pdfScroll').focus()
+    for key,tab in (('Left','notes'),('Left','')):p.keyboard.press('Shift+Arrow'+key);until('t=>reader.tab===t',tab)
+    assert p.evaluate('selected')==day
+    # With words selected Shift and an arrow belong to the selection.
+    p.evaluate(choose,[1,'A study','chine']);p.keyboard.press('Shift+ArrowRight');p.wait_for_timeout(200);assert p.evaluate('reader.tab')==''
     # A new drag starts on a clear page, and Escape puts the toolbar away for good.
     p.evaluate(choose,[1,'A study','chine']);p.locator('.pdfSel').wait_for()
     p.locator('.pdfScroll').dispatch_event('mousedown');assert not p.locator('.pdfSel').is_visible()

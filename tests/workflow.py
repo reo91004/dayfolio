@@ -37,7 +37,8 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
  atexit.register(process.terminate)
  base=process.stdout.readline().decode().strip()
  assert base
- b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'),args=['--no-zygote','--disable-dev-shm-usage'])
+ webkit=os.getenv('BROWSER_ENGINE')=='webkit'
+ b=pw.webkit.launch() if webkit else pw.chromium.launch(executable_path=os.getenv('CHROMIUM'),args=['--no-zygote','--disable-dev-shm-usage'])
  p=b.new_page(viewport={'width':1440,'height':940},locale='ko-KR')
  p.set_default_timeout(16000)
  errors=[]
@@ -202,9 +203,10 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert p.evaluate('window.didPrint')
   p.evaluate('window.didPrint=false');p.keyboard.press('Control+p')
   assert p.evaluate('window.didPrint')
-  pdf=p.pdf(prefer_css_page_size=True,print_background=True)
-  assert pdf.startswith(b'%PDF')
-  if os.getenv('SHOTS'):Path(os.environ['SHOTS']+'/ui.pdf').write_bytes(pdf)
+  if not webkit:
+   pdf=p.pdf(prefer_css_page_size=True,print_background=True)
+   assert pdf.startswith(b'%PDF')
+   if os.getenv('SHOTS'):Path(os.environ['SHOTS']+'/ui.pdf').write_bytes(pdf)
   click('view','connect')
   p.locator('#draftCard > summary').click();assert p.is_disabled('#allowRead')
   click('lockBox')
@@ -665,6 +667,70 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   click('view','home','#side ')
   assert not errors,errors
   print('Project page OK')
+  # Keys without ⌘ or Ctrl: days, tabs and projects, and none of it while something is typed or a dialog is open.
+  p.set_viewport_size({'width':1440,'height':940});p.goto(base);p.locator('#work').wait_for()
+  now=lambda js,v:p.wait_for_function(js,arg=v)
+  def press(key,js,v=None):p.keyboard.press(key);now(js,v);p.locator('.lock').wait_for(state='detached')
+  blur=lambda:p.evaluate("()=>{document.activeElement.blur();getSelection().removeAllRanges()}")
+  p.evaluate("()=>{filter='';goView('home')}");click('today');blur()
+  nxt,D0=str(date+datetime.timedelta(days=1)),str(date)
+  for key,want in ((']',nxt),('[',D0),('Shift+ArrowRight',nxt),('Shift+ArrowLeft',D0)):press(key,'d=>selected===d',want)
+  p.locator('#work .cm-content').click();p.keyboard.press('ControlOrMeta+End');was=p.evaluate("$('#work').value")
+  p.keyboard.type(']');p.keyboard.press('Shift+ArrowLeft');p.wait_for_timeout(200)
+  assert p.evaluate('selected')==D0 and p.evaluate("$('#work').value")==was+']';p.keyboard.press('Backspace');assert p.evaluate("$('#work').value")==was;saved()
+  p.evaluate('editProject()');p.locator('#overlay [data-a=close]').first.focus();p.keyboard.press(']');p.keyboard.press('Shift+ArrowDown');p.wait_for_timeout(200)
+  assert p.evaluate('[selected,filter]')==[D0,''];p.keyboard.press('Escape')
+  p.locator('#side [data-fold]').first.click();blur()
+  shown=p.evaluate("$$('#side .projnav').filter(b=>b.offsetParent).map(b=>b.dataset.v)")
+  assert 1<len(shown)<len(state()['projects']),shown
+  for k in shown:press('Shift+ArrowDown','k=>filter===k',k);blur()
+  press('Shift+ArrowUp','k=>filter===k',shown[-2]);blur()
+  press('Shift+ArrowRight',"()=>view==='home'");blur();press('Shift+ArrowLeft',"()=>view==='project'");blur()
+  p.locator('#side [data-fold]').first.click()
+  p.evaluate("()=>{filter='';goView('home')}")
+  print('Keys without modifiers OK')
+  # The page of the keys: recording, a key that is taken, one that is refused, none, and back to the usual one.
+  p.keyboard.press('Control+/');p.locator('#keyList').wait_for();assert p.evaluate('view')=='keys' and p.locator('.keyBtn').count()==p.evaluate('shortcuts.length')
+  button=lambda id:p.locator('.keyBtn[data-key="'+id+'"]')
+  def record(id,key):button(id).click();assert button(id).inner_text()=='새 단축키를 누르세요';p.keyboard.press(key);p.locator('.lock').wait_for(state='detached')
+  keys=lambda:p.evaluate('prefs.keys||{}')
+  record('today','j');now("()=>prefs.keys?.today==='J'",None);assert keys()=={'today':'J'} and 'J' in button('today').get_attribute('aria-label') and '오늘' in p.locator('#keySays').inner_text()
+  shot('keys-changed')
+  record('sel:box','j');assert '‘오늘’' in p.locator('.keyNote').inner_text() and keys()=={'today':'J'};shot('keys-clash')
+  p.locator('[data-give]').click();now("()=>prefs.keys['sel:box']==='J'",None);assert keys()=={'today':'','sel:box':'J'}
+  for key in ('Control+c','Tab','Enter','F5','Control+w','ArrowDown'):
+   record('save',key);assert p.locator('.keyNote').count()==1 and button('save').inner_text()=='새 단축키를 누르세요' and p.locator('#keySays').inner_text(),key
+   if key=='Control+c':shot('keys-refused')
+   p.keyboard.press('Escape');assert button('save').inner_text()!='새 단축키를 누르세요'
+  assert 'save' not in keys()
+  record('prev','Backspace');now("()=>prefs.keys.prev===''",None);assert button('prev').inner_text()=='없음'
+  p.locator('.keyBack[data-key="today"]').click();now("()=>!('today' in prefs.keys)",None)
+  # By the keyboard alone, and by the key's place when Hangul gives another letter.
+  button('today').focus();p.keyboard.press('Enter');assert button('today').inner_text()=='새 단축키를 누르세요'
+  button('today').dispatch_event('keydown',{'code':'KeyK','key':'ㅏ','shiftKey':True,'bubbles':True});now("()=>prefs.keys.today==='shift K'",None)
+  assert p.evaluate("document.activeElement.dataset.key")=='today'
+  record('search','Control+j');now("()=>prefs.keys.search==='mod J'",None);assert p.locator('.searchbar kbd').text_content()==p.evaluate("keyText('search')")
+  # What the macOS window is told for its menu: the chosen keys with ⌘, nothing for the others, nothing while recording.
+  told=p.evaluate("()=>{window.webkit={messageHandlers:{keys:{postMessage:m=>window.told=m}}};tellMenu();return window.told}")
+  assert told['today']=='' and told['dayby:-1']=='mod alt \uf702' and told['todos']=='mod shift t' and told['zoomIn']=='mod +' and 'search' not in told and 'prev' not in told,told
+  assert set(p.evaluate("()=>{tellMenu(true);const v=Object.values(window.told);delete window.webkit;return v}"))=={''}
+  # Recording ends when the focus goes elsewhere.
+  button('save').click();p.locator('.keyHead .hint').click();assert button('save').inner_text()!='새 단축키를 누르세요'
+  chosen=keys()
+  process.terminate();process.wait()
+  process=subprocess.Popen([binary,'--no-open'],stdout=subprocess.PIPE,env=env);atexit.register(process.terminate)
+  base=process.stdout.readline().decode().strip()
+  p.goto(base);p.locator('#work').wait_for();assert keys()==chosen
+  click('day',nxt,'.cal ');blur();press('Shift+K','d=>selected===d',D0)
+  p.keyboard.press('Control+k');p.wait_for_timeout(300);assert p.locator('#search').count()==0
+  p.keyboard.press('Control+j');p.locator('#search').wait_for();p.keyboard.press('Escape')
+  p.keyboard.press('Control+/');p.locator('#keysReset').click();now("()=>!prefs.keys",None);assert p.locator('#keysReset').is_disabled() and p.locator('.keyBack').count()==0
+  p.keyboard.press('Control+k');p.locator('#search').wait_for();p.keyboard.press('Escape')
+  for width,height in ((1440,900),(760,900)):
+   p.set_viewport_size({'width':width,'height':height});assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),width;shot('keys-%d'%width)
+  p.set_viewport_size({'width':1440,'height':940});p.evaluate("goView('home')")
+  assert not errors,errors
+  print('Shortcuts OK')
   if sys.platform!='win32':
    # Moving the journal folder and iCloud Drive, on a computer of its own: DAYFOLIO_HOME would forbid moving.
    user=(home/'user').resolve()

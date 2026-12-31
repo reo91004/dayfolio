@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -263,6 +264,40 @@ func TestSettingsMergeAcrossWindows(t *testing.T) {
 	}
 	if ask := db.p.AI.Ask; db.p.Backup != "/new" || db.p.Server != "lab" || ask.Effort != "high" || ask.Models["claude"] != "opus" || ask.Models["codex"] != "sol" {
 		t.Fatal(db.p)
+	}
+}
+
+// The changed keys replace each other whole, stay through other settings and a restart, and are checked.
+func TestShortcutSettings(t *testing.T) {
+	root := t.TempDir()
+	db, e := openStore(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	a := &App{Store: db}
+	save := func(body string) error {
+		_, e := a.execute("prefs", httptest.NewRequest("POST", "/", strings.NewReader(body)))
+		return e
+	}
+	for _, body := range []string{`{"prefs":{"keys":{"today":"J","search":""}}}`, `{"prefs":{"keys":{"today":"mod shift ArrowUp","save":""}}}`, `{"prefs":{"server":"lab"}}`} {
+		if e = save(body); e != nil {
+			t.Fatal(e)
+		}
+	}
+	for _, bad := range []string{"mod Tab", "J K", "shift mod J"} {
+		if save(`{"prefs":{"keys":{"today":"`+bad+`"}}}`) == nil {
+			t.Fatal("accepted", bad)
+		}
+	}
+	again, e := openStore(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if want := map[string]string{"today": "mod shift ArrowUp", "save": ""}; !maps.Equal(again.p.Keys, want) {
+		t.Fatal(again.p.Keys)
+	}
+	if e = save(`{"prefs":{"keys":{}}}`); e != nil || len(db.p.Keys) != 0 {
+		t.Fatal(e, db.p.Keys)
 	}
 }
 func TestEditFileOnlyPost(t *testing.T) {

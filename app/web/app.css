@@ -1539,22 +1539,6 @@ div.task input[type='checkbox'] {
   font-size: 12.5px;
   font-weight: 600;
 }
-.keyList .row {
-  padding: 6px 0;
-}
-.keyList .row + .row {
-  border-top: 1px solid var(--line);
-}
-.keyList .flex {
-  gap: 3px;
-}
-.keyList kbd {
-  min-width: 22px;
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: var(--press);
-  text-align: center;
-}
 .palette {
   margin-top: 10px;
   max-width: 264px; /* two rows of eight */
@@ -1972,6 +1956,72 @@ select:is(.clicked, [aria-expanded='true']) {
   body:not(.noSide) .settings > .segment {
     display: none;
   }
+}
+/* The keys: one quiet row for each action, with its key as a button */
+.keyHead {
+  margin-bottom: -14px;
+}
+.keyHead .hint {
+  margin: 0 4px;
+}
+.keyList {
+  display: grid;
+  gap: 22px;
+}
+.keyList .line {
+  min-height: 40px;
+  padding: 5px 0;
+}
+.keyList .line b {
+  font-weight: 450;
+}
+.keyBtn {
+  display: flex;
+  justify-content: flex-end;
+  gap: 3px;
+  min-width: 108px;
+  min-height: 30px;
+  align-items: center;
+  padding: 3px 4px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  font-size: 12.5px;
+}
+.keyBtn:hover {
+  border-color: var(--line);
+  background: white;
+}
+.keyBtn kbd {
+  min-width: 24px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: var(--press);
+  text-align: center;
+}
+.keyBtn.recording {
+  justify-content: center;
+  border-color: var(--accent);
+  background: white;
+  color: var(--accent);
+}
+.keyNote {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-bottom: 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 /* A service: how it stands on one row, and its settings below once it is open. */
 .rows.services {
