@@ -2083,7 +2083,7 @@ function setSize(key, width) {
   if (key === 'notes') pdfPlace();
   fitBoard();
 }
-const saveSize = (key) => savePrefs({ sizes: { [key]: prefs.sizes[key] } }).catch((e) => toast(e.message, true));
+const saveSize = (key, width = prefs.sizes[key]) => savePrefs({ sizes: { [key]: width } }).catch((e) => toast(e.message, true));
 const between = (x, least, most) => Math.round(Math.max(least, Math.min(x, most)));
 function pullEdge(e) {
   const el = e.target.closest('.grip');
@@ -2092,18 +2092,17 @@ function pullEdge(e) {
   const { key, column, way, least, most, size = 'offsetWidth', at = 'clientX' } = edge(el),
     from = e[at],
     width = column[size];
-  let moved = false;
+  let to; // `prefs` can be replaced during the drag, by the answer to an earlier change
   el.setPointerCapture(e.pointerId || 1);
   document.body.classList.add('resizing');
   el.onpointermove = (e) => {
-    moved ||= Math.abs(e[at] - from) > 2;
-    if (moved) setSize(key, between(width + way * (e[at] - from), least, most));
+    if (to || Math.abs(e[at] - from) > 2) setSize(key, (to = between(width + way * (e[at] - from), least, most)));
   };
   el.onlostpointercapture = () => {
     el.onpointermove = el.onlostpointercapture = null;
     document.body.classList.remove('resizing');
-    if (!moved) return;
-    saveSize(key);
+    if (!to) return;
+    saveSize(key, to);
     if (view === 'home') miniGrass();
   };
 }

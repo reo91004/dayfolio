@@ -462,7 +462,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       pinned.locator('[data-ai=pinFold]').click();assert pinned.bounding_box()['height']<80;pinned.locator('[data-ai=pinFold]').click()
       pinned.locator('[data-ai=pinPage]').click();p.locator('.pdfMarks i.hot').first.wait_for()
       # Its lower edge is dragged, and twice clicked goes back.
-      p.evaluate("$('.pinText').textContent='긴 구절 '.repeat(400)");tall=pinned.bounding_box()['height'];e=pinned.locator('.pinGrip').bounding_box();p.mouse.move(e['x']+40,e['y']+5);p.mouse.down();p.mouse.move(e['x']+40,e['y']+65);p.mouse.up()
+      p.evaluate("$('.pinText').textContent='긴 구절 '.repeat(400)");tall=pinned.bounding_box()['height'];e=pinned.locator('.pinGrip').bounding_box();p.mouse.move(e['x']+40,e['y']+5);p.mouse.down();p.mouse.move(e['x']+40,e['y']+65);p.evaluate('savePrefs({})');p.mouse.up() # an earlier change is answered meanwhile
       assert pinned.bounding_box()['height']>tall+40;until("h=>prefs.sizes?.pinned>h",tall);pinned.locator('.pinGrip').dblclick();assert abs(pinned.bounding_box()['height']-tall)<2
       # Without it the next question is about the whole paper, until the line in the log pins it again.
       pinned.locator('[data-ai=unpin]').click();assert pinned.count()==0 and ask.get_attribute('placeholder')=='이 논문에 대해 질문하기'
