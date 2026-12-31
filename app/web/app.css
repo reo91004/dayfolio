@@ -4316,31 +4316,60 @@ canvas.cut.on {
   font-size: 14px;
 }
 .outlineTools {
-  justify-content: space-between;
+  flex-wrap: wrap;
   padding: 6px 10px 9px 14px;
   border-bottom: 1px solid var(--line);
 }
+.outlineTools .segment {
+  margin-right: auto;
+}
 .outlineTools .segment button {
-  min-width: 46px;
+  min-width: 44px;
   font-weight: 650;
 }
-.outlineTools .segment .out0,
-.outlineBox .outLine.out0 {
-  color: #c2311f;
+.outlineTools .across {
+  display: none;
+  margin: 0;
 }
-.outlineTools .segment .out1,
-.outlineBox .outLine.out1 {
-  color: #1d5bc4;
+.outlineTools .across button {
+  min-width: 26px;
+  padding-inline: 6px;
 }
-.outlineTools .segment .out2,
-.outlineBox .outLine.out2 {
-  color: var(--ink);
+.outlineBody .several .across {
+  display: flex;
 }
-.outlineTools .segment .out3,
-.outlineBox .outLine.out3 {
-  color: #5a696e;
+.outlineTools [data-level='0'],
+.outlineBox .out0 {
+  --color: var(--color0);
+  --size: var(--size0);
+  --weight: var(--weight0);
+  --style: var(--style0);
 }
-.outlineChoices {
+.outlineTools [data-level='1'],
+.outlineBox .out1 {
+  --color: var(--color1);
+  --size: var(--size1);
+  --weight: var(--weight1);
+  --style: var(--style1);
+}
+.outlineTools [data-level='2'],
+.outlineBox .out2 {
+  --color: var(--color2);
+  --size: var(--size2);
+  --weight: var(--weight2);
+  --style: var(--style2);
+}
+.outlineTools [data-level='3'],
+.outlineBox .out3 {
+  --color: var(--color3);
+  --size: var(--size3);
+  --weight: var(--weight3);
+  --style: var(--style3);
+}
+.outlineTools [data-level] {
+  color: var(--color);
+}
+.outlineMenu {
   position: absolute;
   z-index: 5;
   top: 38px;
@@ -4353,17 +4382,149 @@ canvas.cut.on {
   box-shadow: var(--lift);
   overflow: auto;
 }
-.outlineChoices .menuitem:not([aria-current]) .ic:first-child {
+.outlineMenu[data-shows='looks'] {
+  right: 8px;
+  left: auto;
+}
+.outlineMenu .menuitem[data-to]:not([aria-current]) .ic:first-child,
+.outlineMenu .menuitem[data-of] .ic:first-child {
   visibility: hidden;
 }
-.outlineBox md-text {
+.outlineMenu hr {
+  margin: 5px 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.outlineMenu h3 {
+  padding: 4px 10px;
+}
+.outlineMenu p {
+  max-width: 280px;
+  padding: 6px 8px 10px;
+}
+.outlineMenu:focus {
+  outline: 0;
+}
+.outlineMenu form {
+  gap: 6px;
+  padding: 3px;
+}
+.outlineMenu form input {
+  width: 230px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.outlineLooks {
+  width: 330px;
+  max-width: 100%;
+  padding: 5px 9px;
+}
+.outlineLooks .line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+}
+.outlineLooks .line > b {
+  flex: none;
+  width: 62px;
+  font-size: 13px;
+}
+.outlineLooks .segment {
   flex: 1;
+}
+.outlineLooks .segment button {
+  flex: 1;
+  min-width: 0;
+}
+.outlineLooks .look-bold span {
+  font-weight: 700;
+}
+.outlineLooks .look-italic span {
+  font-style: italic;
+}
+.outlineLooks .slider {
+  flex: 1;
+}
+.swatches {
+  display: flex;
+  flex: 1;
+  justify-content: space-between;
+}
+.swatches button {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+.swatches [aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px white,
+    0 0 0 4px var(--tone);
+}
+/* The pages stand beside or below each other and scroll together. */
+.outlinePages {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(var(--across, 1), minmax(min(100%, 290px), 1fr));
+  grid-auto-rows: minmax(100%, auto);
   min-height: 0;
-  overflow-y: auto;
-  padding: 12px 16px 40px 14px;
+  overflow: auto;
+}
+.several .outlinePages {
+  grid-auto-rows: minmax(min(100%, 260px), auto);
+  gap: 10px;
+  padding: 10px;
+  background: var(--grey);
+}
+.spread .outlinePages {
+  grid-auto-rows: minmax(100%, auto);
+}
+.outlinePage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: white;
+}
+.several .outlinePage {
+  border-radius: 6px;
+  box-shadow: 0 1px 4px rgb(16 45 41 / 14%);
+}
+.outlinePage > .row {
+  display: none;
+  padding: 5px 8px 0 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.several .outlinePage > .row {
+  display: flex;
+}
+.outlinePage:first-child [data-do] {
+  visibility: hidden;
+}
+.outlinePage md-text {
+  --top: 12px;
+  flex: 1;
+  padding: var(--top) 16px 40px 14px;
+}
+.several .outlinePage md-text {
+  --top: 4px;
+  padding-bottom: 24px;
+}
+.outlineBox :is(.cm-editor, .cm-scroller) {
+  height: 100%;
 }
 .outlineBox .cm-content {
   min-height: 100%;
+}
+.outlineBox[data-font='serif'] .cm-content {
+  -webkit-font-smoothing: auto; /* a font without a bold one would look the same in both */
+  font-family: AppleMyungjo, Batang, 'Noto Serif CJK KR', 'Noto Serif KR', NanumMyeongjo, serif;
+}
+.outlineBox[data-font='mono'] .cm-content {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Ubuntu Mono', monospace, Pret;
 }
 .outlineBox .cm-placeholder {
   color: var(--muted);
@@ -4373,27 +4534,47 @@ canvas.cut.on {
   white-space: normal;
 }
 /* The words of a long line stand below each other, right of its number. */
+.outlineBox .outLine {
+  color: var(--color);
+  font-size: var(--size);
+  font-weight: var(--weight);
+  font-style: var(--style);
+}
 .outlineBox .outLine.out0 {
   margin-top: 16px;
-  font-size: 19px;
-  font-weight: 700;
   line-height: 1.45;
 }
 .outlineBox .outLine.out0:first-child {
   margin-top: 0;
 }
 .outlineBox .outLine.out1 {
-  padding: 3px 0 0 26px;
-  font-size: 16px;
-  font-weight: 600;
+  padding: 3px 0 0 var(--first);
 }
 .outlineBox .outLine.out2 {
-  padding-left: 50px;
-  font-size: 14.5px;
+  padding-left: calc(var(--first) + var(--indent));
 }
 .outlineBox .outLine.out3 {
-  padding-left: 68px;
-  font-size: 13.5px;
+  padding-left: calc(var(--first) + 1.75 * var(--indent));
+}
+.outlineBox {
+  --first: max(26px, calc(2px + var(--indent)));
+}
+/* On ruled paper every row is as high as another, and the words of all sizes stand on one line. */
+.outlineBox:is([data-paper='lines'], [data-paper='grid']) md-text {
+  --rule: rgb(29 91 196 / 17%);
+  background: linear-gradient(var(--rule) 1px, transparent 1px) 0 calc(var(--top) + var(--row) / 2 + 10px) / 100% var(--row);
+}
+.outlineBox[data-paper='grid'] md-text {
+  background:
+    linear-gradient(var(--rule) 1px, transparent 1px) 0 calc(var(--top) + var(--row) / 2 + 10px) / 100% calc(var(--row) / 2),
+    linear-gradient(to right, var(--rule) 1px, transparent 1px) 0 0 / calc(var(--row) / 2) 100%;
+}
+.outlineBox:is([data-paper='lines'], [data-paper='grid']) .outLine {
+  position: relative;
+  top: calc((16px - var(--size)) * 0.35);
+  margin-top: 0;
+  padding-top: 0;
+  line-height: var(--row);
 }
 .outNumber {
   display: inline-block;
@@ -5445,6 +5626,44 @@ a[href^='#pdf-'] {
   height: 100%;
   object-fit: cover;
   object-position: top;
+}
+/* The first lines of an outline, as a small page */
+.shelf .material > button {
+  text-align: left;
+}
+.outlineSheet {
+  place-items: start stretch;
+  background: white;
+}
+.outlineSheet > span {
+  min-width: 0;
+  padding: 10px 12px;
+}
+.outlineSheet > span > span {
+  display: block;
+  overflow: hidden;
+  color: #41545a;
+  font-size: 11px;
+  line-height: 1.55;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.outlineSheet .out0 {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.outlineSheet .out1 {
+  padding-left: 8px;
+}
+.outlineSheet .out2 {
+  padding-left: 18px;
+}
+.outlineSheet .out3 {
+  padding-left: 28px;
+}
+.shelf button:hover .sheet {
+  border-color: #b9c8c5;
 }
 .sheet > .fileIcon.img,
 .sheet > .fileIcon.img img {

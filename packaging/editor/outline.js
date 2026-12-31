@@ -2,7 +2,7 @@
 // that alone. The text is Markdown: `# ` for a topic, below it a numbered list, in that another one, and in that a list with
 // dashes. These marks are never shown and no cursor comes into them. After its words a line can have a link to the page of a
 // paper that they are from.
-import { EditorSelection, EditorState, findClusterBreak } from '@codemirror/state';
+import { EditorSelection, EditorState, StateEffect, StateField, findClusterBreak } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 
 const lowest = 3;
@@ -79,16 +79,36 @@ class Source extends WidgetType {
     return true;
   }
 }
+// The numbers of a page go on from those of the pages before it: how many lines of each level there were.
+const none = [0, 0, 0, 0];
+export const numbering = StateEffect.define();
+const before = StateField.define({
+  create: () => none,
+  update: (counts, tr) => tr.effects.reduce((was, e) => (e.is(numbering) ? e.value : was), counts),
+});
+function count(counts, level) {
+  counts[level]++;
+  counts.fill(0, level + 1);
+}
+export function countLines(text, from = none) {
+  const counts = [...from];
+  if (!text.split('\n').some((l) => lineParts(l).words.trim())) return counts; // an empty page is no new topic
+  for (const l of text.split('\n')) count(counts, lineParts(l).level ?? 0);
+  return counts;
+}
+export function number(view, counts) {
+  if (view.state.field(before).join() !== counts.join()) view.dispatch({ effects: numbering.of(counts) });
+}
 // What a line gets beside the looks of its words.
-export function drawOutline({ doc }) {
-  const found = [],
-    counts = [0, 0, 0, 0];
+export function drawOutline(state) {
+  const { doc } = state,
+    found = [],
+    counts = [...state.field(before)];
   for (let i = 1; i <= doc.lines; i++) {
     const line = doc.line(i),
       { level, from, to, link } = lineParts(line.text),
       own = level ?? 0;
-    counts[own]++;
-    counts.fill(0, own + 1);
+    count(counts, own);
     const number = ['', counts[1] + '.', counts[2] + ')', '–'][own];
     found.push(Decoration.line({ class: 'outLine out' + own }).range(line.from));
     if (from) found.push(Decoration.replace(number ? { widget: new Number(number) } : {}).range(line.from, line.from + from));
@@ -240,17 +260,28 @@ function back(view) {
     { line, words, link, level, begin } = lineOf(state);
   if (!main.empty || main.head !== begin) return letter(-1)(view);
   if (words && level) return relevel(view, (l) => l - 1);
-  if (line.number === 1) return words || state.doc.lines === 1 ? true : act(view, { changes: { from: 0, to: line.to + 1 } }, 'delete.backward');
+  if (line.number === 1) return words || state.doc.lines === 1 ? turn(view, -1, true) || true : act(view, { changes: { from: 0, to: line.to + 1 } }, 'delete.backward');
   const above = lineOf(state, line.from - 1),
     kept = above.link || (words && link);
   return act(view, { changes: { from: above.end, to: line.to, insert: words + (kept && ' ' + kept) }, selection: { anchor: above.end } }, 'input.delete');
 }
+// Asks the page to go on in the text before or after this one, or to join this one with that before it.
+const turn = (view, way, join = false) => !view.dom.parentElement.dispatchEvent(new CustomEvent('turn', { detail: { way, join }, bubbles: true, cancelable: true }));
+// From the first or the last row on the screen
+const beyond = (way) => (view) => {
+  const { main } = view.state.selection,
+    row = (pos) => view.coordsAtPos(pos)?.top ?? NaN,
+    { begin, end, line } = lineOf(view.state);
+  if (!main.empty || line.number !== (way < 0 ? 1 : view.state.doc.lines) || Math.abs(row(main.head) - row(way < 0 ? begin : end)) > 4) return false;
+  return turn(view, way);
+};
 // Between the last letter of a line and the first of the next one there are marks.
 const across = (way, extend) => (view) => {
   const { state } = view,
     { main } = state.selection,
     { line, begin, end } = lineOf(state);
-  if ((!extend && !main.empty) || main.head !== (way < 0 ? begin : end) || line.number === (way < 0 ? 1 : state.doc.lines)) return false;
+  if ((!extend && !main.empty) || main.head !== (way < 0 ? begin : end)) return false;
+  if (line.number === (way < 0 ? 1 : state.doc.lines)) return !extend && turn(view, way);
   const to = way < 0 ? lineOf(state, line.from - 1).end : lineOf(state, line.to + 1).begin;
   return act(view, { selection: { anchor: extend ? main.anchor : to, head: to } }, 'select');
 };
@@ -328,8 +359,10 @@ export const outlineKeys = [
   { key: 'Tab', run: (view) => relevel(view, (l) => l + 1), shift: (view) => relevel(view, (l) => l - 1) },
   { key: 'ArrowLeft', run: across(-1), shift: across(-1, true) },
   { key: 'ArrowRight', run: across(1), shift: across(1, true) },
+  { key: 'ArrowUp', run: beyond(-1) },
+  { key: 'ArrowDown', run: beyond(1) },
   { key: 'Alt-ArrowUp', run: move(-1) },
   { key: 'Alt-ArrowDown', run: move(1) },
 ];
-export const outline = [inWords, whole, paste];
+export const outline = [before, inWords, whole, paste];
 export const levelOf = (state) => lineOf(state, state.selection.main.from).level ?? 0;

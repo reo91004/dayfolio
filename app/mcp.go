@@ -219,7 +219,7 @@ func callTool(root string, read bool, s *scope, name string, args json.RawMessag
 					}
 					outlines := []Obj{}
 					for _, x := range v.outlines() {
-						outlines = append(outlines, Obj{"project": s.outlined(x), "text": x.Text})
+						outlines = append(outlines, Obj{"project": s.outlined(x), "title": x.Title, "text": x.Text})
 					}
 					result[day] = Obj{"work": v.Work, "learn": v.Learn, "sections": sections, "paper_notes": notes, "outlines": outlines, "tasks": v.Tasks, "projects": ps, "files": files}
 				}

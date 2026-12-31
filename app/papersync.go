@@ -219,6 +219,27 @@ func (db *Store) takeTalks(sha string, mine, all talks) error {
 	return nil
 }
 
+// How tables of contents look is the same on every computer. It goes the same way, as the only page of a paper that is
+// none, and the page of the app knows what it says (outline.js).
+const looksPaper = "000000000000"
+
+func (db *Store) looks() string {
+	return translated[int](db.path("assistant", "papers", looksPaper), translationFile)[1]
+}
+
+func (db *Store) keepLooks(text string) error {
+	if len(text) > 4096 || !json.Valid([]byte(text)) {
+		return errors.New("요청 내용을 확인해 주세요")
+	}
+	db.talks.Lock()
+	e := keepTranslation(db.path("assistant", "papers", looksPaper), translationFile, 1, text)
+	db.talks.Unlock()
+	if e == nil {
+		db.talksLater()
+	}
+	return e
+}
+
 var errTalkGone = errors.New("다른 기기에서 지운 대화입니다. 새 대화로 물어보세요")
 
 // talkHere is the key of a conversation that can have been temporary when it was opened. The caller holds db.talks.
@@ -329,7 +350,7 @@ func (db *Store) syncTalks() {
 		return
 	}
 	db.sync.talksDue = false
-	files, here := map[string][]string{}, map[string]bool{}
+	files, here := map[string][]string{}, map[string]bool{looksPaper: true}
 	for name := range listed {
 		files[name[:64]] = append(files[name[:64]], name)
 	}

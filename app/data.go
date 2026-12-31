@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -90,6 +91,8 @@ type Prefs struct {
 	// Folded holds the projects whose lower ones are out of sight. Sizes are the widths of the columns that were dragged.
 	Folded map[string]bool `json:"folded,omitempty"`
 	Sizes  map[string]int  `json:"sizes,omitempty"`
+	// Outlines is the table of contents that was open last, by project.
+	Outlines map[string]string `json:"outlines,omitempty"`
 	// DayFiles keeps the row of a day's files unfolded.
 	DayFiles bool `json:"dayFiles,omitempty"`
 	// QuoteTo is the item that takes quotes from papers, or empty for the one written in last.
@@ -546,7 +549,7 @@ func noteMD(d string, v Entry, s State, paths map[string]string) string {
 		}
 	}
 	for _, x := range v.outlines() {
-		b.WriteString("\n## 목차표")
+		b.WriteString("\n## " + cmp.Or(x.Title, "목차표"))
 		if name := s.outlined(x); name != "" {
 			b.WriteString(" · " + name)
 		}

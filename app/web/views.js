@@ -80,8 +80,9 @@ function archiveView() {
 // The page of the chosen project: its month, what is left to do and what was written last, and below them its files. A
 // group only holds projects, so nothing is added to it itself.
 function projectView() {
-  const held = new Set(materials().flatMap((m) => m.all.map(([d, f]) => kindValue(entry(d), f)))),
-    choices = kindChoices().filter(([k]) => held.has(k));
+  const held = new Set(materials().flatMap((m) => m.all.map(([d, f]) => kindValue(entry(d), f))));
+  if (outlinesHere().length) held.add('outline');
+  const choices = [...kindChoices(), ['outline', outlineName]].filter(([k]) => held.has(k));
   if (!held.has(archKind)) archKind = '';
   $('#main').innerHTML =
     `<div id="study"><div class="overview"></div><div class="row wrap tools"><h2>자료 <span class="muted"></span></h2>${choices.length > 1 ? kindTabs(choices) : ''}${filterTag() ? `<span class="grow"></span>${app.demo ? '' : `<button class="btn" data-a="outline" title="여러 자료를 넘나들며 내 말로 쓰는 목차">${ic('list-tree', 16)}목차표</button>`}<button class="btn" data-a="upload">${ic('plus', 16)}자료 추가</button>` : ''}</div><section class="shelf" id="archive"></section></div>`;
@@ -144,11 +145,12 @@ function drawArchive() {
     $('#archive').innerHTML = storageOverview(list.flatMap((m) => m.all.map(([, f]) => f))) + (list.map(materialLine).join('') || empty('표시할 파일이 없습니다', '일지에 파일을 첨부하면 여기에 나옵니다.'));
     return;
   }
-  $('#study .tools h2 span').textContent = list.length || '';
+  const outlines = !archKind || archKind === 'outline' ? outlinesHere() : [];
+  $('#study .tools h2 span').textContent = list.length + outlines.length || '';
   putRows(
     $('#archive'),
-    list.length
-      ? list.map(materialCard)
+    list.length + outlines.length
+      ? [...outlines.map(outlineCard), ...list.map(materialCard)]
       : [empty('아직 자료가 없습니다', filterTag() ? '‘자료 추가’를 누르거나 파일을 끌어다 놓으면 오늘 일지에 첨부합니다.' : '아래 프로젝트에 자료를 추가하면 여기에 모입니다.')],
   );
   drawCovers();
