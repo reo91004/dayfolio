@@ -27,6 +27,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         d=a.evaluate('selected')
         d2=a.evaluate('offset(selected,-1)')
         a.fill('#work .cm-content','비공개 일지 · personal note')
+        click(a,'addsection')
         click(a,'lecture')
         a.fill('#lectureTitle','선형대수 4강')
         a.fill('#lectureURL','https://example.org/class/4')
@@ -39,6 +40,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         # Offered whatever project is chosen, and only while there is something to take.
         a.evaluate("()=>{filter='other';drawBook()}");assert a.locator('[data-a=reuseBox]').count()==1
         a.evaluate("()=>{filter='';drawBook()}")
+        a.locator('.dayFiles summary').click() # and it stays unfolded from here on
         click(a,'reuseBox')
         click(a,'reuseOne')
         assert a.locator('.fileline').count()==1 and a.locator('[data-a=reuseBox]').count()==0
@@ -49,6 +51,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         assert '선형대수 4강' in a.locator('#reportText').evaluate('e=>e.value')
         click(a,'view','home','#side ')
         a.evaluate("goDate(offset(selected,1))")
+        click(a,'addsection')
         click(a,'resume')
         click(a,'resumeItem')
         assert a.input_value('#lectureProgress')=='16:20까지'

@@ -53,15 +53,20 @@ function noteRow(n, place = pageOf(n)) {
   const words = plainText(n.comment);
   return `<button class="noteRow" data-note="${n.id}" style="--tone:${noteColor(n.label)}"><span class="flex">${noteTag(n.label)}<span class="xs muted push">${place}</span></span>${n.text && `<span class="notePassage">${esc(n.text)}</span>`}${words && `<span class="noteWords">${esc(words)}</span>`}</button>`;
 }
-// The notes of the open day, below its items.
+// The row of the day's files and notes: what it says, and one row for each paper with notes of that day.
 function drawDayNotes() {
   const box = $('#dayNotes'),
     notes = toldNotes(selected, draft);
   if (!box) return;
-  box.hidden = !notes.length;
-  box.innerHTML = `<div class="fieldTitle">논문 주석 · ${notes.length}</div>${byPaper(notes)
-    .map(([name, list]) => `<div class="notePaper flex sm">${ic('file-text', 15)}<span class="truncate">${esc(name)}</span></div>${list.map((n) => noteRow(n)).join('')}`)
-    .join('')}`;
+  box.innerHTML = byPaper(notes)
+    .map(([name, list]) => `<button class="paperRow" data-note="${list[0].id}">${ic('file-text', 15)}<span class="grow truncate">${esc(name)}</span><span class="muted">주석 ${list.length}개</span>${ic('chevron-right', 14)}</button>`)
+    .join('');
+  const row = box.closest('.dayFiles'),
+    sum = row.querySelector('.fileSum'),
+    name = sum.dataset.name,
+    files = name && draft.files.length;
+  sum.textContent = [files && `${name === '첨부 자료' ? '자료' : name} ${files}개`, notes.length && `논문 주석 ${notes.length}개`].filter(Boolean).join(' · ') || name;
+  row.hidden = !name && !notes.length;
 }
 document.addEventListener('click', (e) => {
   const id = !locked && e.target.closest('#dayNotes [data-note]')?.dataset.note,
@@ -183,6 +188,7 @@ async function keepPaper(d, paper) {
   draft.files.push({ ...f });
   draftBase.files.push({ ...f });
   if (label) setKind(draft.files.at(-1), 'label:' + label), mark();
+  if (view === 'project' && filterTag()) joinProject(draft, draft.files.at(-1), filterTag(), true), mark();
   if ($('#book') && !$('#book').contains(document.activeElement)) drawBook();
 }
 // read is the day as it was when the note was shown, so that what came from elsewhere since then is kept.

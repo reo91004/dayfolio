@@ -105,6 +105,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         if len(p.workers)==n:return True
         p.wait_for_timeout(100)
     p.set_input_files('#files',[str(tmp/n) for n in files]);until(f'draft.files.length==={len(files)}&&saved===version');p.locator('.lock').wait_for(state='detached')
+    p.evaluate("savePrefs({dayFiles:true})") # the day's files stay unfolded through what follows
     line=lambda name:p.locator('#book .fileline a.grow',has_text=name)
     reader=p.locator('#pdfReader');words=reader.locator('.docText')
     def close():reader.locator('.pdfClose').click();assert reader.count()==0
@@ -149,7 +150,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     noted="(async()=>(await api('status')).state.entries[selected].parts.filter(onPaper).map(x=>x.text))()"
     p.evaluate(choose,['무작위','구했다.']);p.locator('.pdfSel .note').click();p.keyboard.type('메모');until('saved===version');p.keyboard.press('Escape')
     assert p.evaluate(noted)==[f'> 무작위 시드를 고정하고 다섯 번 반복해 평균을 구했다.\n> [report.docx](#pdf-{sha}-1)\n\n메모'],p.evaluate(noted)
-    close();p.locator('#dayNotes .noteRow').click();p.locator('.pdfMarks [data-note].on').first.wait_for();assert '자리를' not in p.locator('.noteCard').inner_text();p.keyboard.press('Escape')
+    close();p.locator('#dayNotes .paperRow').click();p.locator('.pdfMarks [data-note].on').first.wait_for();assert '자리를' not in p.locator('.noteCard').inner_text();p.keyboard.press('Escape')
     close();p.locator('#work .mdA').click();p.locator('.pdfMarks i.hot').first.wait_for();close()
 
     # Hangul: read in a worker, the page as a picture with its text over it.

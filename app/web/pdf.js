@@ -609,6 +609,8 @@ function closePdf() {
   if (view === 'home') fitBoard();
   pdfReturning = true;
   if (R.from?.isConnected) R.from.focus({ preventScroll: true });
+  // The list says where the paper was left and how many notes it has.
+  if (view === 'project' || view === 'archive') drawArchive();
   pdfReturning = false;
 }
 // Where the paper was left, kept with the settings: the window itself forgets everything when it closes.

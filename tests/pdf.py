@@ -117,6 +117,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # A worker ends once it has answered what it was asked, which takes a slow computer seconds after a leap through many pages.
     workers=lambda n:(until('true'),[p.wait_for_timeout(100) for _ in range(200) if len(p.workers)!=n],len(p.workers)==n)[-1]
     p.set_input_files('#files',[str(tmp/n) for n in files]);until('draft.files.length===9&&saved===version');p.locator('.lock').wait_for(state='detached')
+    p.evaluate("savePrefs({dayFiles:true})") # the day's files stay unfolded through what follows
     line=lambda name:p.locator('#book .fileline a.grow',has_text=name)
     reader=p.locator('#pdfReader');card=p.locator('#pdfPeek')
     assert not any('pdfjs' in u for u in requests),'pdf.js loads with the first PDF only'
@@ -304,11 +305,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.mouse.click(hit['x']+30,hit['y']+400);note.wait_for(state='detached')
     # What is shown of the notes, and what they stay out of.
     p.click('#book .banner .icon');assert p.locator('.modal.menu').count()==1;p.keyboard.press('Escape')
-    assert p.locator('#dayNotes .fieldTitle').inner_text()=='논문 주석 · 3' and p.locator('#dayNotes .noteRow').count()==3;p.locator('#dayNotes').scroll_into_view_if_needed();shot('daynotes')
+    assert '논문 주석 3개' in p.locator('.dayFiles summary').inner_text() and p.locator('#dayNotes .paperRow').all_inner_texts()[0].split('\n')[-1].strip()=='주석 3개';p.locator('#dayNotes').scroll_into_view_if_needed();shot('daynotes')
     full,week,out,shared=p.evaluate("d=>[dailyText(d),weeklyText([d]),dailyText(d,1,false),journalText(d)]",day)
     assert '## 논문 주석\n\n### twice.pdf\n\n**핵심** · 1쪽\n\n> We align the traces.' in full and '첫 줄' in full and '#pdf-' not in full,full
     assert not any(w in t for t in (week,out,shared) for w in ('We align','첫 줄','질문**')),(week,out,shared)
-    assert p.evaluate("[dayTexts().length,openTodos().filter(t=>t.text==='확인').length,$$('#book [data-a=title]').length]")==[2,0,5]
+    assert p.evaluate("[dayTexts().length,openTodos().filter(t=>t.text==='확인').length,$$('#book [data-a=title]').length]")==[2,0,4]
     p.evaluate("()=>{openSearch();$('#search').value='첫 줄';searchResults('첫 줄')}");assert p.locator('#found .entryLine').count()==1;p.keyboard.press('Escape')
     p.evaluate("addSectionMenu($('#book [data-a=addsection]'))");assert p.locator('.modal [data-a=parton]').count()==0;p.keyboard.press('Escape')
 
@@ -334,8 +335,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     lost.click();note.locator('.drop').click();until("$$('.noteList .noteRow').length===4");until('saved===version')
     rows.nth(3).click();note.locator('.drop').click();p.locator('.modal .btn.warn').click();p.locator('.modal').wait_for(state='detached');assert written(today)==[] and rows.count()==3,written(today)
     # Everything is there again after a restart, with the notes beside the paper as they were left.
-    p.reload();p.locator('#work .cm-content').wait_for();p.evaluate('d=>goDate(d)',day);p.locator('#dayNotes .noteRow').nth(1).click()
-    note.wait_for();assert p.evaluate("$('.noteCard').closest('.noteList')&&$('.noteCard md-text').value")=='첫 줄\n- [ ] 확인';p.locator('.pdfMarks i.on').first.wait_for()
+    p.reload();p.locator('#work .cm-content').wait_for();p.evaluate('d=>goDate(d)',day);p.locator('#dayNotes .paperRow').click()
+    note.wait_for();rows.first.click();until("$$('.noteCard').length===1&&$('.noteCard md-text').value.startsWith('첫 줄')");assert p.evaluate("$('.noteCard').closest('.noteList')&&$('.noteCard md-text').value")=='첫 줄\n- [ ] 확인';p.locator('.pdfMarks i.on').first.wait_for()
     # Half a screen: the paper has the whole width, the note lies by its passage, and the list is a sheet below.
     p.keyboard.press('Escape');p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for();assert not p.locator('.noteList').is_visible()
     p.locator('.noteSign').first.click();note.wait_for();box=note.bounding_box();assert box['x']>=0 and box['x']+box['width']<=750 and box['y']+box['height']<=860,box;shot('note750');p.keyboard.press('Escape')
@@ -360,7 +361,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     assert written()[3:]==[['가림',spot('Results were stable.')+')'],['내 말',spot('We align the traces.',2)+')\n\n파형을 **맞춘다**.']],written()
     over="([page,t,c])=>{const r=e=>e.getBoundingClientRect(),[s,u]=[[...document.querySelectorAll(`.page[data-page-number='${page}'] .textLayer span`)].find(e=>e.textContent===t),$(c)].map(r);return u.left<=s.left+1&&u.right>=s.right-1&&u.top<=s.top+1&&u.bottom>=s.bottom-1}"
     assert p.evaluate(over,[1,'Results were stable.','.cut.bare']) and p.evaluate(over,[2,'We align the traces.','canvas.cut'])
-    full=p.evaluate('d=>dailyText(d)',day);assert '**내 말** · 2쪽' in full and '파형을 **맞춘다**.' in full and 'Results were' not in full and p.locator('#dayNotes .fieldTitle').inner_text()=='논문 주석 · 4',full
+    full=p.evaluate('d=>dailyText(d)',day);assert '**내 말** · 2쪽' in full and '파형을 **맞춘다**.' in full and 'Results were' not in full and '논문 주석 4개' in p.locator('.dayFiles summary').inner_text(),full
     # Two changes that were put together can leave no empty line below the quote. Own words are still told from it.
     assert p.evaluate("s=>{const n=readNote('',{id:`cut-${s}-0`,title:'가림',text:`> 문장\\n> [a.pdf 1쪽](#pdf-${s}-1)\\n> 새 해석`});return [n.text,n.comment,n.label]}",sha)==['문장','> 새 해석','내 말']
     # A cell beside a shorter line of a passage stays free, and without one the lines are covered as one block.

@@ -82,6 +82,10 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   load_files('#files',data)
   exists('example.pdf')
   assert len(state()['entries'][D]['files'])==4
+  # The files of a day are one row. What was just attached is in sight; folding and unfolding it is remembered.
+  folded=lambda:not p.evaluate("$('.dayFiles details').open");fsum=p.locator('.dayFiles summary')
+  assert not folded() and fsum.inner_text()=='자료 4개';fsum.click();assert folded();p.reload();p.locator('#work').wait_for();assert folded() and fsum.inner_text()=='자료 4개'
+  fsum.click();assert not folded();p.reload();exists('example.pdf')
   # A list opens as a menu of the app: with the mouse, then with the keys. Escape leaves the dialog below open.
   kind=p.locator('.kindSelect').first;kind.click();p.locator('#picker .menuitem',has_text='논문·자료').click();assert kind.input_value()=='paper';saved()
   # Holding a key does not frame a list that was opened with the mouse.
@@ -107,7 +111,8 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   click('view','archive');assert p.locator('.fileline').count()==4 and p.locator('.fileline .tag').count()==7;project('기초 공부');assert p.locator('.fileline').count()==3
   assert '연구 노트.md' not in p.evaluate('weeklyText([selected])') and 'example.pdf' in p.evaluate('weeklyText([selected])')
   click('view','reports');exists('첨부 3개');click('reportKind','full');exists('첨부 4개');click('reportKind','weekly')
-  click('view','home','#side ');project('기초 공부');load_files('#files',{'기초.txt':b'x'});exists('기초.txt');assert p.locator('[data-owner]').last.input_value()=='study' and dots(4)==1
+  # A project opens with its files. Its calendar is one button away, and that choice is remembered.
+  click('view','home','#side ');project('기초 공부');assert p.evaluate('view')=='project';click('projectpage','calendar','#bar ');load_files('#files',{'기초.txt':b'x'});exists('기초.txt');assert p.locator('[data-owner]').last.input_value()=='study' and dots(4)==1
   p.locator('.fileline').last.locator('[data-a=rmfile]').click();click('unbind');owner.click();p.locator('#picker .menuitem',has_text='모두').click();saved();p.wait_for_timeout(700);assert not state()['entries'][D].get('parts')
   click('view','home','#side ')
   with p.expect_download() as down:p.locator('a[download]').first.click()
@@ -476,7 +481,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.evaluate("async([x,y,k])=>{for(const[d,projects]of[[x,[k]],[y,[]]])state=(await api('save',{rev:state.rev,date:d,base:normalize(entry(d)),entry:{...normalize(),work:'달력 시험',projects}})).state;resetDraft();render()}",[X,Y,k])
   current=lambda:p.evaluate("[...document.querySelectorAll('#side [aria-current]')].map(e=>e.dataset.a+':'+e.dataset.v)")
   click('filter',k,'#side ');assert p.evaluate('selected')==X and current()==['filter:'+k]
-  assert p.locator('#bar .ofCalendar').inner_text().split()==['달력','달력']
+  assert p.locator('#bar .ofProject').inner_text().split()==['달력'] and p.locator('#bar .pageSwitch [aria-pressed=true]').inner_text()=='달력'
   cell=lambda d:p.locator('.cal [data-v="'+d+'"]')
   assert cell(X).locator('.snip').count()==1 and cell(Y).locator('.snip').count()==0 and p.locator('#book .outside').count()==0
   click('day',Y,'.cal ');assert p.evaluate('filter')==k
@@ -505,7 +510,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   def go(d):p.evaluate("d=>run(()=>goDate(d))",d);p.locator('.lock').wait_for(state='detached')
   def day(d):return state()['entries'].get(d,{})
   def parts(d):return {x['id']:x for x in day(d).get('parts',[])}
-  standard=['오늘 한 일','배운 점과 질문','다음 할 일','강의','첨부 자료']
+  standard=['오늘 한 일','배운 점과 질문','다음 할 일','첨부 자료']
   E,F=[str(date+datetime.timedelta(days=i)) for i in (400,401)]
   p.fill('#work .cm-content','제목 시험');p.fill('#learn .cm-content','원래 있던 배움');saved()
   assert titles()==standard
@@ -522,11 +527,15 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.fill(box,'- [ ] 새 항목의 할 일');saved();assert parts(E)[own]['text']=='- [ ] 새 항목의 할 일'
   add('그날만');extra=[k for k in p.evaluate('draft.parts.map(x=>x.id)') if k!=own][-1]
   p.fill('#part-'+extra+' .cm-content','하루만 쓰는 항목');saved()
-  click('title','lectures','#book ');click('partoff','lectures');settle()
+  def lecture():
+   click('addsection',None,'#book ');click('lecture',None,'#overlay ');p.fill('#lectureURL','https://example.org/1');p.fill('#lectureTitle','강의 하나');click('saveLecture');settle()
+  lecture();assert titles()[3]=='강의';click('rmlecture','0','#book ');click('deleteLecture','0','#overlay ');settle();assert '강의' not in titles()
+  click('addsection',None,'#book ');assert p.locator('#overlay [data-a=lecture]').inner_text()=='강의 추가';p.keyboard.press('Escape')
+  p.evaluate("addPart(draft,'lectures').off=true;mark()");saved()
   assert titles()==['오늘 한 일','읽은 것','다음 할 일','첨부 자료','회의 메모','그날만'] and parts(E)['lectures']['off']
   assert p.evaluate("summary(entry(selected))")=='새 항목의 할 일',p.evaluate("summary(entry(selected))")
   report=p.evaluate("weeklyText([selected])");assert '회의 메모' in report,report
-  go(F);assert titles()==['오늘 한 일','읽은 것','다음 할 일','강의','첨부 자료','회의 메모']
+  go(F);assert titles()==['오늘 한 일','읽은 것','다음 할 일','첨부 자료','회의 메모']
   click('todos');p.locator('.todo',has_text='새 항목의 할 일').locator('input').check();p.locator('.lock').wait_for(state='detached')
   assert parts(E)[own]['text']=='- [x] 새 항목의 할 일'
   p.keyboard.press('Escape')
@@ -555,7 +564,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert got==[('읽은 것',False),('한 일',False),('다음 할 일',False),('강의',True),('첨부 자료',False),('다음 주',False),('회의 메모',True)],got
   assert '회의 메모' in titles() and titles()[:2]==['읽은 것','한 일'],titles()
   go(F);assert '회의 메모' not in titles() and '강의' not in titles()
-  click('addsection',None,'#book ');click('parton','lectures','#overlay ');settle();assert '강의' in titles()
+  lecture();assert '강의' in titles()
   # A removed item with text stays, which can make one more than the limit. That list can still be changed.
   sizes=p.evaluate("""async()=>{const send=async(l)=>{state=(await api('sections',{sections:l,knownSections:state.sections||[]})).state;return state.sections.length},out=[],known=state.sections;
    out.push(await send([...standardSections,...Array.from({length:15},(_,i)=>({id:'f'+i,title:'칸 '+i}))]));
@@ -608,6 +617,46 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.set_viewport_size({'width':1440,'height':940})
   assert not errors,errors
   print('Day sections OK')
+  # A project's page: its files, one row each. What is added there belongs to today and to the project.
+  G=str(date-datetime.timedelta(days=100))
+  p.evaluate("savePrefs({projectPage:''})")
+  click('projectmenu','');click('projectadd');p.fill('#pname','공부');click('projectsave');s=pid('공부')
+  # Today has one other project, whose files stay its own.
+  go(D);p.evaluate("draft.projects=['experiment'];draft.parts=draft.parts.filter(x=>!x.id.startsWith('of-'));mark()");saved();today=day(D);assert today['files']
+  go(G);p.fill('#work .cm-content','그날의 기록');saved();was=day(G)
+  click('filter',s,'#side ');assert p.evaluate('[view,selected]')==['project',D] and current()==['filter:'+s]
+  exists('아직 자료가 없습니다');assert p.locator('#archive .fileline').count()==0 and p.locator('#study [data-a=kind]').count()==0
+  load_files('#files',{'공부.pdf':b'%PDF-1.7\nstudy'})
+  rows=p.locator('#archive .fileline');assert rows.count()==1 and rows.locator('.tag').count()==0 and day(G)==was
+  owners=lambda name:p.evaluate("name=>ownersOf(entry(dayNow()),entry(dayNow()).files.find(f=>f.name===name))",name)
+  assert day(D)['projects']==today['projects']+[s] and owners('공부.pdf')==[s]
+  # Files dropped on the page go the same way.
+  over('dragover','#study');assert p.evaluate("!!$('#study.drag')") and p.locator('#dropNote').inner_text()==f'놓으면 {m}월 {j}일에 첨부합니다'
+  over('drop','#study');exists('drop.csv');assert rows.count()==2 and owners('drop.csv')==[s] and p.locator('#study [data-a=kind]').count()==3
+  click('kind','paper','#study ');assert rows.count()==1;click('kind','','#study ')
+  # The number of notes on a paper, the latest comment on it and the day that it was last studied.
+  p.evaluate("async()=>{const sha=materialID(draft.files.find(f=>f.name==='공부.pdf')).slice(0,12);Object.assign(addPart(draft,`note-${sha}-a`),{title:'핵심',text:`> 문장\\n> [공부 1쪽](#pdf-${sha}-1)\\n\\n**마지막** 메모`});mark();await saveNow();prefs.pdfPages={[sha]:3};drawArchive()}")
+  paper=rows.filter(has_text='공부.pdf');assert paper.locator('.latest').inner_text()=='마지막 메모' and '3쪽까지 · 주석 1개' in paper.inner_text(),paper.inner_text()
+  for width in (720,820,1440):
+   p.set_viewport_size({'width':width,'height':900});assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),width;shot('project-%d'%width)
+  p.set_viewport_size({'width':1440,'height':940})
+  # Its last day leads to that day, whose row has the paper and leads back through the project's name.
+  paper.locator('.lastDay').click();p.locator('#book').wait_for();assert p.evaluate('[view,filter,selected]')==['home',s,D]
+  fsum.click() if not folded() else None
+  assert '논문 주석 1개' in fsum.inner_text() and p.locator('#dayNotes .paperRow').count()==1
+  fsum.click();assert '주석 1개' in p.locator('#dayNotes .paperRow').inner_text();shot('day-unfolded')
+  click('openproject',s,'#book ');assert p.evaluate('view')=='project' and rows.count()==2
+  click('view','home','#side ');assert p.evaluate('[view,filter]')==['home','']
+  go('2001-01-01');assert fsum.inner_text()=='첨부 자료' and p.locator('.dayFiles [data-a=upload]').is_visible() and p.locator('#dayNotes .paperRow').count()==0
+  # The page that was chosen last is the one a project opens with. A group only gathers the files below it.
+  click('filter',s,'#side ');assert p.evaluate('view')=='project'
+  click('projectpage','calendar','#bar ');click('view','home','#side ');click('filter',s,'#side ');assert p.evaluate('[view,filter]')==['home',s]
+  click('projectpage','','#bar ');click('filter','','#bar ');assert p.evaluate('[view,filter]')==['home','']
+  p.evaluate("async k=>{await saveProjects([...state.projects.map(x=>x.id===k?{...x,parent:'group-t'}:x),{id:'group-t',name:'분류',color:'#78838c'}]);render()}",s)
+  click('filter','group-t','#side ');assert rows.count()==2 and rows.first.locator('.tag').count()==1 and p.locator('#study [data-a=upload]').count()==0
+  click('view','home','#side ')
+  assert not errors,errors
+  print('Project page OK')
   if sys.platform!='win32':
    # Moving the journal folder and iCloud Drive, on a computer of its own: DAYFOLIO_HOME would forbid moving.
    user=(home/'user').resolve()

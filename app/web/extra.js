@@ -319,6 +319,7 @@ async function extraActions(a, v) {
         mark();
       }
       if (f && r.added && ownByFilter(draft, f)) mark();
+      justAttached = selected;
       closeModal();
       render();
       toast('첨부했습니다.');

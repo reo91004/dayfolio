@@ -231,7 +231,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             click(page, "view", "home")
             expect(page.locator("#work")).to_have_js_property("value","연구실에서 쓴 글")
             expect(page.locator("#learn")).to_have_js_property("value","집에서 쓴 글")
-        b.locator(".fileline").wait_for()
+        b.locator(".fileline").wait_for(state="attached")
         for _ in range(50):
             if not sync_now("b")["missing"]:
                 break

@@ -73,25 +73,52 @@ function heading(n, tools = '') {
 function metrics(rows) {
   return `<div class="card metrics">${rows.map(([t, v, u]) => `<div class="metric"><div>${t}</div><strong>${v}</strong> ${u}</div>`).join('')}</div>`;
 }
+const kindTabs = (list) => segment('kind', [['', '', '전체'], ...list.map(([k, v]) => [k, '', esc(v)])], archKind);
 function archiveView() {
   $('#main').innerHTML =
-    `<div class="row wrap tools">${segment('kind', [['', '', '전체'], ...kindChoices().map(([k, v]) => [k, '', esc(v)])], archKind)}<div class="searchBox flex">${ic('search', 16)}<input type="search" id="aq" aria-label="자료 검색" value="${esc(query)}" placeholder="파일명 또는 날짜"></div>${btn(short(selected) + '에 첨부', 'upload', 'paperclip')}</div><section class="card pad" id="archive"></section>`;
+    `<div class="row wrap tools">${kindTabs(kindChoices())}<div class="searchBox flex">${ic('search', 16)}<input type="search" id="aq" aria-label="자료 검색" value="${esc(query)}" placeholder="파일명 또는 날짜"></div>${btn(short(selected) + '에 첨부', 'upload', 'paperclip')}</div><section class="card pad" id="archive"></section>`;
   drawArchive();
 }
+// The files of the chosen project. A group only holds projects, so nothing is added to it itself.
+function projectView() {
+  const held = new Set(materials().flatMap((m) => m.all.map(([d, f]) => kindValue(entry(d), f)))),
+    choices = kindChoices().filter(([k]) => held.has(k));
+  $('#main').innerHTML =
+    `<div id="study"><div class="row wrap tools">${choices.length > 1 ? kindTabs(choices) : ''}${filterTag() ? `<button class="btn push" data-a="upload">${ic('plus', 16)}자료 추가</button>` : ''}</div><section class="card pad" id="archive"></section></div>`;
+  drawArchive();
+}
+// One for each file of the days that are shown, the last studied first: the latest day that it is attached to (d, f),
+// all of them, the notes on it from any day, the last day of either, and the latest comment among the notes.
+function materials() {
+  const held = new Map();
+  for (const d of days().reverse())
+    for (const f of filesOf(normalize(entry(d)))) {
+      const k = materialID(f);
+      if (!held.has(k)) held.set(k, { d, f, all: [] });
+      held.get(k).all.push([d, f]);
+    }
+  const notes = journalDays()
+    .sort(([a], [b]) => a.localeCompare(b))
+    .flatMap(([d, v]) => toldNotes(d, v));
+  return [...held]
+    .map(([id, m]) => {
+      const own = isPaper(m.f.name) ? notes.filter((n) => id.startsWith(n.sha)) : [],
+        said = own.findLast((n) => n.comment.trim());
+      return { ...m, notes: own, words: said ? plainText(said.comment) : '', last: [m.d, ...own.map((n) => n.day)].sort().at(-1) };
+    })
+    .sort((a, b) => b.last.localeCompare(a.last));
+}
 function drawArchive() {
-  let fs = days()
-    .reverse()
-    .flatMap((d) => filesOf(normalize(entry(d))).map((f) => [d, f]))
-    .filter(
-      ([d, f]) =>
-        (!archKind || kindValue(entry(d), f) === archKind) &&
-        (d + ' ' + f.name).toLowerCase().includes(query.toLowerCase()),
+  const all = view === 'archive',
+    list = materials().filter(
+      (m) =>
+        (!archKind || m.all.some(([d, f]) => kindValue(entry(d), f) === archKind)) &&
+        (!all || (m.all.map(([d]) => d).join(' ') + ' ' + m.f.name).toLowerCase().includes(query.toLowerCase())),
     );
-  $('#archive').innerHTML =
-    `${storageOverview(fs.map(([, f]) => f))}` +
-    (fs.length
-      ? fs.map(([d, f]) => fileLine(d, f, false)).join('')
-      : empty('표시할 파일이 없습니다', '일지에 파일을 첨부하면 여기에 나옵니다.'));
+  const none = all
+    ? empty('표시할 파일이 없습니다', '일지에 파일을 첨부하면 여기에 나옵니다.')
+    : empty('아직 자료가 없습니다', filterTag() ? '‘자료 추가’를 누르거나 파일을 끌어다 놓으면 오늘 일지에 첨부합니다.' : '아래 프로젝트에 자료를 추가하면 여기에 모입니다.');
+  $('#archive').innerHTML = (all ? storageOverview(list.flatMap((m) => m.all.map(([, f]) => f))) : '') + (list.map(materialLine).join('') || none);
 }
 function statsView() {
   let y = statsYear,
@@ -292,7 +319,7 @@ async function otherActions(a, v) {
   switch (a) {
     case 'kind':
       archKind = v;
-      archiveView();
+      view === 'project' ? projectView() : archiveView();
       break;
     case 'year':
       statsYear = Math.max(1000, Math.min(9998, statsYear + Number(v)));

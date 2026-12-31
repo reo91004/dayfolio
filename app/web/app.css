@@ -814,11 +814,11 @@ kbd {
   font-size: 12px;
   font-weight: 560;
 }
-.filterPill.ofCalendar {
+.filterPill.ofProject {
   max-width: 260px;
   font-size: inherit;
 }
-.ofCalendar span:not(.dot) {
+.ofProject span:not(.dot) {
   white-space: nowrap;
 }
 .hint {
@@ -1279,35 +1279,6 @@ div.task input[type='checkbox'] {
 .task:hover .icon,
 .task:focus-within .icon {
   opacity: 1;
-}
-.dropzone {
-  margin: 8px 0 0;
-  min-height: 52px;
-  display: flex;
-  gap: 6px;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  width: 100%;
-  font-size: 13px;
-  color: var(--muted);
-  background: var(--grey);
-  border: 1px dashed #c6d3d0;
-  border-radius: 9px;
-  padding: 8px;
-}
-.dropzone:hover,
-.dropzone.over {
-  border-color: #11a88d;
-  background: #eef9f6;
-}
-.dropzone b {
-  font-weight: 590;
-  color: var(--accent);
-}
-.dropzone.over {
-  border: 2px solid var(--accent);
-  padding: 7px;
 }
 .book.drag {
   outline: 2px solid var(--accent);
@@ -2391,12 +2362,6 @@ details[open] > summary {
   flex-wrap: wrap;
   gap: 4px 14px;
   margin-top: 8px;
-}
-.zoneRow .dropzone {
-  flex: 1 0 200px;
-  width: auto;
-  margin: 0;
-  min-height: 44px;
 }
 .zoneRow > .flex {
   gap: 14px;
@@ -3844,7 +3809,7 @@ p.aiSteps,
   .filterPill {
     max-width: 90px;
   }
-  .filterPill.ofCalendar {
+  .filterPill.ofProject {
     max-width: 170px;
   }
   .tools .searchBox {
@@ -4898,4 +4863,88 @@ a[href^='#pdf-'] {
 .docGap {
   padding-top: 40%;
   text-align: center;
+}
+
+/* A project's page, and the one row of a day's files and notes on papers. */
+.pageSwitch {
+  flex: none;
+}
+#study.drag {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 12px;
+}
+#study .btn.over {
+  color: var(--accent);
+}
+#study .tools {
+  min-height: 30px;
+}
+.material a > span {
+  display: block;
+}
+.material .latest {
+  color: #41545a;
+  margin-top: 2px;
+}
+.material .lastDay {
+  flex: none;
+}
+.dayFiles {
+  position: relative;
+}
+.dayFiles summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding-right: 70px;
+  list-style: none;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 560;
+}
+.dayFiles summary::-webkit-details-marker {
+  display: none;
+}
+.dayFiles summary .ic {
+  flex: none;
+}
+.dayFiles [open] > summary {
+  margin-bottom: 10px;
+}
+.dayFiles [open] > summary .ic {
+  transform: rotate(90deg);
+}
+.dayFiles > .attach {
+  position: absolute;
+  top: 14px;
+  right: 0;
+  min-height: 24px;
+}
+.dayFiles > .attach.over {
+  color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.paperRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  text-align: left;
+}
+.paperRow:hover {
+  color: var(--accent);
+}
+.paperRow .ic {
+  flex: none;
+}
+#dayNotes:not(:empty) {
+  margin-top: 8px;
 }
