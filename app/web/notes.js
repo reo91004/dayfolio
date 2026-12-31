@@ -311,20 +311,24 @@ function drawNotes(now = false) {
     open = notes.find((n) => n.id === R.note);
   if (!labels.includes(R.label)) R.label = '';
   R.note = open?.id || '';
-  panel.querySelector('.noteCount').textContent = notes.length ? `주석 ${notes.length}개` : '주석';
-  panel.querySelector('.noteFilter').innerHTML =
-    labels.length > 1 ? ['', ...labels].map((l) => `<button data-label="${esc(l)}" aria-pressed="${l === R.label}">${l ? noteTag(l) : '<span class="tag">전체</span>'}</button>`).join('') : '';
-  panel.querySelector('.noteList').innerHTML =
-    (lost ? `<p class="hint">${lost}개는 문서에서 자리를 찾지 못했습니다.</p>` : '') +
-    (notes.filter((n) => !R.label || n.label === R.label || n === open).map((n) => (n === open && R.listed && !besideText(n) ? noteCard(n) : noteRow(n, placeOf(n)))).join('') ||
-      empty('주석이 없습니다', paperBySha(R.paper.sha) ? '문장을 고르고 ‘상자’나 ‘형광펜’을 누르세요.' : '내 일지에 저장한 문서에 주석을 쓸 수 있습니다.'));
+  put(panel.querySelector('.noteCount'), notes.length ? `주석 ${notes.length}개` : '주석');
+  put(
+    panel.querySelector('.noteFilter'),
+    labels.length > 1 ? ['', ...labels].map((l) => `<button data-label="${esc(l)}" aria-pressed="${l === R.label}">${l ? noteTag(l) : '<span class="tag">전체</span>'}</button>`).join('') : '',
+  );
+  putRows(panel.querySelector('.noteList'), [
+    ...(lost ? [`<p class="hint">${lost}개는 문서에서 자리를 찾지 못했습니다.</p>`] : []),
+    ...(notes.length
+      ? notes.filter((n) => !R.label || n.label === R.label || n === open).map((n) => (n === open && R.listed && !besideText(n) ? noteCard(n) : noteRow(n, placeOf(n))))
+      : [empty('주석이 없습니다', paperBySha(R.paper.sha) ? '문장을 고르고 ‘상자’나 ‘형광펜’을 누르세요.' : '내 일지에 저장한 문서에 주석을 쓸 수 있습니다.')]),
+  ]);
   R.el.querySelector(':scope > .noteCard')?.remove();
   if (open && (!R.listed || besideText(open))) R.el.insertAdjacentHTML('beforeend', noteCard(open));
   const card = R.el.querySelector('.noteCard'),
     fresh = card?.querySelector('md-text');
   if (card) card.read = entry(open.day);
   if (box && fresh && was.dataset.note === open.id && box.value === fresh.value) {
-    fresh.replaceWith(box);
+    if (box !== fresh) fresh.replaceWith(box);
     if (writing) box.focus();
   } else if (card?.parentNode === R.el) appear(card, { opacity: 0, transform: 'scale(.97)' }, 200);
   R.el.querySelectorAll('.noteList, .noteCard').forEach(pdfOwn);

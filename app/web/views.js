@@ -62,9 +62,7 @@ function miniGrass(shared = null, shown = month) {
   let weeks = Math.max(15, Math.min(53, Math.round((el.clientWidth - 26) / 14)));
   let start = offset(end, -dt(end).getDay() - (weeks - 1) * 7),
     ds = (shared ? [...shared.keys()] : days()).filter((d) => d >= start && d <= end);
-  el.innerHTML =
-    grass(start, end, ds, shared) +
-    `<div class="row"><span class="hint">최근 ${weeks}주 동안 <b>${ds.length}일</b> 기록</span>${scale()}</div>`;
+  put(el, grass(start, end, ds, shared) + `<div class="row"><span class="hint">최근 ${weeks}주 동안 <b>${ds.length}일</b> 기록</span>${scale()}</div>`);
   fitBoard();
 }
 function heading(n, tools = '') {
@@ -96,7 +94,9 @@ function drawOverview() {
     written = days().reverse(),
     ticked = box.querySelector('.left :checked')?.closest('.left'),
     at = document.activeElement;
-  box.innerHTML = `<section class="monthBox"><div class="row"><h2><button data-a="jump">${monthLabel(month)}</button></h2><div class="pager">${icon('chevron-left', 'month', '이전 달', '-1')}${icon('chevron-right', 'month', '다음 달', '1')}</div></div>
+  put(
+    box,
+    `<section class="monthBox"><div class="row"><h2><button data-a="jump">${monthLabel(month)}</button></h2><div class="pager">${icon('chevron-left', 'month', '이전 달', '-1')}${icon('chevron-right', 'month', '다음 달', '1')}</div></div>
   ${calendarGrid(month, '')}<button class="link" data-a="projectpage" data-v="calendar">${ic('calendar-days', 15)}달력 크게 보기</button></section>
  <section class="left todos"><div class="row"><h2>남은 할 일 <span class="muted">${todos.length || ''}</span></h2>${todos.length > 3 ? '<button class="link" data-a="todos">모두 보기</button>' : ''}</div>${todos.slice(0, 6).map(todoRow).join('') || '<p class="hint">남은 할 일이 없습니다.</p>'}</section>
  <section class="recent"><h2>최근 기록</h2>${
@@ -104,7 +104,8 @@ function drawOverview() {
      .slice(0, 6)
      .map((d) => `<button ${attrs('day', d)} title="${long(d)} 일지 보기"><span class="muted">${short(d)}</span><span class="truncate">${esc(summary(entry(d)) || '제목 없는 기록')}</span></button>`)
      .join('') || `<p class="hint">아직 기록이 없습니다.</p>${filterTag() ? btn('오늘 기록 쓰기', 'today', 'notebook-pen') : ''}`
- }</section>`;
+ }</section>`,
+  );
   // What was just ticked stays in sight, so that a slip can be taken back.
   if (!ticked) return;
   ticked.querySelector('h2 span').textContent = todos.length || '';
@@ -144,9 +145,12 @@ function drawArchive() {
     return;
   }
   $('#study .tools h2 span').textContent = list.length || '';
-  $('#archive').innerHTML =
-    list.map(materialCard).join('') ||
-    empty('아직 자료가 없습니다', filterTag() ? '‘자료 추가’를 누르거나 파일을 끌어다 놓으면 오늘 일지에 첨부합니다.' : '아래 프로젝트에 자료를 추가하면 여기에 모입니다.');
+  putRows(
+    $('#archive'),
+    list.length
+      ? list.map(materialCard)
+      : [empty('아직 자료가 없습니다', filterTag() ? '‘자료 추가’를 누르거나 파일을 끌어다 놓으면 오늘 일지에 첨부합니다.' : '아래 프로젝트에 자료를 추가하면 여기에 모입니다.')],
+  );
   drawCovers();
 }
 function statsView() {
@@ -407,7 +411,7 @@ function countTodos() {
     list = openTodos(),
     n = list.length;
   if (!b) return;
-  b.innerHTML = ic('list-todo', 17) + '<span>할 일</span>' + (n ? `<b>${n}</b>` : '');
+  put(b, ic('list-todo', 17) + '<span>할 일</span>' + (n ? `<b>${n}</b>` : ''));
   b.title = b.ariaLabel = `남은 할 일 ${n}개`;
   if (!$('#overlay .todos')) return;
   $('#overlay .todos h2').textContent = b.title;

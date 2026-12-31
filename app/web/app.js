@@ -21,6 +21,27 @@ function btn(t, a, n = '', cls = '', v = '') {
 function empty(t, d = '') {
   return `<div class="empty"><b>${esc(t)}</b>${esc(d)}</div>`;
 }
+// Writes only what is different now, as the browser lays out and draws anew all that is written. After every save this
+// is asked of the whole screen.
+function put(el, html) {
+  if (!el || el.put === html) return;
+  el.innerHTML = html;
+  el.put = html;
+}
+// The same for a list whose rows are one element each: those before and after the change stay.
+function putRows(el, rows) {
+  const was = el.rows || [],
+    most = Math.min(rows.length, was.length);
+  let from = 0,
+    end = 0;
+  while (from < most && rows[from] === was[from]) from++;
+  while (end < most - from && rows.at(-1 - end) === was.at(-1 - end)) end++;
+  for (let i = was.length - end; i > from; i--) el.children[from].remove();
+  const html = rows.slice(from, rows.length - end).join('');
+  if (el.children[from]) el.children[from].insertAdjacentHTML('beforebegin', html);
+  else el.insertAdjacentHTML('beforeend', html);
+  el.rows = rows;
+}
 function segment(k, options, value) {
   return `<div class="segment">${options.map(([v, n, t]) => `<button ${attrs(k, v)} class="${value === v ? 'current' : ''}" aria-pressed="${value === v}" aria-label="${t}">${n ? ic(n, 15) : ''}<span>${t}</span></button>`).join('')}</div>`;
 }
@@ -575,10 +596,13 @@ function days() {
 function daysIn(m = month) {
   return days().filter((d) => d.startsWith(m));
 }
+const firstWords = new Map(); // by the text, as each save asks for those of every day
 function summary(v) {
   const texts = [...dayTexts(v).map((t) => t.text), ...(v.lectures || []).map((l) => l.title), ...(v.tasks || []).map((t) => t.text)];
+  if (firstWords.size > 5000) firstWords.clear();
   for (const s of texts) {
-    const words = plainText(s || '');
+    const words = firstWords.get(s) ?? plainText(s || '');
+    firstWords.set(s, words);
     if (words) return words;
   }
   return v.files?.[0]?.name || '';
@@ -674,12 +698,14 @@ function mark() {
   timer = setTimeout(() => saveNow().catch((e) => toast(e.message, true)), 500);
 }
 function showStatus() {
-  if ($('#saved'))
-    $('#saved').innerHTML = failed
+  put(
+    $('#saved'),
+    failed
       ? `<button class="status fail" data-a="retry">${ic('circle-alert', 16)}저장 실패 · 다시 시도</button>`
       : version !== saved
         ? `<span class="status">${ic('loader', 16)}저장 중…</span>`
-        : `<span class="status">${ic('cloud-check', 17)}${entry(selected) ? '저장됨' : '자동 저장'}</span>`;
+        : `<span class="status">${ic('cloud-check', 17)}${entry(selected) ? '저장됨' : '자동 저장'}</span>`,
+  );
 }
 async function run(f, msg = '처리하고 있습니다.') {
   if (locked) return;
@@ -819,10 +845,11 @@ function drawSide() {
     },
     head = `<div class="sideTop">${native && app.os === 'darwin' ? '<span></span>' : '<button data-a="today" class="brand"><img src="logo.svg" alt="">Dayfolio</button>'}${icon('panel-left', 'sidebar', '사이드바 가리기')}</div>`;
   if (settingsOpen()) {
-    $('#side').innerHTML = `${head}<nav><button class="nav" data-a="leaveSettings">${ic('chevron-left', 17)}${tabs[lastView][1]}</button></nav><div class="prjs"><div class="row">설정</div></div><nav>${settingsTabs.map((v) => nav(v, mark[v])).join('')}</nav>`;
+    put($('#side'), `${head}<nav><button class="nav" data-a="leaveSettings">${ic('chevron-left', 17)}${tabs[lastView][1]}</button></nav><div class="prjs"><div class="row">설정</div></div><nav>${settingsTabs.map((v) => nav(v, mark[v])).join('')}</nav>`);
     return;
   }
-  $('#side').innerHTML =
+  put(
+    $('#side'),
     `${head}
  <nav>${['home', 'assistant', 'archive', 'stats', 'reports'].map((v) => nav(v)).join('') + nav('spaces', team?.requests?.length ? `<span class="push badge warn" title="가입 신청 ${team.requests.length}건">${team.requests.length}</span>` : '')}</nav>
  ${
@@ -830,7 +857,8 @@ function drawSide() {
      ? roomNavigation()
      : `<div class="prjArea"><div class="prjs"><div class="row">프로젝트${icon('plus', 'projectmenu', '프로젝트나 분류 추가', '', 'small', 15)}</div></div>${projectBranch()}</div>`
  }
- <div class="sideBottom"><button class="nav" data-a="settings">${ic('settings', 17)}설정${mark.backup || mark.connect}</button></div>`;
+ <div class="sideBottom"><button class="nav" data-a="settings">${ic('settings', 17)}설정${mark.backup || mark.connect}</button></div>`,
+  );
 }
 const onProject = () => !!filter && (view === 'home' || view === 'project');
 function barTitle() {
@@ -895,9 +923,12 @@ function calendarTools(shown, display, shared = false) {
 function refreshCalendar() {
   if (view !== 'home' || !$('#board')) return;
   $('#board').dataset.mode = mode;
-  $('#board').innerHTML = `${calendarTools(month, mode)}
+  put(
+    $('#board'),
+    `${calendarTools(month, mode)}
  ${calendarGrid()}${timeline(daysIn().reverse())}
- <section class="card activity"><div class="row"><div class="flex activityTitle">연구 활동</div><button data-a="view" data-v="stats" class="link">통계 보기</button></div><div id="miniGrass"></div></section>`;
+ <section class="card activity"><div class="row"><div class="flex activityTitle">연구 활동</div><button data-a="view" data-v="stats" class="link">통계 보기</button></div><div id="miniGrass"></div></section>`,
+  );
   miniGrass();
 }
 function calendarGrid(shown = month, chosen = selected, shared = null) {

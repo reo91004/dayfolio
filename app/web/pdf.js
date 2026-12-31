@@ -974,10 +974,10 @@ function pdfUnselect() {
 function pdfSelection() {
   if (!reader) return;
   const bar = reader.el.querySelector('.pdfSel'),
-    found = pdfSelected(),
-    last = found?.rects[found.rects.length - 1],
-    shown = reader.box.getBoundingClientRect();
-  bar.hidden = !found || reader.dragging || last.bottom < shown.top || last.top > shown.bottom;
+    found = !reader.dragging && pdfSelected(),
+    last = found && found.rects[found.rects.length - 1],
+    shown = found && reader.box.getBoundingClientRect(); // not without a selection, as after every letter that is written
+  bar.hidden = !found || last.bottom < shown.top || last.top > shown.bottom;
   if (bar.hidden) return;
   bar.querySelectorAll('.quote, .quoteTo').forEach((b) => (b.hidden = reader.view !== 'home' || !!reader.paper.shared));
   bar.querySelectorAll('.box, .strike, .mark').forEach((b) => (b.hidden = !paperBySha(reader.paper.sha)));
@@ -1068,10 +1068,11 @@ const pdfQuotes = (sha) => journalDays().flatMap(([, v]) => dayTexts(v).flatMap(
 const pdfLetters = (s) => s.normalize('NFKD').toUpperCase().replace(/[\s\u00ad\u2010-\u2012-]/g, '');
 function pdfMarkAll() {
   if (!reader) return;
-  const { pages } = paperMarks();
   reader.box.querySelectorAll('.page').forEach((p) => {
-    const n = +p.dataset.pageNumber;
-    if (pages.has(n) || p.querySelector('.pdfMarks') || askedOn(n).length) pdfMark(n);
+    const n = +p.dataset.pageNumber,
+      layer = p.querySelector('.textLayer, .docText');
+    // Where nothing changed, not even the size of the page is asked for: that alone makes the browser lay it out.
+    if (layer && (reader.seek === n || pageShapes.get(layer)?.marked !== markedOn(n))) pdfMark(n);
   });
 }
 // The letters of a page, and the place of each in its text layer.
@@ -1281,26 +1282,30 @@ function stackNotes(list, height, gap = 6) {
 function stayBeside(card) {
   const R = reader,
     n = theNote(R.note),
-    page = R.box.querySelector(`.page[data-page-number="${n.page}"]`),
+    width = Math.max(R.room[n.side], 200);
+  card.style.width = width + 'px'; // before anything is measured, so that the browser lays out once
+  const page = R.box.querySelector(`.page[data-page-number="${n.page}"]`),
     el = R.el.getBoundingClientRect(),
     shown = R.box.getBoundingClientRect(),
     mark = page?.querySelector(`.pdfMarks [data-note="${n.id}"]`),
-    width = Math.max(R.room[n.side], 200),
     base = page ? pageBox(page) : shown,
     side = n.side === 'right' ? base.left + (R.edges[1] / R.wide) * base.width + besideGap - 9 : base.left + (R.edges[0] / R.wide) * base.width - besideGap + 9 - width,
     top = mark ? mark.getBoundingClientRect().top - 36 : shown.top;
-  card.style.width = width + 'px';
+  const high = card.offsetHeight;
   card.style.left = Math.max(shown.left + 4, Math.min(side, shown.right - width - 4)) - el.left + 'px';
-  card.style.top = Math.max(shown.top + 8, Math.min(top, shown.bottom - card.offsetHeight - 8)) - el.top + 'px';
+  card.style.top = Math.max(shown.top + 8, Math.min(top, shown.bottom - high - 8)) - el.top + 'px';
 }
+const quotesOn = (n) => [...(paperMarks().pages.get(n) || []), ...askedOn(n)].sort((a, b) => !!a.cut - !!b.cut);
+// What would be drawn on a page. One that shows it already is left alone, as drawing it anew can be seen as a stutter.
+const markedOn = (n, quotes = quotesOn(n)) =>
+  JSON.stringify([reader.room, ...quotes.map((q) => (q.talk ? [q.text, q.nth, q.talk.id, q.at, q.question, q.talk === reader.card] : [q.id, q.text, q.nth, q.comment, q.label, q.id && toneOf(q)]))]);
 function pdfMark(n) {
   const page = reader?.box.querySelector(`.page[data-page-number="${n}"]`),
     layer = page?.querySelector('.textLayer, .docText');
   if (!layer?.getClientRects().length) return; // pdf.js hides it until the page has its new size, and tells then
-  const quotes = [...(paperMarks().pages.get(n) || []), ...askedOn(n)].sort((a, b) => !!a.cut - !!b.cut),
+  const quotes = quotesOn(n),
     shape = pageShape(page, layer),
-    // What would be drawn. A page that shows it already is left alone, as drawing it anew can be seen as a stutter.
-    marked = JSON.stringify([reader.room, ...quotes.map((q) => (q.talk ? [q.text, q.nth, q.talk.id, q.at, q.question, q.talk === reader.card] : [q.id, q.text, q.nth, q.comment, q.label, q.id && toneOf(q)]))]);
+    marked = markedOn(n, quotes);
   if (shape.marked === marked && reader.seek !== n && (!quotes.length || page.querySelector('.pdfMarks'))) return;
   shape.marked = marked;
   // All places are read before anything is drawn. Each question after a change makes the browser lay out the page again,
