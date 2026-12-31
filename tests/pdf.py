@@ -343,10 +343,13 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.evaluate('d=>goDate(d)',today);p.evaluate(pick,[2,0,'도식이',None,'간단']);mark_note();p.keyboard.type('오늘 쓴 것');until('saved===version');p.keyboard.press('Escape')
     p.locator('.besideTabs [data-beside=notes]').click();assert rows.count()==4 and p.locator('.noteCount').inner_text()=='주석 4개' and p.evaluate("$('#main').inert");shot('list')
     order=p.locator('.noteList .notePassage').all_inner_texts();assert order==['We align the traces.','A *star* and a_b.','The last line of the page.','도식이 간단하다.'],order
-    before=written(today);rows.nth(0).click();note.wait_for();until("$('.pdfPage').value==='1'")
+    before=written(today);was=p.evaluate('d=>entry(d).parts',day);rows.nth(0).click();note.wait_for();until("$('.pdfPage').value==='1'")
     assert p.evaluate("d=>api('save',{date:d,entry:{...entry(d),parts:entry(d).parts.map((p,i)=>i?p:{...p,title:'방법',text:p.text+'\\n\\n다른 창의 댓글'})},base:entry(d)}).then(r=>(state=r.state,1))",day)
     note.locator('.cm-content').click();p.keyboard.type('다른 날의 댓글');p.wait_for_timeout(400)
     got=written();assert got[0][0]=='방법' and got[0][1].startswith(spot('We align the traces.')+'-2)\n\n') and all(w in got[0][1] for w in ('다른 날의 댓글','다른 창의 댓글')) and got[1]==want and written(today)==before,got
+    # Another window takes the comment back to what the list was drawn with: that is what the card shows then.
+    elsewhere="([d,parts])=>api('save',{date:d,entry:{...entry(d),parts},base:entry(d)}).then(r=>{state=r.state;resetDraft();drawNotes();return $('.noteList .noteCard md-text').value})"
+    now=p.evaluate('d=>entry(d).parts',day);note.locator('.shut').focus();until('saved===version');assert '다른' not in p.evaluate(elsewhere,[day,was]) and '다른 날의 댓글' in p.evaluate(elsewhere,[day,now]);note.locator('.cm-content').click()
     p.keyboard.press('Escape');until("$('.noteList .noteRow .tag').textContent==='방법'")
     # A label of one's own, the filter, and a jump to another page.
     rows.nth(3).click();until("$('.pdfPage').value==='2'");p.locator('.page[data-page-number="2"] .pdfMarks i.on').first.wait_for()
@@ -426,7 +429,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       # It is unlocked on the spot, with the paper and the passage still there. The keys stay in the card, and the day no longer says that a PPT is not sent.
       until('talksOf(reader.paper.sha).info') # which draws the card again
       p.evaluate("()=>{syncLinks=async()=>{app.slack={auto:true}}}");asked.locator('[data-a=lockBox]').focus();p.keyboard.press('Enter');p.locator('.modal [data-a=toggleLocal]').click();asked.filter(has_text='비공개로 심사하는 원고').wait_for()
-      until("document.activeElement===$('.askCard')&&$('.slackNote')?.textContent.includes('잠김')===false");p.evaluate("app.slack={}");assert p.locator('#cardText').count()==0;shot('askterms')
+      until("document.activeElement===$('.askCard')&&!$('.slackNote')?.textContent.includes('잠김')");p.evaluate("app.slack={}");assert p.locator('#cardText').count()==0;shot('askterms')
       # Before it is asked, a passage can be taken along to the conversations.
       asked.locator('[data-ai=consent]').click();p.locator('#cardText').wait_for();assert asked.locator('.aiStart button').all_inner_texts()==['쉽게 설명','근거 찾기','번역'];shot('cardempty')
       assert asked.locator('[data-ai=keepTalk]').inner_text()=='채팅으로 열기';asked.locator('[data-ai=keepTalk]').click();ask.wait_for();pinned=p.locator('.paperAsk .aiPin');assert asked.count()==0 and p.locator('.aiStart button').all_inner_texts()==['쉽게 설명','근거 찾기'] and pinned.locator('[data-ai=pinPage]').inner_text()=='2쪽' and '연구 방법' in pinned.inner_text() and ask.get_attribute('placeholder')=='이 구절에 대해 질문하기';shot('askempty')

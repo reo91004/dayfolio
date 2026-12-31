@@ -133,6 +133,8 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   drop('새 연구',row('묶음'));assert held('새 연구')['parent']==group
   drop('묶음',row('새 연구'));assert 'parent' not in held('묶음')
   p.locator('[data-fold]').click();assert row('새 연구').is_hidden()
+  # What another window opens again is open here, too.
+  p.evaluate('()=>{const was=prefs.folded;prefs.folded={};drawSide();prefs.folded=was}');assert row('새 연구').is_visible();p.evaluate('drawSide()');assert row('새 연구').is_hidden()
   p.reload();p.locator('#work').wait_for();assert row('새 연구').is_hidden()
   click('filter',group);click('projectpage','calendar');p.locator('.outside [data-a=pickprojects]').click();assert p.locator('[data-choose]').count()==5 and not p.locator(f'[data-choose="{group}"]').count()
   p.keyboard.press('Escape');click('view','home','#side ')
@@ -329,7 +331,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    how.locator('[value=codex]').check();assert pill.inner_text()=='Codex · max · Daybreak';steps.nth(2).click()
    # A change that is slow on its way, or whose answer is, does not undo the one that was made after it.
    p.evaluate("()=>{const real=window.fetch,slow=()=>new Promise(r=>setTimeout(r,300));window.fetch=async(...a)=>{const wait=String(a[1]?.body).includes('hydrogen');if(wait)await slow();const r=await real(...a);if(wait)await slow();return r}}")
-   how.locator('[value=gemini]').check();how.locator('[value=hydrogen]').check();how.locator('[value=helium]').check();p.wait_for_timeout(900)
+   how.locator('[value=gemini]').check();how.locator('[value=hydrogen]').check();how.locator('[value=helium]').check();p.evaluate('prefsSent.then(()=>{})')
    assert pill.inner_text()=='Gemini Helium · high' and p.evaluate("prefs.ai.ask.models.gemini")==json.loads((home/'data/settings.json').read_text())['ai']['ask']['models']['gemini']=='helium';how.locator('[value=codex]').check()
    # What it got more of stays in sight.
    card,under=how.bounding_box(),pill.bounding_box();assert 0<card['y'] and card['y']+card['height']<=under['y'],(card,under)
