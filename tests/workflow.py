@@ -109,11 +109,11 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert dots(0)==2;owner.click();assert names()==['모두','기초 공부','논문 읽기'];p.locator('#picker .menuitem',has_text='논문 읽기').click();assert (dots(0),dots(1))==(1,2);saved()
   p.locator('[data-a=addsection]').click();assert 'reading' not in p.locator('#overlay .modal').inner_text();p.keyboard.press('Escape')
   p.reload();exists('example.pdf');assert dots(0)==1 and owner.input_value()=='reading'
-  click('view','archive');assert p.locator('.fileline').count()==4 and p.locator('.fileline .tag').count()==7;project('기초 공부');assert p.locator('.fileline').count()==3
+  click('view','archive');assert p.locator('.fileline').count()==4 and p.locator('.fileline .tag').count()==7;project('기초 공부');assert p.locator('.shelf .material').count()==3
   assert '연구 노트.md' not in p.evaluate('weeklyText([selected])') and 'example.pdf' in p.evaluate('weeklyText([selected])')
   click('view','reports');exists('첨부 3개');click('reportKind','full');exists('첨부 4개');click('reportKind','weekly')
-  # A project opens with its files. Its calendar is one button away, and that choice is remembered.
-  click('view','home','#side ');project('기초 공부');assert p.evaluate('view')=='project';click('projectpage','calendar','#bar ');load_files('#files',{'기초.txt':b'x'});exists('기초.txt');assert p.locator('[data-owner]').last.input_value()=='study' and dots(4)==1
+  # A project opens with its own page, and its large calendar is one button away.
+  click('view','home','#side ');project('기초 공부');assert p.evaluate('view')=='project';click('projectpage','calendar');load_files('#files',{'기초.txt':b'x'});exists('기초.txt');assert p.locator('[data-owner]').last.input_value()=='study' and dots(4)==1
   p.locator('.fileline').last.locator('[data-a=rmfile]').click();click('unbind');owner.click();p.locator('#picker .menuitem',has_text='모두').click();saved();p.wait_for_timeout(700);assert not state()['entries'][D].get('parts')
   click('view','home','#side ')
   with p.expect_download() as down:p.locator('a[download]').first.click()
@@ -134,7 +134,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   drop('묶음',row('새 연구'));assert 'parent' not in held('묶음')
   p.locator('[data-fold]').click();assert row('새 연구').is_hidden()
   p.reload();p.locator('#work').wait_for();assert row('새 연구').is_hidden()
-  click('filter',group);p.locator('.outside [data-a=pickprojects]').click();assert p.locator('[data-choose]').count()==5 and not p.locator(f'[data-choose="{group}"]').count()
+  click('filter',group);click('projectpage','calendar');p.locator('.outside [data-a=pickprojects]').click();assert p.locator('[data-choose]').count()==5 and not p.locator(f'[data-choose="{group}"]').count()
   p.keyboard.press('Escape');click('view','home','#side ')
   p.locator('[data-fold]').click();drop('새 연구',p.locator('.prjArea'),target_position=free());assert 'parent' not in held('새 연구')
   # The edges of a row put a project before or after it, the menu moves it by one.
@@ -490,8 +490,8 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   click('projectmenu','');click('projectadd');p.fill('#pname','달력');click('projectsave');k=pid('달력')
   p.evaluate("async([x,y,k])=>{for(const[d,projects]of[[x,[k]],[y,[]]])state=(await api('save',{rev:state.rev,date:d,base:normalize(entry(d)),entry:{...normalize(),work:'달력 시험',projects}})).state;resetDraft();render()}",[X,Y,k])
   current=lambda:p.evaluate("[...document.querySelectorAll('#side [aria-current]')].map(e=>e.dataset.a+':'+e.dataset.v)")
-  click('filter',k,'#side ');assert p.evaluate('selected')==X and current()==['filter:'+k]
-  assert p.locator('#bar .ofProject').inner_text().split()==['달력'] and p.locator('#bar .pageSwitch [aria-pressed=true]').inner_text()=='달력'
+  click('filter',k,'#side ');assert p.locator('.monthBox .marks .dot').count()==1 and p.locator('.recent button').all_inner_texts()==[p.evaluate('d=>short(d)',X)+'\n달력 시험'];click('projectpage','calendar');assert p.evaluate('selected')==X and current()==['filter:'+k]
+  assert p.locator('#bar .toProject').inner_text()=='달력'
   cell=lambda d:p.locator('.cal [data-v="'+d+'"]')
   assert cell(X).locator('.snip').count()==1 and cell(Y).locator('.snip').count()==0 and p.locator('#book .outside').count()==0
   click('day',Y,'.cal ');assert p.evaluate('filter')==k
@@ -627,17 +627,21 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.set_viewport_size({'width':1440,'height':940})
   assert not errors,errors
   print('Day sections OK')
-  # A project's page: its files, one row each. What is added there belongs to today and to the project.
+  def until(js):
+   for _ in range(80):
+    if p.evaluate('()=>!!('+js+')'):return
+    p.wait_for_timeout(50)
+   raise AssertionError(js)
+  # A project's page: its files, one card each. What is added there belongs to today and to the project.
   G=str(date-datetime.timedelta(days=100))
-  p.evaluate("savePrefs({projectPage:''})")
   click('projectmenu','');click('projectadd');p.fill('#pname','공부');click('projectsave');s=pid('공부')
   # Today has one other project, whose files stay its own.
   go(D);p.evaluate("draft.projects=['experiment'];draft.parts=draft.parts.filter(x=>!x.id.startsWith('of-'));mark()");saved();today=day(D);assert today['files']
   go(G);p.fill('#work .cm-content','그날의 기록');saved();was=day(G)
   click('filter',s,'#side ');assert p.evaluate('[view,selected]')==['project',D] and current()==['filter:'+s]
-  exists('아직 자료가 없습니다');assert p.locator('#archive .fileline').count()==0 and p.locator('#study [data-a=kind]').count()==0
+  exists('아직 자료가 없습니다');assert p.locator('#archive .material').count()==0 and p.locator('#study [data-a=kind]').count()==0
   load_files('#files',{'공부.pdf':b'%PDF-1.7\nstudy'})
-  rows=p.locator('#archive .fileline');assert rows.count()==1 and rows.locator('.tag').count()==0 and day(G)==was
+  rows=p.locator('#archive .material');assert rows.count()==1 and rows.locator('.tag').count()==0 and day(G)==was
   owners=lambda name:p.evaluate("name=>ownersOf(entry(dayNow()),entry(dayNow()).files.find(f=>f.name===name))",name)
   assert day(D)['projects']==today['projects']+[s] and owners('공부.pdf')==[s]
   # Files dropped on the page go the same way.
@@ -658,10 +662,18 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   click('openproject',s,'#book ');assert p.evaluate('view')=='project' and rows.count()==2
   click('view','home','#side ');assert p.evaluate('[view,filter]')==['home','']
   go('2001-01-01');assert fsum.inner_text()=='첨부 자료' and p.locator('.dayFiles [data-a=upload]').is_visible() and p.locator('#dayNotes .paperRow').count()==0
-  # The page that was chosen last is the one a project opens with. A group only gathers the files below it.
-  click('filter',s,'#side ');assert p.evaluate('view')=='project'
-  click('projectpage','calendar','#bar ');click('view','home','#side ');click('filter',s,'#side ');assert p.evaluate('[view,filter]')==['home',s]
+  # Its page shows the month, what is left to do and what was written last. Another month is only looked at. A day and
+  # the large calendar lead back to where the page was left.
+  p.evaluate("async([d,s])=>{state=(await api('save',{date:d,base:normalize(entry(d)),entry:{...normalize(),projects:[s],work:'열흘 전 기록',tasks:[1,2,3,4].map(i=>({text:'남은 '+i,done:false}))}})).state;resetDraft();render()}",[X,s])
+  click('filter',s,'#side ');left=p.locator('.left .todo');assert left.count()>=4 and p.locator('.recent button').count()==2 and p.locator('.monthBox .now .marks .dot').count()>=1
+  one=left.filter(has_text='남은 2');one.locator('input').check();until(f"entry('{X}').tasks[1].done");assert one.count()==1 and '남은 2' in one.inner_text() and one.locator('input').is_checked()
+  one.locator('input').uncheck();until(f"!entry('{X}').tasks[1].done");one.locator('input').check();until(f"entry('{X}').tasks[1].done")
+  click('month','-1','#study ');assert p.evaluate('[view,selected]')==['project',D] and p.locator('.monthBox .now').count()==0 and p.locator('.left .todo.done').count()==1;click('month','1','#study ')
+  p.set_viewport_size({'width':760,'height':420});p.evaluate('scrollTo(0,150)');before=p.evaluate("()=>{const at=[month,scrollY];$('.monthBox .link').click();return at}");p.locator('#book').wait_for();assert p.evaluate('[view,filter,scrollY]')==['home',s,0]
+  click('projectpage','','#bar ');now=p.evaluate('[view,month,scrollY]');assert now==['project']+before and before[1]>0 and p.locator('.left .todo.done').count()==0,(now,before);p.set_viewport_size({'width':1440,'height':940})
+  p.locator('.recent button',has_text='열흘 전').click();p.locator('#book').wait_for();assert p.evaluate('[view,filter,selected]')==['home',s,X]
   click('projectpage','','#bar ');click('filter','','#bar ');assert p.evaluate('[view,filter]')==['home','']
+  # A group only gathers the files below it.
   p.evaluate("async k=>{await saveProjects([...state.projects.map(x=>x.id===k?{...x,parent:'group-t'}:x),{id:'group-t',name:'분류',color:'#78838c'}]);render()}",s)
   click('filter','group-t','#side ');assert rows.count()==2 and rows.first.locator('.tag').count()==1 and p.locator('#study [data-a=upload]').count()==0
   click('view','home','#side ')

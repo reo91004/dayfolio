@@ -772,7 +772,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     reader.locator('.pdfClose').click();p.evaluate("()=>{draft.files=draft.files.filter(f=>f.name!=='stiff.pdf');mark();drawDayNotes()}");until('saved===version')
     p.locator('#dayNotes .paperRow',has_text='stiff.pdf').click();said=p.locator('.modal',has_text='stiff.pdf');assert said.locator('.noteRow').count()==5 and '3번 문장에 대한 메모' in said.inner_text();shot('lostpaper');p.keyboard.press('Escape')
     # Closed by the keyboard, a paper gives it back to its row in the list. Another project on the left ends the reading.
-    p.evaluate("()=>{draft.projects=[state.projects[0].id];mark();return saveNow()}");p.evaluate("()=>{filter=state.projects[0].id;openProject('')}");row=p.locator('#archive a.grow',has_text='narrow.pdf');row.focus();p.keyboard.press('Enter');until('reader?.viewer?.pagesCount');p.keyboard.press('Escape')
+    p.evaluate("()=>{draft.projects=[state.projects[0].id];mark();return saveNow()}");p.evaluate("()=>{filter=state.projects[0].id;openProject()}");row=p.locator('#archive a:not(.icon)',has_text='narrow.pdf');row.locator('.sheet > img').wait_for();row.focus();p.keyboard.press('Enter');until('reader?.viewer?.pagesCount');p.keyboard.press('Escape')
     until("!reader&&document.activeElement.textContent.includes('narrow.pdf')");row.click();until('reader?.viewer?.pagesCount');p.evaluate("$$('#side [data-a=filter]')[[...$$('#side [data-a=filter]')].findIndex(b=>b.dataset.v===state.projects[1].id)].click()");until("!reader&&view==='project'&&filter===state.projects[1].id");p.evaluate("()=>{filter='';goView('home')}")
 
     # A shared post's file opens without joining the journal, its bytes checked against its sha256.

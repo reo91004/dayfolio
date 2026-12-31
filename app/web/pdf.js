@@ -121,6 +121,51 @@ function pdfProblem(e) {
 // Buttons made by the app's helpers name an action of the page, which these do not have.
 const pdfOwn = (el) => el.querySelectorAll('[data-a]').forEach((b) => b.removeAttribute('data-a'));
 
+// The covers of a project's papers: the top of the first page, drawn one after another once they are in sight, and kept
+// until the window closes.
+// shortcut: they are drawn anew after a restart. Keep them on disk when a page of papers takes seconds to fill.
+const covers = new Map();
+let covering = null;
+function drawCovers() {
+  covering?.disconnect();
+  const waiting = new Set();
+  let busy = false;
+  covering = new IntersectionObserver(async (seen) => {
+    for (const { target, isIntersecting } of seen) waiting[isIntersecting ? 'add' : 'delete'](target);
+    if (busy) return;
+    busy = true;
+    for (const el of waiting) waiting.delete(el), el.isConnected && (await drawCover(el));
+    busy = false;
+  });
+  for (const el of $$('#study .sheet > .pdf')) covering.observe(el);
+}
+async function drawCover(sign) {
+  const { paper } = paperAt(sign),
+    sheet = sign.parentElement;
+  let task;
+  try {
+    const lib = await pdfLib();
+    task = pdfLoad(lib, await pdfSource(paper));
+    const page = await (await task.promise).getPage(1),
+      { width, height } = page.getViewport({ scale: 1 }),
+      canvas = document.createElement('canvas');
+    canvas.width = 260 * devicePixelRatio;
+    canvas.height = canvas.width * 0.75;
+    // Without most of the margins, so that a title can be read. A slide is shown whole.
+    const cut = width < height ? 0.05 : 0,
+      scale = canvas.width / width / (1 - 2 * cut);
+    await page.render({ canvas, viewport: page.getViewport({ scale, offsetX: -cut * width * scale, offsetY: -cut * width * 0.6 * scale }) }).promise;
+    const image = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.9));
+    covers.set(sheet.dataset.sheet, URL.createObjectURL(image));
+    sheet.innerHTML = `<img alt="" src="${covers.get(sheet.dataset.sheet)}">`;
+    appear(sheet.firstElementChild, { opacity: 0 }, 200);
+  } catch {
+    // One that cannot be read keeps its sign, and says why when it is opened.
+  } finally {
+    task?.destroy();
+  }
+}
+
 // The first look: a card beside the file while the pointer rests on it, or while it has the keyboard focus.
 let peek = null;
 const smallShared = 2 << 20;
@@ -237,7 +282,7 @@ document.addEventListener('pointerover', (e) => {
   const found = paperAt(e.target);
   if (found && found.el === justRead) return;
   justRead = null;
-  if (found && isPdf(found.paper.name)) peekSoon(found);
+  if (found && isPdf(found.paper.name) && !found.el.closest('#study')) peekSoon(found);
   else if (peek) peekLeaving();
 });
 document.documentElement.addEventListener('pointerleave', peekLeaving);
@@ -245,7 +290,7 @@ let pdfReturning = false;
 document.addEventListener('focusin', (e) => {
   if (!pdfReturning && e.target.matches?.(':focus-visible')) {
     const found = paperAt(e.target);
-    if (found && isPdf(found.paper.name)) peekSoon(found);
+    if (found && isPdf(found.paper.name) && !found.el.closest('#study')) peekSoon(found);
   }
 });
 document.addEventListener('focusout', (e) => peek?.el === e.target && peekLeaving());

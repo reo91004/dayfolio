@@ -658,7 +658,7 @@ async function saveNow() {
       keepList(refreshCalendar);
       drawSide();
       countTodos();
-      if (view === 'project') drawArchive();
+      if (view === 'project') drawOverview(), drawArchive();
     } catch (e) {
       failed = e.message;
       throw e;
@@ -731,6 +731,7 @@ function goDate(d, stay) {
   if (!/^\d{4}-\d\d-\d\d$/.test(d) || isNaN(+dt(d))) return;
   selected = d;
   month = d.slice(0, 7);
+  if (view === 'project') projectAt = scrollY;
   if (view !== 'assistant') view = 'home';
   if (!stay && filter && !blank(entry(d)) && !within(filter)(entry(d))) filter = '';
   resetDraft();
@@ -739,9 +740,11 @@ function goDate(d, stay) {
   if (stacked()) $('#book').scrollIntoView();
   else window.scrollTo(0, 0);
 }
-// The page of the chosen project: its files, or its calendar. Which of the two is remembered.
-function openProject(page = prefs.projectPage) {
-  archKind = '';
+// The page of the chosen project, or its large calendar.
+let projectAt = 0; // where its page was left for a day or the calendar
+function openProject(page = '', back) {
+  if (view === 'project') projectAt = scrollY;
+  if (!back) archKind = '';
   if (page === 'calendar') {
     view = 'home';
     const match = !within(filter)(draft) && (daysIn().at(-1) || days().at(-1));
@@ -755,12 +758,12 @@ function openProject(page = prefs.projectPage) {
     // What is read and written from here belongs to today and not to the day that was last looked at.
     if (selected !== dayNow()) {
       selected = dayNow();
-      month = selected.slice(0, 7);
+      if (!back) month = selected.slice(0, 7);
       resetDraft();
     }
   }
   render();
-  window.scrollTo(0, 0);
+  window.scrollTo(0, back && view === 'project' ? projectAt : 0);
 }
 // Puts a file that was attached from a project's page into that project, also when the day has others.
 function joinProject(v, f, id, added) {
@@ -833,12 +836,14 @@ function barTitle() {
   const name = settingsOpen() ? '설정' : tabs[view][1];
   if (!filter || view === 'spaces') return name;
   const own = onProject();
+  // From a day or the calendar of a project, its name leads back to its page.
+  if (view === 'home')
+    return `<button class="toProject" ${attrs('projectpage', '')} title="프로젝트 화면으로">${ic('chevron-left', 17)}${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span></button>${icon('x', 'filter', '전체 달력 보기', '', 'small', 14)}`;
   return `${own ? '' : name}<button class="filterPill ${own ? 'ofProject' : ''}" title="${own ? '전체 달력 보기' : '모든 프로젝트 보기'}" data-a="filter" data-v="">${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span>${ic('x', 13)}</button>`;
 }
 function header() {
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}
  <h1 class="barTitle">${barTitle()}</h1>
- ${onProject() ? `<div class="pageSwitch">${segment('projectpage', [['', 'folder-open', '자료'], ['calendar', 'calendar-days', '달력']], view === 'home' ? 'calendar' : '')}</div>` : ''}
  <button class="searchbar push" data-a="search" aria-label="검색">${ic('search', 16)}<span>검색</span><kbd class="push">${keyText('search')}</kbd></button>
  ${scaleWindow ? zoomer() : ''}<div class="flex barTools"><button class="barBtn" id="todoBtn" data-a="todos"></button><div id="inboxBtn">${inboxButton()}</div>
  <button class="barBtn" data-a="import" title="가져오기">${ic('arrow-down-to-line', 17)}<span>가져오기</span></button></div>`;
@@ -1252,12 +1257,20 @@ function ownerPick(f) {
   const own = ownersOf(draft, f);
   return `<span class="pop quiet ownerPick" title="어느 프로젝트의 파일인지"><span class="flex">${ownerDots(f)}</span><select aria-label="어느 프로젝트의 파일인지" data-owner="${f.id}"><option value="">모두</option>${projectOptions(own.length === 1 ? own[0] : '', draft.projects.map((p) => ({ ...project(p), depth: 0 })))}</select></span>`;
 }
-// The sign of a file and the link that opens it, with what stands below its name.
+// The sign of a file, which is the picture itself for one, and where its link leads.
+function fileSign(d, f) {
+  const type = f.name.includes('.') ? f.name.split('.').pop().toLowerCase() : 'file',
+    image = ['png', 'jpeg', 'jpg', 'webp', 'gif'].includes(type),
+    opened = image || ['md', 'log', 'txt', 'csv', 'pdf', 'docx', 'hwp', 'hwpx'].includes(type);
+  return {
+    sign: `<span class="fileIcon ${type === 'pdf' ? 'pdf' : image ? 'img' : ''}">${image ? `<img alt="" loading="lazy" src="${fileURL(d, f, true)}">` : esc(type.slice(0, 4).toUpperCase())}</span>`,
+    link: `title="${esc(f.name)}" href="${fileURL(d, f, opened)}" target="_blank" rel="noopener"`,
+  };
+}
+// The sign and the link that opens it, with what stands below its name.
 function fileName(d, f, below) {
-  let type = f.name.includes('.') ? f.name.split('.').pop().toLowerCase() : 'file';
-  let image = ['png', 'jpeg', 'jpg', 'webp', 'gif'].includes(type);
-  let opened = image || ['md', 'log', 'txt', 'csv', 'pdf', 'docx', 'hwp', 'hwpx'].includes(type);
-  return `<span class="fileIcon ${type === 'pdf' ? 'pdf' : image ? 'img' : ''}">${image ? `<img alt="" loading="lazy" src="${fileURL(d, f, true)}">` : esc(type.slice(0, 4).toUpperCase())}</span><a class="grow" title="${esc(f.name)}" href="${fileURL(d, f, opened)}" target="_blank" rel="noopener"><span class="sm truncate strong">${esc(f.name)}</span>${below}</a>`;
+  const { sign, link } = fileSign(d, f);
+  return `${sign}<a class="grow" ${link}><span class="sm truncate strong">${esc(f.name)}</span>${below}</a>`;
 }
 const download1 = (d, f) => `<a class="icon small" title="원본 다운로드" href="${fileURL(d, f)}" download>${ic('download', 15)}</a>`;
 const elsewhereOnly = (f) => (app.sync?.missing.includes(f.sha256) ? (f.size > app.sync.limit ? '다른 컴퓨터에만 있음' : '아직 받지 못함') : '');
@@ -1269,15 +1282,26 @@ function fileLine(d, f) {
  <select class="kindSelect" aria-label="자료 분류" data-kind="${f.id}">${kindOptions(kindValue(draft, f), [...kindChoices(), ['+', '새 라벨…']])}</select>
  ${isDeck(f.name) ? icon('send', 'postDeck', 'Slack에 전송', f.id, 'small', 15) : ''}${download1(d, f)}${icon('x', 'rmfile', '첨부 해제', f.id, 'small', 15)}</div>`;
 }
-// A row of 자료 보관함 and of a project's page: one file, however many days it is attached to (see materials).
-function materialLine({ d, f, last, notes, words }) {
-  const all = view === 'archive',
-    page = isPdf(f.name) && prefs.pdfPages?.[materialID(f).slice(0, 12)],
-    about = [page && `${page}쪽까지`, notes.length && `주석 ${notes.length}개`, elsewhereOnly(f), ...(all ? [kindName(entry(d), f), bytes(f.size) + linkInfo(f)] : [])].filter(Boolean).join(' · ');
-  // A project with others below it says which one a file is in.
-  const owners = all || tree(filter).length ? `<span class="owners">${ownersOf(entry(d), f).map((p) => tag(project(p))).join('')}</span>` : '';
-  return `<div class="fileline material">${fileName(d, f, `${about ? `<span class="xs muted">${esc(about)}</span>` : ''}${words ? `<span class="xs latest truncate">${esc(words)}</span>` : ''}`)}
- ${owners}<button class="link lastDay" ${attrs('day', last)} title="${long(last)} 일지 보기">${last.slice(0, 4) === dayNow().slice(0, 4) ? short(last) : long(last)}</button>${download1(d, f)}</div>`;
+// How far a file was studied (see materials), its owners, and the day it was last studied on.
+const studied = ({ f, notes }, more = []) => {
+  const page = isPdf(f.name) && prefs.pdfPages?.[materialID(f).slice(0, 12)];
+  return esc([page && `${page}쪽까지`, notes.length && `주석 ${notes.length}개`, elsewhereOnly(f), ...more].filter(Boolean).join(' · '));
+};
+const ownerTags = (d, f) => `<span class="owners">${ownersOf(entry(d), f).map((p) => tag(project(p))).join('')}</span>`;
+const lastDay = (d) => `<button class="link lastDay" ${attrs('day', d)} title="${long(d)} 일지 보기">${d.slice(0, 4) === dayNow().slice(0, 4) ? short(d) : long(d)}</button>`;
+// A row of 자료 보관함: one file, however many days it is attached to.
+function materialLine(m) {
+  const { d, f, last, words } = m;
+  return `<div class="fileline material">${fileName(d, f, `<span class="xs muted">${studied(m, [kindName(entry(d), f), bytes(f.size) + linkInfo(f)])}</span>${words ? `<span class="xs latest truncate">${esc(words)}</span>` : ''}`)}
+ ${ownerTags(d, f)}${lastDay(last)}${download1(d, f)}</div>`;
+}
+// The same on a project's page, below the top of its first page (drawCovers in pdf.js).
+function materialCard(m) {
+  const { d, f, last, words } = m,
+    { sign, link } = fileSign(d, f),
+    about = studied(m);
+  return `<div class="material"><a ${link}><span class="sheet" data-sheet="${materialID(f)}">${covers.has(materialID(f)) ? `<img alt="" src="${covers.get(materialID(f))}">` : sign}</span><span class="name strong">${esc(f.name)}</span></a>
+ <div class="row">${lastDay(last)}<span class="truncate grow">${about && '· ' + about}</span>${download1(d, f)}</div>${words && `<span class="xs latest truncate" title="${esc(words)}">${esc(words)}</span>`}${tree(filter).length ? ownerTags(d, f) : ''}</div>`;
 }
 const listDate = (d) =>
   `<span class="miniDate"><span>${+d.slice(5, 7)}월 </span><span class="day">${+d.slice(8)}일</span><small>${d.slice(0, 4)} · ${weekday(d)}</small></span>`;
@@ -1676,8 +1700,7 @@ async function action(a, v, el) {
       openProject('');
       break;
     case 'projectpage':
-      await savePrefs({ projectPage: v });
-      openProject(v);
+      openProject(v, true);
       break;
     case 'mode':
       mode = v;
@@ -1687,13 +1710,14 @@ async function action(a, v, el) {
       let x = plusMonth(month, +v);
       if (!/^\d{4}-\d\d$/.test(x)) return;
       month = x;
+      if (view === 'project') return drawOverview();
       selected = month + '-01';
       resetDraft();
       moveDay(render, '#book');
       break;
     }
     case 'day':
-      goDate(v, el?.closest('#board'));
+      goDate(v, el?.closest('#board, #study'));
       break;
     case 'dayby':
       if (view === 'home' || view === 'assistant') goDate(offset(selected, +v), true);
@@ -1702,7 +1726,7 @@ async function action(a, v, el) {
       if (view !== 'keys') goView('keys');
       break;
     case 'today':
-      goDate(dayNow(), el?.closest('#board'));
+      goDate(dayNow(), el?.closest('#board, #study'));
       break;
     case 'jump':
       jump();
@@ -2213,7 +2237,7 @@ document.addEventListener('change', (e) => {
   if (t.dataset.todo) {
     t.closest('.todo').classList.toggle('done', t.checked);
     run(() =>
-      checkTodo(t.dataset.todo, t.checked).then(() => view === 'reports' && reportBody()).catch((e) => {
+      checkTodo(JSON.parse(t.dataset.todo), t.checked).then(() => view === 'reports' && reportBody()).catch((e) => {
         todoMenu($('#todoBtn'));
         throw e;
       }),

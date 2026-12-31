@@ -90,10 +90,8 @@ type Prefs struct {
 	// Folded holds the projects whose lower ones are out of sight. Sizes are the widths of the columns that were dragged.
 	Folded map[string]bool `json:"folded,omitempty"`
 	Sizes  map[string]int  `json:"sizes,omitempty"`
-	// ProjectPage is what a project opens with: its files when empty, or its calendar. DayFiles keeps the row of a day's
-	// files unfolded.
-	ProjectPage string `json:"projectPage,omitempty"`
-	DayFiles    bool   `json:"dayFiles,omitempty"`
+	// DayFiles keeps the row of a day's files unfolded.
+	DayFiles bool `json:"dayFiles,omitempty"`
 	// QuoteTo is the item that takes quotes from papers, or empty for the one written in last.
 	QuoteTo string `json:"quoteTo,omitempty"`
 	// PaperTab is what stands beside a paper: its notes, the questions about it (ask), its translation, or the day when
