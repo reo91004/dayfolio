@@ -129,6 +129,7 @@ func foundTools() Obj {
 type answering struct {
 	stop context.CancelFunc
 	done chan struct{}
+	key  string // where it is saved, which changes when the card of a question becomes a conversation
 }
 
 // stopAnswers ends every answer on its way and waits for them, so that nothing writes a conversation
@@ -443,7 +444,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		Folder, Paper, Chat, Name, Tool, Model, Effort, Text, Date, Passage string
 		Page, Nth                                                           int
 		Temp                                                                bool // a question by its passage, which is not kept for long
-		Translate                                                           bool // the page, instead of a question
+		Translate                                                           bool // the page, or the passage, instead of a question
 		Daybreak                                                            bool // only for Codex
 	}
 	// The whole body is read: only then does the server notice that the window gave up, which is how 중지 works.
@@ -457,7 +458,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	if v.Paper != "" {
 		key, config, consent, subject = talkKey(v.Paper, v.Chat, v.Temp), "papers/"+v.Paper+"/paper", paperConsent, []string{"--paper", v.Paper}
 		if v.Translate {
-			key = fmt.Sprintf("papers/%s/page-%d", v.Paper, v.Page)
+			key = fmt.Sprintf("papers/%s/page-%d %s", v.Paper, v.Page, v.Passage)
 		}
 	}
 	if _, e := os.Stat(a.path("assistant", consent)); e != nil {
@@ -490,17 +491,23 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.answers == nil {
-		a.answers = map[string]answering{}
+		a.answers = map[string]*answering{}
 	}
 	finished := make(chan struct{})
-	a.answers[key] = answering{stop, finished}
+	running := &answering{stop, finished, key}
+	a.answers[key] = running
 	a.answering.Unlock()
 	defer func() {
 		a.answering.Lock()
-		delete(a.answers, key)
+		delete(a.answers, running.key)
 		a.answering.Unlock()
 		close(finished)
 	}()
+	save := func(c chat) error {
+		a.answering.Lock()
+		defer a.answering.Unlock()
+		return a.saveChat(running.key, c)
+	}
 	// Only now, so that the lock stops this answer or is seen here.
 	if personalLocked(a.root) {
 		fail(lockMessage)
@@ -517,7 +524,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	if v.Translate {
 		out := &reply{message: message{Role: "ai"}, once: true, daybreak: v.Daybreak, emit: emit}
-		if e := a.translate(ctx, v.Paper, v.Page, v.Tool, path, v.Model, v.Effort, out); e != nil {
+		if e := a.translate(ctx, v.Paper, v.Page, v.Passage, v.Tool, path, v.Model, v.Effort, out); e != nil {
 			fail(e)
 			return
 		}
@@ -554,7 +561,9 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		brief = fmt.Sprintf(briefing, folder.Name)
 		turn = "[Journal day on screen: " + v.Date + ". Today: " + time.Now().Format("2006-01-02") + "]\n" + v.Text
 	}
-	c, e := a.loadChat(key)
+	a.answering.Lock()
+	c, e := a.loadChat(running.key) // it can have been kept since
+	a.answering.Unlock()
 	if e != nil {
 		fail(e)
 		return
@@ -569,7 +578,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	history := c.Messages
 	c.Messages = append(c.Messages, message{Role: "you", Text: v.Text, Passage: v.Passage, Page: v.Page, Nth: v.Nth})
-	if e = a.saveChat(key, c); e != nil {
+	if e = save(c); e != nil {
 		fail(e)
 		return
 	}
@@ -618,7 +627,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	c.Messages = append(c.Messages, out.message)
-	if e = a.saveChat(key, c); e != nil {
+	if e = save(c); e != nil {
 		out.Note = e.Error()
 	}
 	emit(Obj{"t": "done", "message": out.message, "items": a.waiting()})

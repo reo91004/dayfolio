@@ -90,11 +90,18 @@ type Prefs struct {
 	// Folded holds the projects whose lower ones are out of sight. Sizes are the widths of the columns that were dragged.
 	Folded map[string]bool `json:"folded,omitempty"`
 	Sizes  map[string]int  `json:"sizes,omitempty"`
+	// ProjectPage is what a project opens with: its files when empty, or its calendar. DayFiles keeps the row of a day's
+	// files unfolded.
+	ProjectPage string `json:"projectPage,omitempty"`
+	DayFiles    bool   `json:"dayFiles,omitempty"`
 	// QuoteTo is the item that takes quotes from papers, or empty for the one written in last.
 	QuoteTo string `json:"quoteTo,omitempty"`
 	// PaperTab is what stands beside a paper: its notes, the questions about it (ask), its translation, or the day when
 	// empty.
 	PaperTab string `json:"paperTab,omitempty"`
+	// The passage over the questions about a paper is shown as it is, in Korean (ko) or both, or folded to a line.
+	PinShow   string `json:"pinShow,omitempty"`
+	PinFolded bool   `json:"pinFolded,omitempty"`
 	// AI is how the tools are asked questions (ask) and for translations (translate).
 	AI struct {
 		Ask       Asking `json:"ask"`
@@ -104,6 +111,8 @@ type Prefs struct {
 	AskTool string `json:"askTool,omitempty"`
 	// PaperFit is how a paper is sized when it opens: text, page-width or page-fit. Empty means the width.
 	PaperFit string `json:"paperFit,omitempty"`
+	// The paper has the whole window, without the day or the notes beside it.
+	PaperWide bool `json:"paperWide,omitempty"`
 }
 
 // Asking is a tool, the model chosen for each tool, how long it thinks (models and efforts in assistant.go), and

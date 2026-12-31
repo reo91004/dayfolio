@@ -300,6 +300,8 @@ const kinds = { paper: '논문·자료', note: '내 노트', result: '실험 결
 const tabs = {
   home: ['calendar-days', '연구 일지'],
   assistant: ['messages-square', '연구 도우미'],
+  // The files of the project chosen on the left. It has no entry of its own in the sidebar.
+  project: ['folder-open', '자료'],
   archive: ['folder-open', '자료 보관함'],
   stats: ['chart-no-axes-column', '연구 통계'],
   reports: ['notebook-text', '보고서'],
@@ -633,7 +635,7 @@ async function saveNow() {
       if ($('#book .projectLine'))
         $('#book .projectLine').insertAdjacentHTML(
           'afterbegin',
-          `<button data-a="pickprojects">${tag(project(filter))}</button>`,
+          projectChip(filter),
         );
     }
     try {
@@ -655,6 +657,7 @@ async function saveNow() {
       keepList(refreshCalendar);
       drawSide();
       countTodos();
+      if (view === 'project') drawArchive();
     } catch (e) {
       failed = e.message;
       throw e;
@@ -735,6 +738,39 @@ function goDate(d, stay) {
   if (stacked()) $('#book').scrollIntoView();
   else window.scrollTo(0, 0);
 }
+// The page of the chosen project: its files, or its calendar. Which of the two is remembered.
+function openProject(page = prefs.projectPage) {
+  archKind = '';
+  if (page === 'calendar') {
+    view = 'home';
+    const match = !within(filter)(draft) && (daysIn().at(-1) || days().at(-1));
+    if (match) {
+      selected = match;
+      month = selected.slice(0, 7);
+      resetDraft();
+    }
+  } else {
+    view = 'project';
+    // What is read and written from here belongs to today and not to the day that was last looked at.
+    if (selected !== dayNow()) {
+      selected = dayNow();
+      month = selected.slice(0, 7);
+      resetDraft();
+    }
+  }
+  render();
+  window.scrollTo(0, 0);
+}
+// Puts a file that was attached from a project's page into that project, also when the day has others.
+function joinProject(v, f, id, added) {
+  if (!v.projects.includes(id)) {
+    // Files that were the only project's stay only its own.
+    if (v.projects.length === 1) for (const x of v.files) if (materialID(x) !== materialID(f) && !partOf(v, ownerID(x))) setOwner(v, x, v.projects[0]);
+    v.projects.push(id);
+  }
+  if (added && v.projects.length > 1) setOwner(v, f, id);
+  else if (!ownersOf(v, f).includes(id)) setOwner(v, f, '');
+}
 function goView(v) {
   const other = view !== v;
   if (!settingsOpen()) lastView = view;
@@ -760,7 +796,7 @@ function projectBranch(parent = '') {
       const count = Object.values(state.entries).filter(within(p.id)).length,
         below = projectBranch(p.id),
         folded = !!prefs.folded?.[p.id];
-      return `<div class="prjNode"><div class="prjRow" draggable="true" data-project="${p.id}">${below && `<button class="fold" data-fold="${p.id}" aria-expanded="${!folded}" aria-label="${esc(p.name)} 아래 보기">${ic('chevron-right', 13)}</button>`}<button class="nav projnav ${filter === p.id ? 'sel' : ''}" title="${esc(p.name)}" ${view === 'home' && filter === p.id ? 'aria-current="page"' : ''} ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${count}</span></button><span class="prjTools">${icon('plus', 'projectchild', '아래에 새 프로젝트', p.id, 'small', 15)}${icon('ellipsis', 'projectmenu', '프로젝트 메뉴', p.id, 'small', 15)}</span></div>${below && `<div class="prjSub" ${folded ? 'hidden' : ''}>${below}</div>`}</div>`;
+      return `<div class="prjNode"><div class="prjRow" draggable="true" data-project="${p.id}">${below && `<button class="fold" data-fold="${p.id}" aria-expanded="${!folded}" aria-label="${esc(p.name)} 아래 보기">${ic('chevron-right', 13)}</button>`}<button class="nav projnav ${filter === p.id ? 'sel' : ''}" title="${esc(p.name)}" ${(view === 'home' || view === 'project') && filter === p.id ? 'aria-current="page"' : ''} ${attrs('filter', p.id)}>${dot(p)}<span class="truncate">${esc(p.name)}</span><span class="push count">${count}</span></button><span class="prjTools">${icon('plus', 'projectchild', '아래에 새 프로젝트', p.id, 'small', 15)}${icon('ellipsis', 'projectmenu', '프로젝트 메뉴', p.id, 'small', 15)}</span></div>${below && `<div class="prjSub" ${folded ? 'hidden' : ''}>${below}</div>`}</div>`;
     })
     .join('');
 }
@@ -791,15 +827,17 @@ function drawSide() {
  }
  <div class="sideBottom"><button class="nav" data-a="settings">${ic('settings', 17)}설정${mark.backup || mark.connect}</button></div>`;
 }
+const onProject = () => !!filter && (view === 'home' || view === 'project');
 function barTitle() {
   const name = settingsOpen() ? '설정' : tabs[view][1];
   if (!filter || view === 'spaces') return name;
-  const calendar = view === 'home';
-  return `${calendar ? '' : name}<button class="filterPill ${calendar ? 'ofCalendar' : ''}" title="${calendar ? '전체 달력 보기' : '모든 프로젝트 보기'}" data-a="filter" data-v="">${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span>${calendar ? '<span>달력</span>' : ''}${ic('x', 13)}</button>`;
+  const own = onProject();
+  return `${own ? '' : name}<button class="filterPill ${own ? 'ofProject' : ''}" title="${own ? '전체 달력 보기' : '모든 프로젝트 보기'}" data-a="filter" data-v="">${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span>${ic('x', 13)}</button>`;
 }
 function header() {
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}
  <h1 class="barTitle">${barTitle()}</h1>
+ ${onProject() ? `<div class="pageSwitch">${segment('projectpage', [['', 'folder-open', '자료'], ['calendar', 'calendar-days', '달력']], view === 'home' ? 'calendar' : '')}</div>` : ''}
  <button class="searchbar push" data-a="search" aria-label="검색">${ic('search', 16)}<span>검색</span><kbd class="push">${app.os === 'darwin' ? '⌘' : 'Ctrl'} K</kbd></button>
  ${scaleWindow ? zoomer() : ''}<div class="flex barTools"><button class="barBtn" id="todoBtn" data-a="todos"></button><div id="inboxBtn">${inboxButton()}</div>
  <button class="barBtn" data-a="import" title="가져오기">${ic('arrow-down-to-line', 17)}<span>가져오기</span></button></div>`;
@@ -812,6 +850,7 @@ function zoomer() {
 const inboxButton = () => `<button class="barBtn" data-a="inbox" title="받은 초안 ${items.length}개" aria-label="받은 초안 ${items.length}개">${ic('inbox', 17)}<span>초안</span>${items.length ? `<b>${items.length}</b>` : ''}</button>`;
 function render() {
   document.body.classList.remove('sideOpen');
+  if (view === 'project' && !project(filter)) view = 'home';
   drawSide();
   header();
   if (view === 'home') {
@@ -822,6 +861,7 @@ function render() {
   } else
     ({
       archive: archiveView,
+      project: projectView,
       stats: statsView,
       reports: reportsView,
       spaces: spacesView,
@@ -944,23 +984,35 @@ function sectionField(x) {
   if (x.id === 'tasks')
     return `<div class="field"><div class="row">${textTitle(x)}${icon('plus', 'taskadd', '할 일 추가', '', 'small', 17)}</div><div class="tasks" id="tasks"></div></div>`;
   if (x.id === 'lectures') return studyField(textTitle(x));
-  if (x.id === 'files')
-    return `<div class="field"><div class="row wrap">${textTitle(x, draft.files.length)}${allFiles().some(({ f }) => !draft.files.some((x) => materialID(x) === materialID(f))) ? '<button data-a="reuseBox" class="link">이전 자료에서 고르기</button>' : ''}</div>
- <div>${draft.files.map((f) => fileLine(selected, f, true)).join('')}</div>
- <div class="flex zoneRow"><button data-a="upload" class="dropzone"><span>파일을 끌어다 놓거나 <b>눌러서 추가</b></span></button><div class="flex"><button data-a="deck" class="link" title="${esc(deckStatus(selected))}">${ic('presentation', 15)}발표 PPT 추가</button></div></div>${slackHint()}</div>`;
+  if (x.id === 'files') return dayFiles(x);
   const standard = standardSections.find((s) => s.id === x.id)?.title === x.title;
   return `<div class="field ${x.id === 'work' ? 'mainText' : ''}"><div class="row">${textTitle(x)}${x.id !== 'work' || view === 'assistant' ? '' : '<button class="link" data-a="view" data-v="assistant">연구 도우미</button>'}</div><md-text class="write" id="${x.id === 'work' || x.id === 'learn' ? x.id : 'part-' + x.id}" aria-label="${esc(x.title)}" placeholder="${standard ? hints[x.id] : ''}" value="${esc(textOf(draft, x.id))}"></md-text></div>`;
+}
+// The day that a file was just attached to shows its files, whatever was folded.
+let justAttached = '';
+const projectChip = (id) => `<button ${attrs('openproject', id)} title="${esc(project(id)?.name)} 자료 보기">${tag(project(id))}</button>`;
+// The files of the day and the papers it has notes on, as one row that unfolds. drawDayNotes writes what the row
+// says. Without the item of files (x) only the papers are left.
+function dayFiles(x) {
+  const older = allFiles().some(({ f }) => !draft.files.some((x) => materialID(x) === materialID(f)));
+  const own = x
+    ? `<div class="row wrap">${textTitle(x)}${older ? '<button data-a="reuseBox" class="link">이전 자료에서 고르기</button>' : ''}</div>
+ <div>${draft.files.map((f) => fileLine(selected, f)).join('')}</div>
+ <div class="zoneRow"><div class="flex wrap"><button data-a="deck" class="link" title="${esc(deckStatus(selected))}">${ic('presentation', 15)}발표 PPT 추가</button></div></div>${slackHint()}`
+    : '';
+  return `<div class="field dayFiles"><details ${prefs.dayFiles || justAttached === selected ? 'open' : ''}><summary>${ic('chevron-right', 14)}<span class="fileSum" data-name="${esc(x?.title || '')}"></span></summary>${own}<div id="dayNotes"></div></details>${x ? `<button class="link attach" data-a="upload">${ic('paperclip', 14)}첨부</button>` : ''}</div>`;
 }
 function drawBook() {
   const outside = filter && !blank(entry(selected)) && !within(filter)(draft),
     book = $('#book'),
     old = book.dataset.day === selected ? $$('#book md-text') : [];
   book.dataset.day = selected;
+  // An empty list of lectures takes no room. ‘항목 추가’ has it.
+  const layout = dayLayout(draft).filter((x) => x.id !== 'lectures' || draft.lectures.length);
   book.innerHTML = `${dateBanner(selected, icon('ellipsis', 'daymenu', '일지 메뉴', '', '', 19))}
- <div class="editor"><div class="flex wrap projectLine">${draft.projects.map((p) => `<button data-a="pickprojects">${tag(project(p))}</button>`).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '프로젝트' : '프로젝트 선택'}</button><span class="flex push">${templates().length ? `<select class="kindSelect" id="dayTemplate" aria-label="이날의 템플릿"><option value="">기본</option>${templates().map((t) => `<option value="${t.id}" ${t.id === templateOf(draft)?.id ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</select><button class="addTag" data-a="sections" data-v="${templateOf(draft)?.id || ''}" title="템플릿 편집">편집</button>` : `<button class="addTag flex" data-a="sections" title="일지 템플릿">${ic('list', 14)}<span>템플릿</span></button>`}</span></div>
+ <div class="editor"><div class="flex wrap projectLine">${draft.projects.map(projectChip).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '프로젝트' : '프로젝트 선택'}</button><span class="flex push">${templates().length ? `<select class="kindSelect" id="dayTemplate" aria-label="이날의 템플릿"><option value="">기본</option>${templates().map((t) => `<option value="${t.id}" ${t.id === templateOf(draft)?.id ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</select><button class="addTag" data-a="sections" data-v="${templateOf(draft)?.id || ''}" title="템플릿 편집">편집</button>` : `<button class="addTag flex" data-a="sections" title="일지 템플릿">${ic('list', 14)}<span>템플릿</span></button>`}</span></div>
  ${outside ? `<p class="hint outside">‘${esc(project(filter).name)}’에 없는 날의 기록입니다 ${isGroup(filter) ? '<button class="link" data-a="pickprojects">프로젝트 고르기</button>' : '<button class="link" data-a="tagfilter">이 프로젝트에 추가</button>'}</p>` : ''}
- ${dayLayout(draft).map(sectionField).join('')}
- <div class="field" id="dayNotes"></div>
+ ${layout.map(sectionField).join('')}${layout.some((x) => x.id === 'files') ? '' : dayFiles()}
  <div class="field"><button class="addTag flex" data-a="addsection">${ic('plus', 14)}항목 추가</button></div></div>
  <div class="row editorFooter"><span id="saved"></span><button class="link push" data-a="shareDay">${ic('users', 15)}공동 공간에 공유</button><button class="link" data-a="dayreport">${ic('notebook-text', 15)}이날 보고서</button></div>`;
   // A box that still says the same stays, with its cursor and what can be undone.
@@ -986,12 +1038,15 @@ function addSectionMenu(button) {
   const shown = new Set(dayLayout(draft).map((x) => x.id)),
     list = sectionList(draft),
     own = draft.parts.filter((p) => !/^(template|label|of)-/.test(p.id) && !onPaper(p) && !list.some((x) => x.id === p.id)),
-    off = [...list, ...own].filter((x) => !shown.has(x.id)),
-    t = templateOf(draft);
+    off = [...list, ...own].filter((x) => !shown.has(x.id) && x.id !== 'lectures'),
+    t = templateOf(draft),
+    lecture = draft.lectures.length
+      ? ''
+      : `<button class="menuitem" data-a="lecture">${ic('plus')}${esc(titleFor('lectures', draft))} 추가</button>${earlierLectures().length ? `<button class="menuitem" data-a="resume">${ic('circle-play')}이전 강의 이어서</button>` : ''}`;
   menu(
     button,
     '항목 추가',
-    `<div class="col">${off.length ? `<div class="stack">${off.map((x) => `<button class="menuitem" ${attrs('parton', x.id)}>${ic('plus')}${esc(titleFor(x.id, draft))}</button>`).join('')}</div>` : ''}<label>새 항목 이름<input class="txt" id="newSection" autofocus maxlength="40"></label>${everyDay(t && `‘${t.title}’ 템플릿에도 넣기`)}</div>`,
+    `<div class="col">${off.length || lecture ? `<div class="stack">${off.map((x) => `<button class="menuitem" ${attrs('parton', x.id)}>${ic('plus')}${esc(titleFor(x.id, draft))}</button>`).join('')}${lecture}</div>` : ''}<label>새 항목 이름<input class="txt" id="newSection" autofocus maxlength="40"></label>${everyDay(t && `‘${t.title}’ 템플릿에도 넣기`)}</div>`,
     btn('추가', 'sectionnew', '', 'primary'),
   );
 }
@@ -1195,14 +1250,32 @@ function ownerPick(f) {
   const own = ownersOf(draft, f);
   return `<span class="pop quiet ownerPick" title="어느 프로젝트의 파일인지"><span class="flex">${ownerDots(f)}</span><select aria-label="어느 프로젝트의 파일인지" data-owner="${f.id}"><option value="">모두</option>${projectOptions(own.length === 1 ? own[0] : '', draft.projects.map((p) => ({ ...project(p), depth: 0 })))}</select></span>`;
 }
-function fileLine(d, f, edit) {
+// The sign of a file and the link that opens it, with what stands below its name.
+function fileName(d, f, below) {
   let type = f.name.includes('.') ? f.name.split('.').pop().toLowerCase() : 'file';
   let image = ['png', 'jpeg', 'jpg', 'webp', 'gif'].includes(type);
   let opened = image || ['md', 'log', 'txt', 'csv', 'pdf', 'docx', 'hwp', 'hwpx'].includes(type);
-  return `<div class="fileline"><span class="fileIcon ${type === 'pdf' ? 'pdf' : image ? 'img' : ''}">${image ? `<img alt="" loading="lazy" src="${fileURL(d, f, true)}">` : esc(type.slice(0, 4).toUpperCase())}</span><a class="grow" title="${esc(f.name)}" href="${fileURL(d, f, opened)}" target="_blank" rel="noopener"><span class="sm truncate strong">${esc(f.name)}</span><span class="xs muted">${bytes(f.size)}${app.sync?.missing.includes(f.sha256) ? (f.size > app.sync.limit ? ' · 다른 컴퓨터에만 있음' : ' · 아직 받지 못함') : ''}${esc(linkInfo(f))}${!edit ? ' · ' + esc(kindName(entry(d), f)) : ''}</span></a>
- ${edit ? ownerPick(f) : `<span class="owners">${ownersOf(entry(d), f).map((p) => tag(project(p))).join('')}</span>`}
- ${edit ? `<select class="kindSelect" aria-label="자료 분류" data-kind="${f.id}">${kindOptions(kindValue(draft, f), [...kindChoices(), ['+', '새 라벨…']])}</select>` : `<button class="link" ${attrs('day', d)}>${d}</button>`}
- ${edit && isDeck(f.name) ? icon('send', 'postDeck', 'Slack에 전송', f.id, 'small', 15) : ''}<a class="icon small" title="원본 다운로드" href="${fileURL(d, f)}" download>${ic('download', 15)}</a>${edit ? icon('x', 'rmfile', '첨부 해제', f.id, 'small', 15) : ''}</div>`;
+  return `<span class="fileIcon ${type === 'pdf' ? 'pdf' : image ? 'img' : ''}">${image ? `<img alt="" loading="lazy" src="${fileURL(d, f, true)}">` : esc(type.slice(0, 4).toUpperCase())}</span><a class="grow" title="${esc(f.name)}" href="${fileURL(d, f, opened)}" target="_blank" rel="noopener"><span class="sm truncate strong">${esc(f.name)}</span>${below}</a>`;
+}
+const download1 = (d, f) => `<a class="icon small" title="원본 다운로드" href="${fileURL(d, f)}" download>${ic('download', 15)}</a>`;
+const elsewhereOnly = (f) => (app.sync?.missing.includes(f.sha256) ? (f.size > app.sync.limit ? '다른 컴퓨터에만 있음' : '아직 받지 못함') : '');
+// A file of the open day, with what can be done with it there.
+function fileLine(d, f) {
+  const about = [bytes(f.size), elsewhereOnly(f)].filter(Boolean).join(' · ') + linkInfo(f);
+  return `<div class="fileline">${fileName(d, f, `<span class="xs muted">${esc(about)}</span>`)}
+ ${ownerPick(f)}
+ <select class="kindSelect" aria-label="자료 분류" data-kind="${f.id}">${kindOptions(kindValue(draft, f), [...kindChoices(), ['+', '새 라벨…']])}</select>
+ ${isDeck(f.name) ? icon('send', 'postDeck', 'Slack에 전송', f.id, 'small', 15) : ''}${download1(d, f)}${icon('x', 'rmfile', '첨부 해제', f.id, 'small', 15)}</div>`;
+}
+// A row of 자료 보관함 and of a project's page: one file, however many days it is attached to (see materials).
+function materialLine({ d, f, last, notes, words }) {
+  const all = view === 'archive',
+    page = isPdf(f.name) && prefs.pdfPages?.[materialID(f).slice(0, 12)],
+    about = [page && `${page}쪽까지`, notes.length && `주석 ${notes.length}개`, elsewhereOnly(f), ...(all ? [kindName(entry(d), f), bytes(f.size) + linkInfo(f)] : [])].filter(Boolean).join(' · ');
+  // A project with others below it says which one a file is in.
+  const owners = all || tree(filter).length ? `<span class="owners">${ownersOf(entry(d), f).map((p) => tag(project(p))).join('')}</span>` : '';
+  return `<div class="fileline material">${fileName(d, f, `${about ? `<span class="xs muted">${esc(about)}</span>` : ''}${words ? `<span class="xs latest truncate">${esc(words)}</span>` : ''}`)}
+ ${owners}<button class="link lastDay" ${attrs('day', last)} title="${long(last)} 일지 보기">${last.slice(0, 4) === dayNow().slice(0, 4) ? short(last) : long(last)}</button>${download1(d, f)}</div>`;
 }
 const listDate = (d) =>
   `<span class="miniDate"><span>${+d.slice(5, 7)}월 </span><span class="day">${+d.slice(8)}일</span><small>${d.slice(0, 4)} · ${weekday(d)}</small></span>`;
@@ -1393,10 +1466,13 @@ function dayMenu(button) {
       item('trash-2', '이날의 일지 삭제', 'daydelete', 'danger'),
   );
 }
+// From a project's page files go to today and into that project.
+const takingDay = () => (view === 'project' ? dayNow() : selected);
 async function uploads(fs, deck = false) {
   if (!fs.length) return;
   const files = [...fs],
-    d = selected;
+    d = takingDay(),
+    into = view === 'project' ? filterTag() : '';
   await run(
     async () => {
       let i = 0,
@@ -1423,13 +1499,15 @@ async function uploads(fs, deck = false) {
           } else {
             dupes++;
           }
-          if (fresh && filterTag()) {
-            const v = normalize(entry(d));
-            v.projects.push(filter);
-            state = (await api('save', { date: d, entry: v, base: entry(d) })).state;
-          }
           const owned = normalize(entry(d));
-          if (latest && ownByFilter(owned, latest)) state = (await api('save', { date: d, entry: owned, base: entry(d) })).state;
+          if (into) {
+            const held = latest || owned.files.find((x) => x.name === f.name && x.size === f.size);
+            if (held) joinProject(owned, held, into, !!latest);
+          } else {
+            if (fresh && filterTag()) owned.projects.push(filter);
+            if (latest) ownByFilter(owned, latest);
+          }
+          if (!sameDay(owned, entry(d))) state = (await api('save', { date: d, entry: owned, base: entry(d) })).state;
           if (isDeck(f.name) && eligibleSlack(d, deck)) {
             if (!latest) {
               toast('이미 첨부된 PPT입니다. 보내려면 파일 옆의 전송 버튼을 이용하세요.', true);
@@ -1446,6 +1524,7 @@ async function uploads(fs, deck = false) {
           }
         }
       } finally {
+        justAttached = d;
         resetDraft();
         render();
         if (i || dupes)
@@ -1578,20 +1657,26 @@ async function action(a, v, el) {
     case 'leaveSettings':
       goView(lastView);
       break;
-    case 'filter': {
-      filter = v === filter ? '' : v;
-      if (settingsOpen() || view === 'spaces') view = 'home';
-      if (view === 'home' && filter && !within(filter)(draft)) {
-        const match = daysIn().at(-1) || days().at(-1);
-        if (match) {
-          selected = match;
-          month = selected.slice(0, 7);
-          resetDraft();
-        }
+    case 'filter':
+      // Statistics and reports are narrowed where they are.
+      if (v && (view === 'stats' || view === 'reports')) filter = v === filter ? '' : v;
+      else if (!v) {
+        filter = '';
+        if (view === 'project' || view === 'spaces' || settingsOpen()) view = 'home';
+      } else {
+        filter = v;
+        return openProject();
       }
       render();
       break;
-    }
+    case 'openproject':
+      filter = v;
+      openProject('');
+      break;
+    case 'projectpage':
+      await savePrefs({ projectPage: v });
+      openProject(v);
+      break;
     case 'mode':
       mode = v;
       refreshCalendar();
@@ -1863,7 +1948,9 @@ const grip = '<div class="grip" role="separator" aria-orientation="vertical" tab
 function edge(el) {
   const desk = $('#desk').clientWidth;
   if (el.id === 'sideGrip') return { key: 'side', column: $('#side'), way: 1, least: 180, most: 400 };
-  if (el.matches('.low')) return { key: 'sheet', column: el.parentElement, way: -1, least: 150, most: $('#pdfReader').offsetHeight - 210, size: 'offsetHeight', at: 'clientY' };
+  if (el.matches('.pinGrip'))
+    return { key: el.closest('#pdfReader.cover') ? 'pinnedLow' : 'pinned', column: el.parentElement, way: 1, least: 90, most: el.closest('.paperAsk').offsetHeight * 0.6, size: 'offsetHeight', at: 'clientY' };
+  if (el.matches('.low')) return { key: 'sheet', column: el.parentElement, way: -1, least: 230, most: $('#pdfReader').offsetHeight - 210, size: 'offsetHeight', at: 'clientY' };
   if (el.closest('#pdfReader')) return { key: 'notes', column: $('#main'), way: -1, least: 320, most: desk - 380 };
   const home = el.parentElement;
   return desk >= 900
@@ -1953,6 +2040,14 @@ document.addEventListener('click', (e) => {
     closeModal();
     return;
   }
+  const folding = e.target.closest('.dayFiles summary');
+  if (folding) {
+    // The click has not opened or closed it yet.
+    prefs.dayFiles = !folding.parentNode.open;
+    justAttached = '';
+    savePrefs({ dayFiles: prefs.dayFiles }).catch((x) => toast(x.message, true));
+    return;
+  }
   if (!b) return;
   let { a, v = '' } = b.dataset;
   if (a === 'deck') {
@@ -1999,10 +2094,7 @@ document.addEventListener('input', (e) => {
     setText(draft, boxKey(t), t.value);
     if (filterTag() && blank(entry(selected)) && !draft.projects.length) {
       draft.projects = [filter];
-      $('#book .projectLine').insertAdjacentHTML(
-        'afterbegin',
-        `<button data-a="pickprojects">${tag(project(filter))}</button>`,
-      );
+      $('#book .projectLine').insertAdjacentHTML('afterbegin', projectChip(filter));
     }
     mark();
   } else if (t.dataset.task !== undefined) {
@@ -2224,14 +2316,16 @@ document.addEventListener('drop', (e) => {
 let filesOver = null;
 const isDeckZone = (e) => !!e.target.closest?.('[data-a=deck]');
 function fileMark(e) {
-  const on = !!e && !!$('#book') && !$('#overlay .modal'),
+  // The day, or the page of a project that can hold files.
+  const zone = $('#book') || (view === 'project' && filterTag() ? $('#study') : null),
+    on = !!e && !!zone && !$('#overlay .modal'),
     deck = on && isDeckZone(e);
-  $('#book')?.classList.toggle('drag', on);
-  $('#book [data-a=upload]')?.classList.toggle('over', on && !deck);
+  zone?.classList.toggle('drag', on);
+  zone?.querySelector('[data-a=upload]')?.classList.toggle('over', on && !deck);
   $('#book [data-a=deck]')?.classList.toggle('over', deck);
   if (!on) return $('#dropNote')?.remove();
   if (!$('#dropNote')) $('#toasts').insertAdjacentHTML('beforeend', '<div id="dropNote" class="toast"></div>');
-  const text = `놓으면 ${short(selected)}${deck ? ' 발표 PPT로' : '에'} 첨부합니다`;
+  const text = `놓으면 ${short(takingDay())}${deck ? ' 발표 PPT로' : '에'} 첨부합니다`;
   if ($('#dropNote').textContent !== text) $('#dropNote').textContent = text;
 }
 const outside = (listen) => (e) => !dragged && e.dataTransfer?.types.includes('Files') && listen(e);
@@ -2246,7 +2340,7 @@ document.addEventListener(
     e.preventDefault();
     e.stopPropagation();
     fileMark();
-    if (!$('#book') || $('#overlay .modal')) return;
+    if (!($('#book') || (view === 'project' && filterTag())) || $('#overlay .modal')) return;
     uploadKind = '';
     uploads(e.dataTransfer.files, isDeckZone(e));
   }),

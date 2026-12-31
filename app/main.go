@@ -41,7 +41,7 @@ type App struct {
 	stopping     chan struct{}
 	updating     sync.Mutex
 	answering    sync.Mutex
-	answers      map[string]answering // the conversations with an answer on its way, by their key
+	answers      map[string]*answering // the conversations with an answer on its way, by their key
 	restart      chan struct{}
 }
 

@@ -281,14 +281,14 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 		t.Fatal(x)
 	}
 	// A question by its passage is not among the conversations of the tool until it becomes one, and goes after a week.
-	temp := func(id string) string {
-		body, _ := json.Marshal(Obj{"paper": paperSHA, "chat": id, "temp": true, "name": "a.pdf", "tool": "claude", "effort": "low", "text": "in short", "date": "2026-12-30", "passage": "mark", "page": 1, "nth": 2})
+	temp := func(id, text string) string {
+		body, _ := json.Marshal(Obj{"paper": paperSHA, "chat": id, "temp": true, "name": "a.pdf", "tool": "claude", "effort": "low", "text": text, "date": "2026-12-30", "passage": "mark", "page": 1, "nth": 2})
 		w := httptest.NewRecorder()
 		a.ask(w, httptest.NewRequest("POST", "/", bytes.NewReader(body)))
 		return w.Body.String()
 	}
 	for _, id := range []string{"t1", "t2"} {
-		if x := temp(id); !strings.Contains(x, "answer to short") {
+		if x := temp(id, "in short"); !strings.Contains(x, "answer to short") {
 			t.Fatal(x)
 		}
 	}
@@ -305,7 +305,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	}
 	do(Request{Op: "keep", ID: "t1"})
 	// Asked on in a window that did not see it move, it does not replace what was kept.
-	temp("t1")
+	temp("t1", "in short")
 	if _, e := a.assistant(all, Request{Op: "keep", Paper: paperSHA, ID: "t1"}); e == nil {
 		t.Fatal("replaced a conversation")
 	}
@@ -319,6 +319,39 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	if x := tool("read_chats", Obj{"id": "t2"}); x != "no conversation" {
 		t.Fatal(x)
 	}
+	// Kept while it is answered, it is moved at once, and the answer goes there, too.
+	os.Remove(at("go"))
+	moved := make(chan string, 1)
+	go func() { moved <- temp("t3", "please waitmoved") }()
+	wait("a card being answered", func() bool { return read("waitmoved.in") != "" })
+	do(Request{Op: "keep", ID: "t3"})
+	if _, e := os.Stat(db.chatFile("papers/" + paperSHA + "/temp-t3")); !os.IsNotExist(e) {
+		t.Fatal("a kept card waits for its answer")
+	}
+	if _, e := a.assistant(all, Request{Op: "delete", Paper: paperSHA, ID: "t3"}); e == nil {
+		t.Fatal("deleted while it was being answered")
+	}
+	put(t, at("go"), "")
+	if x := <-moved; !strings.Contains(x, "answer to waitmoved") || !strings.Contains(tool("read_chats", Obj{"id": "t3"}), "answer to waitmoved") {
+		t.Fatal(x)
+	}
+	do(Request{Op: "delete", ID: "t3"})
+	// Kept before the engine has read what was said, it keeps that, too.
+	temp("t4", "in short")
+	a.Lock()
+	go func() { moved <- temp("t4", "in more") }()
+	wait("a question on its way", func() bool {
+		a.answering.Lock()
+		defer a.answering.Unlock()
+		return a.answers[talkKey(paperSHA, "t4", true)] != nil
+	})
+	do(Request{Op: "keep", ID: "t4"})
+	a.Unlock()
+	<-moved
+	if x := tool("read_chats", Obj{"id": "t4"}); !strings.Contains(x, "answer to short") || !strings.Contains(x, "answer to more") {
+		t.Fatal(x)
+	}
+	do(Request{Op: "delete", ID: "t4"})
 	// However long the last message is, its beginning is there.
 	if x := transcript([]message{{Role: "you", Text: "short"}, {Role: "ai", Text: strings.Repeat("가", 20000)}}, 40000, 40000); !strings.HasPrefix(x, "Assistant: 가") || !strings.HasSuffix(x, "가…\n") || strings.Contains(x, "short") {
 		t.Fatal(len(x))
@@ -365,6 +398,18 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 		t.Fatal(x)
 	}
 
+	// A passage is translated with its page around it, and stays beside the pages.
+	passage, _ := json.Marshal(Obj{"paper": paperSHA, "translate": true, "page": 2, "passage": "many words", "tool": "claude", "effort": "low", "date": "2026-12-30"})
+	w := httptest.NewRecorder()
+	a.ask(w, httptest.NewRequest("POST", "/", bytes.NewReader(passage)))
+	sent := read("words.in")
+	if x := w.Body.String(); !strings.Contains(x, `"t":"done"`) || do(Request{})["passages"].(map[string]string)["2 many words"] == "" || !strings.Contains(do(Request{})["translated"].(map[int]string)[2], "(p. 1)") {
+		t.Fatal(x)
+	}
+	if !strings.Contains(sent, "a passage of page 2") || !strings.Contains(sent, "--- the passage ---\nmany words") || !strings.Contains(sent, "not to be translated ---\nmany words many") {
+		t.Fatal(sent)
+	}
+
 	if no := "번역을 제공할 수 없습니다."; !declined("a short page", strings.Repeat("옮긴 글 ", 50), no) || declined(strings.Repeat("0.1 ", 100), "", "*그림 1. 정확도.*") {
 		t.Fatal("what counts as declined")
 	}
@@ -387,7 +432,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	if x := <-late; !strings.Contains(x, `"t":"done"`) {
 		t.Fatal(x)
 	}
-	for _, name := range []string{"text.json", translationFile} {
+	for _, name := range []string{"text.json", translationFile, passageFile} {
 		if _, e := os.Stat(db.path("assistant", "papers", paperSHA, name)); !os.IsNotExist(e) {
 			t.Fatal("the words of a deleted paper stayed", name)
 		}

@@ -68,7 +68,7 @@ func (db *Store) sweep(old State) {
 			db.stale = append(db.stale, sha)
 		}
 		// The words that questions about it were answered from are a copy, too, and so is its translation.
-		for _, name := range []string{"text.json", translationFile} {
+		for _, name := range []string{"text.json", translationFile, passageFile} {
 			os.Remove(db.path("assistant", "papers", sha[:min(12, len(sha))], name))
 		}
 	}

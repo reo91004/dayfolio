@@ -814,11 +814,11 @@ kbd {
   font-size: 12px;
   font-weight: 560;
 }
-.filterPill.ofCalendar {
+.filterPill.ofProject {
   max-width: 260px;
   font-size: inherit;
 }
-.ofCalendar span:not(.dot) {
+.ofProject span:not(.dot) {
   white-space: nowrap;
 }
 .hint {
@@ -1280,35 +1280,6 @@ div.task input[type='checkbox'] {
 .task:focus-within .icon {
   opacity: 1;
 }
-.dropzone {
-  margin: 8px 0 0;
-  min-height: 52px;
-  display: flex;
-  gap: 6px;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  width: 100%;
-  font-size: 13px;
-  color: var(--muted);
-  background: var(--grey);
-  border: 1px dashed #c6d3d0;
-  border-radius: 9px;
-  padding: 8px;
-}
-.dropzone:hover,
-.dropzone.over {
-  border-color: #11a88d;
-  background: #eef9f6;
-}
-.dropzone b {
-  font-weight: 590;
-  color: var(--accent);
-}
-.dropzone.over {
-  border: 2px solid var(--accent);
-  padding: 7px;
-}
 .book.drag {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
@@ -1336,8 +1307,10 @@ div.task input[type='checkbox'] {
 }
 .owners {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 3px;
-  flex-shrink: 0;
+  max-width: 40%;
 }
 .ownerPick .flex {
   gap: 3px;
@@ -2391,12 +2364,6 @@ details[open] > summary {
   flex-wrap: wrap;
   gap: 4px 14px;
   margin-top: 8px;
-}
-.zoneRow .dropzone {
-  flex: 1 0 200px;
-  width: auto;
-  margin: 0;
-  min-height: 44px;
 }
 .zoneRow > .flex {
   gap: 14px;
@@ -3844,7 +3811,7 @@ p.aiSteps,
   .filterPill {
     max-width: 90px;
   }
-  .filterPill.ofCalendar {
+  .filterPill.ofProject {
     max-width: 170px;
   }
   .tools .searchBox {
@@ -4007,7 +3974,10 @@ body:has(#pdfReader.away) #main {
 }
 .pdfViewer .page {
   margin: 12px auto;
-  border: 0;
+  /* Room for comments beside the text, as on wider paper */
+  box-sizing: content-box;
+  border: 0 solid white;
+  border-width: 0 var(--right, 0) 0 var(--left, 0);
   background: white;
   box-shadow: 0 1px 5px rgb(16 45 41 / 16%);
 }
@@ -4120,6 +4090,65 @@ body:has(#pdfReader) #toasts {
   background: var(--tone);
   box-shadow: 0 0 0 1.5px var(--tone);
 }
+.pdfMarks i.bare {
+  background: none;
+  box-shadow: none;
+}
+/* Boxes around passages, and lines through what does not matter */
+.pdfPen {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.pdfPen path {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: calc(var(--pen, 1.6) * 1px);
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.pdfPen :is(.on, .near) {
+  stroke-width: calc(var(--pen, 1.6) * 1px + 1px);
+}
+.besideNote {
+  position: absolute;
+  z-index: 2;
+  padding: 1px 0;
+  color: var(--tone);
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.45;
+  text-align: left;
+  overflow: hidden;
+  overflow-wrap: break-word;
+}
+.besideNote .md > :first-child {
+  margin-top: 0;
+}
+.besideNote .md > :last-child {
+  margin-bottom: 0;
+}
+.besideNote .md :is(p, li, h1, h2, h3, h4) {
+  color: inherit;
+  font-size: inherit;
+}
+.besideNote:is(:hover, .near) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+/* More than there is room for */
+.besideNote.long {
+  mask-image: linear-gradient(#000 calc(100% - 1.5em), transparent);
+}
+/* The field lies over it. */
+.besideNote.on {
+  visibility: hidden;
+}
 /* Over a passage that is hidden, or stands there in own words */
 .cut {
   position: absolute;
@@ -4170,7 +4199,7 @@ canvas.cut.on {
   position: relative;
   display: flex;
   flex: none;
-  height: var(--sheet, 44%);
+  height: var(--sheet, 50%);
   max-height: calc(100% - 190px);
   border-top: 1px solid var(--line);
   box-shadow: 0 -6px 20px rgb(16 45 41 / 8%);
@@ -4192,6 +4221,10 @@ canvas.cut.on {
 #pdfReader.cover [data-beside='day'],
 #pdfReader:not(.cover) :is(.noteToggle, .noteShut, .grip.low) {
   display: none;
+}
+/* The one of the sidebar, for the other side */
+.pdfWide svg {
+  transform: scaleX(-1);
 }
 .noteShut {
   position: absolute;
@@ -4268,7 +4301,7 @@ body.pdfSplit #main {
 .askCard {
   position: absolute;
   z-index: 6;
-  width: min(392px, 100% - 16px);
+  width: min(var(--card, 392px), 100% - 16px);
   height: auto;
   gap: 6px;
   padding: 7px 14px 0;
@@ -4285,8 +4318,9 @@ body.pdfSplit #main {
 .askCard .aiHead {
   margin-right: 0;
 }
+/* What was said gives way before the field does, whose text scrolls. */
 .askCard .aiLog {
-  flex: 0 1 auto;
+  flex: 0 99 auto;
 }
 .askCard .aiEmpty {
   justify-items: start;
@@ -4316,7 +4350,7 @@ body.pdfSplit #main {
 }
 /* The card itself is the field: a line parts what is typed from what was said. */
 .askCard .aiForm {
-  flex: none;
+  flex: 0 1 auto;
   margin: 0 -14px;
   padding: 7px 8px 8px;
   border: solid var(--line);
@@ -4324,6 +4358,148 @@ body.pdfSplit #main {
   border-radius: 0 0 12px 12px;
   background: none;
   box-shadow: none;
+}
+/* The card is moved by its head and resized at its edges, which the cursor tells (pointCard). */
+.askCard .aiHead {
+  cursor: grab;
+  touch-action: none;
+}
+.askCard[data-edge]:not([data-edge='']) {
+  touch-action: none;
+}
+.askCard:is([data-edge='n'], [data-edge='s']),
+.askCard:is([data-edge='n'], [data-edge='s']) * {
+  cursor: ns-resize;
+}
+.askCard:is([data-edge='w'], [data-edge='e']),
+.askCard:is([data-edge='w'], [data-edge='e']) * {
+  cursor: ew-resize;
+}
+.askCard:is([data-edge='nw'], [data-edge='se']),
+.askCard:is([data-edge='nw'], [data-edge='se']) * {
+  cursor: nwse-resize;
+}
+.askCard:is([data-edge='ne'], [data-edge='sw']),
+.askCard:is([data-edge='ne'], [data-edge='sw']) * {
+  cursor: nesw-resize;
+}
+.askCard[data-edge='move'],
+.askCard[data-edge='move'] * {
+  cursor: grabbing;
+}
+.pulling {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.askCard.sized > :is(.aiLog, .aiEmpty) {
+  flex: 1;
+}
+/* It can be taken a little outside, too, as a window. */
+.askCard::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  z-index: -1;
+}
+/* The passage pinned over the questions about it: a small head, its words, and an edge to drag. Where there is little
+   room it gives way before what is written below. */
+.aiPin {
+  position: relative;
+  display: flex;
+  flex: 0 99 auto;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 42px;
+  max-height: min(var(--pinned, 36%), 60%);
+  padding: 6px 6px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  container-type: inline-size;
+}
+.pinHead {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+}
+.pinState {
+  font-size: 12px;
+  color: var(--muted);
+}
+.pinText {
+  min-height: 0;
+  padding: 0 6px 9px 0;
+  /* What does not fit fades. The end of the words stands above that. */
+  mask-image: linear-gradient(black calc(100% - 12px), transparent);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.pinText p {
+  margin: 0;
+  line-height: inherit;
+}
+.pinText.both .pinKorean {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+}
+@container (min-width: 600px) {
+  .pinText.both {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+    gap: 18px;
+  }
+  .pinText.both .pinKorean {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+}
+.aiPin.folded .pinText {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+}
+.pinGrip {
+  display: block;
+  position: absolute;
+  inset: auto 12px -6px;
+  height: 11px;
+  cursor: row-resize;
+}
+.pinGrip::after {
+  inset: 4px 0;
+}
+/* However small the window, some of the answer is seen below. */
+.aiPin + .aiLog {
+  flex: 1 9 76px;
+}
+.folded .pinGrip {
+  display: none;
+}
+/* In the low sheet there is little height: the passage begins with three lines of it. */
+#pdfReader.cover .aiPin {
+  max-height: min(var(--pinnedLow, 60%), 60%);
+}
+#pdfReader.cover .pinText {
+  max-height: var(--pinnedLow, calc(5em + 9px));
+}
+#pdfReader.cover .pinText.both {
+  max-height: var(--pinnedLow, calc(8.3em + 9px));
+}
+.aiQuote {
+  display: block;
+  max-width: 100%;
+  text-align: left;
+}
+.msg.you .aiPassage {
+  -webkit-line-clamp: 1;
 }
 /* All conversations: the name of each, with what was asked further on below it. */
 .talkBar {
@@ -4550,6 +4726,13 @@ body.pdfSplit #main {
   margin-top: 8px;
   color: var(--muted);
 }
+.modal .noteRow {
+  padding-inline: 0;
+  background: none;
+}
+.modal :is(.notePassage, .noteWords) {
+  -webkit-line-clamp: none;
+}
 #dayNotes .noteRow {
   width: calc(100% + 16px);
   margin: 0 -8px;
@@ -4615,6 +4798,9 @@ body.pdfSplit #main {
   box-shadow: none;
   font-size: 14px;
   line-height: 1.65;
+}
+.ofPen md-text.txt {
+  min-height: 42px;
 }
 /* One bar, with a line between what is written on the paper, what is asked, and what is taken away. */
 .pdfSel {
@@ -4898,4 +5084,88 @@ a[href^='#pdf-'] {
 .docGap {
   padding-top: 40%;
   text-align: center;
+}
+
+/* A project's page, and the one row of a day's files and notes on papers. */
+.pageSwitch {
+  flex: none;
+}
+#study.drag {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 12px;
+}
+#study .btn.over {
+  color: var(--accent);
+}
+#study .tools {
+  min-height: 30px;
+}
+.material a > span {
+  display: block;
+}
+.material .latest {
+  color: #41545a;
+  margin-top: 2px;
+}
+.material .lastDay {
+  flex: none;
+}
+.dayFiles {
+  position: relative;
+}
+.dayFiles summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding-right: 70px;
+  list-style: none;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 560;
+}
+.dayFiles summary::-webkit-details-marker {
+  display: none;
+}
+.dayFiles summary .ic {
+  flex: none;
+}
+.dayFiles [open] > summary {
+  margin-bottom: 10px;
+}
+.dayFiles [open] > summary .ic {
+  transform: rotate(90deg);
+}
+.dayFiles > .attach {
+  position: absolute;
+  top: 14px;
+  right: 0;
+  min-height: 24px;
+}
+.dayFiles > .attach.over {
+  color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.paperRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  text-align: left;
+}
+.paperRow:hover {
+  color: var(--accent);
+}
+.paperRow .ic {
+  flex: none;
+}
+#dayNotes:not(:empty) {
+  margin-top: 8px;
 }

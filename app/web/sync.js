@@ -76,7 +76,7 @@ function applySync(s) {
   syncHeld = inUse() || $('#overlay .modal') ? { arrived, turned } : null;
   if (syncHeld) return;
   if (view === 'backup' && !turned) redraw('google'); // the folders for backups can be typed and not saved yet
-  else if (view === 'backup' || (arrived && view === 'archive')) render();
+  else if (view === 'backup' || (arrived && (view === 'archive' || view === 'project'))) render();
   if (arrived && view === 'home' && saved === version) drawBook();
 }
 // The server that the sign-in and sign-up forms showed.
