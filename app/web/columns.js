@@ -24,13 +24,15 @@ function columnsOf(words, wide) {
   const [end, begin] = best,
     lines = [0, 0],
     text = [];
-  if (begin - end < 5) return null;
+  // A table in a paper of one column has such a stripe, too, but most lines around it go across.
+  if (begin - end < 5 || crossed((end + begin) / 2) > rows.length / 2) return null;
   const outer = [Math.min(...words.map((w) => w.left)), Math.max(...words.map((w) => w.right))];
   for (const row of rows) {
     if (row.some((w) => w.left < begin && w.right > end && w.right - w.left > begin - end)) continue;
     [row.filter((w) => w.right <= begin), row.filter((w) => w.left >= end)].forEach((part, i) => {
       if (!part.length) return;
-      const width = Math.max(...part.map((w) => w.right)) - Math.min(...part.map((w) => w.left));
+      // Text fills its line, and cells do not.
+      const width = part.reduce((sum, w) => sum + w.right - w.left, 0);
       if (width < (i ? outer[1] - begin : end - outer[0]) * 0.6) return;
       lines[i]++;
       text.push({ top: Math.min(...part.map((w) => w.top)), bottom: Math.max(...part.map((w) => w.bottom)) });
@@ -68,6 +70,7 @@ function zonesOf({ end, begin, text }, canvas, high) {
 }
 // Which part of a page moves: none for the left column, all the way for the right one and half for what is over both.
 const moves = ({ cut, zones }, x, y) => (zones.some(([a, b]) => y > a && y < b) ? (x < cut ? 0 : 1) : 0.5);
+const twoColumns = (R) => [...R.columns.values()].some((c) => c?.both);
 const openPages = new WeakMap(); // the pixels that the middle of a picture is open by
 function moveColumns(canvas, { cut, zones }, wide, high, now) {
   const was = openPages.get(canvas) || 0;
@@ -135,10 +138,25 @@ function moveWords(R, page, columns, high) {
     if (!style.left || el.moved) continue;
     const at = (v, whole) => (v.endsWith('%') ? (parseFloat(v) / 100) * whole : +(/([\d.]+)px/.exec(v)?.[1] || 0)),
       link = el.matches('section'),
-      x = at(style.left, R.wide) + (link ? at(style.width, R.wide) / 2 : 1),
+      was = el.was || 0,
+      x = at(style.left, R.wide) + (link ? at(style.width, R.wide) / 2 : 1) - was / 2,
       y = at(style.top, high) + (link ? at(style.height, high) : parseFloat(style.getPropertyValue('--font-height')) || 8) / 2,
       part = moves(columns, x, y);
     el.moved = true;
+    if (was) style.left = `${parseFloat(style.left) - ((part * was) / R.wide) * 100}%`;
     style.left = `calc(${!link && style.left.endsWith('%') ? `(100% - var(--open)) * ${parseFloat(style.left) / 100}` : style.left} + var(--open) * ${part})`;
   }
+}
+// pdf.js makes links of the addresses in the text, too, from where they are on the screen by then. was is how far the middle
+// was open, in points.
+function moveLinks(R, n, layer) {
+  const page = pageAt(R, n),
+    inject = layer?.injectLinkAnnotations;
+  if (!inject || Object.hasOwn(layer, 'injectLinkAnnotations')) return;
+  layer.injectLinkAnnotations = async (links) => {
+    const was = openBy(page) / R.viewer.currentScale / pdfUnit;
+    await inject.call(layer, links);
+    for (const el of page.querySelectorAll('.annotationLayer [data-annotation-id^="inferred"]')) el.was ??= was;
+    if (reader === R) openMiddle(R, n, true);
+  };
 }

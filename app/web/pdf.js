@@ -516,7 +516,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', words = '', fr
     bus.on('scalechanging', ({ scale }) => (pdfPercent(el, scale), pdfWiden(R), pdfAlign(R)));
     // A picture that is new shows once it is known where its columns are.
     bus.on('pagerender', ({ pageNumber: n }) => pageAt(R, n).querySelector('canvas') || delete pageAt(R, n).dataset.laid);
-    bus.on('annotationlayerrendered', ({ pageNumber }) => openMiddle(R, pageNumber, true));
+    bus.on('annotationlayerrendered', ({ pageNumber, source }) => (openMiddle(R, pageNumber, true), moveLinks(R, pageNumber, source.annotationLayer)));
     bus.on('textlayerrendered', ({ pageNumber }) => (openMiddle(R, pageNumber, true), pdfMark(pageNumber)));
     bus.on('pagerendered', async ({ pageNumber, cssTransform }) => {
       if (R.room?.open && !R.columns.has(pageNumber)) {
@@ -563,7 +563,8 @@ const pdfPercent = (el, scale) => (el.querySelector('.pdfScale span').textConten
 const pdfMeasure = (R, n) => (R.measuring = (R.measuring || Promise.resolve()).catch(() => {}).then(() => measurePages(R, n)));
 async function measurePages(R, n) {
   const read = (R.measured ||= new Set()),
-    pages = R.doc.numPages;
+    pages = R.doc.numPages,
+    two = twoColumns(R);
   n = Math.max(1, Math.min(n, pages)); // a link can name any
   if (read.has(n)) return;
   const lefts = [],
@@ -591,14 +592,14 @@ async function measurePages(R, n) {
       words.push({ left: x, right: x + width, top: y - height * 0.8, bottom: y + height * 0.2 });
       for (let k = str.length; k > 0; k -= 10) heights.push(height); // the most of the letters tell
     }
-    R.columns.set(i, columnsOf(words, view.width));
+    R.columns.set(i, page.rotate ? null : columnsOf(words, view.width));
   }
   const rare = Math.floor(lefts.length * 0.005),
     left = lefts.sort((a, b) => a - b)[rare],
     right = rights.sort((a, b) => b - a)[rare],
     was = R.edges || [Infinity, 0];
   // shortcut: text narrower than a third of the page is taken for page numbers on a scan, not for a body.
-  if (!(right - left > R.wide / 3) || (left > was[0] - 1 && right < was[1] + 1)) return;
+  if (!(right - left > R.wide / 3) || (left > was[0] - 1 && right < was[1] + 1 && two === twoColumns(R))) return;
   R.edges = [Math.min(left, was[0]), Math.max(right, was[1])];
   R.letters = heights.sort((a, b) => a - b)[heights.length >> 1] || 10;
   return true;
@@ -1228,8 +1229,7 @@ function roomOf(R, fits = pdfFitting(R)) {
   if (!R.edges || wide < 560 || !(onRight || onLeft)) return null;
   const most = [between(wide * 0.13, 90, 170), between(wide * 0.26, 150, 250)],
     // In a paper of two columns the room of the right side opens between them.
-    both = [...R.columns.values()].some((c) => c?.both),
-    rooms = (right, left) => ({ right, left, open: right && both ? right + besideGap + 8 - pdfMargin : 0 });
+    rooms = (right, left) => ({ right, left, open: right && twoColumns(R) ? right + besideGap + 8 - pdfMargin : 0 });
   if (!fits) return rooms(onRight ? most[1] : 0, onLeft && wide >= 700 ? most[0] : 0);
   const [from, to] = R.edges,
     text = R.zoom === 'text',
@@ -1272,6 +1272,7 @@ function pdfWiden(R) {
   const same = R.widened === unit;
   R.widened = unit;
   for (const page of R.box.querySelectorAll('.page')) if (page.querySelector('canvas')) openMiddle(R, +page.dataset.pageNumber, !same);
+  if (same) pdfMarkAll();
 }
 // The largest scale at which the page and the comments are as wide as the window.
 function scaleBeside(R, width) {
@@ -1362,7 +1363,10 @@ function stayBeside(card) {
       : mark.getBoundingClientRect().left > base.left + middle.at + 4
         ? base.left + middle.begin * unit + openBy(page) - innerGap + 9 - width
         : base.left + middle.end * unit + innerGap - 9,
-    top = mark ? mark.getBoundingClientRect().top - 36 : shown.top;
+    at = mark && mark.getBoundingClientRect().top,
+    // What stands over both columns has its comment where the middle begins below it.
+    zone = middle && middle.zones.find(([, end]) => at - base.top < end),
+    top = !mark ? shown.top : zone && at - base.top < zone[0] - 4 ? base.top + zone[0] : at - 36;
   const high = card.offsetHeight;
   card.style.left = Math.max(shown.left + 4, Math.min(side, shown.right - width - 4)) - el.left + 'px';
   card.style.top = Math.max(shown.top + 8, Math.min(top, shown.bottom - high - 8)) - el.top + 'px';

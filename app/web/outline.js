@@ -34,8 +34,8 @@ function writeOutline(text) {
 }
 // The project chosen on the left, or that of the open paper
 function outlineHere() {
-  const f = reader && paperBySha(reader.paper.sha),
-    v = f && entry(f.date);
+  const f = reader && paperHere(),
+    [, v] = (f && journalDays().find(([d]) => d === f.date)) || [];
   return filterTag() || (v && ownersOf(v, v.files.find((x) => x.id === f.id) || {})[0]) || 'all';
 }
 const outlineShown = () => outlineWindow && !outlineWindow.closed && outlineWindow.document.querySelector('.outlineBox');
@@ -200,6 +200,7 @@ function toOutline() {
     { level, words } = headingOf(found.text),
     p = outlineOwner('outline-' + outlineOn.of);
   writeOutline((text.trim() ? text.trimEnd() + '\n' : '') + outlineLine(level ?? 1, words, link));
+  drawOutline(); // the tab that is not in front
   toast(`${p ? `‘${p.name}’ ` : ''}${outlineName}에 넣었습니다.`);
 }
 // What the day shows of the outlines that were begun on it

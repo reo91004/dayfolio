@@ -64,8 +64,9 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     start('# 가\n1. ');paste('   1. 다 '+link);text('# 가\n   1. 다 '+link)
     # The page of a line stays with it, and those of the pasted lines with them.
     other=link.replace('-3)','-5)').replace('p.3','p.5');start('1. 하나 '+link);keys('ArrowLeft');paste('둘\n1. 셋 '+other);text('1. 하둘 '+link+'\n1. 셋나 '+other)
+    start('1. 하나 '+link);keys('Home','Shift+End');paste('둘 '+other+'\n셋');text('1. 둘 '+other+'\n1. 셋')
     # Stars that make nothing stand out are letters.
-    start('1. x**2');keys('ControlOrMeta+b');text('1. x**2')
+    for line in ('1. x**2','1. `x**2 + y**2`'):start(line);keys('ControlOrMeta+b');text(line)
     p.evaluate("$('#out').remove()")
 
     # --- the window
@@ -106,7 +107,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     o.locator('.outlinePick').click();shot(o,'outlinepick');o.locator('.outlineChoices [data-of]').first.click();w.press('ControlOrMeta+z');assert o.evaluate("document.querySelector('md-text').value")=='';w.type('다른 주제');assert saved()==[whole]
     o.locator('.outlinePick').click();o.locator(f'.outlineChoices [data-of="{of}"]').click();assert o.evaluate("document.querySelector('md-text').value")==whole
     # Closed, its lines go to the end, which is said.
-    o.close();until('outlineWindow.closed');p.locator('[data-beside=notes]').click();pick(0);p.keyboard.press('o');p.locator('.toast',has_text='목차표에 넣었습니다').wait_for();assert saved()==[whole+'\n1. Learning with Errors '+page]
+    o.close();until('outlineWindow.closed');p.locator('[data-beside=notes]').click();pick(0);p.keyboard.press('o');p.locator('.toast',has_text='목차표에 넣었습니다').wait_for();assert saved()==[whole+'\n1. Learning with Errors '+page] and side.locator('md-text').evaluate('e=>e.value')==saved()[0]
     o=window(lambda:(p.locator('[data-beside=outline]').click(),side.locator('[data-do=window]').click()));w=o.keyboard;assert o.locator('.outSource').count()==3
 
     # --- the day on which it was begun names it, and is no day of the journal by it once it is empty. It goes with its page.

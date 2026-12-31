@@ -166,8 +166,8 @@ export function strong(view) {
       if (words.startsWith('**', i)) (on = !on), i++;
       else letters.push({ letter: words[i], on, chosen: main.empty || (begin + i >= main.from && begin + i < main.to) });
     }
-    // Single stars, as in x**2, are letters. Such a line stays as it is.
-    if (!on) rows.push({ from: begin, to: end, letters });
+    // Stars can be letters, as in x**2 or in code. Such a line stays as it is.
+    if (!on && !/`[^`]*\*\*[^`]*`/.test(words)) rows.push({ from: begin, to: end, letters });
   }
   const chosen = rows.flatMap((r) => r.letters.filter((l) => l.chosen && l.letter.trim())),
     on = !chosen.every((l) => l.on);
@@ -284,7 +284,7 @@ const paste = EditorView.domEventHandlers({
       last = lineOf(state, main.to),
       read = (row) => {
         const { level, words, link } = lineParts(row);
-        return level === null ? { ...ofHeading(row.trim()), link: '' } : { level, words, link };
+        return { level, words, link, ...(level === null && ofHeading(words.trim())) };
       },
       [first, ...more] = rows.map(read),
       whole = main.empty && !here.words && first.level !== null; // into an empty line they come with their own levels
@@ -292,8 +292,9 @@ const paste = EditorView.domEventHandlers({
       act(view, state.replaceSelection(here.words ? rows[0] : first.words), 'input.paste');
       return true;
     }
-    // The page of the line stays with it, as after Enter.
-    const link = (linkToo(state, main.from, main.to) ? '' : last.link) || first.link,
+    // The page of the line stays with it, as after Enter, unless all its words are replaced.
+    const all = main.from === here.begin && main.to === last.end && first.link,
+      link = all || (linkToo(state, main.from, main.to) ? '' : last.link) || first.link,
       rest = state.sliceDoc(main.to, last.end),
       lines = [{ level: whole ? first.level : here.level, words: state.sliceDoc(here.begin, main.from) + first.words, link }, ...more],
       row = ({ level, words, link }) => lineText(level ?? here.level ?? 0, words, link),
