@@ -72,6 +72,7 @@ function applySync(s) {
   const arrived = syncHeld?.arrived || s.missing.join() !== app.sync.missing.join(),
     turned = syncHeld?.turned || s.on !== app.sync.on;
   app.sync = s;
+  for (const sha of paperTalks.keys()) hearTalks(sha);
   drawSide();
   syncHeld = inUse() || $('#overlay .modal') ? { arrived, turned } : null;
   if (syncHeld) return;

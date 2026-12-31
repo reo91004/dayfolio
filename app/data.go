@@ -146,6 +146,7 @@ type Store struct {
 	held         *os.File // the lock of the folder the journal just moved to
 	journal      JournalSync
 	sync         syncing
+	talks        sync.Mutex // the files of conversations; taken last
 	mirror       NotionSync
 	noting       noting
 	accounts

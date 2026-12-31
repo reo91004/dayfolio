@@ -1,19 +1,47 @@
 """Sign up with an access code and the administrator's approval, sign in on a second computer, share a journal between computers, recover a password and give
 roles through a server with an outside address. Needs Go."""
-import json, os, subprocess, tempfile, urllib.request
+import json, os, subprocess, sys, tempfile, urllib.request
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 root = Path(__file__).resolve().parent.parent
+text = b"BT /F1 14 Tf 60 760 Td (We align the traces.) Tj ET"
+paper = b"""%%PDF-1.7
+1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj
+2 0 obj <</Type /Pages /Count 1 /Kids [3 0 R]>> endobj
+3 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources <</Font <</F1 4 0 R>>>> /Contents 5 0 R>> endobj
+4 0 obj <</Type /Font /Subtype /Type1 /BaseFont /Helvetica>> endobj
+5 0 obj <</Length %d>> stream
+%s
+endstream endobj
+trailer <</Root 1 0 R>>
+%%%%EOF""" % (len(text), text)
+# A stand-in for Claude Code, which waits when it is asked to.
+claude = """#!%s
+import json, os, sys, time
+asked = sys.stdin.read().splitlines()[-1]
+out = lambda v: print(json.dumps(v), flush=True)
+out({"type": "system", "subtype": "init", "session_id": "one"})
+while "기다려" in asked and not os.path.exists(os.path.dirname(os.path.abspath(sys.argv[0])) + "/go"):
+    time.sleep(0.05)
+out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "답: " + asked}}})
+out({"type": "result", "subtype": "success", "is_error": False, "result": ""})
+""" % sys.executable
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     tmp = Path(tmp)
     exe = tmp / ("Dayfolio.exe" if os.name == "nt" else "Dayfolio")
     subprocess.run(["go", "build", "-buildvcs=false", "-tags", "uitest", "-o", exe, "./app"], cwd=root, check=True)
     running, errors = [], []
-    browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+    (tmp / "bin").mkdir()
+    (tmp / "bin/claude").write_text(claude, "utf-8")
+    (tmp / "bin/claude").chmod(0o700)
+    if os.getenv("BROWSER_ENGINE") == "webkit":
+        browser = pw.webkit.launch()
+    else:
+        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
 
     def start(name, *args):
-        p = subprocess.Popen([exe, *args], env={**os.environ, "DAYFOLIO_HOME": str(tmp / name)}, stdout=subprocess.PIPE)
+        p = subprocess.Popen([exe, *args], env={**os.environ, "DAYFOLIO_HOME": str(tmp / name), "PATH": str(tmp / "bin") + os.pathsep + os.environ["PATH"]}, stdout=subprocess.PIPE)
         running.append(p)
         return p.stdout.readline().decode().strip()
 
@@ -255,6 +283,126 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         sync_now("b"), sync_now("a")
         a.locator("#work .cm-content").blur()
         expect(a.locator("#work")).to_have_js_property("value",both, timeout=8000)
+
+        # What is written on a paper, asked about it and translated of it is on the other computer, too.
+        a.set_input_files("#files", [{"name": "paper.pdf", "mimeType": "application/pdf", "buffer": paper}])
+        a.locator(".fileline", has_text="paper.pdf").wait_for(state="attached")
+        a.get_by_text("저장됨", exact=True).wait_for()
+
+        def exchange(*names):
+            for name in names:
+                sync_now(name)
+                a.wait_for_timeout(150)  # conversations follow the text
+
+        def until(page, js, look=True):
+            if look:
+                page.evaluate("dispatchEvent(new Event('focus'))")
+            for _ in range(80):  # the page forbids what wait_for_function does
+                if page.evaluate(js):
+                    return
+                page.wait_for_timeout(100)
+            raise AssertionError(js, page.evaluate(js.split(" === ")[0]))
+
+        def ask(page, text):
+            page.fill("#askText", text)
+            page.press("#askText", "Enter")
+
+        said = "[...document.querySelectorAll('#askLog > *')].map(e => e.innerText.trim().split('\\n')[0]).join()"
+        exchange("a", "b", "b")
+        until(b, "allFiles().some(x => x.f.name === 'paper.pdf')")
+        for page in (a, b):
+            until(page, "!app.sync.missing.length", False)
+            page.evaluate("openPdf(paperBySha(materialID(allFiles().find(x => x.f.name === 'paper.pdf').f).slice(0, 12)))")
+            page.locator("#pdfReader .textLayer span").first.wait_for()
+            page.evaluate("showBeside('ask')")
+            page.locator(".paperAsk [data-a=lockBox]").click()
+        a.evaluate("""() => {
+            const s = document.querySelector('#pdfReader .textLayer span').firstChild;
+            document.querySelector('.pdfScroll').focus();
+            getSelection().setBaseAndExtent(s, 0, s, s.length);
+            document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+        }""")
+        a.locator(".pdfSel .mark").click()
+        a.locator(".pdfMarks > *").first.wait_for()
+        until(a, "saved === version", False)
+        exchange("a", "b")
+        b.evaluate("dispatchEvent(new Event('focus'))")
+        b.locator(".pdfMarks > *").first.wait_for()
+        if os.name != "nt":  # the stand-in is a script with an interpreter of its own
+            a.locator("[data-ai=consent]").click()
+            ask(a, "첫 질문")
+            until(a, said + " === '첫 질문,답: 첫 질문'", False)
+            exchange("a", "b")
+            until(b, said + " === '첫 질문,답: 첫 질문'")
+            shot(b, "paper-synced")
+
+            # They arrive under what is being typed, and beside an answer that is on its way.
+            b.locator("[data-ai=consent]").click()
+            b.locator("#askText").click()
+            b.keyboard.type("쓰던 ")
+            ask(a, "둘째")
+            until(a, said + ".endsWith('답: 둘째')", False)
+            exchange("a", "b")
+            until(b, said + " === '첫 질문,답: 첫 질문,둘째,답: 둘째'")
+            b.keyboard.type("말")
+            assert b.input_value("#askText") == "쓰던 말"
+            # It stays about its own passage, or about none, when the last question from elsewhere is about another.
+            pinned = "pinnedIn(talksOf(reader.paper.sha).open)?.passage || ''"
+            b.evaluate("Object.assign(talksOf(reader.paper.sha).open, { pin: { passage: 'We align', page: 1, nth: 1 }, unpinned: false })")
+            a.evaluate("sendAsk('어디', Object.assign(talksOf(reader.paper.sha).open, { about: { passage: 'the traces', page: 1, nth: 1 } }))")
+            until(a, said + ".endsWith('답: 어디')", False)
+            exchange("a", "b")
+            until(b, said + ".endsWith('답: 어디')")
+            assert b.evaluate(pinned) == "We align" and b.input_value("#askText") == "쓰던 말"
+            for page in (a, b):
+                page.evaluate("Object.assign(talksOf(reader.paper.sha).open, { pin: null, unpinned: true })")
+            ask(b, "기다려")
+            for _ in range(80):
+                if any("기다려" in x.read_text("utf-8") for x in (tmp / "b/assistant").rglob("chat-*.json")):
+                    break
+                b.wait_for_timeout(100)
+            ask(a, "셋째")
+            until(a, said + ".endsWith('답: 셋째')", False)
+            exchange("a", "b")
+            b.evaluate("dispatchEvent(new Event('focus'))")
+            b.locator("#askText").fill("다음 말")
+            b.wait_for_timeout(300)
+            assert b.locator("[data-ai=stop]").count() and "셋째" not in b.evaluate(said)
+            (tmp / "bin/go").touch()
+            every = "기다려,답: 기다려"
+            until(b, said + " === '첫 질문,답: 첫 질문,둘째,답: 둘째,the traces,답: 어디," + every + ",셋째,답: 셋째'", False)
+            assert b.input_value("#askText") == "다음 말"
+            exchange("b", "a")
+            until(a, said + " === '첫 질문,답: 첫 질문,둘째,답: 둘째,the traces,답: 어디," + every + ",셋째,답: 셋째'")
+            a.evaluate("dropTalk(talksOf(reader.paper.sha).open.id)")
+            a.evaluate("showBeside('translation')")
+            a.locator("[data-ai=translate]").click()
+            a.locator("#pdfReader .paperTranslation", has_text="답: ").wait_for()
+            exchange("a", "b")
+            until(b, "!talksOf(reader.paper.sha).chats.some(c => c.messages.length)")
+            assert b.input_value("#askText") == "다음 말" and b.locator("#askLog > .aiEmpty").count()
+            b.evaluate("showBeside('translation')")
+            b.locator("#pdfReader .paperTranslation", has_text="답: ").wait_for()
+            # One that is deleted while the conversations are being read again does not come back on the screen.
+            b.evaluate("showBeside('ask')")
+            ask(b, "지울 것")
+            until(b, said + " === '지울 것,답: 지울 것'", False)
+            b.evaluate("""async () => {
+                const { sha } = reader.paper, P = talksOf(sha), real = api;
+                let go;
+                api = (name, v) => real(name, v).then((x) => (v.op ? x : new Promise((r) => (go = () => r(x)))));
+                P.heard = -1;
+                const heard = hearTalks(sha);
+                while (!go) await new Promise((r) => setTimeout(r, 10));
+                const late = go;
+                await dropTalk(P.open.id);
+                api = real;
+                late();
+                await heard;
+            }""")
+            assert b.evaluate("talksOf(reader.paper.sha).chats.every(c => !c.messages.length)")
+        for page in (a, b):
+            page.evaluate("closePdf()")
 
         # A new computer needs only the nickname and password.
         e = desktop("e")

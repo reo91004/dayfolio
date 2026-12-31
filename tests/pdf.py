@@ -516,7 +516,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       p.locator('[data-ai=by][data-v=page]').click();assert p.locator('.talkList h3').all_inner_texts()==['논문 전체','2쪽'],p.locator('.talkList h3').all_inner_texts();shot('askpages')
       field.fill('7');field.press('Enter');rows2.filter(has_text='무엇을 고정했나?').last.click();number(2);ask.wait_for();assert '무엇을 고정했나?' in p.locator('[data-ai=talks]').inner_text() and p.evaluate("[$('#askLog').scrollTop<12,$('#askLog').scrollHeight>$('#askLog').clientHeight+50]")==[True,True]
       chats();p.locator('[data-ai=by][data-v=talk]').click();p.evaluate('drawNotes(true)');talks.filter(has_text='무엇을 고정했나?').locator('[data-a=talkdrop]').click();p.locator('.modal [data-a=talkdropped]').click();p.locator('.modal').wait_for(state='detached')
-      p.wait_for_timeout(200);assert talks.count()==4 and len(list((tmp/'data/assistant/papers'/sha).glob('chat-*.json')))==4;chats()
+      p.wait_for_timeout(200);assert talks.count()==4 and sum('"gone"' not in f.read_text('utf-8') for f in (tmp/'data/assistant/papers'/sha).glob('chat-*.json'))==4;chats()
       # What is chosen in one conversation stays when another one is answered, and a starter leaves what was being typed.
       (bin/'go').unlink();p.locator('.paperAsk [data-ai=new]').click();send('기다려 넷');p.locator('#askAnswer',has_text='기다리는 중').wait_for()
       p.locator('.paperAsk [data-ai=new]').click();ask.fill('쓰던 질문')

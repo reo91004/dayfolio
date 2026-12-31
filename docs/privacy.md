@@ -1,6 +1,6 @@
 # 개인정보처리방침
 
-Dayfolio는 내 컴퓨터에서 실행하는 연구 일지 앱입니다. 개발자가 운영하는 수집 서버, 분석 도구, 광고는 없습니다. 이 문서는 어떤 정보가 어디에 저장되고 어디로 나가는지 설명합니다. 시행일은 2026년 12월 30일입니다.
+Dayfolio는 내 컴퓨터에서 실행하는 연구 일지 앱입니다. 개발자가 운영하는 수집 서버, 분석 도구, 광고는 없습니다. 이 문서는 어떤 정보가 어디에 저장되고 어디로 나가는지 설명합니다. 시행일은 2026년 12월 31일입니다.
 
 ## 기본 상태
 
@@ -15,11 +15,12 @@ Dayfolio는 내 컴퓨터에서 실행하는 연구 일지 앱입니다. 개발�
 | 받는 권한 | 쓰는 곳 |
 | --- | --- |
 | 이메일 주소(`openid`, `email`) | 어느 계정에 연결했는지 앱 화면에 보여 줍니다. 내 컴퓨터에만 저장합니다. |
-| 앱 전용 데이터(`drive.appdata`) | 내 일지와 첨부 파일을 내 Google Drive의 숨김 공간에 저장하고 내 다른 컴퓨터에서 읽습니다. |
+| 앱 전용 데이터(`drive.appdata`) | 내 일지와 첨부 파일, 논문에 대해 묻고 답한 대화와 번역을 내 Google Drive의 숨김 공간에 저장하고 내 다른 컴퓨터에서 읽습니다. |
 
 - Dayfolio는 Drive의 다른 파일을 볼 수 없습니다.
 - 동기화하는 일지는 내 컴퓨터의 앱과 Google 사이에서만 오갑니다. 개발자는 받지 않으며 광고, 판매, 분석, AI 학습에 쓰지 않습니다.
 - 다른 컴퓨터에서 받은 일지도 이 컴퓨터의 일지가 됩니다. 아래의 Notion이나 연구 도우미 같은 연결을 직접 켜면 그 일지도 해당 서비스로 나갈 수 있습니다.
+- 아래에서 ‘일지’에는 논문에 대한 대화와 번역이 들어갑니다. 연구 폴더에 대한 대화는 올리지 않습니다.
 - 일지는 암호화해 올리지만 그 열쇠도 같은 숨김 공간에 있습니다. 내 Google 계정에 접근할 수 있는 사람은 일지를 열 수 있습니다.
 - 로그인 토큰은 macOS 키체인, Windows 암호화 저장소, Linux 보안 저장소에 둡니다. Linux에서 보안 저장소를 쓸 수 없으면 내 계정만 읽을 수 있는 파일에 두고 화면에 알립니다.
 
@@ -35,8 +36,8 @@ Google API에서 받은 정보의 사용과 전달은 [Google API 서비스 사�
 
 | 기능 | 나가는 것 | 받는 곳 |
 | --- | --- | --- |
-| iCloud Drive 동기화 | 암호화한 일지와 첨부. 열쇠도 같은 폴더에 있습니다. | 내 iCloud Drive |
-| 공동 공간 서버 동기화 | 내 비밀번호로 암호화한 일지와 첨부 | 참여한 공동 공간의 서버. 운영자는 항목의 수와 크기, 바뀐 시각을 볼 수 있지만 내용은 읽을 수 없습니다. |
+| iCloud Drive 동기화 | 암호화한 일지와 첨부, 논문에 대한 대화와 번역. 열쇠도 같은 폴더에 있습니다. | 내 iCloud Drive |
+| 공동 공간 서버 동기화 | 내 비밀번호로 암호화한 일지와 첨부, 논문에 대한 대화와 번역 | 참여한 공동 공간의 서버. 운영자는 항목의 수와 크기, 바뀐 시각을 볼 수 있지만 내용은 읽을 수 없습니다. |
 | 공동 공간 | 닉네임, 직접 올린 글과 파일, 공개한 날짜 | 참여한 공동 공간의 서버. 멤버와 서버 운영자가 볼 수 있습니다. |
 | Notion | 동기화하기로 한 일지와 보낸 보고서 | 내가 고른 Notion 페이지 |
 | Slack | 직접 보낸 파일과 파일 이름. ‘새로 첨부한 발표 PPT 자동 전송’을 켜면 그 파일도 보냅니다. | 내가 고른 Slack 채널 |
@@ -56,4 +57,4 @@ Google API에서 받은 정보의 사용과 전달은 [Google API 서비스 사�
 
 ## Summary in English
 
-Dayfolio is a research journal that runs on your own computer. The developer operates no server that collects data, and there is no analytics or advertising. If you turn on Google Drive sync, Dayfolio uses your email address only to show which account is connected, and the `drive.appdata` permission only to store your journal in, and read it from, the hidden app folder of your own Drive. It cannot see your other files. Sync sends this data only between the app on your computers and Google; it is not sold, not shared with the developer, and not used for advertising or to train AI models. If you turn on another connection yourself, such as Notion or an AI assistant, journal entries that arrived through sync can be sent to that service as part of your journal. If you ask an AI assistant about a paper, your question and its conversation, the name and text of the paper, your notes on it and other conversations of yours about it that the assistant looks up are sent to that service. If you have a page translated, the text of that page and a little of the pages around it are sent. Dayfolio's use and transfer of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. You can delete the stored copy in the app (Backup and sync → stored copy → delete) or in Google Drive (Settings → Manage apps), and remove access at [myaccount.google.com/connections](https://myaccount.google.com/connections).
+Dayfolio is a research journal that runs on your own computer. The developer operates no server that collects data, and there is no analytics or advertising. If you turn on Google Drive sync, Dayfolio uses your email address only to show which account is connected, and the `drive.appdata` permission only to store your journal, with its attachments and your AI conversations about papers and translations of them, in the hidden app folder of your own Drive and to read them from there. It cannot see your other files. Sync sends this data only between the app on your computers and Google; it is not sold, not shared with the developer, and not used for advertising or to train AI models. If you turn on another connection yourself, such as Notion or an AI assistant, journal entries and conversations that arrived through sync can be sent to that service as part of your journal. If you ask an AI assistant about a paper, your question and its conversation, the name and text of the paper, your notes on it and other conversations of yours about it that the assistant looks up are sent to that service. If you have a page translated, the text of that page and a little of the pages around it are sent. Dayfolio's use and transfer of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. You can delete the stored copy in the app (Backup and sync → stored copy → delete) or in Google Drive (Settings → Manage apps), and remove access at [myaccount.google.com/connections](https://myaccount.google.com/connections).

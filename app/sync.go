@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -173,7 +174,7 @@ func (k journalKey) fileName(sha string) string { return k.name("file " + sha) }
 // syncing is what the running program knows. Everything but the locks is guarded by the journal lock.
 type syncing struct {
 	text    sync.Mutex // one exchange at a time
-	files   sync.Mutex // one round of attachments at a time
+	files   sync.Mutex // one round of conversations and attachments at a time
 	timer   *time.Timer
 	own     bool // the exchange itself is changing the journal
 	tried   time.Time
@@ -183,6 +184,12 @@ type syncing struct {
 	waiting int              // files that iCloud has not brought here yet
 	stored  map[string]int64 // attachments on the server
 	missing map[string]bool  // attachments that have not arrived here
+	// What was said about papers (papersync.go): the files there, whether this computer has more, what went wrong, and how
+	// often an exchange brought something about a paper, which tells the page to read it again.
+	talks    map[string]bool
+	talksDue bool
+	talkErr  string
+	talked   map[string]int
 }
 
 const syncDelay = 10 * time.Second
@@ -221,9 +228,9 @@ func (db *Store) syncInfo() Obj {
 	slices.Sort(missing)
 	text := db.sync.err
 	if text == "" {
-		text = db.sync.fileErr
+		text = cmp.Or(db.sync.fileErr, db.sync.talkErr)
 	}
-	return Obj{"on": db.journal.On, "key": len(db.journal.at("").Key) > 0, "where": db.journal.Where, "icloud": cloudAvailable(), "waiting": db.sync.waiting, "account": db.account(), "error": text, "last": last, "missing": missing, "limit": shareFileLimit}
+	return Obj{"on": db.journal.On, "key": len(db.journal.at("").Key) > 0, "where": db.journal.Where, "icloud": cloudAvailable(), "waiting": db.sync.waiting, "account": db.account(), "error": text, "last": last, "missing": missing, "limit": shareFileLimit, "talked": maps.Clone(db.sync.talked)}
 }
 
 // account names the place, the member and the copy that a dialog shows. Another window may sign in to
@@ -306,6 +313,7 @@ type journalPage struct {
 	More  bool
 	Items map[string]VaultItem
 	Files map[string]int64
+	Talks []string // files about papers; none from a server up to 1.24
 	Key   WrappedKey
 	Chain chain `json:"-"` // where Google Drive goes on
 }
@@ -315,6 +323,8 @@ type journalPlace interface {
 	putFile(ctx context.Context, vault, name string, size int64, src io.Reader) error
 	getFile(ctx context.Context, vault, name string) (io.ReadCloser, error)
 	drop(ctx context.Context, s JournalSync, unused []VaultRef) error
+	// dropTalks deletes files about papers. putFile and getFile take their names, too.
+	dropTalks(ctx context.Context, s JournalSync, names []string) error
 	// clear deletes the copy that s belongs to.
 	clear(ctx context.Context, s JournalSync) error
 }
@@ -374,6 +384,13 @@ func (l labServer) getFile(ctx context.Context, vault, name string) (io.ReadClos
 func (l labServer) drop(ctx context.Context, s JournalSync, unused []VaultRef) error {
 	_, _, e := l.ep.remote(ctx, HubRequest{Op: "journal-drop", Vault: s.Vault, Since: s.Seq, Items: unused}, nil, 0)
 	return e
+}
+func (l labServer) dropTalks(ctx context.Context, s JournalSync, names []string) error {
+	refs := []VaultRef{}
+	for _, name := range names {
+		refs = append(refs, VaultRef{Name: name})
+	}
+	return l.drop(ctx, s, refs)
 }
 func (l labServer) clear(ctx context.Context, s JournalSync) error {
 	var page journalPage
@@ -452,6 +469,7 @@ func (db *Store) startSync(ctx context.Context, where, password string) error {
 		}
 		if db.journal.Where != where || db.journal.Chain.Root != at.Root {
 			db.sync.stored, db.sync.missing, db.sync.last, db.sync.waiting = map[string]int64{}, nil, time.Time{}, 0
+			db.sync.talks, db.sync.talkErr = nil, ""
 		}
 		s.On, s.Key = true, key
 		e = db.saveSync(s)
@@ -476,7 +494,7 @@ func (db *Store) pauseSync() error {
 	defer db.Unlock()
 	s := db.journal
 	s.On = false
-	db.sync.err, db.sync.fileErr = "", ""
+	db.sync.err, db.sync.fileErr, db.sync.talkErr = "", "", ""
 	return db.saveSync(s)
 }
 
@@ -516,7 +534,7 @@ func (db *Store) stopSync(from journalKey, reason string, forgetKey bool) error 
 	if forgetKey {
 		s.Key = nil
 	}
-	db.sync.err, db.sync.fileErr, db.sync.missing = reason, "", nil
+	db.sync.err, db.sync.fileErr, db.sync.talkErr, db.sync.missing, db.sync.talks = reason, "", "", nil, nil
 	return db.saveSync(s)
 }
 
@@ -541,7 +559,7 @@ func (db *Store) setHubKey(key journalKey) error {
 		s.Parked = &JournalSync{Key: key, Parked: without(s.Parked, "")}
 		return db.saveSync(s)
 	}
-	db.sync.err, db.sync.fileErr, db.sync.missing = "", "", nil
+	db.sync.err, db.sync.fileErr, db.sync.talkErr, db.sync.missing, db.sync.talks = "", "", "", nil, nil
 	return db.saveSync(JournalSync{Key: key, Parked: db.journal.at("").Parked})
 }
 
@@ -683,6 +701,10 @@ func (db *Store) pull(ctx context.Context, at journalChain) error {
 		return errStopped
 	}
 	db.sync.stored = page.Files
+	db.sync.talks = talksListed(page.Talks)
+	if page.Talks == nil {
+		db.sync.talkErr = "서버 프로그램이 오래되어 논문의 대화와 번역은 옮기지 못합니다. 서버 관리자에게 업데이트를 요청하세요"
+	}
 	s, n := db.journal.copy(), db.clone()
 	for _, v := range got {
 		mine, arrived := s.arrived(v.Date, v.pushes)
@@ -836,6 +858,7 @@ func (db *Store) syncFiles() {
 	tried := map[string]bool{}
 	var trouble error
 	for {
+		db.syncTalks()
 		db.Lock()
 		now := db.journal
 		on, key, vault := now.On, now.Key, now.Vault
@@ -964,7 +987,7 @@ func (db *Store) fetchFile(at journalPlace, key journalKey, vault string, f File
 // finishSync sends the last changes and attachments before the program ends, unless the server takes too long.
 func (db *Store) finishSync(limit time.Duration) {
 	db.Lock()
-	on, text := db.journal.On, len(db.unsent()) > 0
+	on, text := db.journal.On, len(db.unsent()) > 0 || db.sync.talksDue
 	online := db.sync.err == "" && !db.sync.last.IsZero()
 	db.Unlock()
 	if !on || !text && !online {

@@ -16,7 +16,7 @@ type Vault struct {
 	ID    string
 	Seq   int64 // of the last change
 	Items map[string]VaultItem
-	Files map[string]int64 // attachments and their sizes
+	Files map[string]int64 // attachments, and what was said about papers, and their sizes
 	// The ID of the key that opens it. A server that went back to 1.5 drops it from the account.
 	Key string
 }
@@ -126,7 +126,7 @@ func (h *Hub) journal(me, device string, key WrappedKey, q HubRequest, r io.Read
 			bodies = append(bodies, b)
 		}
 	case "journal-file-put":
-		if len(q.Items) != 1 || !hashRE.MatchString(q.Items[0].Name) || q.Items[0].Size < 0 || q.Items[0].Size > sealedSize(shareFileLimit) {
+		if len(q.Items) != 1 || !hashRE.MatchString(q.Items[0].Name) && !talksName.MatchString(q.Items[0].Name) || q.Items[0].Size < 0 || q.Items[0].Size > sealedSize(shareFileLimit) {
 			return nil, nil, errors.New("동기화할 파일이 너무 큽니다")
 		}
 		if free, e := diskFree(h.root); e == nil && free < 5<<30 {
@@ -171,7 +171,16 @@ func (h *Hub) journal(me, device string, key WrappedKey, q HubRequest, r io.Read
 				break
 			}
 		}
-		return Obj{"id": v.ID, "seq": seq, "more": seq < v.Seq, "items": page, "files": v.Files, "key": key}, nil, nil
+		// Versions up to 1.24 delete every file they get to know here and do not use.
+		files, talks := map[string]int64{}, []string{}
+		for k, n := range v.Files {
+			if talksName.MatchString(k) {
+				talks = append(talks, k)
+			} else {
+				files[k] = n
+			}
+		}
+		return Obj{"id": v.ID, "seq": seq, "more": seq < v.Seq, "items": page, "files": files, "talks": talks, "key": key}, nil, nil
 	case "journal-put":
 		saved, late := map[string]int64{}, 0
 		for i, it := range q.Items {
@@ -224,12 +233,13 @@ func (h *Hub) journal(me, device string, key WrappedKey, q HubRequest, r io.Read
 		}
 		return nil, src, nil
 	case "journal-drop":
-		// Another device may have attached one of these files again since the caller looked.
-		if q.Since != v.Seq {
-			return Obj{}, nil, nil
-		}
 		gone := []string{}
 		for _, it := range q.Items {
+			// Another device may have attached one of these files again since the caller looked. The name of what was said
+			// about a paper is never used again.
+			if q.Since != v.Seq && !talksName.MatchString(it.Name) {
+				continue
+			}
 			if _, ok := v.Files[it.Name]; ok {
 				delete(v.Files, it.Name)
 				gone = append(gone, it.Name)
