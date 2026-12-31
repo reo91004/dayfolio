@@ -310,8 +310,9 @@ const tabs = {
   models: ['messages-square', 'AI 모델'],
   connect: ['blocks', '외부 연동'],
   backup: ['hard-drive', '백업 및 동기화'],
+  keys: ['command', '단축키'],
 };
-const settingsTabs = ['general', 'models', 'connect', 'backup'];
+const settingsTabs = ['general', 'models', 'connect', 'backup', 'keys'];
 const settingsOpen = () => settingsTabs.includes(view);
 let app,
   state,
@@ -657,7 +658,7 @@ async function saveNow() {
       keepList(refreshCalendar);
       drawSide();
       countTodos();
-      if (view === 'project') drawArchive();
+      if (view === 'project') drawOverview(), drawArchive();
     } catch (e) {
       failed = e.message;
       throw e;
@@ -730,6 +731,7 @@ function goDate(d, stay) {
   if (!/^\d{4}-\d\d-\d\d$/.test(d) || isNaN(+dt(d))) return;
   selected = d;
   month = d.slice(0, 7);
+  if (view === 'project') projectAt = scrollY;
   if (view !== 'assistant') view = 'home';
   if (!stay && filter && !blank(entry(d)) && !within(filter)(entry(d))) filter = '';
   resetDraft();
@@ -738,9 +740,11 @@ function goDate(d, stay) {
   if (stacked()) $('#book').scrollIntoView();
   else window.scrollTo(0, 0);
 }
-// The page of the chosen project: its files, or its calendar. Which of the two is remembered.
-function openProject(page = prefs.projectPage) {
-  archKind = '';
+// The page of the chosen project, or its large calendar.
+let projectAt = 0; // where its page was left for a day or the calendar
+function openProject(page = '', back) {
+  if (view === 'project') projectAt = scrollY;
+  if (!back) archKind = '';
   if (page === 'calendar') {
     view = 'home';
     const match = !within(filter)(draft) && (daysIn().at(-1) || days().at(-1));
@@ -754,12 +758,12 @@ function openProject(page = prefs.projectPage) {
     // What is read and written from here belongs to today and not to the day that was last looked at.
     if (selected !== dayNow()) {
       selected = dayNow();
-      month = selected.slice(0, 7);
+      if (!back) month = selected.slice(0, 7);
       resetDraft();
     }
   }
   render();
-  window.scrollTo(0, 0);
+  window.scrollTo(0, back && view === 'project' ? projectAt : 0);
 }
 // Puts a file that was attached from a project's page into that project, also when the day has others.
 function joinProject(v, f, id, added) {
@@ -773,6 +777,7 @@ function joinProject(v, f, id, added) {
 }
 function goView(v) {
   const other = view !== v;
+  if (view === 'project') projectAt = scrollY;
   if (!settingsOpen()) lastView = view;
   if (settingsTabs.includes(v)) lastSetting = v;
   view = v;
@@ -830,22 +835,25 @@ function drawSide() {
 const onProject = () => !!filter && (view === 'home' || view === 'project');
 function barTitle() {
   const name = settingsOpen() ? '설정' : tabs[view][1];
-  if (!filter || view === 'spaces') return name;
+  // Statistics and reports say on their page which project they are of.
+  if (!filter || ['spaces', 'stats', 'reports'].includes(view)) return name;
   const own = onProject();
+  // From a day or the calendar of a project, its name leads back to its page.
+  if (view === 'home')
+    return `<button class="toProject" ${attrs('projectpage', '')} title="프로젝트 화면으로">${ic('chevron-left', 17)}${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span></button>${icon('x', 'filter', '전체 달력 보기', '', 'small', 14)}`;
   return `${own ? '' : name}<button class="filterPill ${own ? 'ofProject' : ''}" title="${own ? '전체 달력 보기' : '모든 프로젝트 보기'}" data-a="filter" data-v="">${dot(project(filter))}<span class="truncate">${esc(project(filter)?.name)}</span>${ic('x', 13)}</button>`;
 }
 function header() {
   $('#bar').innerHTML = `${icon('panel-left', 'sidebar', '사이드바 보기', '', 'sideBtn')}
  <h1 class="barTitle">${barTitle()}</h1>
- ${onProject() ? `<div class="pageSwitch">${segment('projectpage', [['', 'folder-open', '자료'], ['calendar', 'calendar-days', '달력']], view === 'home' ? 'calendar' : '')}</div>` : ''}
- <button class="searchbar push" data-a="search" aria-label="검색">${ic('search', 16)}<span>검색</span><kbd class="push">${app.os === 'darwin' ? '⌘' : 'Ctrl'} K</kbd></button>
+ <button class="searchbar push" data-a="search" aria-label="검색">${ic('search', 16)}<span>검색</span><kbd class="push">${keyText('search')}</kbd></button>
  ${scaleWindow ? zoomer() : ''}<div class="flex barTools"><button class="barBtn" id="todoBtn" data-a="todos"></button><div id="inboxBtn">${inboxButton()}</div>
  <button class="barBtn" data-a="import" title="가져오기">${ic('arrow-down-to-line', 17)}<span>가져오기</span></button></div>`;
   countTodos();
 }
 function zoomer() {
-  const key = app.os === 'darwin' ? '⌘' : 'Ctrl ';
-  return `<div class="zoomer flex" role="group" aria-label="화면 크기"><button data-zoom="-1" title="화면 작게 (${key}−)" aria-label="화면 작게">${ic('minus', 15)}</button><button data-zoom="0" class="zoomNow" title="원래 크기로 (${key}0)">${Math.round((prefs.zoom || 1) * 100)}%</button><button data-zoom="1" title="화면 크게 (${key}+)" aria-label="화면 크게">${ic('plus', 15)}</button></div>`;
+  const key = (id) => (keyText(id) ? ` (${keyText(id)})` : '');
+  return `<div class="zoomer flex" role="group" aria-label="화면 크기"><button data-zoom="-1" title="화면 작게${key('zoomOut')}" aria-label="화면 작게">${ic('minus', 15)}</button><button data-zoom="0" class="zoomNow" title="원래 크기로${key('zoomReset')}">${Math.round((prefs.zoom || 1) * 100)}%</button><button data-zoom="1" title="화면 크게${key('zoomIn')}" aria-label="화면 크게">${ic('plus', 15)}</button></div>`;
 }
 const inboxButton = () => `<button class="barBtn" data-a="inbox" title="받은 초안 ${items.length}개" aria-label="받은 초안 ${items.length}개">${ic('inbox', 17)}<span>초안</span>${items.length ? `<b>${items.length}</b>` : ''}</button>`;
 function render() {
@@ -870,6 +878,7 @@ function render() {
       models: modelsView,
       connect: connectView,
       backup: backupView,
+      keys: keysView,
     })[view]();
 }
 function calendarTools(shown, display, shared = false) {
@@ -1250,12 +1259,20 @@ function ownerPick(f) {
   const own = ownersOf(draft, f);
   return `<span class="pop quiet ownerPick" title="어느 프로젝트의 파일인지"><span class="flex">${ownerDots(f)}</span><select aria-label="어느 프로젝트의 파일인지" data-owner="${f.id}"><option value="">모두</option>${projectOptions(own.length === 1 ? own[0] : '', draft.projects.map((p) => ({ ...project(p), depth: 0 })))}</select></span>`;
 }
-// The sign of a file and the link that opens it, with what stands below its name.
+// The sign of a file, which is the picture itself for one, and where its link leads.
+function fileSign(d, f) {
+  const type = f.name.includes('.') ? f.name.split('.').pop().toLowerCase() : 'file',
+    image = ['png', 'jpeg', 'jpg', 'webp', 'gif'].includes(type),
+    opened = image || ['md', 'log', 'txt', 'csv', 'pdf', 'docx', 'hwp', 'hwpx'].includes(type);
+  return {
+    sign: `<span class="fileIcon ${type === 'pdf' ? 'pdf' : image ? 'img' : ''}">${image ? `<img alt="" loading="lazy" src="${fileURL(d, f, true)}">` : esc(type.slice(0, 4).toUpperCase())}</span>`,
+    link: `title="${esc(f.name)}" href="${fileURL(d, f, opened)}" target="_blank" rel="noopener"`,
+  };
+}
+// The sign and the link that opens it, with what stands below its name.
 function fileName(d, f, below) {
-  let type = f.name.includes('.') ? f.name.split('.').pop().toLowerCase() : 'file';
-  let image = ['png', 'jpeg', 'jpg', 'webp', 'gif'].includes(type);
-  let opened = image || ['md', 'log', 'txt', 'csv', 'pdf', 'docx', 'hwp', 'hwpx'].includes(type);
-  return `<span class="fileIcon ${type === 'pdf' ? 'pdf' : image ? 'img' : ''}">${image ? `<img alt="" loading="lazy" src="${fileURL(d, f, true)}">` : esc(type.slice(0, 4).toUpperCase())}</span><a class="grow" title="${esc(f.name)}" href="${fileURL(d, f, opened)}" target="_blank" rel="noopener"><span class="sm truncate strong">${esc(f.name)}</span>${below}</a>`;
+  const { sign, link } = fileSign(d, f);
+  return `${sign}<a class="grow" ${link}><span class="sm truncate strong">${esc(f.name)}</span>${below}</a>`;
 }
 const download1 = (d, f) => `<a class="icon small" title="원본 다운로드" href="${fileURL(d, f)}" download>${ic('download', 15)}</a>`;
 const elsewhereOnly = (f) => (app.sync?.missing.includes(f.sha256) ? (f.size > app.sync.limit ? '다른 컴퓨터에만 있음' : '아직 받지 못함') : '');
@@ -1267,15 +1284,26 @@ function fileLine(d, f) {
  <select class="kindSelect" aria-label="자료 분류" data-kind="${f.id}">${kindOptions(kindValue(draft, f), [...kindChoices(), ['+', '새 라벨…']])}</select>
  ${isDeck(f.name) ? icon('send', 'postDeck', 'Slack에 전송', f.id, 'small', 15) : ''}${download1(d, f)}${icon('x', 'rmfile', '첨부 해제', f.id, 'small', 15)}</div>`;
 }
-// A row of 자료 보관함 and of a project's page: one file, however many days it is attached to (see materials).
-function materialLine({ d, f, last, notes, words }) {
-  const all = view === 'archive',
-    page = isPdf(f.name) && prefs.pdfPages?.[materialID(f).slice(0, 12)],
-    about = [page && `${page}쪽까지`, notes.length && `주석 ${notes.length}개`, elsewhereOnly(f), ...(all ? [kindName(entry(d), f), bytes(f.size) + linkInfo(f)] : [])].filter(Boolean).join(' · ');
-  // A project with others below it says which one a file is in.
-  const owners = all || tree(filter).length ? `<span class="owners">${ownersOf(entry(d), f).map((p) => tag(project(p))).join('')}</span>` : '';
-  return `<div class="fileline material">${fileName(d, f, `${about ? `<span class="xs muted">${esc(about)}</span>` : ''}${words ? `<span class="xs latest truncate">${esc(words)}</span>` : ''}`)}
- ${owners}<button class="link lastDay" ${attrs('day', last)} title="${long(last)} 일지 보기">${last.slice(0, 4) === dayNow().slice(0, 4) ? short(last) : long(last)}</button>${download1(d, f)}</div>`;
+// How far a file was studied (see materials), its owners, and the day it was last studied on.
+const studied = ({ f, notes }, more = []) => {
+  const page = isPdf(f.name) && prefs.pdfPages?.[materialID(f).slice(0, 12)];
+  return esc([page && `${page}쪽까지`, notes.length && `주석 ${notes.length}개`, elsewhereOnly(f), ...more].filter(Boolean).join(' · '));
+};
+const ownerTags = (d, f) => `<span class="owners">${ownersOf(entry(d), f).map((p) => tag(project(p))).join('')}</span>`;
+const lastDay = (d) => `<button class="link lastDay" ${attrs('day', d)} title="${long(d)} 일지 보기">${d.slice(0, 4) === dayNow().slice(0, 4) ? short(d) : long(d)}</button>`;
+// A row of 자료 보관함: one file, however many days it is attached to.
+function materialLine(m) {
+  const { d, f, last, words } = m;
+  return `<div class="fileline material">${fileName(d, f, `<span class="xs muted">${studied(m, [kindName(entry(d), f), bytes(f.size) + linkInfo(f)])}</span>${words ? `<span class="xs latest truncate">${esc(words)}</span>` : ''}`)}
+ ${ownerTags(d, f)}${lastDay(last)}${download1(d, f)}</div>`;
+}
+// The same on a project's page, below the top of its first page (drawCovers in pdf.js).
+function materialCard(m) {
+  const { d, f, last, words } = m,
+    { sign, link } = fileSign(d, f),
+    about = studied(m);
+  return `<div class="material"><a ${link}><span class="sheet" data-sheet="${materialID(f)}">${covers.has(materialID(f)) ? `<img alt="" src="${covers.get(materialID(f))}">` : sign}</span><span class="name strong">${esc(f.name)}</span></a>
+ <div class="row">${lastDay(last)}<span class="truncate grow">${about && '· ' + about}</span>${download1(d, f)}</div>${words && `<span class="xs latest truncate" title="${esc(words)}">${esc(words)}</span>`}${tree(filter).length ? ownerTags(d, f) : ''}</div>`;
 }
 const listDate = (d) =>
   `<span class="miniDate"><span>${+d.slice(5, 7)}월 </span><span class="day">${+d.slice(8)}일</span><small>${d.slice(0, 4)} · ${weekday(d)}</small></span>`;
@@ -1658,15 +1686,9 @@ async function action(a, v, el) {
       goView(lastView);
       break;
     case 'filter':
-      // Statistics and reports are narrowed where they are.
-      if (v && (view === 'stats' || view === 'reports')) filter = v === filter ? '' : v;
-      else if (!v) {
-        filter = '';
-        if (view === 'project' || view === 'spaces' || settingsOpen()) view = 'home';
-      } else {
-        filter = v;
-        return openProject();
-      }
+      filter = v;
+      if (v) return openProject();
+      if (view === 'project' || view === 'spaces' || settingsOpen()) view = 'home';
       render();
       break;
     case 'openproject':
@@ -1674,8 +1696,7 @@ async function action(a, v, el) {
       openProject('');
       break;
     case 'projectpage':
-      await savePrefs({ projectPage: v });
-      openProject(v);
+      openProject(v, true);
       break;
     case 'mode':
       mode = v;
@@ -1685,22 +1706,23 @@ async function action(a, v, el) {
       let x = plusMonth(month, +v);
       if (!/^\d{4}-\d\d$/.test(x)) return;
       month = x;
+      if (view === 'project') return drawOverview();
       selected = month + '-01';
       resetDraft();
       moveDay(render, '#book');
       break;
     }
     case 'day':
-      goDate(v, el?.closest('#board'));
+      goDate(v, el?.closest('#board, #study'));
       break;
     case 'dayby':
       if (view === 'home' || view === 'assistant') goDate(offset(selected, +v), true);
       break;
     case 'shortcuts':
-      showShortcuts();
+      if (view !== 'keys') goView('keys');
       break;
     case 'today':
-      goDate(dayNow(), el?.closest('#board'));
+      goDate(dayNow(), el?.closest('#board, #study'));
       break;
     case 'jump':
       jump();
@@ -1901,47 +1923,137 @@ document.addEventListener(
   },
   { passive: false },
 );
-// The menu bar of the macOS window has the same ones, see Dayfolio.swift. The last ones have code of their own.
-const shortcuts = [
-  ['사이드바 접고 펼치기', 'mod L', 'sidebar'],
-  ['연구 일지', 'mod 1', 'view:home'],
-  ['연구 도우미', 'mod 2', 'view:assistant'],
-  ['자료 보관함', 'mod 3', 'view:archive'],
-  ['연구 통계', 'mod 4', 'view:stats'],
-  ['보고서', 'mod 5', 'view:reports'],
-  ['공동 공간', 'mod 6', 'view:spaces'],
-  ['오늘', 'mod T', 'today'],
-  ['전날', 'mod alt ArrowLeft', 'dayby:-1'],
-  ['다음 날', 'mod alt ArrowRight', 'dayby:1'],
-  ['남은 할 일', 'mod shift T', 'todos'],
-  ['새 프로젝트', 'mod shift N', 'projectadd'],
-  ['단축키 보기', 'mod /', 'shortcuts'],
-  ['검색', 'mod K'],
-  ['바로 저장', 'mod S'],
-  ['설정', 'mod ,'],
-  ['화면 크게, 작게, 원래대로', 'mod + − 0'],
+// Every key that can be changed: the action, its name and its usual key. A key is written as 'mod alt shift K', where
+// mod is ⌘ or Ctrl, and only what differs from here is kept, in prefs.keys.
+const shortcutGroups = [
+  [
+    '이동',
+    [
+      ['prev', '이전 (논문은 앞쪽, 일지는 전날)', '['],
+      ['next', '다음 (논문은 뒤쪽, 일지는 다음 날)', ']'],
+      ['tabLeft', '왼쪽 탭', 'shift ArrowLeft'],
+      ['tabRight', '오른쪽 탭', 'shift ArrowRight'],
+      ['projectUp', '위 프로젝트', 'shift ArrowUp'],
+      ['projectDown', '아래 프로젝트', 'shift ArrowDown'],
+      ['today', '오늘', 'mod T'],
+      ['dayby:-1', '전날', 'mod alt ArrowLeft'],
+      ['dayby:1', '다음 날', 'mod alt ArrowRight'],
+    ],
+  ],
+  [
+    '화면',
+    [
+      ['view:home', '연구 일지', 'mod 1'],
+      ['view:assistant', '연구 도우미', 'mod 2'],
+      ['view:archive', '자료 보관함', 'mod 3'],
+      ['view:stats', '연구 통계', 'mod 4'],
+      ['view:reports', '보고서', 'mod 5'],
+      ['view:spaces', '공동 공간', 'mod 6'],
+      ['sidebar', '사이드바 접고 펼치기', 'mod L'],
+      ['zoomIn', '화면 크게', 'mod +'],
+      ['zoomOut', '화면 작게', 'mod -'],
+      ['zoomReset', '원래 크기', 'mod 0'],
+    ],
+  ],
+  [
+    '작업',
+    [
+      ['search', '검색', 'mod K'],
+      ['save', '바로 저장', 'mod S'],
+      ['todos', '남은 할 일', 'mod shift T'],
+      ['projectadd', '새 프로젝트', 'mod shift N'],
+      ['settings', '설정', 'mod ,'],
+      ['shortcuts', '단축키', 'mod /'],
+    ],
+  ],
+  [
+    '논문에서 고른 문장',
+    [
+      ['sel:box', '상자', 'B'],
+      ['sel:strike', '취소선', 'S'],
+      ['sel:mark', '형광펜', 'H'],
+      ['sel:hide', '가리기', 'X'],
+      ['sel:ask', '질문', 'A'],
+      ['sel:korean', '번역', 'T'],
+      ['sel:quote', '인용', 'Q'],
+    ],
+  ],
 ];
-function pressed(e, keys) {
-  const all = keys.split(' '),
-    key = all.at(-1);
+const shortcuts = shortcutGroups.flatMap(([, list]) => list);
+const keyFor = (id) => prefs.keys?.[id] ?? shortcuts.find((s) => s[0] === id)[2];
+// The menu bar of the macOS window has these, see Dayfolio.swift. The page does the others by itself.
+const inMenu = (id) => !/^(sel:|prev$|next$|tab|project(Up|Down)$|search$|save$)/.test(id);
+const codeKeys = { BracketLeft: '[', BracketRight: ']', Slash: '/', Comma: ',', Period: '.', Semicolon: ';', Quote: "'", Backslash: '\\', Backquote: '`', Minus: '-', Equal: '=', NumpadAdd: '+', NumpadSubtract: '-' };
+function keyOf(e) {
+  const mod = e.metaKey || e.ctrlKey;
   // By the key's place, since Hangul and Shift change the letter.
-  return (
-    (e.metaKey || e.ctrlKey) === all.includes('mod') &&
-    e.altKey === all.includes('alt') &&
-    e.shiftKey === all.includes('shift') &&
-    (e.code === key || e.code === 'Key' + key || e.code === 'Digit' + key || (key === '/' && e.code === 'Slash'))
-  );
+  // The number pad has arrows as well, while Num Lock is off.
+  let key = codeKeys[e.code] ?? (/^Numpad\d/.test(e.code) ? e.key : e.code.replace(/^(Key|Digit)(?=.$)/, '')),
+    shift = e.shiftKey;
+  // Larger goes by the sign: + and = are one key, with or without Shift.
+  if (mod && (e.key === '+' || e.key === '=')) (key = '+'), (shift = false);
+  return [mod && 'mod', e.altKey && 'alt', shift && 'shift', key].filter(Boolean).join(' ');
 }
-function keyNames(keys) {
+// The action of a key press. A key that was chosen wins over a usual one.
+function keyed(e) {
+  const key = keyOf(e);
+  return (shortcuts.find(([id]) => prefs.keys?.[id] === key) || shortcuts.find(([id]) => keyFor(id) === key))?.[0];
+}
+// A key without ⌘ or Ctrl belongs to what is typed into or moved by arrows, to what lies over the page, and with
+// Shift and an arrow to a selection.
+const freeKey = (e) =>
+  !e.defaultPrevented &&
+  !picker &&
+  !$('#overlay .modal, .drawModal') &&
+  !(e.shiftKey && e.code.startsWith('Arrow') && !getSelection().isCollapsed) &&
+  !e.target.closest?.('input:not([type=checkbox]), textarea, select, md-text, [contenteditable], .grip, [role=slider], [role=listbox], [role=menu], [role=radiogroup]');
+function keyParts(keys) {
+  if (!keys) return [];
   const mac = app.os === 'darwin',
-    names = mac ? { mod: '⌘', alt: '⌥', shift: '⇧' } : { mod: 'Ctrl', alt: 'Alt', shift: 'Shift' };
-  return (mac ? keys.replace(/^mod (alt|shift)/, '$1 mod') : keys)
-    .split(' ')
-    .map((k) => `<kbd>${names[k] || { ArrowLeft: '←', ArrowRight: '→' }[k] || k}</kbd>`)
-    .join('');
+    names = mac ? { mod: '⌘', alt: '⌥', shift: '⇧' } : { mod: 'Ctrl', alt: 'Alt', shift: 'Shift' },
+    all = keys.split(' '),
+    key = all.pop();
+  return [
+    ...(mac ? ['alt', 'shift', 'mod'] : ['mod', 'alt', 'shift']).filter((m) => all.includes(m)).map((m) => names[m]),
+    { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', '-': '−' }[key] || key,
+  ];
 }
-const showShortcuts = () =>
-  modal('단축키', `<div class="keyList">${shortcuts.map(([name, keys]) => `<div class="row"><span>${name}</span><span class="flex">${keyNames(keys)}</span></div>`).join('')}</div>`, '', 'compact');
+const keyText = (id) => keyParts(keyFor(id)).join(' ');
+// The menu bar of the macOS window shows and uses the same keys. A key without ⌘ is the page's alone, and while a new
+// key is recorded the menu holds none.
+function tellMenu(recording) {
+  const arrows = { ArrowLeft: '\uF702', ArrowRight: '\uF703', ArrowUp: '\uF700', ArrowDown: '\uF701' };
+  const equivalent = (id) => {
+    const all = recording ? [] : keyFor(id).split(' '),
+      key = all.pop();
+    return all.includes('mod') ? [...all, arrows[key] || key.toLowerCase()].join(' ') : '';
+  };
+  window.webkit?.messageHandlers?.keys?.postMessage(Object.fromEntries(shortcuts.filter(([id]) => inMenu(id)).map(([id]) => [id, equivalent(id)])));
+}
+// Does an action for its key. Nothing is returned when the key is not the page's to take.
+function runKey(id, e) {
+  const mod = e.metaKey || e.ctrlKey,
+    step = /Left|Up|prev/.test(id) ? -1 : 1;
+  if (id.startsWith('sel:') || (!mod && !freeKey(e)) || (mod && native && app.os === 'darwin' && inMenu(id))) return;
+  if (id in zoomSteps && !scaleWindow) return;
+  if (id === 'search') search();
+  else if (id === 'save') {
+    if (view === 'spaces') toast('공동 기록은 공유 버튼으로 게시하세요.');
+    else run(() => toast('저장했습니다.'));
+  } else if (id === 'prev' || id === 'next') menuAction('dayby:' + step);
+  else if (id === 'tabLeft' || id === 'tabRight') {
+    if (!onProject()) menuAction('dayby:' + step);
+    else if ((view === 'home') === step < 0) menuAction('projectpage:' + (step < 0 ? '' : 'calendar'));
+  }
+  else if (id === 'projectUp' || id === 'projectDown') {
+    if ($('#overlay .modal')) return;
+    // As the rows stand in the sidebar, without the folded ones.
+    const rows = $$('#side .projnav').filter((b) => !b.closest('.prjSub[hidden]')),
+      at = rows.findIndex((b) => b.matches('.sel'));
+    rows[at < 0 ? (step > 0 ? 0 : rows.length - 1) : at + step]?.click();
+  } else menuAction(id);
+  return true;
+}
 
 // The edges between columns. A drag or the arrow keys move them, a double click gives the usual width back.
 const grip = '<div class="grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label="너비 조절"></div>';
@@ -1971,7 +2083,7 @@ function setSize(key, width) {
   if (key === 'notes') pdfPlace();
   fitBoard();
 }
-const saveSize = (key) => savePrefs({ sizes: { [key]: prefs.sizes[key] } }).catch((e) => toast(e.message, true));
+const saveSize = (key, width = prefs.sizes[key]) => savePrefs({ sizes: { [key]: width } }).catch((e) => toast(e.message, true));
 const between = (x, least, most) => Math.round(Math.max(least, Math.min(x, most)));
 function pullEdge(e) {
   const el = e.target.closest('.grip');
@@ -1980,18 +2092,17 @@ function pullEdge(e) {
   const { key, column, way, least, most, size = 'offsetWidth', at = 'clientX' } = edge(el),
     from = e[at],
     width = column[size];
-  let moved = false;
+  let to; // `prefs` can be replaced during the drag, by the answer to an earlier change
   el.setPointerCapture(e.pointerId || 1);
   document.body.classList.add('resizing');
   el.onpointermove = (e) => {
-    moved ||= Math.abs(e[at] - from) > 2;
-    if (moved) setSize(key, between(width + way * (e[at] - from), least, most));
+    if (to || Math.abs(e[at] - from) > 2) setSize(key, (to = between(width + way * (e[at] - from), least, most)));
   };
   el.onlostpointercapture = () => {
     el.onpointermove = el.onlostpointercapture = null;
     document.body.classList.remove('resizing');
-    if (!moved) return;
-    saveSize(key);
+    if (!to) return;
+    saveSize(key, to);
     if (view === 'home') miniGrass();
   };
 }
@@ -2125,7 +2236,7 @@ document.addEventListener('change', (e) => {
   if (t.dataset.todo) {
     t.closest('.todo').classList.toggle('done', t.checked);
     run(() =>
-      checkTodo(t.dataset.todo, t.checked).then(() => view === 'reports' && reportBody()).catch((e) => {
+      checkTodo(JSON.parse(t.dataset.todo), t.checked).then(() => view === 'reports' && reportBody()).catch((e) => {
         todoMenu($('#todoBtn'));
         throw e;
       }),
@@ -2168,8 +2279,9 @@ document.addEventListener('change', (e) => {
     else reportEnd = t.value;
     reportBody();
   }
-  if (t.id === 'reportProject') {
+  if (t.id === 'onlyProject') {
     filter = t.value;
+    if (view === 'stats') return render();
     drawSide();
     header();
     reportBody();
@@ -2208,42 +2320,17 @@ document.addEventListener('keydown', (e) => {
   // Safari reports the Enter that ends Hangul composition only through keyCode 229.
   // Both keys together belong to the menu bar of macOS.
   if (e.isComposing || e.keyCode === 229 || locked || (e.metaKey && e.ctrlKey)) return;
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-    e.preventDefault();
-    if (view === 'spaces') {
-      toast('공동 기록은 공유 버튼으로 게시하세요.');
-      return;
-    }
-    run(() => toast('저장했습니다.'));
-    return;
-  }
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') {
+  if (keyOf(e) === 'mod P') {
     // Only a report has a printed form.
     e.preventDefault();
     if (view === 'reports' && !$('#overlay .modal')) $('[data-a=print]').click();
     return;
   }
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+  // The browser's own dialog for saving a page never comes, whichever key saves now.
+  if (keyOf(e) === 'mod S') e.preventDefault();
+  const act = keyed(e);
+  if (act && runKey(act, e)) {
     e.preventDefault();
-    search();
-    return;
-  }
-  // On macOS these keys belong to the menu.
-  const step = { '+': 1, '=': 1, '-': -1, 0: 0 }[e.key];
-  if (scaleWindow && app.os !== 'darwin' && e.ctrlKey && !e.altKey && step !== undefined) {
-    e.preventDefault();
-    zoomBy(step);
-    return;
-  }
-  if ((e.metaKey || e.ctrlKey) && e.key === ',') {
-    e.preventDefault();
-    menuAction('settings');
-    return;
-  }
-  const cut = !(native && app.os === 'darwin') && shortcuts.find(([, keys, act]) => act && pressed(e, keys));
-  if (cut) {
-    e.preventDefault();
-    menuAction(cut[2]);
     return;
   }
   if (e.key === 'Escape') {
@@ -2485,6 +2572,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     if (scaleWindow && prefs.zoom) scaleWindow(prefs.zoom);
     for (const [key, width] of Object.entries(prefs.sizes || {})) if (width) document.body.style.setProperty('--' + key, width + 'px');
     render();
+    tellMenu();
     if (!app.demo) listen();
     // A member's first answer can take seconds, so it is asked for before the page is opened.
     if (!app.demo) api('host').then((h) => h.ip && loadTeam(), () => {});

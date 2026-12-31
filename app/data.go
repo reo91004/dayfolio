@@ -90,10 +90,8 @@ type Prefs struct {
 	// Folded holds the projects whose lower ones are out of sight. Sizes are the widths of the columns that were dragged.
 	Folded map[string]bool `json:"folded,omitempty"`
 	Sizes  map[string]int  `json:"sizes,omitempty"`
-	// ProjectPage is what a project opens with: its files when empty, or its calendar. DayFiles keeps the row of a day's
-	// files unfolded.
-	ProjectPage string `json:"projectPage,omitempty"`
-	DayFiles    bool   `json:"dayFiles,omitempty"`
+	// DayFiles keeps the row of a day's files unfolded.
+	DayFiles bool `json:"dayFiles,omitempty"`
 	// QuoteTo is the item that takes quotes from papers, or empty for the one written in last.
 	QuoteTo string `json:"quoteTo,omitempty"`
 	// PaperTab is what stands beside a paper: its notes, the questions about it (ask), its translation, or the day when
@@ -113,6 +111,9 @@ type Prefs struct {
 	PaperFit string `json:"paperFit,omitempty"`
 	// The paper has the whole window, without the day or the notes beside it.
 	PaperWide bool `json:"paperWide,omitempty"`
+	// Keys holds the shortcuts that were changed, by action. An empty one means the action has none. The page knows the
+	// actions and their usual keys.
+	Keys map[string]string `json:"keys,omitempty"`
 }
 
 // Asking is a tool, the model chosen for each tool, how long it thinks (models and efforts in assistant.go), and
@@ -318,6 +319,21 @@ func openStore(root string) (*Store, error) {
 		}
 	}
 	return db, nil
+}
+
+// A shortcut as the page writes it: the modifiers, then one sign or an arrow.
+var keyPattern = regexp.MustCompile(`^((mod )?(alt )?(shift )?([^ ]|Arrow(Left|Right|Up|Down)))?$`)
+
+func validKeys(keys map[string]string) error {
+	if len(keys) > 100 {
+		return errors.New("단축키를 확인해 주세요")
+	}
+	for _, k := range keys {
+		if !keyPattern.MatchString(k) {
+			return errors.New("단축키를 확인해 주세요")
+		}
+	}
+	return nil
 }
 func (db *Store) preferences(p Prefs) error {
 	b, e := json.MarshalIndent(p, "", "  ")

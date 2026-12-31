@@ -121,6 +121,51 @@ function pdfProblem(e) {
 // Buttons made by the app's helpers name an action of the page, which these do not have.
 const pdfOwn = (el) => el.querySelectorAll('[data-a]').forEach((b) => b.removeAttribute('data-a'));
 
+// The covers of a project's papers: the top of the first page, drawn one after another once they are in sight, and kept
+// until the window closes.
+// shortcut: they are drawn anew after a restart. Keep them on disk when a page of papers takes seconds to fill.
+const covers = new Map();
+let covering = null;
+function drawCovers() {
+  covering?.disconnect();
+  const waiting = new Set();
+  let busy = false;
+  covering = new IntersectionObserver(async (seen, me) => {
+    for (const { target, isIntersecting } of seen) waiting[isIntersecting ? 'add' : 'delete'](target);
+    if (busy) return;
+    busy = true;
+    for (const el of waiting) waiting.delete(el), me.unobserve(el), el.isConnected && (await drawCover(el));
+    busy = false;
+  });
+  for (const el of $$('#study .sheet > .pdf')) covering.observe(el.parentElement);
+}
+async function drawCover(sheet) {
+  const { paper } = paperAt(sheet);
+  let task;
+  try {
+    const lib = await pdfLib();
+    task = pdfLoad(lib, await pdfSource(paper));
+    const page = await (await task.promise).getPage(1),
+      { width, height } = page.getViewport({ scale: 1 }),
+      canvas = document.createElement('canvas');
+    canvas.width = 260 * devicePixelRatio;
+    canvas.height = canvas.width * 0.75;
+    // Without most of the margins, so that a title can be read. A slide is shown whole.
+    const cut = width < height ? 0.05 : 0,
+      scale = canvas.width / width / (1 - 2 * cut);
+    await page.render({ canvas, viewport: page.getViewport({ scale, offsetX: -cut * width * scale, offsetY: -cut * width * 0.6 * scale }) }).promise;
+    const image = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.9));
+    // Another choice of files can have asked for the same one meanwhile.
+    if (!covers.has(sheet.dataset.sheet)) covers.set(sheet.dataset.sheet, URL.createObjectURL(image));
+    sheet.innerHTML = `<img alt="" src="${covers.get(sheet.dataset.sheet)}">`;
+    appear(sheet.firstElementChild, { opacity: 0 }, 200);
+  } catch {
+    // One that cannot be read keeps its sign, and says why when it is opened.
+  } finally {
+    task?.destroy();
+  }
+}
+
 // The first look: a card beside the file while the pointer rests on it, or while it has the keyboard focus.
 let peek = null;
 const smallShared = 2 << 20;
@@ -237,7 +282,7 @@ document.addEventListener('pointerover', (e) => {
   const found = paperAt(e.target);
   if (found && found.el === justRead) return;
   justRead = null;
-  if (found && isPdf(found.paper.name)) peekSoon(found);
+  if (found && isPdf(found.paper.name) && !found.el.closest('#study')) peekSoon(found);
   else if (peek) peekLeaving();
 });
 document.documentElement.addEventListener('pointerleave', peekLeaving);
@@ -245,7 +290,7 @@ let pdfReturning = false;
 document.addEventListener('focusin', (e) => {
   if (!pdfReturning && e.target.matches?.(':focus-visible')) {
     const found = paperAt(e.target);
-    if (found && isPdf(found.paper.name)) peekSoon(found);
+    if (found && isPdf(found.paper.name) && !found.el.closest('#study')) peekSoon(found);
   }
 });
 document.addEventListener('focusout', (e) => peek?.el === e.target && peekLeaving());
@@ -711,10 +756,10 @@ function pdfKeys(e) {
   if (!R || e.isComposing || e.keyCode === 229 || locked || $('#overlay .modal')) return;
   const mod = e.metaKey || e.ctrlKey,
     within = R.el.contains(document.activeElement),
-    step = { '+': 'increaseScale', '=': 'increaseScale', '-': 'decreaseScale' }[e.key];
+    act = keyed(e),
+    ours = act && (mod || freeKey(e));
   if (mod && !e.altKey && e.code === 'KeyF' && !e.shiftKey && isPdf(R.paper.name)) pdfFindOpen();
-  else if (mod && within && step) R.viewer?.[step]();
-  else if (mod && within && e.key === '0') R.viewer && pdfRefit(R);
+  else if (ours && within && act in zoomSteps) pdfZoom(zoomSteps[act]);
   else if (e.key === 'Escape' && !picker && (within || document.activeElement === document.body)) {
     if (/^(askText|talkTerm)$/.test(document.activeElement.id)) R.box.focus({ preventScroll: true });
     else if (!R.el.querySelector('.pdfSel').hidden) pdfUnselect();
@@ -725,9 +770,34 @@ function pdfKeys(e) {
       R.el.querySelector('.noteShut').click();
       R.box.focus({ preventScroll: true });
     } else closePdf();
-  } else return;
+  } else if (!ours || !pdfKey(act)) return;
   e.preventDefault();
   e.stopPropagation();
+}
+function pdfZoom(step) {
+  const R = reader;
+  if (step > 0) R.viewer?.increaseScale();
+  else if (step < 0) R.viewer?.decreaseScale();
+  else if (R.viewer) pdfRefit(R);
+}
+// The keys that mean the paper while it is in sight: its pages, what stands beside it, and the bar of a selection.
+function pdfKey(act) {
+  const R = reader;
+  if (R.el.matches('.away')) return;
+  const step = act === 'prev' || act === 'tabLeft' ? -1 : 1;
+  if (act.startsWith('sel:')) {
+    const b = R.el.querySelector('.pdfSel:not([hidden]) .' + act.slice(4));
+    if (!b || b.hidden) return;
+    b.click();
+  } else if (act === 'prev' || act === 'next') {
+    if (R.viewer) pdfGo(R.viewer.currentPageNumber + step, true);
+  } else if (act === 'tabLeft' || act === 'tabRight') {
+    const shown = [...R.el.querySelectorAll('.besideTabs button')].filter((b) => b.offsetParent);
+    // With the sheet closed there are no tabs yet, so the first press opens it.
+    if (!shown.length) R.el.querySelector('.noteToggle').click();
+    else shown[shown.findIndex((b) => b.matches('.current')) + step]?.click();
+  } else return;
+  return true;
 }
 // The same keys from the menu bar of the macOS window.
 const appMenu = window.menuAction;
@@ -735,12 +805,7 @@ window.menuAction = (a) => {
   const R = reader;
   if (!R || locked || $('#overlay .modal')) return appMenu(a);
   if (a === 'search' && isPdf(R.paper.name)) return pdfFindOpen();
-  if (a in zoomSteps && R.el.contains(document.activeElement) && R.viewer) {
-    if (zoomSteps[a] > 0) R.viewer.increaseScale();
-    else if (zoomSteps[a] < 0) R.viewer.decreaseScale();
-    else pdfRefit(R);
-    return;
-  }
+  if (a in zoomSteps && R.el.contains(document.activeElement) && R.viewer) return pdfZoom(zoomSteps[a]);
   appMenu(a);
 };
 const appClose = window.readyToClose;
@@ -923,6 +988,9 @@ function pdfSelection() {
   bar.querySelector('.hide').title = '이 자리를 비우거나 내 말로 바꿉니다';
   bar.querySelector('.mark').title = `‘${lastLabel()}’ 라벨로 칠합니다`;
   bar.querySelector('.quote').title = `‘${quoteBox()?.getAttribute('aria-label') || '일지'}’에 넣습니다`;
+  bar.querySelector('.ask').title = '이 문장을 두고 묻습니다';
+  bar.querySelector('.korean').title = '이 문장을 한국어로 옮깁니다';
+  for (const [id] of shortcuts) if (id.startsWith('sel:') && keyText(id)) bar.querySelector('.' + id.slice(4)).title += ` (${keyText(id)})`;
   const rect = last,
     at = reader.el.getBoundingClientRect();
   bar.classList.toggle('bare', at.width < 590);

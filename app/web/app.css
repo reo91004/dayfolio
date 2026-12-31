@@ -1539,22 +1539,6 @@ div.task input[type='checkbox'] {
   font-size: 12.5px;
   font-weight: 600;
 }
-.keyList .row {
-  padding: 6px 0;
-}
-.keyList .row + .row {
-  border-top: 1px solid var(--line);
-}
-.keyList .flex {
-  gap: 3px;
-}
-.keyList kbd {
-  min-width: 22px;
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: var(--press);
-  text-align: center;
-}
 .palette {
   margin-top: 10px;
   max-width: 264px; /* two rows of eight */
@@ -1794,10 +1778,6 @@ select:is(.clicked, [aria-expanded='true']) {
 .pad {
   padding: 20px 22px;
 }
-.heading {
-  min-height: 30px;
-  margin: 0 0 16px;
-}
 .tools {
   margin: 0 0 14px;
 }
@@ -1972,6 +1952,72 @@ select:is(.clicked, [aria-expanded='true']) {
   body:not(.noSide) .settings > .segment {
     display: none;
   }
+}
+/* The keys: one quiet row for each action, with its key as a button */
+.keyHead {
+  margin-bottom: -14px;
+}
+.keyHead .hint {
+  margin: 0 4px;
+}
+.keyList {
+  display: grid;
+  gap: 22px;
+}
+.keyList .line {
+  min-height: 40px;
+  padding: 5px 0;
+}
+.keyList .line b {
+  font-weight: 450;
+}
+.keyBtn {
+  display: flex;
+  justify-content: flex-end;
+  gap: 3px;
+  min-width: 108px;
+  min-height: 30px;
+  align-items: center;
+  padding: 3px 4px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  font-size: 12.5px;
+}
+.keyBtn:hover {
+  border-color: var(--line);
+  background: white;
+}
+.keyBtn kbd {
+  min-width: 24px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: var(--press);
+  text-align: center;
+}
+.keyBtn.recording {
+  justify-content: center;
+  border-color: var(--accent);
+  background: white;
+  color: var(--accent);
+}
+.keyNote {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-bottom: 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 /* A service: how it stands on one row, and its settings below once it is open. */
 .rows.services {
@@ -3109,17 +3155,17 @@ details[open] > summary {
   .home > .board {
     container: board / inline-size;
   }
-  .cal {
+  .board .cal {
     flex: 1 1 0;
     grid-template-rows: 32px repeat(var(--rows), minmax(64px, 1fr));
     max-height: 820px;
     overflow: hidden;
     border: 1px solid var(--line);
   }
-  .dow {
+  .board .dow {
     background: var(--grey);
   }
-  .cell {
+  .board .cell {
     align-items: stretch;
     min-height: 0;
     padding: 5px 7px;
@@ -3130,20 +3176,20 @@ details[open] > summary {
     border-radius: 0;
     font-size: 14px;
   }
-  .cell:not(:nth-child(7n + 1)) {
+  .board .cell:not(:nth-child(7n + 1)) {
     border-left: 1px solid var(--line);
   }
-  .cell.other {
+  .board .cell.other {
     background: var(--grey);
   }
-  .cell.chosen {
+  .board .cell.chosen {
     overflow: visible;
     z-index: 1;
   }
-  .cell > :not(.ring) {
+  .board .cell > :not(.ring) {
     position: relative;
   }
-  .ring {
+  .board .ring {
     inset: 0;
     width: auto;
     height: auto;
@@ -3151,11 +3197,11 @@ details[open] > summary {
     background: #effaf6;
     box-shadow: inset 0 0 0 2px var(--accent);
   }
-  .num {
+  .board .num {
     width: 25px;
     height: 25px;
   }
-  .snip {
+  .board .snip {
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -3177,11 +3223,11 @@ details[open] > summary {
     min-height: 0;
     margin-top: 14px;
   }
-  .cal.tight .snip {
+  .board .cal.tight .snip {
     -webkit-line-clamp: 1;
     word-break: break-all;
   }
-  .cell .marks {
+  .board .cell .marks {
     margin-top: auto;
     padding: 0 3px 1px;
     /* What has no room goes to a second line, out of sight. */
@@ -3191,21 +3237,21 @@ details[open] > summary {
     height: 15px;
     flex: none;
   }
-  .marks .dot {
+  .board .marks .dot {
     width: 7px;
     height: 7px;
   }
-  .marks .dot:nth-child(n + 4) {
+  .board .marks .dot:nth-child(n + 4) {
     display: block;
   }
-  .paperCount {
+  .board .paperCount {
     display: flex;
     font-size: 12px;
     color: var(--muted);
     gap: 2px;
     margin-left: auto;
   }
-  .roomCount {
+  .board .roomCount {
     display: inline;
   }
   .activity {
@@ -3235,12 +3281,12 @@ details[open] > summary {
   .monthbar .segment span {
     display: none;
   }
-  .cell {
+  .board .cell {
     padding: 5px 3px;
     align-items: center;
   }
-  .cell .snip,
-  .cell .paperCount {
+  .board .cell .snip,
+  .board .cell .paperCount {
     display: none;
   }
 }
@@ -5094,8 +5140,155 @@ a[href^='#pdf-'] {
 }
 
 /* A project's page, and the one row of a day's files and notes on papers. */
-.pageSwitch {
+.toProject {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 260px;
+  height: 28px;
+  margin-left: -6px;
+  padding: 0 7px 0 3px;
+  border-radius: 7px;
+  font: inherit;
+}
+.toProject:hover {
+  background: var(--press);
+}
+.overview {
+  display: grid;
+  grid-template-columns: 252px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 34px;
+  margin-bottom: 22px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.overview h2,
+#study .tools h2 {
+  font-size: 15px;
+}
+.overview h2 .muted,
+#study .tools h2 .muted {
+  font-weight: 500;
+}
+.overview > section > .row,
+.overview .recent h2 {
+  min-height: 28px;
+  margin-bottom: 4px;
+  line-height: 28px;
+}
+.monthBox .cal {
+  grid-template-rows: 22px repeat(var(--rows), 32px);
+}
+.monthBox .cell {
+  gap: 0;
+  padding-top: 1px;
+  font-size: 13px;
+}
+.monthBox .num {
+  width: 24px;
+  height: 24px;
+}
+.monthBox > .link {
+  gap: 6px;
+  margin: 6px 0 0 4px;
+  font-size: 13px;
+}
+.overview .todo {
+  padding: 0;
+}
+.overview .todo button,
+.overview .recent button:not(.btn) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.overview .recent button:not(.btn) {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  padding: 5px 7px;
+  margin-left: -7px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  line-height: 20px;
+  text-align: left;
+}
+.overview .recent button:not(.btn):hover {
+  background: var(--press);
+}
+.overview .recent .btn {
+  margin-top: 10px;
+}
+.overview .recent .muted {
   flex: none;
+  min-width: 62px;
+  font-variant-numeric: tabular-nums;
+}
+.shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 24px 18px;
+}
+.shelf .empty {
+  grid-column: 1 / -1;
+}
+.shelf .material {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sheet {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--grey);
+  overflow: hidden;
+}
+.shelf a {
+  color: inherit;
+  text-decoration: none;
+}
+.shelf a:hover .sheet {
+  border-color: #b9c8c5;
+}
+.sheet > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.sheet > .fileIcon.img,
+.sheet > .fileIcon.img img {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+  object-fit: contain;
+  background: none;
+}
+.shelf .name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 13.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.shelf .material > .row {
+  justify-content: flex-start;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.shelf .lastDay {
+  padding: 3px 0;
+  color: inherit;
+  font-size: inherit;
 }
 #study.drag {
   outline: 2px solid var(--accent);
@@ -5108,7 +5301,7 @@ a[href^='#pdf-'] {
 #study .tools {
   min-height: 30px;
 }
-.material a > span {
+.fileline.material a > span {
   display: block;
 }
 .material .latest {
@@ -5117,6 +5310,31 @@ a[href^='#pdf-'] {
 }
 .material .lastDay {
   flex: none;
+}
+@container desk (max-width: 899.98px) {
+  /* To-dos above what was written last, both beside the month. */
+  .overview {
+    grid-template-columns: 252px minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    gap: 14px 28px;
+  }
+  .monthBox {
+    grid-row: 1 / 3;
+  }
+  .overview > :not(.monthBox) > :nth-child(n + 5) {
+    display: none;
+  }
+}
+@container desk (max-width: 559.98px) {
+  .overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .monthBox {
+    grid-row: auto;
+  }
+  .shelf {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
 }
 .dayFiles {
   position: relative;

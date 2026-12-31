@@ -293,6 +293,7 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		// Only the changed fields arrive, so another window's settings survive.
 		p := a.p
 		p.Folders = nil // decoded afresh, never into the list in use
+		p.Keys = nil    // the changed keys arrive whole, so that one can go back to its usual key
 		p.PDFPages, p.Folded, p.Sizes = maps.Clone(p.PDFPages), maps.Clone(p.Folded), maps.Clone(p.Sizes)
 		p.AI.Ask.Models, p.AI.Translate.Models = maps.Clone(p.AI.Ask.Models), maps.Clone(p.AI.Translate.Models)
 		if len(v.Prefs) > 0 {
@@ -303,6 +304,11 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		if p.Folders == nil {
 			p.Folders = a.p.Folders
 		} else if e := validFolders(p.Folders); e != nil {
+			return nil, e
+		}
+		if p.Keys == nil {
+			p.Keys = a.p.Keys
+		} else if e := validKeys(p.Keys); e != nil {
 			return nil, e
 		}
 		p.Last = a.p.Last

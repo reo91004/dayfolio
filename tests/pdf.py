@@ -195,10 +195,23 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     row=p.evaluate("[...$$('.pdfSel button:not([hidden])')].map(b=>b.getBoundingClientRect()).map(r=>[r.top,r.height].join())");assert len(row)>7 and len(set(row))==1,row
     # Such a rule makes the browser look at every word of the page after each change anywhere.
     slow=p.evaluate("()=>{const out=[],walk=l=>{for(const r of l)r.selectorText?r.selectorText.includes(':has(')&&r.selectorText.split(/,(?![^(]*\\))/).some(s=>s.includes(':has(')&&/(^|[ >+~])span(:[\\w-]+)*$/.test(s.trim()))&&out.push(r.selectorText):r.cssRules&&walk(r.cssRules)};for(const s of document.styleSheets)walk(s.cssRules);return out}");assert not slow,slow
-    p.locator('.pdfSel .quote').click();until('saved===version')
+    # The keys of the bar, named in its buttons, press them.
+    assert p.locator('.pdfSel .quote').get_attribute('title').endswith('(Q)') and p.locator('.pdfSel .box').get_attribute('title').endswith('(B)')
+    p.keyboard.press('q');until('saved===version')
+    assert not p.evaluate("$('#learn').value").startswith('q')
     sha=hashlib.sha256(paper).hexdigest()[:12]
     want=f'> A study of efficient machine learning\n> [paper.pdf 1쪽](#pdf-{sha}-1)\n';got=p.evaluate("$('#learn').value");assert got==want,(got,want,errors)
     p.locator('.pdfMarks i').first.wait_for();assert p.locator('.pdfMarks i').count()>=2
+    # Without selected words [ and ] turn the pages, and Shift with an arrow goes through what stands beside the paper.
+    p.evaluate("()=>{getSelection().removeAllRanges();pdfSelection();$('.pdfScroll').focus()}")
+    p.keyboard.press(']');number(2);p.keyboard.press('BracketLeft');number(1)
+    day=p.evaluate('selected')
+    for key,tab in (('Right','notes'),('Right','ask')):p.keyboard.press('Shift+Arrow'+key);until('t=>reader.tab===t',tab)
+    p.locator('.pdfScroll').focus()
+    for key,tab in (('Left','notes'),('Left','')):p.keyboard.press('Shift+Arrow'+key);until('t=>reader.tab===t',tab)
+    assert p.evaluate('selected')==day
+    # With words selected Shift and an arrow belong to the selection.
+    p.evaluate(choose,[1,'A study','chine']);p.keyboard.press('Shift+ArrowRight');p.wait_for_timeout(200);assert p.evaluate('reader.tab')==''
     # A new drag starts on a clear page, and Escape puts the toolbar away for good.
     p.evaluate(choose,[1,'A study','chine']);p.locator('.pdfSel').wait_for()
     p.locator('.pdfScroll').dispatch_event('mousedown');assert not p.locator('.pdfSel').is_visible()
@@ -413,7 +426,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       # It is unlocked on the spot, with the paper and the passage still there. The keys stay in the card, and the day no longer says that a PPT is not sent.
       until('talksOf(reader.paper.sha).info') # which draws the card again
       p.evaluate("()=>{syncLinks=async()=>{app.slack={auto:true}}}");asked.locator('[data-a=lockBox]').focus();p.keyboard.press('Enter');p.locator('.modal [data-a=toggleLocal]').click();asked.filter(has_text='비공개로 심사하는 원고').wait_for()
-      assert p.evaluate("document.activeElement===$('.askCard')&&!$('.slackNote').textContent.includes('잠김')");p.evaluate("app.slack={}");assert p.locator('#cardText').count()==0;shot('askterms')
+      until("document.activeElement===$('.askCard')&&$('.slackNote')?.textContent.includes('잠김')===false");p.evaluate("app.slack={}");assert p.locator('#cardText').count()==0;shot('askterms')
       # Before it is asked, a passage can be taken along to the conversations.
       asked.locator('[data-ai=consent]').click();p.locator('#cardText').wait_for();assert asked.locator('.aiStart button').all_inner_texts()==['쉽게 설명','근거 찾기','번역'];shot('cardempty')
       assert asked.locator('[data-ai=keepTalk]').inner_text()=='채팅으로 열기';asked.locator('[data-ai=keepTalk]').click();ask.wait_for();pinned=p.locator('.paperAsk .aiPin');assert asked.count()==0 and p.locator('.aiStart button').all_inner_texts()==['쉽게 설명','근거 찾기'] and pinned.locator('[data-ai=pinPage]').inner_text()=='2쪽' and '연구 방법' in pinned.inner_text() and ask.get_attribute('placeholder')=='이 구절에 대해 질문하기';shot('askempty')
@@ -449,7 +462,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       pinned.locator('[data-ai=pinFold]').click();assert pinned.bounding_box()['height']<80;pinned.locator('[data-ai=pinFold]').click()
       pinned.locator('[data-ai=pinPage]').click();p.locator('.pdfMarks i.hot').first.wait_for()
       # Its lower edge is dragged, and twice clicked goes back.
-      p.evaluate("$('.pinText').textContent='긴 구절 '.repeat(400)");tall=pinned.bounding_box()['height'];e=pinned.locator('.pinGrip').bounding_box();p.mouse.move(e['x']+40,e['y']+5);p.mouse.down();p.mouse.move(e['x']+40,e['y']+65);p.mouse.up()
+      p.evaluate("$('.pinText').textContent='긴 구절 '.repeat(400)");tall=pinned.bounding_box()['height'];e=pinned.locator('.pinGrip').bounding_box();p.mouse.move(e['x']+40,e['y']+5);p.mouse.down();p.mouse.move(e['x']+40,e['y']+65);p.evaluate('savePrefs({})');p.mouse.up() # an earlier change is answered meanwhile
       assert pinned.bounding_box()['height']>tall+40;until("h=>prefs.sizes?.pinned>h",tall);pinned.locator('.pinGrip').dblclick();assert abs(pinned.bounding_box()['height']-tall)<2
       # Without it the next question is about the whole paper, until the line in the log pins it again.
       pinned.locator('[data-ai=unpin]').click();assert pinned.count()==0 and ask.get_attribute('placeholder')=='이 논문에 대해 질문하기'
@@ -759,7 +772,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     reader.locator('.pdfClose').click();p.evaluate("()=>{draft.files=draft.files.filter(f=>f.name!=='stiff.pdf');mark();drawDayNotes()}");until('saved===version')
     p.locator('#dayNotes .paperRow',has_text='stiff.pdf').click();said=p.locator('.modal',has_text='stiff.pdf');assert said.locator('.noteRow').count()==5 and '3번 문장에 대한 메모' in said.inner_text();shot('lostpaper');p.keyboard.press('Escape')
     # Closed by the keyboard, a paper gives it back to its row in the list. Another project on the left ends the reading.
-    p.evaluate("()=>{draft.projects=[state.projects[0].id];mark();return saveNow()}");p.evaluate("()=>{filter=state.projects[0].id;openProject('')}");row=p.locator('#archive a.grow',has_text='narrow.pdf');row.focus();p.keyboard.press('Enter');until('reader?.viewer?.pagesCount');p.keyboard.press('Escape')
+    p.evaluate("()=>{draft.projects=[state.projects[0].id];mark();return saveNow()}");p.evaluate("()=>{filter=state.projects[0].id;openProject()}");row=p.locator('#archive a:not(.icon)',has_text='narrow.pdf');row.locator('.sheet > img').wait_for();row.focus();p.keyboard.press('Enter');until('reader?.viewer?.pagesCount');p.keyboard.press('Escape')
     until("!reader&&document.activeElement.textContent.includes('narrow.pdf')");row.click();until('reader?.viewer?.pagesCount');p.evaluate("$$('#side [data-a=filter]')[[...$$('#side [data-a=filter]')].findIndex(b=>b.dataset.v===state.projects[1].id)].click()");until("!reader&&view==='project'&&filter===state.projects[1].id");p.evaluate("()=>{filter='';goView('home')}")
 
     # A shared post's file opens without joining the journal, its bytes checked against its sha256.

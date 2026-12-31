@@ -79,13 +79,37 @@ function archiveView() {
     `<div class="row wrap tools">${kindTabs(kindChoices())}<div class="searchBox flex">${ic('search', 16)}<input type="search" id="aq" aria-label="자료 검색" value="${esc(query)}" placeholder="파일명 또는 날짜"></div>${btn(short(selected) + '에 첨부', 'upload', 'paperclip')}</div><section class="card pad" id="archive"></section>`;
   drawArchive();
 }
-// The files of the chosen project. A group only holds projects, so nothing is added to it itself.
+// The page of the chosen project: its month, what is left to do and what was written last, and below them its files. A
+// group only holds projects, so nothing is added to it itself.
 function projectView() {
   const held = new Set(materials().flatMap((m) => m.all.map(([d, f]) => kindValue(entry(d), f)))),
     choices = kindChoices().filter(([k]) => held.has(k));
+  if (!held.has(archKind)) archKind = '';
   $('#main').innerHTML =
-    `<div id="study"><div class="row wrap tools">${choices.length > 1 ? kindTabs(choices) : ''}${filterTag() ? `<button class="btn push" data-a="upload">${ic('plus', 16)}자료 추가</button>` : ''}</div><section class="card pad" id="archive"></section></div>`;
+    `<div id="study"><div class="overview"></div><div class="row wrap tools"><h2>자료 <span class="muted"></span></h2>${choices.length > 1 ? kindTabs(choices) : ''}${filterTag() ? `<button class="btn push" data-a="upload">${ic('plus', 16)}자료 추가</button>` : ''}</div><section class="shelf" id="archive"></section></div>`;
+  drawOverview();
   drawArchive();
+}
+function drawOverview() {
+  const box = $('#study .overview'),
+    todos = openTodos(),
+    written = days().reverse(),
+    ticked = box.querySelector('.left :checked')?.closest('.left'),
+    at = document.activeElement;
+  box.innerHTML = `<section class="monthBox"><div class="row"><h2><button data-a="jump">${monthLabel(month)}</button></h2><div class="pager">${icon('chevron-left', 'month', '이전 달', '-1')}${icon('chevron-right', 'month', '다음 달', '1')}</div></div>
+  ${calendarGrid(month, '')}<button class="link" data-a="projectpage" data-v="calendar">${ic('calendar-days', 15)}달력 크게 보기</button></section>
+ <section class="left todos"><div class="row"><h2>남은 할 일 <span class="muted">${todos.length || ''}</span></h2>${todos.length > 3 ? '<button class="link" data-a="todos">모두 보기</button>' : ''}</div>${todos.slice(0, 6).map(todoRow).join('') || '<p class="hint">남은 할 일이 없습니다.</p>'}</section>
+ <section class="recent"><h2>최근 기록</h2>${
+   written
+     .slice(0, 6)
+     .map((d) => `<button ${attrs('day', d)} title="${long(d)} 일지 보기"><span class="muted">${short(d)}</span><span class="truncate">${esc(summary(entry(d)) || '제목 없는 기록')}</span></button>`)
+     .join('') || `<p class="hint">아직 기록이 없습니다.</p>${filterTag() ? btn('오늘 기록 쓰기', 'today', 'notebook-pen') : ''}`
+ }</section>`;
+  // What was just ticked stays in sight, so that a slip can be taken back.
+  if (!ticked) return;
+  ticked.querySelector('h2 span').textContent = todos.length || '';
+  box.querySelector('.left').replaceWith(ticked);
+  if (ticked.contains(at)) at.focus();
 }
 // One for each file of the days that are shown, the last studied first: the latest day that it is attached to (d, f),
 // all of them, the notes on it from any day, the last day of either, and the latest comment among the notes.
@@ -115,10 +139,15 @@ function drawArchive() {
         (!archKind || m.all.some(([d, f]) => kindValue(entry(d), f) === archKind)) &&
         (!all || (m.all.map(([d]) => d).join(' ') + ' ' + m.f.name).toLowerCase().includes(query.toLowerCase())),
     );
-  const none = all
-    ? empty('표시할 파일이 없습니다', '일지에 파일을 첨부하면 여기에 나옵니다.')
-    : empty('아직 자료가 없습니다', filterTag() ? '‘자료 추가’를 누르거나 파일을 끌어다 놓으면 오늘 일지에 첨부합니다.' : '아래 프로젝트에 자료를 추가하면 여기에 모입니다.');
-  $('#archive').innerHTML = (all ? storageOverview(list.flatMap((m) => m.all.map(([, f]) => f))) : '') + (list.map(materialLine).join('') || none);
+  if (all) {
+    $('#archive').innerHTML = storageOverview(list.flatMap((m) => m.all.map(([, f]) => f))) + (list.map(materialLine).join('') || empty('표시할 파일이 없습니다', '일지에 파일을 첨부하면 여기에 나옵니다.'));
+    return;
+  }
+  $('#study .tools h2 span').textContent = list.length || '';
+  $('#archive').innerHTML =
+    list.map(materialCard).join('') ||
+    empty('아직 자료가 없습니다', filterTag() ? '‘자료 추가’를 누르거나 파일을 끌어다 놓으면 오늘 일지에 첨부합니다.' : '아래 프로젝트에 자료를 추가하면 여기에 모입니다.');
+  drawCovers();
 }
 function statsView() {
   let y = statsYear,
@@ -141,7 +170,7 @@ function statsView() {
       total: vs.filter((v) => !v.projects.length).length,
     });
   $('#main').innerHTML =
-    `<div class="heading">${dateTool}</div>` +
+    `<div class="row wrap tools">${dateTool}${onlyProject()}</div>` +
     metrics([
       ['기록한 날', ds.length, '일'],
       ['첨부 자료', files.length, '개'],
@@ -240,10 +269,12 @@ function weeklyText(ds) {
     section('참고 자료', files.join('\n'))
   );
 }
+// Statistics and reports are of one project or of all. In the sidebar a project opens its own page.
+const onlyProject = () => `<select class="txt" id="onlyProject" aria-label="프로젝트"><option value="">모든 프로젝트</option>${projectOptions(filter)}</select>`;
 function reportsView() {
   $('#main').innerHTML =
     `<div class="row wrap gap12 tools"><div class="flex wrap"><div class="range"><input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="시작일" id="rangeStart" value="${reportStart}">–<input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="종료일" id="rangeEnd" value="${reportEnd}"></div>
- <select class="txt" id="reportProject" aria-label="프로젝트"><option value="">모든 프로젝트</option>${projectOptions(filter)}</select></div>
+ ${onlyProject()}</div>
  <div class="flex">${btn('지난주', 'range', '', 'tiny', 'prev')}${btn('이번 주', 'range', '', 'tiny', 'week')}${btn('이번 달', 'range', '', 'tiny', 'month')}</div></div><div id="reportBody"></div>`;
   reportBody();
 }
@@ -369,7 +400,8 @@ function openTodos() {
       ];
     });
 }
-let listed = []; // what the menu shows
+const todoRow = (t) =>
+  `<div class="todo"><input type="checkbox" aria-label="완료" data-todo="${esc(JSON.stringify(t))}"><button ${attrs('day', t.d)} title="${long(t.d)}">${esc(plainText('- [ ] ' + t.text) || t.text)}</button></div>`;
 function countTodos() {
   const b = $('#todoBtn'),
     list = openTodos(),
@@ -380,30 +412,30 @@ function countTodos() {
   if (!$('#overlay .todos')) return;
   $('#overlay .todos h2').textContent = b.title;
   // What is checked stays in the menu, so a slip can be taken back. Any other change moves the places.
-  const checked = listed.filter((t, i) => $(`[data-todo="${i}"]`).checked).map((t) => JSON.stringify(t)),
-    rest = (l) => l.map((t) => JSON.stringify(t)).filter((t) => !checked.includes(t)) + '';
-  if (rest(listed) !== rest(list)) todoMenu(b);
+  const checked = $$('#overlay [data-todo]:checked').map((c) => c.dataset.todo),
+    shown = $$('#overlay [data-todo]:not(:checked)').map((c) => c.dataset.todo);
+  if (shown + '' !== list.map((t) => JSON.stringify(t)).filter((t) => !checked.includes(t)) + '') todoMenu(b);
 }
 function todoMenu(button) {
-  const list = (listed = openTodos());
+  const list = openTodos();
   let day;
   menu(
     button,
     `남은 할 일 ${list.length}개`,
     list
-      .map(({ d, text }, i) => {
-        const ago = Math.round((dt(dayNow()) - dt(d)) / 86400000),
+      .map((t) => {
+        const { d } = t,
+          ago = Math.round((dt(dayNow()) - dt(d)) / 86400000),
           head = d === day ? '' : `<h3>${d.slice(0, 4) === dayNow().slice(0, 4) ? short(d) : long(d)} ${weekday(d)}<span>${ago > 0 ? ago + '일 전' : ago ? '' : '오늘'}</span></h3>`;
         day = d;
-        return `${head}<div class="todo"><input type="checkbox" aria-label="완료" data-todo="${i}"><button ${attrs('day', d)}>${esc(plainText('- [ ] ' + text) || text)}</button></div>`;
+        return head + todoRow(t);
       })
       .join('') || '<p class="hint none">남은 할 일이 없습니다.</p>',
     '',
     'broad todos',
   );
 }
-async function checkTodo(i, done) {
-  const { d, k, at, text } = listed[i];
+async function checkTodo({ d, k, at, text }, done) {
   // An earlier save can have brought what another window wrote and moved the places, so the nearest one
   // that says the same is meant. Tells whether there is one.
   const change = (x) => {
@@ -430,6 +462,7 @@ async function checkTodo(i, done) {
     state = (await api('save', { date: d, entry: x, base: normalize(entry(d)) })).state;
   });
   countTodos();
+  if (view === 'project') drawOverview();
   if (!sameDay(entry(selected), draftBase)) {
     elsewhere = true;
     refresh();
