@@ -777,6 +777,7 @@ function joinProject(v, f, id, added) {
 }
 function goView(v) {
   const other = view !== v;
+  if (view === 'project') projectAt = scrollY;
   if (!settingsOpen()) lastView = view;
   if (settingsTabs.includes(v)) lastSetting = v;
   view = v;
@@ -834,7 +835,8 @@ function drawSide() {
 const onProject = () => !!filter && (view === 'home' || view === 'project');
 function barTitle() {
   const name = settingsOpen() ? '설정' : tabs[view][1];
-  if (!filter || view === 'spaces') return name;
+  // Statistics and reports say on their page which project they are of.
+  if (!filter || ['spaces', 'stats', 'reports'].includes(view)) return name;
   const own = onProject();
   // From a day or the calendar of a project, its name leads back to its page.
   if (view === 'home')
@@ -1684,15 +1686,9 @@ async function action(a, v, el) {
       goView(lastView);
       break;
     case 'filter':
-      // Statistics and reports are narrowed where they are.
-      if (v && (view === 'stats' || view === 'reports')) filter = v === filter ? '' : v;
-      else if (!v) {
-        filter = '';
-        if (view === 'project' || view === 'spaces' || settingsOpen()) view = 'home';
-      } else {
-        filter = v;
-        return openProject();
-      }
+      filter = v;
+      if (v) return openProject();
+      if (view === 'project' || view === 'spaces' || settingsOpen()) view = 'home';
       render();
       break;
     case 'openproject':
@@ -1991,7 +1987,8 @@ const codeKeys = { BracketLeft: '[', BracketRight: ']', Slash: '/', Comma: ',', 
 function keyOf(e) {
   const mod = e.metaKey || e.ctrlKey;
   // By the key's place, since Hangul and Shift change the letter.
-  let key = codeKeys[e.code] ?? e.code.replace(/^(Key|Digit|Numpad)(?=.$)/, ''),
+  // The number pad has arrows as well, while Num Lock is off.
+  let key = codeKeys[e.code] ?? (/^Numpad\d/.test(e.code) ? e.key : e.code.replace(/^(Key|Digit)(?=.$)/, '')),
     shift = e.shiftKey;
   // Larger goes by the sign: + and = are one key, with or without Shift.
   if (mod && (e.key === '+' || e.key === '=')) (key = '+'), (shift = false);
@@ -2044,7 +2041,10 @@ function runKey(id, e) {
     if (view === 'spaces') toast('공동 기록은 공유 버튼으로 게시하세요.');
     else run(() => toast('저장했습니다.'));
   } else if (id === 'prev' || id === 'next') menuAction('dayby:' + step);
-  else if (id === 'tabLeft' || id === 'tabRight') menuAction(onProject() ? 'projectpage:' + (step < 0 ? '' : 'calendar') : 'dayby:' + step);
+  else if (id === 'tabLeft' || id === 'tabRight') {
+    if (!onProject()) menuAction('dayby:' + step);
+    else if ((view === 'home') === step < 0) menuAction('projectpage:' + (step < 0 ? '' : 'calendar'));
+  }
   else if (id === 'projectUp' || id === 'projectDown') {
     if ($('#overlay .modal')) return;
     // As the rows stand in the sidebar, without the folded ones.
@@ -2279,8 +2279,9 @@ document.addEventListener('change', (e) => {
     else reportEnd = t.value;
     reportBody();
   }
-  if (t.id === 'reportProject') {
+  if (t.id === 'onlyProject') {
     filter = t.value;
+    if (view === 'stats') return render();
     drawSide();
     header();
     reportBody();
@@ -2319,7 +2320,7 @@ document.addEventListener('keydown', (e) => {
   // Safari reports the Enter that ends Hangul composition only through keyCode 229.
   // Both keys together belong to the menu bar of macOS.
   if (e.isComposing || e.keyCode === 229 || locked || (e.metaKey && e.ctrlKey)) return;
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') {
+  if (keyOf(e) === 'mod P') {
     // Only a report has a printed form.
     e.preventDefault();
     if (view === 'reports' && !$('#overlay .modal')) $('[data-a=print]').click();

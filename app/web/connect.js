@@ -641,7 +641,7 @@ function drawKeys() {
     .join('');
 }
 // What a key may not be, and why.
-function keyRefused(keys) {
+function keyRefused(keys, id) {
   const all = keys.split(' '),
     key = all.at(-1),
     mod = all.includes('mod');
@@ -651,6 +651,7 @@ function keyRefused(keys) {
   if (/^mod ([ACVXZYQWHM]|shift [ZVQ345]|alt [HM])$/.test(keys)) return '편집이나 시스템이 쓰는 키예요.';
   if (/^mod ([BI[\]F]|P)$/.test(keys)) return '글쓰기, 찾기, 가져오기, 인쇄에 쓰는 키예요.';
   if (key.startsWith('Arrow') && (mod ? !all.includes('alt') : !all.includes('shift'))) return '커서와 화면을 옮기는 키예요.';
+  if (key.startsWith('Arrow') && !mod && id.startsWith('sel:')) return '고른 범위를 넓히는 키예요.';
 }
 const keySay = (text) => ($('#keySays').textContent = text);
 // A line under a row, for a refusal or for a key that is taken.
@@ -701,7 +702,7 @@ addEventListener(
       return keySay('바꾸지 않았어요.');
     }
     const none = key === 'Backspace' || key === 'Delete',
-      why = !none && (e.metaKey && e.ctrlKey ? 'Mac 메뉴가 쓰는 조합이에요.' : keyRefused(key));
+      why = !none && (e.metaKey && e.ctrlKey ? 'Mac 메뉴가 쓰는 조합이에요.' : keyRefused(key, id));
     if (why) return keyNote(id, `<span class="grow">${why}</span>`);
     stopRecording();
     setKey(id, none ? '' : key);

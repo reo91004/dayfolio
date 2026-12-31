@@ -466,9 +466,9 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   click('view','reports');p.fill('#rangeStart',old);p.locator('#rangeStart').blur()
   assert '손자 프로젝트의 기록' in p.locator('#reportText').evaluate('e=>e.value')
   # The list closes when the page scrolls, also when that is still on its way from the click's own scrolling.
-  p.locator('#reportProject').scroll_into_view_if_needed();p.wait_for_timeout(300)
-  p.evaluate("toast('알림')");assert p.evaluate("()=>{const r=$('#reportProject').getBoundingClientRect(),e=$('#toasts');e.style.cssText=`top:${r.top}px;left:${r.left+20}px;transform:none`;return document.elementFromPoint(r.left+30,r.top+10).id}")=='reportProject'  # A notice does not take the click.
-  p.locator('#reportProject').click();assert p.locator('#picker [role=option]').nth(4).inner_text().endswith('센서 보정과 잡음 측정 실험')
+  p.locator('#onlyProject').scroll_into_view_if_needed();p.wait_for_timeout(300)
+  p.evaluate("toast('알림')");assert p.evaluate("()=>{const r=$('#onlyProject').getBoundingClientRect(),e=$('#toasts');e.style.cssText=`top:${r.top}px;left:${r.left+20}px;transform:none`;return document.elementFromPoint(r.left+30,r.top+10).id}")=='onlyProject'  # A notice does not take the click.
+  p.locator('#onlyProject').click();assert p.locator('#picker [role=option]').nth(4).inner_text().endswith('센서 보정과 잡음 측정 실험')
   if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/tree-picker.png')
   p.keyboard.press('Escape')
   click('filter','','#bar ');click('view','home','#side ');click('today')
@@ -502,7 +502,9 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert state()['entries'][Y]['projects']==[]
   click('tagfilter');p.locator('#book .outside').wait_for(state='detached');saved()
   assert state()['entries'][Y]['projects']==[k] and cell(Y).locator('.snip').count()==1
-  click('view','stats');assert p.evaluate('filter')==k
+  # Statistics and reports are narrowed on their own page. In the sidebar the same project opens its page from there too.
+  click('view','stats');assert p.evaluate('filter')==k;p.locator('#onlyProject').wait_for();shot('stats-project')
+  for v in ('stats','reports'):click('view',v,'#side ');click('filter',k,'#side ');p.locator('#study .shelf').wait_for();assert p.evaluate('[view,filter]')==['project',k]
   click('view','home','#side ');assert p.evaluate('filter')=='' and current()==['view:home']
   click('filter',k,'#side ');p.evaluate('d=>goDate(d)',D);assert p.evaluate('filter')==''
   print('Project calendar OK')
@@ -666,7 +668,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   # the large calendar lead back to where the page was left.
   p.evaluate("async([d,s])=>{state=(await api('save',{date:d,base:normalize(entry(d)),entry:{...normalize(),projects:[s],work:'열흘 전 기록',tasks:[1,2,3,4].map(i=>({text:'남은 '+i,done:false}))}})).state;resetDraft();render()}",[X,s])
   click('filter',s,'#side ');left=p.locator('.left .todo');assert left.count()>=4 and p.locator('.recent button').count()==2 and p.locator('.monthBox .now .marks .dot').count()>=1
-  one=left.filter(has_text='남은 2');one.locator('input').check();until(f"entry('{X}').tasks[1].done");assert one.count()==1 and '남은 2' in one.inner_text() and one.locator('input').is_checked()
+  one=left.filter(has_text='남은 2');had=int(p.locator('.left h2 span').inner_text());one.locator('input').check();until(f"entry('{X}').tasks[1].done");until(f"+$('.left h2 span').textContent==={had-1}");assert one.count()==1 and '남은 2' in one.inner_text() and one.locator('input').is_checked()
   one.locator('input').uncheck();until(f"!entry('{X}').tasks[1].done");one.locator('input').check();until(f"entry('{X}').tasks[1].done")
   click('month','-1','#study ');assert p.evaluate('[view,selected]')==['project',D] and p.locator('.monthBox .now').count()==0 and p.locator('.left .todo.done').count()==1;click('month','1','#study ')
   p.set_viewport_size({'width':760,'height':420});p.evaluate('scrollTo(0,150)');before=p.evaluate("()=>{const at=[month,scrollY];$('.monthBox .link').click();return at}");p.locator('#book').wait_for();assert p.evaluate('[view,filter,scrollY]')==['home',s,0]
@@ -697,7 +699,10 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert 1<len(shown)<len(state()['projects']),shown
   for k in shown:press('Shift+ArrowDown','k=>filter===k',k);blur()
   press('Shift+ArrowUp','k=>filter===k',shown[-2]);blur()
-  press('Shift+ArrowRight',"()=>view==='home'");blur();press('Shift+ArrowLeft',"()=>view==='project'");blur()
+  press('Shift+ArrowRight',"()=>view==='home'");blur()
+  # The calendar is the last tab, and an empty day in it stays. The arrows of the number pad are no digits.
+  empty=p.evaluate("()=>{const d=offset(selected,40);goDate(d,true);return d}");blur();p.keyboard.press('Shift+ArrowRight');p.evaluate("document.body.dispatchEvent(new KeyboardEvent('keydown',{code:'Numpad4',key:'ArrowLeft',ctrlKey:true,bubbles:true}))");p.wait_for_timeout(200);assert p.evaluate('[view,selected]')==['home',empty];p.evaluate('goDate(dayNow(),true)');blur()
+  press('Shift+ArrowLeft',"()=>view==='project'");blur()
   p.locator('#side [data-fold]').first.click()
   p.evaluate("()=>{filter='';goView('home')}")
   print('Keys without modifiers OK')

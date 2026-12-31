@@ -1778,10 +1778,6 @@ select:is(.clicked, [aria-expanded='true']) {
 .pad {
   padding: 20px 22px;
 }
-.heading {
-  min-height: 30px;
-  margin: 0 0 16px;
-}
 .tools {
   margin: 0 0 14px;
 }
@@ -5305,7 +5301,7 @@ a[href^='#pdf-'] {
 #study .tools {
   min-height: 30px;
 }
-.material a > span {
+.fileline.material a > span {
   display: block;
 }
 .material .latest {

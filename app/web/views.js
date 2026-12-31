@@ -84,6 +84,7 @@ function archiveView() {
 function projectView() {
   const held = new Set(materials().flatMap((m) => m.all.map(([d, f]) => kindValue(entry(d), f)))),
     choices = kindChoices().filter(([k]) => held.has(k));
+  if (!held.has(archKind)) archKind = '';
   $('#main').innerHTML =
     `<div id="study"><div class="overview"></div><div class="row wrap tools"><h2>자료 <span class="muted"></span></h2>${choices.length > 1 ? kindTabs(choices) : ''}${filterTag() ? `<button class="btn push" data-a="upload">${ic('plus', 16)}자료 추가</button>` : ''}</div><section class="shelf" id="archive"></section></div>`;
   drawOverview();
@@ -93,7 +94,8 @@ function drawOverview() {
   const box = $('#study .overview'),
     todos = openTodos(),
     written = days().reverse(),
-    ticked = box.querySelector('.left :checked')?.closest('.left');
+    ticked = box.querySelector('.left :checked')?.closest('.left'),
+    at = document.activeElement;
   box.innerHTML = `<section class="monthBox"><div class="row"><h2><button data-a="jump">${monthLabel(month)}</button></h2><div class="pager">${icon('chevron-left', 'month', '이전 달', '-1')}${icon('chevron-right', 'month', '다음 달', '1')}</div></div>
   ${calendarGrid(month, '')}<button class="link" data-a="projectpage" data-v="calendar">${ic('calendar-days', 15)}달력 크게 보기</button></section>
  <section class="left todos"><div class="row"><h2>남은 할 일 <span class="muted">${todos.length || ''}</span></h2>${todos.length > 3 ? '<button class="link" data-a="todos">모두 보기</button>' : ''}</div>${todos.slice(0, 6).map(todoRow).join('') || '<p class="hint">남은 할 일이 없습니다.</p>'}</section>
@@ -104,7 +106,10 @@ function drawOverview() {
      .join('') || `<p class="hint">아직 기록이 없습니다.</p>${filterTag() ? btn('오늘 기록 쓰기', 'today', 'notebook-pen') : ''}`
  }</section>`;
   // What was just ticked stays in sight, so that a slip can be taken back.
-  if (ticked) box.querySelector('.left').replaceWith(ticked);
+  if (!ticked) return;
+  ticked.querySelector('h2 span').textContent = todos.length || '';
+  box.querySelector('.left').replaceWith(ticked);
+  if (ticked.contains(at)) at.focus();
 }
 // One for each file of the days that are shown, the last studied first: the latest day that it is attached to (d, f),
 // all of them, the notes on it from any day, the last day of either, and the latest comment among the notes.
@@ -165,7 +170,7 @@ function statsView() {
       total: vs.filter((v) => !v.projects.length).length,
     });
   $('#main').innerHTML =
-    `<div class="heading">${dateTool}</div>` +
+    `<div class="row wrap tools">${dateTool}${onlyProject()}</div>` +
     metrics([
       ['기록한 날', ds.length, '일'],
       ['첨부 자료', files.length, '개'],
@@ -264,10 +269,12 @@ function weeklyText(ds) {
     section('참고 자료', files.join('\n'))
   );
 }
+// Statistics and reports are of one project or of all. In the sidebar a project opens its own page.
+const onlyProject = () => `<select class="txt" id="onlyProject" aria-label="프로젝트"><option value="">모든 프로젝트</option>${projectOptions(filter)}</select>`;
 function reportsView() {
   $('#main').innerHTML =
     `<div class="row wrap gap12 tools"><div class="flex wrap"><div class="range"><input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="시작일" id="rangeStart" value="${reportStart}">–<input type="date" min="1000-01-01" max="9999-12-31" class="txt" aria-label="종료일" id="rangeEnd" value="${reportEnd}"></div>
- <select class="txt" id="reportProject" aria-label="프로젝트"><option value="">모든 프로젝트</option>${projectOptions(filter)}</select></div>
+ ${onlyProject()}</div>
  <div class="flex">${btn('지난주', 'range', '', 'tiny', 'prev')}${btn('이번 주', 'range', '', 'tiny', 'week')}${btn('이번 달', 'range', '', 'tiny', 'month')}</div></div><div id="reportBody"></div>`;
   reportBody();
 }
@@ -393,7 +400,6 @@ function openTodos() {
       ];
     });
 }
-let listed = []; // what the menu shows
 const todoRow = (t) =>
   `<div class="todo"><input type="checkbox" aria-label="완료" data-todo="${esc(JSON.stringify(t))}"><button ${attrs('day', t.d)} title="${long(t.d)}">${esc(plainText('- [ ] ' + t.text) || t.text)}</button></div>`;
 function countTodos() {
@@ -407,11 +413,11 @@ function countTodos() {
   $('#overlay .todos h2').textContent = b.title;
   // What is checked stays in the menu, so a slip can be taken back. Any other change moves the places.
   const checked = $$('#overlay [data-todo]:checked').map((c) => c.dataset.todo),
-    rest = (l) => l.map((t) => JSON.stringify(t)).filter((t) => !checked.includes(t)) + '';
-  if (rest(listed) !== rest(list)) todoMenu(b);
+    shown = $$('#overlay [data-todo]:not(:checked)').map((c) => c.dataset.todo);
+  if (shown + '' !== list.map((t) => JSON.stringify(t)).filter((t) => !checked.includes(t)) + '') todoMenu(b);
 }
 function todoMenu(button) {
-  const list = (listed = openTodos());
+  const list = openTodos();
   let day;
   menu(
     button,
@@ -456,6 +462,7 @@ async function checkTodo({ d, k, at, text }, done) {
     state = (await api('save', { date: d, entry: x, base: normalize(entry(d)) })).state;
   });
   countTodos();
+  if (view === 'project') drawOverview();
   if (!sameDay(entry(selected), draftBase)) {
     elsewhere = true;
     refresh();

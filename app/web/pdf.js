@@ -130,18 +130,17 @@ function drawCovers() {
   covering?.disconnect();
   const waiting = new Set();
   let busy = false;
-  covering = new IntersectionObserver(async (seen) => {
+  covering = new IntersectionObserver(async (seen, me) => {
     for (const { target, isIntersecting } of seen) waiting[isIntersecting ? 'add' : 'delete'](target);
     if (busy) return;
     busy = true;
-    for (const el of waiting) waiting.delete(el), el.isConnected && (await drawCover(el));
+    for (const el of waiting) waiting.delete(el), me.unobserve(el), el.isConnected && (await drawCover(el));
     busy = false;
   });
-  for (const el of $$('#study .sheet > .pdf')) covering.observe(el);
+  for (const el of $$('#study .sheet > .pdf')) covering.observe(el.parentElement);
 }
-async function drawCover(sign) {
-  const { paper } = paperAt(sign),
-    sheet = sign.parentElement;
+async function drawCover(sheet) {
+  const { paper } = paperAt(sheet);
   let task;
   try {
     const lib = await pdfLib();
@@ -156,7 +155,8 @@ async function drawCover(sign) {
       scale = canvas.width / width / (1 - 2 * cut);
     await page.render({ canvas, viewport: page.getViewport({ scale, offsetX: -cut * width * scale, offsetY: -cut * width * 0.6 * scale }) }).promise;
     const image = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.9));
-    covers.set(sheet.dataset.sheet, URL.createObjectURL(image));
+    // Another choice of files can have asked for the same one meanwhile.
+    if (!covers.has(sheet.dataset.sheet)) covers.set(sheet.dataset.sheet, URL.createObjectURL(image));
     sheet.innerHTML = `<img alt="" src="${covers.get(sheet.dataset.sheet)}">`;
     appear(sheet.firstElementChild, { opacity: 0 }, 200);
   } catch {
