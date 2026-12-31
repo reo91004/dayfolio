@@ -432,6 +432,16 @@ function setKind(f, kind) {
   draft.parts = draft.parts.filter((p) => p.id !== labelID(f));
   if (own) Object.assign(addPart(draft, labelID(f)), { title: kind.slice(6), off: true });
 }
+// Which of the day's projects a file belongs to, kept in the same way. Without a choice it belongs to all of them.
+const ownerID = (f) => 'of-' + materialID(f).slice(0, 32);
+function ownersOf(v, f) {
+  const own = partOf(v, ownerID(f))?.title;
+  return own && v.projects.includes(own) ? [own] : v.projects || [];
+}
+function setOwner(v, f, project) {
+  v.parts = v.parts.filter((p) => p.id !== ownerID(f));
+  if (project) Object.assign(addPart(v, ownerID(f)), { title: project, off: true });
+}
 // A note on a paper is a part of the day and none of its items, see notes.js.
 const onPaper = (p) => /^(note|cut|own)-[0-9a-f]{12}-/.test(p.id);
 const isText = (id) => !['tasks', 'lectures', 'files'].includes(id);
@@ -481,9 +491,9 @@ function clean(v) {
   x.tasks = x.tasks.filter((t) => t.text.trim());
   // A part that says what the list says goes, and the label of a file that is gone.
   const list = sectionList(x),
-    named = new Set(x.files.map(labelID));
+    named = new Set(x.files.flatMap((f) => [labelID(f), ownerID(f)]));
   x.parts = x.parts.filter((p) =>
-    p.id.startsWith('label-') ? named.has(p.id) || p.text : p.title || p.text || p.off || !list.some((s) => s.id === p.id && !s.off),
+    /^(label|of)-/.test(p.id) ? named.has(p.id) || p.text : p.title || p.text || p.off || !list.some((s) => s.id === p.id && !s.off),
   );
   return x;
 }
@@ -502,7 +512,7 @@ function emptied(days, all) {
       .map(([d, v]) => [
         d,
         normalize({
-          parts: v.parts?.filter((p) => onPaper(p) || p.id.startsWith('label-')),
+          parts: v.parts?.filter((p) => onPaper(p) || /^(label|of)-/.test(p.id)),
           files: v.files?.filter((f) => noted(f, [[d, v]]) || (noted(f, all) && !kept(f))),
         }),
       ]),
@@ -1168,11 +1178,19 @@ function guess(name) {
         ? 'result'
         : 'other';
 }
+// Only a day with several projects asks to which one a file belongs.
+function ownerPick(f) {
+  if (draft.projects.length < 2) return '';
+  const own = ownersOf(draft, f),
+    one = own.length === 1 ? own[0] : '';
+  return `<span class="ownerPick" title="${esc(own.map((p) => project(p).name).join(', '))}의 파일">${own.map((p) => dot(project(p))).join('')}<select class="kindSelect" aria-label="어느 프로젝트의 파일인지" data-owner="${f.id}"><option value="">모두</option>${projectOptions(one, draft.projects.map(project).map((p) => ({ ...p, depth: 0 })))}</select></span>`;
+}
 function fileLine(d, f, edit) {
   let type = f.name.includes('.') ? f.name.split('.').pop().toLowerCase() : 'file';
   let image = ['png', 'jpeg', 'jpg', 'webp', 'gif'].includes(type);
   let opened = image || ['md', 'log', 'txt', 'csv', 'pdf', 'docx', 'hwp', 'hwpx'].includes(type);
   return `<div class="fileline"><span class="fileIcon ${type === 'pdf' ? 'pdf' : image ? 'img' : ''}">${image ? `<img alt="" loading="lazy" src="${fileURL(d, f, true)}">` : esc(type.slice(0, 4).toUpperCase())}</span><a class="grow" title="${esc(f.name)}" href="${fileURL(d, f, opened)}" target="_blank" rel="noopener"><span class="sm truncate strong">${esc(f.name)}</span><span class="xs muted">${bytes(f.size)}${app.sync?.missing.includes(f.sha256) ? (f.size > app.sync.limit ? ' · 다른 컴퓨터에만 있음' : ' · 아직 받지 못함') : ''}${esc(linkInfo(f))}${!edit ? ' · ' + esc(kindName(entry(d), f)) : ''}</span></a>
+ ${edit ? ownerPick(f) : `<span class="owners">${ownersOf(entry(d), f).map((p) => tag(project(p))).join('')}</span>`}
  ${edit ? `<select class="kindSelect" aria-label="자료 분류" data-kind="${f.id}">${kindOptions(kindValue(draft, f), [...kindChoices(), ['+', '새 라벨…']])}</select>` : `<button class="link" ${attrs('day', d)}>${d}</button>`}
  ${edit && isDeck(f.name) ? icon('send', 'postDeck', 'Slack에 전송', f.id, 'small', 15) : ''}<a class="icon small" title="원본 다운로드" href="${fileURL(d, f)}" download>${ic('download', 15)}</a>${edit ? icon('x', 'rmfile', '첨부 해제', f.id, 'small', 15) : ''}</div>`;
 }
@@ -1398,6 +1416,12 @@ async function uploads(fs, deck = false) {
           if (fresh && filterTag()) {
             const v = normalize(entry(d));
             v.projects.push(filter);
+            state = (await api('save', { date: d, entry: v, base: entry(d) })).state;
+          }
+          // Among the projects of the day it is the one that is chosen on the left.
+          if (latest && !fresh && entry(d).projects.length > 1 && entry(d).projects.includes(filter)) {
+            const v = normalize(entry(d));
+            setOwner(v, latest, filter);
             state = (await api('save', { date: d, entry: v, base: entry(d) })).state;
           }
           if (isDeck(f.name) && eligibleSlack(d, deck)) {
@@ -2018,6 +2042,12 @@ document.addEventListener('change', (e) => {
       setKind(f, t.value);
       mark();
     }
+  }
+  if (t.dataset.owner) {
+    setOwner(draft, draft.files.find((x) => x.id === t.dataset.owner), t.value);
+    mark();
+    drawBook();
+    $(`#book [data-owner="${t.dataset.owner}"]`).focus();
   }
   if (t.id === 'dayTemplate') {
     setTemplate(draft, t.value);

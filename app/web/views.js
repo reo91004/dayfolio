@@ -85,6 +85,7 @@ function drawArchive() {
     .filter(
       ([d, f]) =>
         (!archKind || kindValue(entry(d), f) === archKind) &&
+        (!filter || within(filter)({ projects: ownersOf(entry(d), f) })) &&
         (d + ' ' + f.name).toLowerCase().includes(query.toLowerCase()),
     );
   $('#archive').innerHTML =
@@ -197,7 +198,7 @@ function weeklyText(ds) {
       if (t.key !== 'work' && t.key !== 'learn') more.set(t.title, [...(more.get(t.title) || []), ...items(t.text)]);
     for (let t of v.tasks) (t.done ? done : todo).push(t.text.trim());
     for (let l of v.lectures) files.push('- ' + prefix + '[강의] ' + lectureText(l).slice(2));
-    for (let f of v.files) files.push('- ' + prefix + '[' + kindName(v, f) + '] ' + f.name);
+    for (let f of v.files.filter((f) => !filter || within(filter)({ projects: ownersOf(v, f) }))) files.push('- ' + prefix + '[' + kindName(v, f) + '] ' + f.name);
   }
   let top = [...groups]
     .filter(([, ls]) => ls.length)
