@@ -329,7 +329,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    how.locator('[value=codex]').check();assert pill.inner_text()=='Codex · max · Daybreak';steps.nth(2).click()
    # A change that is slow on its way, or whose answer is, does not undo the one that was made after it.
    p.evaluate("()=>{const real=window.fetch,slow=()=>new Promise(r=>setTimeout(r,300));window.fetch=async(...a)=>{const wait=String(a[1]?.body).includes('hydrogen');if(wait)await slow();const r=await real(...a);if(wait)await slow();return r}}")
-   how.locator('[value=gemini]').check();how.locator('[value=hydrogen]').check();how.locator('[value=helium]').check();p.wait_for_timeout(900)
+   how.locator('[value=gemini]').check();how.locator('[value=hydrogen]').check();how.locator('[value=helium]').check();p.evaluate('prefsSent.then(()=>{})')
    assert pill.inner_text()=='Gemini Helium · high' and p.evaluate("prefs.ai.ask.models.gemini")==json.loads((home/'data/settings.json').read_text())['ai']['ask']['models']['gemini']=='helium';how.locator('[value=codex]').check()
    # What it got more of stays in sight.
    card,under=how.bounding_box(),pill.bounding_box();assert 0<card['y'] and card['y']+card['height']<=under['y'],(card,under)
