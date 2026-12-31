@@ -439,12 +439,15 @@ function noteEvents(R, on) {
       return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
     });
   // Which passage a comment beside the text or a sign in the margin is about, and which of these is about a passage
+  let over = '';
   const about = (x) => (x?.dataset.note ? [x.dataset.note] : x?.dataset.talk?.split(' ') || []),
     near = (m) => {
       const ids = about(m);
+      if (over === ids.join()) return;
+      over = ids.join();
       R.box.querySelectorAll('.pdfPen path, .besideNote, [data-talk]').forEach((x) => x.classList.toggle('near', ids.some((id) => about(x).includes(id))));
     };
-  R.box.addEventListener('mousemove', (e) => e.buttons || near(e.target.closest('.besideNote, .noteSign[data-talk]') || under(e, '.pdfMarks .bare').at(-1)));
+  R.box.addEventListener('mousemove', (e) => e.buttons || near(e.target.closest('.besideNote, .noteSign[data-talk]') || under(e, '.pdfMarks :is(.bare, [data-talk])').at(-1)));
   R.box.addEventListener('mouseleave', () => near());
   // No click may come from an empty place, as pdf.js moves its sign for the end of the text away during it.
   let pressed = null,
@@ -456,15 +459,17 @@ function noteEvents(R, on) {
   R.box.addEventListener('mouseup', (e) => {
     if (!pressed || Math.hypot(e.clientX - pressed.clientX, e.clientY - pressed.clientY) > 3 || e.target.closest('a, .noteSign, .besideNote')) return;
     const hit = under(e, ':is(.pdfMarks *, .cut)[data-note]').at(-1),
-      asked = hit || chosen ? [] : [...new Set(under(e, '.pdfMarks [data-talk]').map((m) => m.dataset.talk))],
-      press = pressed;
+      asked = hit || chosen ? [] : [...new Set(under(e, '.pdfMarks [data-talk]').map((m) => m.dataset.talk))];
     // What was selected is let go of only after this.
     setTimeout(() => {
       if (reader !== R || !getSelection().isCollapsed) return;
       if (hit) editNote(hit.dataset.note);
       else if (R.note && (!R.listed || besideText(theNote(R.note)))) openNote('');
-      // Whole paragraphs are asked about, and a second click in one selects a word.
-      else if (asked.length) setTimeout(() => reader === R && pressed === press && getSelection().isCollapsed && openAsked(asked, R.box.querySelector(`.noteSign[data-talk~="${asked[0]}"]`)), 260);
+      else if (asked.length) {
+        // Whole paragraphs are asked about, and a second click in one selects a word. One elsewhere is newer, too.
+        const opening = setTimeout(() => reader === R && openAsked(asked, R.box.querySelector(`.noteSign[data-talk~="${asked[0]}"]`)), 260);
+        addEventListener('mousedown', () => clearTimeout(opening), { once: true, capture: true });
+      }
     });
   });
 }

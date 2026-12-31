@@ -138,8 +138,7 @@ function drawPin() {
     p = pinnedIn(c),
     top = log.offsetTop,
     low = atEnd(log);
-  let pin = box.querySelector(':scope > .aiPin'),
-    wanted = false;
+  let pin = box.querySelector(':scope > .aiPin');
   if (!p) pin?.remove();
   else {
     if (!pin) {
@@ -150,15 +149,13 @@ function drawPin() {
         '<div class="pinHead"></div><div class="pinText" tabindex="0"></div><div class="grip pinGrip" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="고정한 구절의 높이"></div>';
       log.before(pin);
     }
-    const mode = prefs.pinShow || '',
-      folded = !!prefs.pinFolded,
+    const folded = !!prefs.pinFolded,
       key = passageKey(p),
       live = P.turning[key],
       saved = pinKorean(c, P, p),
-      // Its card can have become this conversation, with the translation being written in it, or stopped.
-      asked = asksKorean(lastAsked(c), p),
-      // In 'both' the translation is read as it is written. Alone it takes the place of the original once it is whole.
-      ko = mode && (saved || (mode === 'both' && live?.message.text)),
+      // A passage of which no Korean was asked for is there as it is, however the last one was read.
+      mode = saved || live || P.unkept[key] ? prefs.pinShow || '' : '',
+      ko = mode && (saved || live?.message.text),
       original = `<p class="pinOrig">${esc(p.passage)}</p>`,
       korean = ko ? `<div class="md pinKorean">${readable(md(ko))}</div>` : '',
       state =
@@ -166,9 +163,7 @@ function drawPin() {
           ? ''
           : live
             ? `<span class="waiting pinState" role="status">번역 중…</span><button class="quiet" data-ai="pinStop">중지</button>`
-            : P.unkept[key] || (asked && !c.live)
-              ? `<button class="quiet" data-ai="pinRetry">${ic('refresh-cw', 13)}다시</button>`
-              : '',
+            : `<button class="quiet" data-ai="pinRetry">${ic('refresh-cw', 13)}다시</button>`,
       tab = (v, t) => `<button data-ai="pinShow" data-v="${v}" class="${v === mode ? 'current' : ''}" aria-pressed="${v === mode}"><span>${t}</span></button>`,
       head = `<div class="segment">${tab('', '원문')}${tab('ko', '번역')}${tab('both', '같이')}</div><button class="link" data-ai="pinPage" title="논문에서 보기">${p.page}쪽</button>${c.messages.length ? '<button class="link" data-ai="pinNew" title="이 구절로 대화를 새로 시작합니다">' + ic('square-pen', 13) + '새 대화로</button>' : '<span class="pinState">· 이 구절에 질문</span>'}<span class="grow"></span>${state}${pinButton('pinFold', folded ? 'chevron-down' : 'chevron-up', folded ? '펼치기' : '접기')}${pinButton('unpin', 'x', '논문 전체에 질문하기')}`,
       text = mode === 'both' ? original + korean : korean || original,
@@ -179,13 +174,19 @@ function drawPin() {
     if (pin.shows !== shows) (pin.shows = shows), (textBox.scrollTop = 0);
     pin.classList.toggle('folded', folded);
     textBox.classList.toggle('both', mode === 'both' && !!korean);
-    wanted = mode && !folded && !saved && !live && !P.unkept[key] && !asked && P.info.consent && !!toolsIn(P.info).length;
   }
   // The log keeps what is read in it where it was, and its end when it was there.
   if (low && c.messages.length) log.scrollTop = 1e9;
   else if (c.messages.length) log.scrollTop += log.offsetTop - top;
   markPin();
-  if (wanted) translatePage(p.page, p.passage);
+}
+// Shows the pinned passage as it is (''), in Korean or both. It is translated once, and only when it is asked for here.
+function showPin(P, p, pinShow) {
+  const change = { pinShow, pinFolded: false };
+  Object.assign(prefs, change);
+  if (pinShow && !pinKorean(P.open, P, p) && !P.turning[passageKey(p)]) translatePage(p.page, p.passage);
+  drawAsk();
+  return savePrefs(change).catch((e) => toast(e.message, true));
 }
 // The question by a passage, on the paper.
 function drawCard() {
@@ -395,17 +396,19 @@ function sendNext(c) {
   c.next = '';
   sendAsk(text, c);
 }
-// The buttons beside a selected passage: a card for it, or the one that it already has. text is asked at once.
+// The buttons beside a selected passage, to ask about it or to have it in Korean (text): a card for it, or the one that
+// it already has.
 function askAbout(text) {
   const found = onePage();
   if (!found) return;
   const P = talksOf(reader.paper.sha),
     about = { passage: found.text, page: found.page, nth: nthOf(found) };
-  // With the conversations beside the paper, a passage to ask about is pinned in the open one instead of getting a card.
-  if (!text && reader.tab === 'ask' && !P.list && !askNot() && !P.open.broken) {
+  // With the conversations beside the paper, the passage is pinned in the open one instead, and its Korean stands there.
+  if (reader.tab === 'ask' && !P.list && !askNot() && !P.open.broken) {
     pdfUnselect();
     Object.assign(P.open, { about, pin: null, unpinned: false });
-    drawAsk();
+    if (text) showPin(P, about, prefs.pinShow || 'ko');
+    else drawAsk();
     return $('#askText')?.focus();
   }
   let c = P.chats.find((x) => x.temp && [x.messages[0] || x.about].some((m) => m?.passage === about.passage && m.page === about.page && (m.nth || 1) === about.nth));
@@ -484,8 +487,9 @@ function addTalk(P) {
 // Opens a conversation, at its end or at one of its questions, with the paper at the passage that this is about, which
 // stands over the conversation then. Who comes from the passage itself (still) has it in sight.
 function showTalk(P, c, at, still) {
-  const asked = c.messages[c.temp ? 0 : at || 0] || c.about || {}; // a card has one passage
-  if (!c.temp && typeof at === 'number') Object.assign(c, { about: null, pin: asked, unpinned: !asked.passage });
+  const m = c.messages[c.temp ? 0 : at || 0], // a card has one passage
+    asked = m || c.about || {};
+  if (m && !c.temp && typeof at === 'number') Object.assign(c, { about: null, pin: asked, unpinned: !asked.passage });
   if (asked.page && !(still && +reader.el.querySelector('.pdfPage').value === asked.page)) {
     reader.quoted = '';
     reader.target = asked;
@@ -504,9 +508,14 @@ function showTalk(P, c, at, still) {
 // one is chosen first.
 function openAsked(ids, button) {
   const P = talksOf(reader.paper.sha),
-    asked = ids.map((x) => x.split('/')).map(([id, at]) => ({ c: P.chats.find((c) => c.id === id), at: +at }));
-  if (asked.length === 1) return showTalk(P, asked[0].c, asked[0].at, true);
-  menu(button, '이 구절의 질문', `<div class="stack">${asked.map(({ c, at }) => askedRow({ c, at, m: c.messages[at] }, c.temp ? '임시' : at ? esc(talkName(c)) : '')).join('')}</div>`);
+    asked = ids.flatMap((x) => {
+      const [id, at] = x.split('/'),
+        c = P.chats.find((c) => c.id === id),
+        m = c?.messages[at];
+      return m ? [{ c, at: +at, m }] : []; // it can have been deleted since the page was drawn
+    });
+  if (asked.length < 2) return asked[0] && showTalk(P, asked[0].c, asked[0].at, true);
+  menu(button, '이 구절의 질문', `<div class="stack">${asked.map(({ c, at, m }) => askedRow({ c, at, m }, c.temp ? '임시' : at ? esc(talkName(c)) : '')).join('')}</div>`);
   $$('#overlay .asked').forEach((b, i) => {
     b.onclick = () => {
       closeModal();
@@ -660,7 +669,7 @@ async function translatePage(n, passage) {
     else if (!passage) keep({ ...live.message, note: '중지했습니다' });
   } finally {
     delete P.turning[key];
-    // One that failed is asked for again only by its button.
+    // One that failed has a button to ask again.
     if (passage && !info.passages[key]) P.unkept[key] = true;
     if (passage || shown() || info.scanned) draw();
   }
@@ -717,10 +726,10 @@ async function askAction(b, v) {
       return openTalk(P, t);
     }
     case 'pinShow':
+      return showPin(P, pin, v);
     case 'pinFold': {
-      const change = b.dataset.ai === 'pinShow' ? { pinShow: v } : { pinFolded: !prefs.pinFolded };
+      const change = { pinFolded: !prefs.pinFolded };
       Object.assign(prefs, change);
-      if (change.pinShow) delete P.unkept[passageKey(pin)]; // choosing it asks again
       drawAsk();
       return savePrefs(change).catch((e) => toast(e.message, true));
     }

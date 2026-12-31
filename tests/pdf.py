@@ -591,7 +591,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       assert p.locator('.page[data-page-number="5"] .noteSign[data-talk]').get_attribute('title').startswith('채팅으로 열기')
       # The sign and the passage itself bring back what was asked about it: the question in the log, and over it the passage with its Korean.
       five='.page[data-page-number="5"] ';first=p.locator(five+'.noteSign[title$="기다려 옮김"]');done=lambda n:until(f"$$('.paperAsk .msg.reply').length==={n}&&!$('.paperAsk [data-ai=stop]')")
-      ask.fill('');had=answers.count();p.evaluate(pick,[5,0,'page']);bar.locator('.ask').click();pinned.filter(has_text='page 5').wait_for();send('둘째 질문');done(had+1);assert p.locator(five+'.noteSign[data-talk]').count()==2
+      # Its Korean stands over the conversation and not in it, and is made when it is asked for, not with a question.
+      ask.fill('');had=answers.count();was=len(told());p.evaluate(pick,[5,0,'연구']);bar.locator('.korean').click();pinned.locator('.pinKorean',has_text='옮긴 구절: 연구').wait_for();assert len(told())==was+1 and answers.count()==had and asked.count()==0 and p.evaluate("document.activeElement===$('#askText')");shot('pinned')
+      p.evaluate(pick,[5,0,'page']);bar.locator('.ask').click();pinned.filter(has_text='page 5').wait_for();send('둘째 질문');done(had+1);assert len(told())==was+2 and pinned.locator('.pinKorean').count()==0 and pinned.locator('.current').inner_text()=='원문' and p.evaluate('prefs.pinShow')=='ko'
+      assert p.locator(five+'.noteSign[data-talk]').count()==2
       pinned.locator('[data-v=ko]').click();pinned.locator('.pinKorean',has_text='옮긴 구절: page 5').wait_for();first.click()
       assert p.evaluate("$('#askLog').getAnimations({subtree:true}).map(a=>a.effect.target.innerText).join()").endswith('기다려 옮김');pinned.locator('.pinKorean',has_text='옮긴 구절: 연구').wait_for()
       def passage(i):
@@ -603,12 +606,14 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       p.mouse.click(*passage(other));p.wait_for_timeout(400);assert '구절: 연구' in pinned.inner_text() # it only let go of the word
       p.mouse.click(*passage(other));pinned.filter(has_text='page 5').wait_for()
       # Who wants to go on elsewhere takes the passage into a new conversation. Its questions have one sign.
-      ask.fill('셋째 질문');pinned.locator('[data-ai=pinNew]').click();assert p.locator('.paperAsk .msg').count()==0 and 'page 5' in pinned.inner_text() and pinned.locator('[data-ai=pinNew]').count()==0 and ask.input_value()=='셋째 질문';ask.press('Enter');done(1)
+      ask.fill('셋째 질문');pinned.locator('[data-ai=pinNew]').click();assert p.locator('.paperAsk .msg').count()==0 and 'page 5' in pinned.inner_text() and pinned.locator('[data-ai=pinNew]').count()==0 and ask.input_value()=='셋째 질문'
+      # Coming to it from the list leaves it its passage, and one deleted meanwhile is not opened.
+      assert p.evaluate("()=>{const P=talksOf(reader.paper.sha);showTalk(P,P.open,0);openAsked(['gone/0']);return P.open.about?.page}")==5;ask.press('Enter');done(1)
       both=p.locator(five+'.noteSign[title="이 구절의 질문 2개 보기"]');assert both.inner_text()=='2' and p.locator(five+'.noteSign[data-talk]').count()==2;both.click();choices=p.locator('.modal.menu .asked');assert choices.count()==2;p.wait_for_timeout(300);shot('passagemenu')
       choices.filter(has_text='둘째 질문').click();done(had+1);assert '둘째 질문' in p.locator('.paperAsk .aiLog').inner_text();pinned.locator('[data-ai=pinShow][data-v=""]').click()
       # The answer of a card can stay beside the text. Its question then has no sign of its own, until that note is gone.
       # A question that is no longer wanted goes at once.
-      field.fill('7');field.press('Enter');p.locator('.page[data-page-number="7"] .textLayer span').first.wait_for();p.evaluate(pick,[7,0,'page']);bar.locator('.korean').click();asked.locator('.msg.reply').wait_for();until("!$('.askCard [data-ai=stop]')")
+      field.fill('7');field.press('Enter');p.locator('.page[data-page-number="7"] .textLayer span').first.wait_for();p.locator('.besideTabs [data-beside=notes]').click();p.evaluate(pick,[7,0,'page']);bar.locator('.korean').click();asked.locator('.msg.reply').wait_for();until("!$('.askCard [data-ai=stop]')")
       seven='.page[data-page-number="7"] ';assert asked.locator('[data-ai=remember]').count()==0;asked.locator('[data-ai=leave]').click();asked.wait_for(state='detached');left=p.locator(seven+'.besideNote');left.filter(has_text='도구').wait_for();shot('left')
       mark=p.locator(seven+'.pdfMarks i[data-note$="-answer"]').first.bounding_box();at=left.bounding_box();assert at['x']>=mark['x']+mark['width'] and abs(at['y']-mark['y'])<12 and p.locator(seven+'.noteSign').count()==0 and len(cards())==1,(mark,at)
       until('saved===version');assert '-answer' in p.evaluate("draft.parts.at(-1).id") and p.evaluate("draft.parts.at(-1).title")=='답변'
@@ -619,8 +624,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       field.fill('6');field.press('Enter');p.locator('.page[data-page-number="6"] .textLayer span').first.wait_for();p.evaluate(pick,[6,0,'page']);bar.locator('.korean').click();asked.locator('.msg.reply').wait_for();until("!$('.askCard [data-ai=stop]')");asked.locator('[data-ai=keepTalk]').click();pinned.filter(has_text='page 6').wait_for();had=len(told())
       pinned.locator('[data-v=ko]').click();pinned.locator('.pinKorean',has_text='도구').wait_for();p.wait_for_timeout(300);assert len(told())==had
       pinned.locator('[data-ai=pinShow][data-v=""]').click()
-      # One that was stopped is asked for again only by its button.
-      assert p.evaluate("()=>{const P=talksOf(reader.paper.sha),was=P.open,show=prefs.pinShow;P.open={...newTalk(),messages:[{role:'you',text:toKorean,page:6,passage:'page 6 or so'},{role:'ai',text:'쪽',note:'중지했습니다'}]};prefs.pinShow='ko';drawAsk();const got=[Object.keys(P.turning).length,$$('.paperAsk [data-ai=pinRetry]').length];P.open=was;prefs.pinShow=show;drawAsk();return got}")==[0,1]
+      # Where it was stopped there is none, and nothing is translated unasked.
+      assert p.evaluate("()=>{const P=talksOf(reader.paper.sha),was=P.open,show=prefs.pinShow;P.open={...newTalk(),messages:[{role:'you',text:toKorean,page:6,passage:'page 6 or so'},{role:'ai',text:'쪽',note:'중지했습니다'}]};prefs.pinShow='ko';drawAsk();const got=[Object.keys(P.turning).length,$$('.paperAsk [data-ai=pinRetry]').length];P.open=was;prefs.pinShow=show;drawAsk();return got}")==[0,0]
 
       # A page in Korean: on demand, once, and there again after a restart. It follows the page.
       field.fill('2');field.press('Enter');p.locator('.page[data-page-number="2"] .textLayer span').first.wait_for()
