@@ -2174,6 +2174,7 @@ document.addEventListener('click', (e) => {
     const open = arrow.getAttribute('aria-expanded') === 'false';
     arrow.setAttribute('aria-expanded', open);
     arrow.closest('.prjNode').querySelector('.prjSub').hidden = !open;
+    $('#side').put = ''; // it no longer is what was put there
     fold(arrow.dataset.fold, !open);
     return;
   }

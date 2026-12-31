@@ -327,6 +327,8 @@ function drawNotes(now = false) {
   const card = R.el.querySelector('.noteCard'),
     fresh = card?.querySelector('md-text');
   if (card) card.read = entry(open.day);
+  // A card that stayed can show what was written in it and has been changed elsewhere since.
+  if (fresh && fresh === box) box.value = open.comment;
   if (box && fresh && was.dataset.note === open.id && box.value === fresh.value) {
     if (box !== fresh) fresh.replaceWith(box);
     if (writing) box.focus();
