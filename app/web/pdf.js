@@ -1037,8 +1037,9 @@ function strokesOf(n, { rects, covered }, unit = 1) {
   return stacksOf(covered().covers, unit).map((b) => {
     const [x, y] = [4 * unit, 1.5 * unit],
       edge = (i) => (i === b.length ? b.at(-1).bottom + y : i ? (b[i - 1].bottom + b[i].top) / 2 : b[0].top - y),
-      side = (at) => b.flatMap((r, i) => [i, i + 1].map((k) => [at(r), edge(k)])),
-      points = [...side((r) => r.right + x), ...side((r) => r.left - x).reverse()];
+      // Lines end a little before or after each other, which is no step in the box.
+      side = (end, most) => b.flatMap((r, i) => [i, i + 1].map((k) => [most(...b.map((o) => o[end]).filter((v) => Math.abs(v - r[end]) < 8 * unit)), edge(k)])),
+      points = [...side('right', Math.max).map(([a, b]) => [a + x, b]), ...side('left', Math.min).map(([a, b]) => [a - x, b]).reverse()];
     return [...points, points[0]];
   });
 }
@@ -1230,8 +1231,8 @@ function noteSign(n, r, page, base) {
   sign.title = n.question || plainText(n.comment);
   sign.setAttribute('aria-label', n.talk ? `${n.talk.temp ? '임시 질문' : '질문'} · ${n.question}` : `주석 · ${n.label}`);
   sign.innerHTML = ic(n.talk ? 'messages-square' : 'sticky-note', 13);
-  // Beside the text when the comments have their room there, and else at the edge of what is seen.
-  sign.style.cssText = `--tone:${n.talk ? 'var(--accent)' : toneOf(n)};${side}:${reader.room?.[right ? 'box' : 'line'] ? `calc(${(right ? 1 - reader.edges[1] / reader.wide : reader.edges[0] / reader.wide) * 100}% - 19px)` : `max(1%, var(--cut-${side}, -100%))`};top:${top}%`;
+  // Beside the text, or at the edge of what is seen
+  sign.style.cssText = `--tone:${n.talk ? 'var(--accent)' : toneOf(n)};${side}:max(1%, var(--cut-${side}, -100%)${reader.room ? `, ${(right ? 1 - reader.edges[1] / reader.wide : reader.edges[0] / reader.wide) * 100}% - 26px` : ''});top:${top}%`;
   return sign;
 }
 
