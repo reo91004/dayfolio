@@ -83,7 +83,7 @@ macOS와 Linux에서는 이렇게 만든 실행 파일이나 `go run ./app`에 �
 cd packaging/editor && npm ci --ignore-scripts && npm run build
 ```
 
-`<md-text>` 요소 하나와 함수 두 개를 만듭니다. `md(글)`은 Markdown을 HTML로, `plainText(글)`은 앞부분을 기호 없이 돌려줍니다. 한글을 치는 동안에는 주변의 모양을 바꾸지 않습니다. macOS는 조합 이벤트 없이 기억한 위치의 글자를 바꿔 넣으므로, 그 사이 기호가 숨으면 다른 글자를 지웁니다. WebKitGTK에서는 조합을 끝낸 바로 뒤의 Enter를 CodeMirror가 버리므로 그 표시를 지웁니다.
+`<md-text>` 요소 하나와 함수 두 개를 만듭니다. `md(글)`은 Markdown을 HTML로, `plainText(글)`은 앞부분을 기호 없이 돌려줍니다. `outline` 속성이 있으면 목차표의 글 상자가 되며, 단계와 번호는 [outline.js](../packaging/editor/outline.js)가 맡습니다. 한글을 치는 동안에는 주변의 모양을 바꾸지 않습니다. macOS는 조합 이벤트 없이 기억한 위치의 글자를 바꿔 넣으므로, 그 사이 기호가 숨으면 다른 글자를 지웁니다. WebKitGTK에서는 조합을 끝낸 바로 뒤의 Enter를 CodeMirror가 버리므로 그 표시를 지웁니다.
 
 ### PDF 보기
 
@@ -101,7 +101,8 @@ cd packaging/pdf && npm ci --ignore-scripts && npm run build
 
 - `id`는 `note-<파일 SHA-256의 앞 12자리>-<임의의 12자리>`, `title`은 라벨, `text`는 `> 문장`, `> [이름.pdf 3쪽](#pdf-<SHA>-3)`, 빈 줄, 메모입니다. 논문 전체에 대한 답변에는 `> 문장`이 없고 링크만 있습니다. 어느 파일의 주석인지는 `id`로 정합니다. 표시의 종류는 `id` 끝에 `-box2`(상자와 색 번호), `-line`(취소선), `-answer`(문장 옆에 남긴 답변)로 붙이며, 없으면 형광펜입니다. 상자와 답변의 메모는 오른쪽, 취소선의 메모는 왼쪽 여백에 섭니다.
 - 한 쪽에 같은 문장이 여러 번 나오면 링크 끝에 `-2`처럼 몇 번째인지 붙입니다. 좌표는 저장하지 않고 쪽의 글자에서 다시 찾습니다.
-- 항목이 아니므로 `sections.go`의 `layout()`과 `app.js`의 `dayLayout()`이 뺍니다. 항목을 읽는 새 코드는 두 함수를 거치세요. 주석까지 필요하면 `Entry.notes()`와 `notesIn()`을 씁니다.
+- 목차표도 `parts`에 있습니다. `id`는 `outline-<프로젝트>`이고 프로젝트가 없으면 `outline-all`입니다. `text`는 Markdown이며 줄 끝에 `[p.3](#pdf-<SHA>-3)`이 붙습니다. 창(`outline.html`)에는 코드가 거의 없고, 창을 연 화면이 그리고 저장합니다. 화면을 다시 불러오면 창도 닫힙니다.
+- 주석과 목차표는 항목이 아니므로 `sections.go`의 `layout()`과 `app.js`의 `dayLayout()`이 뺍니다. 항목을 읽는 새 코드는 두 함수를 거치세요. 이것들까지 필요하면 `Entry.notes()`, `Entry.outlines()`와 `notesIn()`, `outlinesIn()`을 씁니다.
 - 가린 부분은 `id`가 `cut-`으로 시작하고 나머지 형식은 같습니다. `title`은 ‘가림’ 또는 ‘내 말’이고, 메모 자리에 있는 글이 원문 대신 보입니다. `own-`도 같은 정규식이 항목에서 빼지만 쓰지 않습니다.
 - 단축키는 [app.js](../app/web/app.js)의 `shortcutGroups` 한 표에 있습니다. 키는 `mod alt shift K` 꼴로 적고(`e.code` 기준), 바꾼 것만 설정의 `keys`에 동작별로 저장합니다(빈 문자열은 키 없음). 저장할 때는 바뀐 목록 전체를 보냅니다. ⌘·Ctrl 없는 키와 논문에서만 듣는 키는 페이지가 처리합니다. macOS 메뉴에 있는 동작은 `tellMenu`가 창에 알려 `keyEquivalent`를 바꾸고, 새 키를 받는 동안에는 모두 비웁니다.
 - [cuts.js](../app/web/cuts.js)는 가린 자리를 화면에 그리고, 같은 그림으로 PDF 사본을 만듭니다. 사본은 PDF.js 편집기가 `annotationStorage`에 두는 형식(형광펜 9, 그림 13, 상자와 취소선 15)을 직접 채워 `saveDocument()`로 저장합니다. 여백 메모가 있는 쪽은 저장된 파일 끝에 새로 쓰인 쪽 객체의 `MediaBox`를 같은 바이트 수 안에서 고쳐 넓히고, 다시 열어 너비를 확인합니다. 넓어지지 않은 쪽은 원래 너비로 다시 만듭니다. 공개된 API가 아니므로 PDF.js 버전을 올리면 `tests/pdf.py`의 사본 확인을 꼭 돌리세요. macOS 미리보기는 그림의 비율을 지키고 형광펜의 불투명도를 무시하므로, 그림을 자리와 같은 크기로 만들고 색을 엷게 넣습니다.
@@ -155,6 +156,7 @@ python3 -m pip install playwright
 python3 -m playwright install chromium
 DAYFOLIO_BIN="$PWD/Dayfolio" CHECK_GIT=1 python3 tests/workflow.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/editor.py
+DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/outline.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/pdf.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/documents.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/teams.py
@@ -172,6 +174,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 | --- | --- |
 | [workflow.py](../tests/workflow.py) | 일지, 첨부, 보고서, 백업 등 개인 일지의 흐름 |
 | [editor.py](../tests/editor.py) | Markdown 글 상자, 보고서로 옮긴 글, 화면 크기 버튼 |
+| [outline.py](../tests/outline.py) | 목차표의 글 상자, 창, 논문 옆의 탭. WebKit은 아래와 같이 확인합니다. |
 | [pdf.py](../tests/pdf.py) | PDF 미리보기, 읽기 화면, 인용, 주석, 질문. `BROWSER_ENGINE=webkit`이면 WebKit으로 확인합니다. |
 | [documents.py](../tests/documents.py) | Word와 한글 문서의 읽기 화면, 인용, 악성 문서와 손상된 문서. WebKit은 위와 같이 확인합니다. |
 | [teams.py](../tests/teams.py) | 두 사용자와 서버 하나로 공동 공간 사용 |
@@ -316,6 +319,7 @@ Notion은 보낸 Markdown을 자기 방식으로 다시 씁니다. 그래서 날
 | [notes.js](../app/web/notes.js) | 논문 주석의 카드와 목록, 그날의 ‘논문 주석’ |
 | [cuts.js](../app/web/cuts.js) | 논문에서 가린 부분과 내 말, 주석을 넣은 PDF 사본 |
 | [chats.js](../app/web/chats.js) | 논문 옆의 대화들 |
+| [outline.js](../app/web/outline.js), [outline.html](../app/web/outline.html), [outline-window.js](../app/web/outline-window.js) | 목차표와 그 창 |
 | [draw.js](../app/web/draw.js) | 그림판 |
 | [documents.js](../app/web/documents.js) | Word와 한글 문서의 쪽 |
 

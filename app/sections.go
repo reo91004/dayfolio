@@ -61,6 +61,24 @@ var paperPart = regexp.MustCompile(`^(note|cut|own)-[0-9a-f]{12}-`)
 
 func (p Part) onPaper() bool { return paperPart.MatchString(p.ID) }
 
+// outline is a table of contents that people write for a project, outline-<project>, or for none, outline-all. The day
+// is only the one on which it was begun, so it is no item of it. Its links lead to pages: [p.3](#pdf-<12 of sha>-<page>).
+func (p Part) outline() bool { return strings.HasPrefix(p.ID, "outline-") }
+
+// outlined is the name of the project that an outline is for.
+func (s State) outlined(p Part) string {
+	for _, x := range s.Projects {
+		if "outline-"+x.ID == p.ID {
+			return x.Name
+		}
+	}
+	return ""
+}
+
+func (v Entry) outlines() []Part {
+	return slices.DeleteFunc(slices.Clone(v.Parts), func(p Part) bool { return !p.outline() || strings.TrimSpace(p.Text) == "" })
+}
+
 // notes are the parts that belong to papers. They are no items of the day, so what goes to others never has them.
 func (v Entry) notes() []Part {
 	notes := slices.DeleteFunc(slices.Clone(v.Parts), func(p Part) bool { return !p.onPaper() })
@@ -171,7 +189,7 @@ func (s State) layout(v Entry) (out []Section) {
 		}
 	}
 	for _, p := range v.Parts {
-		if sectionIn(list, p.ID) < 0 && !p.choice() && !p.onPaper() && (!p.Off || has[p.ID]) {
+		if sectionIn(list, p.ID) < 0 && !p.choice() && !p.onPaper() && !p.outline() && (!p.Off || has[p.ID]) {
 			out = append(out, Section{ID: p.ID, Title: s.title(v, p.ID)})
 		}
 	}

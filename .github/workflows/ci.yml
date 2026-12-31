@@ -63,6 +63,7 @@ jobs:
         env:
           CHECK_GIT: 1
       - run: python tests/editor.py
+      - run: python tests/outline.py
       - run: python tests/pdf.py
       - run: python tests/documents.py
       - run: python tests/teams.py

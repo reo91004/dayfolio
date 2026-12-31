@@ -3,9 +3,10 @@
 import { standardKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { insertNewlineContinueMarkupCommand, markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree, indentUnit, syntaxTree } from '@codemirror/language';
-import { EditorSelection, EditorState, StateEffect, StateField } from '@codemirror/state';
+import { EditorSelection, EditorState, Facet, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, keymap, placeholder } from '@codemirror/view';
 import { InlineContext } from '@lezer/markdown';
+import { addLine, drawOutline, levelOf, lineParts, lineText, ofHeading, outline, outlineKeys, relevel, strong } from './outline.js';
 
 // Every line is a block of its own, as in Notion, so lines never run together. What would surprise people
 // who only write plain text is left out: underlined titles, indented code, tags and link definitions.
@@ -243,13 +244,17 @@ const lineClass = (name, style) => Decoration.line({ class: name, attributes: st
 // As in Obsidian, marks are hidden until the cursor comes to them: those of a heading or a quote with their line, those
 // around words with the words, and the dot, number or box of an item once the cursor goes left of its text.
 // `starts` maps the beginning of a line to where its own text begins, after its marks.
+const isOutline = Facet.define({ combine: (v) => v.length > 0 }),
+  structure = /^(ATXHeading\d|ListItem|Blockquote|FencedCode|Table|HorizontalRule|Escape)$/;
 function decorate(state, active) {
   const { doc } = state,
     text = doc.toString(),
-    found = [],
+    outlined = state.facet(isOutline),
+    found = outlined ? drawOutline(state) : [],
     starts = new Map();
   const add = (deco, from, to = from) => (from < to || deco.spec.class?.startsWith('mdL')) && found.push(deco.range(from, to));
-  const touched = (from, to) => active && state.selection.ranges.some((r) => r.from <= to && r.to >= from);
+  // In an outline marks show only while the cursor is between them.
+  const touched = (from, to) => active && state.selection.ranges.some(outlined ? (r) => [r.from, r.to].some((x) => x > from && x < to) : (r) => r.from <= to && r.to >= from);
   const lineAt = (pos) => doc.lineAt(pos);
   const seen = (from, to) => (touched(from, to) ? syntax : hidden);
   let depth = 0;
@@ -257,6 +262,7 @@ function decorate(state, active) {
     enter(ref) {
       const { name, from, to } = ref,
         node = ref.node;
+      if (outlined && structure.test(name)) return;
       if (/List$/.test(name)) depth++;
       else if (name.startsWith('ATXHeading')) {
         const skip = headingStart(text, node),
@@ -323,6 +329,7 @@ function decorate(state, active) {
       } else if (name === 'Link') {
         const link = linkParts(node, text);
         if (!link) return;
+        if (outlined && pdfPage(link.href)) return false; // drawOutline shows it
         add(Decoration.mark({ class: 'mdA', attributes: { 'data-href': link.href, title: pdfPage(link.href) ? 'PDF에서 보기' : link.href } }), link.from, link.to);
         add(seen(from, to), from, link.from);
         add(seen(from, to), link.to, to);
@@ -502,15 +509,16 @@ class MarkdownText extends HTMLElement {
     if (e.keyCode !== 229) this.view.inputState.compositionPendingKey = false;
   }
   fresh(doc) {
-    const oneLine = this.hasAttribute('oneline');
+    const oneLine = this.hasAttribute('oneline'),
+      outlined = this.hasAttribute('outline');
     let released;
     return EditorState.create({
       doc,
       extensions: [
-        pasting,
+        outlined ? [] : pasting,
         language(oneLine),
         look,
-        afterMarks,
+        outlined ? [isOutline.of(true), outline] : afterMarks,
         history(),
         indentUnit.of('  '),
         EditorState.tabSize.of(4),
@@ -519,9 +527,10 @@ class MarkdownText extends HTMLElement {
         EditorView.contentAttributes.of({ 'aria-label': this.getAttribute('aria-label') || '', spellcheck: 'true' }),
         EditorView.focusChangeEffect.of((_, on) => focused.of(on)),
         keymap.of([
+          ...(outlined ? outlineKeys : []),
           { key: 'Mod-b', run: wrap('**') },
           { key: 'Mod-i', run: wrap('*') },
-          ...(oneLine
+          ...(oneLine || outlined
             ? []
             : [
                 { key: 'Enter', run: openCode },
@@ -535,7 +544,7 @@ class MarkdownText extends HTMLElement {
           // Enter in a one-line box belongs to the page.
           ...standardKeymap.filter((k) => !oneLine || k.key !== 'Enter'),
         ]),
-        oneLine ? [] : todo,
+        oneLine || outlined ? [] : todo,
         EditorView.domEventHandlers({
           mousedown(e, view) {
             if (e.button || e.ctrlKey) return;
@@ -555,6 +564,7 @@ class MarkdownText extends HTMLElement {
         }),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) this.dispatchEvent(new Event('input', { bubbles: true }));
+          if (outlined && (u.docChanged || u.selectionSet)) this.dispatchEvent(new Event('level', { bubbles: true }));
         }),
       ],
     });
@@ -563,7 +573,10 @@ class MarkdownText extends HTMLElement {
     return this.view.state.doc.toString();
   }
   set value(text) {
-    if (text === this.value) return;
+    if (text !== this.value) this.turnTo(text);
+  }
+  // Another text in this one's place, from which undoing does not lead back.
+  turnTo(text) {
     this.view.setState(this.fresh(text));
     if (this.view.hasFocus) this.view.dispatch({ effects: focused.of(true) });
   }
@@ -574,5 +587,29 @@ class MarkdownText extends HTMLElement {
   focus() {
     this.view.focus();
   }
+  // Of an outline: the level of the line with the cursor, and words that come from a paper.
+  get level() {
+    return levelOf(this.view.state);
+  }
+  set level(n) {
+    relevel(this.view, () => n);
+  }
+  addLine(words, link) {
+    addLine(this.view, words, link);
+  }
+  strong() {
+    strong(this.view);
+  }
+  // What was written in another place. Only the difference is changed, so that the cursor stays by its words.
+  follow(text) {
+    const old = this.value;
+    if (text === old) return;
+    let from = 0,
+      end = 0;
+    while (from < Math.min(old.length, text.length) && old[from] === text[from]) from++;
+    while (end < Math.min(old.length, text.length) - from && old.at(-1 - end) === text.at(-1 - end)) end++;
+    this.view.dispatch({ changes: { from, to: old.length - end, insert: text.slice(from, text.length - end) } });
+  }
 }
+Object.assign(window, { outlineParts: lineParts, outlineLine: lineText, headingOf: ofHeading });
 customElements.define('md-text', MarkdownText);

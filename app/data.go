@@ -544,5 +544,12 @@ func noteMD(d string, v Entry, s State, paths map[string]string) string {
 			fmt.Fprintf(&b, "\n### %s\n\n%s\n", x.Title, x.Text)
 		}
 	}
+	for _, x := range v.outlines() {
+		b.WriteString("\n## 목차표")
+		if name := s.outlined(x); name != "" {
+			b.WriteString(" · " + name)
+		}
+		fmt.Fprintf(&b, "\n\n%s\n", x.Text)
+	}
 	return b.String()
 }

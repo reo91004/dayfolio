@@ -108,6 +108,14 @@ func (d *desktop) class() *uint16 {
 	return windows.StringToUTF16Ptr(fmt.Sprintf("%s-%08x", windowName, crc32.ChecksumIEEE([]byte(d.root))))
 }
 
+// Before the other windows, also when it was minimized
+func forward(h uintptr) {
+	if user("IsIconic", h) != 0 {
+		user("ShowWindow", h, windows.SW_RESTORE)
+	}
+	user("SetForegroundWindow", h)
+}
+
 func (d *desktop) run() error {
 	var e error
 	if d.exe, e = os.Executable(); e != nil {
@@ -121,10 +129,7 @@ func (d *desktop) run() error {
 		class := d.class()
 		for i := 0; i < 50; i++ {
 			if h := user("FindWindowW", uintptr(unsafe.Pointer(class)), 0); h != 0 {
-				if user("IsIconic", h) != 0 {
-					user("ShowWindow", h, windows.SW_RESTORE)
-				}
-				user("SetForegroundWindow", h)
+				forward(h)
 				return nil
 			}
 			time.Sleep(100 * time.Millisecond)
@@ -324,6 +329,10 @@ func (d *desktop) embed() {
 		}
 		if answer == "zoom" {
 			v.GetController().PutZoomFactor(float64(n) / 100)
+			return
+		}
+		if answer == "raise" { // over the window that the page opened for its outline
+			forward(d.hwnd)
 			return
 		}
 		safe := uintptr(0)

@@ -299,12 +299,15 @@ document.addEventListener('input', peekEnd, true); // an input method may send n
 addEventListener('scroll', (e) => peek && !peek.card?.contains(e.target) && peekEnd(), true);
 
 // The reader. It lies beside the day in a wide window and covers the page otherwise.
-async function openPdf(paper, { page = 0, quoted = '', note = '', from = document.activeElement } = {}) {
+// words are looked for on the page and marked, as a line of an outline that is from there.
+async function openPdf(paper, { page = 0, quoted = '', note = '', words = '', from = document.activeElement } = {}) {
   peekEnd();
+  const sought = words && { text: words, page };
+  if (sought) sought.asked = sought;
   if (reader?.paper.sha === paper.sha) {
     pdfAway(false);
     reader.quoted = quoted;
-    reader.target = '';
+    reader.target = reader.sought = sought;
     if (note) openNote(note, true);
     else if (page) pdfGo(page, true);
     return;
@@ -319,7 +322,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
    <span class="flex pdfPages"><input class="txt pdfPage" inputmode="numeric" aria-label="쪽 번호" value="1" disabled><span class="muted pdfCount">/ –</span></span>
    <span class="flex pdfZoom">${icon('minus', '', '축소', '', 'small out', 15)}<button class="quiet pop pdfScale" title="보기 배율" aria-label="보기 배율" aria-haspopup="dialog"><span>너비</span>${ic('chevrons-up-down', 12)}</button>${icon('plus', '', '확대', '', 'small in', 15)}</span>
    ${icon('search', '', '문서에서 찾기', '', 'small pdfFindBtn')}
-   <button class="barBtn noteToggle" title="주석, 질문, 번역">${ic('sticky-note', 16)}<span>주석·질문·번역</span></button>
+   <button class="barBtn noteToggle" title="주석, 질문, 번역, 목차표">${ic('sticky-note', 16)}<span>주석·질문·번역</span></button>
    <button class="barBtn pdfNotes" title="일지 쓰기">${ic('notebook-pen', 16)}<span>일지</span></button>
    ${icon('ellipsis', '', '더 보기', '', 'small pdfMore')}
    ${icon('panel-left', '', '', '', 'small pdfWide')}
@@ -331,15 +334,16 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
    <nav class="pdfSide" hidden><div class="segment pdfTabs"><button data-tab="thumbs" class="current"><span>쪽</span></button><button data-tab="outline" disabled><span>목차</span></button></div><div class="pdfThumbs"></div><div class="pdfOutline" hidden></div></nav>
    <div class="pdfWrap"><div class="pdfScroll" tabindex="0"><div class="pdfViewer"></div></div><div class="pdfState"><span class="waiting">${ic('loader-circle', 22)}</span><span class="hint"></span></div></div>
   </div>
-  <section class="paperNotes" aria-label="주석·질문·번역">
+  <section class="paperNotes" aria-label="주석·질문·번역·목차표">
    ${grip.replace('"grip"', '"grip low"').replace('vertical', 'horizontal').replace('너비', '높이')}
-   <div class="segment besideTabs"><button data-beside="day"><span>일지</span></button><button data-beside="notes"><span>주석</span></button><button data-beside="ask"><span>질문</span></button><button data-beside="translation"><span>번역</span></button></div>
+   <div class="segment besideTabs"><button data-beside="day"><span>일지</span></button><button data-beside="notes"><span>주석</span></button><button data-beside="ask"><span>질문</span></button><button data-beside="translation"><span>번역</span></button><button data-beside="outline"><span>${outlineName}</span></button></div>
    ${icon('x', '', '닫기', '', 'small noteShut')}
    <div class="row noteHead"><b class="sm noteCount"></b></div>
    <div class="flex wrap noteFilter" role="group" aria-label="라벨로 고르기"></div>
    <div class="noteList"></div>
    <div class="ai paperAsk"></div>
    <div class="ai paperTranslation"></div>
+   <div class="paperOutline"><div></div></div>
   </section>
   ${grip}
   <div class="pdfSel" role="toolbar" aria-label="고른 문장" hidden>${[
@@ -351,6 +355,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
     ['korean', 'languages', '번역'],
     ['quote', 'notebook-pen', '인용'],
     ['quoteTo', 'chevron-down', '', 'title="인용할 항목 고르기" aria-label="인용할 항목 고르기"'],
+    ['outline', 'list-tree', '목차표'],
     ['copy', 'copy', '복사'],
   ]
     .map(([name, n, t, more = '']) => `<button class="quiet ${name}" ${more}>${ic(n, t ? 15 : 13)}${t}</button>`)
@@ -361,7 +366,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   back.innerHTML = ic('file-text', 16) + (isPdf(paper.name) ? '논문으로' : '문서로');
   pdfOwn(el);
   document.body.append(el, back);
-  const R = (reader = { el, back, paper, from, view, project: filter, quoted, places: new Map(), stop: new AbortController(), box: el.querySelector('.pdfScroll') });
+  const R = (reader = { el, back, paper, from, view, project: filter, quoted, sought, target: sought, places: new Map(), stop: new AbortController(), box: el.querySelector('.pdfScroll') });
   askNot(); // reads what was asked about the paper, for the signs in its margins
   R.zoom = pdfFits[prefs.paperFit] ? prefs.paperFit : 'page-width';
   if (R.zoom === 'text' && !isPdf(paper.name)) R.zoom = 'page-width';
@@ -402,6 +407,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   on('.korean', 'click', () => askAbout(toKorean));
   on('.quote', 'click', () => pdfQuote(pdfSelected()));
   on('.quoteTo', 'click', (e) => pdfQuoteTo(e.currentTarget));
+  on('.pdfSel .outline', 'click', toOutline);
   on('.copy', 'click', async () => {
     const text = pdfSelected()?.text;
     if (!text) return;
@@ -720,6 +726,7 @@ function pdfPlace() {
   R.el.classList.toggle('listed', !!tab);
   R.el.classList.toggle('asking', tab === 'ask');
   R.el.classList.toggle('translating', tab === 'translation');
+  R.el.classList.toggle('outlining', tab === 'outline');
   R.el.querySelectorAll('.besideTabs button').forEach((b) => b.classList.toggle('current', b.dataset.beside === (tab || 'day')));
   R.el.classList.toggle('notesBelow', view === 'home' && !split);
   if (view !== 'home' || split) R.el.classList.remove('away');
@@ -732,6 +739,10 @@ function pdfPlace() {
   if (R.tab === tab) return placeNote();
   R.tab = tab;
   R.listed = tab === 'notes';
+  if (tab === 'outline' && !R.el.querySelector('.outlineBox')) {
+    outlineOfHere();
+    fillOutline(R.el.querySelector('.paperOutline > div'));
+  }
   drawNotes(true);
   drawTalks();
 }
@@ -980,7 +991,7 @@ function pdfSelection() {
   bar.hidden = !found || last.bottom < shown.top || last.top > shown.bottom;
   if (bar.hidden) return;
   bar.querySelectorAll('.quote, .quoteTo').forEach((b) => (b.hidden = reader.view !== 'home' || !!reader.paper.shared));
-  bar.querySelectorAll('.box, .strike, .mark').forEach((b) => (b.hidden = !paperBySha(reader.paper.sha)));
+  bar.querySelectorAll('.box, .strike, .mark, .outline').forEach((b) => (b.hidden = !paperBySha(reader.paper.sha)));
   bar.querySelectorAll('.hide, .ask, .korean').forEach((b) => (b.hidden = !isPdf(reader.paper.name) || !paperBySha(reader.paper.sha)));
   bar.style.setProperty('--tone', noteColor(lastLabel()));
   bar.querySelector('.box').title = '문단을 상자로 묶고 오른쪽 여백에 메모합니다';
@@ -988,6 +999,7 @@ function pdfSelection() {
   bar.querySelector('.hide').title = '이 자리를 비우거나 내 말로 바꿉니다';
   bar.querySelector('.mark').title = `‘${lastLabel()}’ 라벨로 칠합니다`;
   bar.querySelector('.quote').title = `‘${quoteBox()?.getAttribute('aria-label') || '일지'}’에 넣습니다`;
+  bar.querySelector('.outline').title = '내 목차표에 이 쪽의 링크와 함께 넣습니다';
   bar.querySelector('.ask').title = '이 문장을 두고 묻습니다';
   bar.querySelector('.korean').title = '이 문장을 한국어로 옮깁니다';
   for (const [id] of shortcuts) if (id.startsWith('sel:') && keyText(id)) bar.querySelector('.' + id.slice(4)).title += ` (${keyText(id)})`;
@@ -1295,7 +1307,7 @@ function stayBeside(card) {
   card.style.left = Math.max(shown.left + 4, Math.min(side, shown.right - width - 4)) - el.left + 'px';
   card.style.top = Math.max(shown.top + 8, Math.min(top, shown.bottom - high - 8)) - el.top + 'px';
 }
-const quotesOn = (n) => [...(paperMarks().pages.get(n) || []), ...askedOn(n)].sort((a, b) => !!a.cut - !!b.cut);
+const quotesOn = (n) => [...(paperMarks().pages.get(n) || []), ...askedOn(n), ...(reader.sought?.page === n ? [reader.sought] : [])].sort((a, b) => !!a.cut - !!b.cut);
 // What would be drawn on a page. One that shows it already is left alone, as drawing it anew can be seen as a stutter.
 const markedOn = (n, quotes = quotesOn(n)) =>
   JSON.stringify([reader.room, ...quotes.map((q) => (q.talk ? [q.text, q.nth, q.talk.id, q.at, q.question, q.talk === reader.card] : [q.id, q.text, q.nth, q.comment, q.label, q.id && toneOf(q)]))]);
@@ -1341,6 +1353,7 @@ function pdfMark(n) {
     if (path) pen.append(path);
     if (q.comment?.trim() || q.question) page.append(besideText(q) ? besideNote(q) : noteSign(q, rects[0], page, shape));
     if (q.talk && !q.question && q.talk !== reader.card && !q.pinned) continue;
+    if (q === reader.sought && !hot) continue;
     for (const r of q.shape === 'box' ? found.covered().covers : linesOf(rects)) {
       const m = document.createElement('i');
       if (hot) m.className = 'hot';
