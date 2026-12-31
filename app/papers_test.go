@@ -305,6 +305,11 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	}
 	do(Request{Op: "keep", ID: "t1"})
 	// Asked on in a window that did not see it move, it does not replace what was kept.
+	// The card that another window still shows takes away only what is temporary.
+	if _, e := a.assistant(all, Request{Op: "drop", Paper: paperSHA, ID: "t1"}); e == nil {
+		t.Fatal("a kept conversation was deleted from its card")
+	}
+	do(Request{Op: "drop", ID: "none"})
 	temp("t1", "in short")
 	if _, e := a.assistant(all, Request{Op: "keep", Paper: paperSHA, ID: "t1"}); e == nil {
 		t.Fatal("replaced a conversation")

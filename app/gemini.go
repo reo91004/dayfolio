@@ -1,9 +1,9 @@
 package main
 
 // Gemini answers through agy, the command line tool of Google's Antigravity. It has no switch for its own tools, so
-// it runs with a folder of settings that belongs to this app: an agent without tools, this program's MCP server alone,
-// and rules that refuse files, commands and addresses to whatever is left. The user's own rules, hooks, plugins and
-// servers stay out. The login stays where agy keeps it.
+// it runs with a folder of settings made for that run: an agent without tools, this program's MCP server alone, and
+// rules that refuse files, commands and addresses to whatever is left. The user's own rules, hooks, plugins and servers
+// stay out. The login stays where agy keeps it.
 
 import (
 	"context"
@@ -27,8 +27,8 @@ inheritMcp: true
 You answer questions and translate inside Dayfolio, a research journal, as each message says.
 `
 
-// geminiBase are the arguments that bind agy to the app's folder of settings for one kind of conversation.
-func geminiBase(name string) (dir string, args []string, e error) {
+// geminiBase makes the folder of settings for one run, and the two arguments that bind agy to it.
+func geminiBase() (dir string, args []string, e error) {
 	home, e := os.UserHomeDir()
 	if e != nil {
 		return "", nil, e
@@ -37,15 +37,21 @@ func geminiBase(name string) (dir string, args []string, e error) {
 	if e != nil {
 		return "", nil, e
 	}
-	dir = filepath.Join(cache, "Dayfolio", "gemini", name)
+	cache = filepath.Join(cache, "Dayfolio")
+	if e = os.MkdirAll(cache, 0700); e != nil {
+		return "", nil, e
+	}
+	if dir, e = os.MkdirTemp(cache, "gemini-"); e != nil {
+		return "", nil, e
+	}
 	// Where the login and the conversations are. agy takes only the way there from the folder of settings.
 	data, e := filepath.Rel(dir, filepath.Join(home, ".gemini", "antigravity-cli"))
 	return dir, []string{"--gemini_dir=" + dir, "--app_data_dir=" + data}, e
 }
 
-// geminiArgs writes that folder. A message goes to standard input here, too.
-func geminiArgs(name, exe string, mcp []string, session, model, effort string) ([]string, error) {
-	dir, args, e := geminiBase(name)
+// geminiArgs fills that folder, which goes when the run ends. A message goes to standard input here, too.
+func geminiArgs(exe string, mcp []string, session, model, effort string) ([]string, error) {
+	dir, args, e := geminiBase()
 	if e != nil {
 		return nil, e
 	}
@@ -136,15 +142,14 @@ func (a *reply) geminiLine(b []byte, halt func()) {
 	}
 }
 
-// forget removes the conversation of a translation, which would stand among the user's own in agy.
-func (a *reply) forget(path string) {
-	_, args, e := geminiBase("translation")
-	if e != nil || !ident.MatchString(a.session) {
+// forget removes the conversation of a translation, which would stand among the user's own in agy. base is from geminiBase.
+func (a *reply) forget(path string, base []string) {
+	if !ident.MatchString(a.session) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, append(args, "conversations", "clean", "--yes", a.session)...)
+	cmd := exec.CommandContext(ctx, path, append(base, "conversations", "clean", "--yes", a.session)...)
 	cmd.Env = toolEnv(path)
 	hideWindow(cmd)
 	cmd.Run()

@@ -22,7 +22,7 @@ func TestAskGemini(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	read := func(name string) string { b, _ := os.ReadFile(filepath.Join(seen, name)); return string(b) }
 	fake := func(lines string) {
-		put(t, filepath.Join(bin, "agy"), "#!/bin/sh\ncase \"$*\" in *'conversations clean'*) echo \"$@\" > "+shellq(filepath.Join(seen, "clean"))+"; exit;; esac\nprintf '%s\\n' \"$@\" > "+shellq(filepath.Join(seen, "args"))+"\ncat > "+shellq(filepath.Join(seen, "in"))+"\n"+lines)
+		put(t, filepath.Join(bin, "agy"), "#!/bin/sh\ncase \"$*\" in *'conversations clean'*) echo \"$@\" > "+shellq(filepath.Join(seen, "clean"))+"; exit;; esac\nprintf '%s\\n' \"$@\" > "+shellq(filepath.Join(seen, "args"))+"\ncat > "+shellq(filepath.Join(seen, "in"))+"\nrm -rf "+shellq(filepath.Join(seen, "dir"))+"\ncp -R \"${1#--gemini_dir=}\" "+shellq(filepath.Join(seen, "dir"))+"\n"+lines)
 		os.Chmod(filepath.Join(bin, "agy"), 0700)
 	}
 	const begin = `echo '{"event":"init","conversation_id":"c-1","init":{"agent":"dayfolio","tools":["run_command"]}}'` + "\n"
@@ -72,7 +72,10 @@ func TestAskGemini(t *testing.T) {
 		return line
 	}
 	dir := value("--gemini_dir=")
-	file := func(name string) string { b, _ := os.ReadFile(filepath.Join(dir, name)); return string(b) }
+	file := func(name string) string { return read("dir/" + name) }
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), "*")); dir == "" || len(left) != 0 {
+		t.Fatal(dir, left)
+	}
 	if data := value("--app_data_dir="); filepath.IsAbs(data) || filepath.Join(dir, data) != filepath.Join(home, ".gemini", "antigravity-cli") {
 		t.Fatal(data)
 	}
@@ -113,6 +116,11 @@ func TestAskGemini(t *testing.T) {
 		if out := ask("neon", "x"); !strings.Contains(out, want) {
 			t.Fatal(said, out)
 		}
+		// Nothing says that the conversation is gone.
+		fake(begin + end)
+		if ask("neon", "again"); !strings.Contains(read("args"), "--conversation\nc-1\n") {
+			t.Fatal(read("args"))
+		}
 	}
 	if out := do(Obj{"folder": "f1", "effort": "low", "text": "without a model"}); !strings.Contains(out, "요청 내용") {
 		t.Fatal(out)
@@ -125,7 +133,18 @@ func TestAskGemini(t *testing.T) {
 	if out := do(Obj{"paper": paperSHA, "model": "helium", "effort": "low", "translate": true, "page": 1}); !strings.Contains(out, `"text":"하나"`) {
 		t.Fatal(out)
 	}
-	if dir = value("--gemini_dir="); file("config/mcp_config.json") != `{"mcpServers":{}}` || !strings.Contains(read("clean"), "conversations clean --yes c-1") {
+	if file("config/mcp_config.json") != `{"mcpServers":{}}` || !strings.Contains(read("clean"), "conversations clean --yes c-1") {
 		t.Fatal(file("config/mcp_config.json"), read("clean"))
+	}
+	// Terms from before Gemini do not name Google. With another tool there, Gemini answers only when it was chosen.
+	atom(db.path("assistant", "consent"), []byte("Dayfolio\n"))
+	t.Setenv("PATH", bin)
+	if toolPath("claude")+toolPath("codex") == "" && db.agreed("consent") {
+		t.Fatal("asked Google on the old terms")
+	}
+	put(t, filepath.Join(bin, "claude"), "")
+	os.Chmod(filepath.Join(bin, "claude"), 0700)
+	if !db.agreed("consent") {
+		t.Fatal("asked again although Claude Code is there")
 	}
 }

@@ -325,9 +325,10 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    steps=how.locator('.stops span');how.locator('.stops span',has_text='max').click();how.locator('[value=gemini]').check();assert pill.inner_text()=='Gemini Neon · xhigh' and steps.count()==4 and how.locator('.switch').count()==0
    how.locator('[value=carbon]').check();assert pill.inner_text()=='Gemini Carbon · high' and steps.count()==3 and p.evaluate("document.activeElement.value")=='carbon'
    how.locator('[value=codex]').check();assert pill.inner_text()=='Codex · max · Daybreak';steps.nth(2).click()
-   # The answer to a change does not undo the one that was made meanwhile.
-   p.evaluate("()=>{const real=window.fetch;window.fetch=async(...a)=>{const r=await real(...a);if(String(a[1]?.body).includes('opus'))await new Promise(r=>setTimeout(r,400));return r}}")
-   how.locator('[value=claude]').check();how.locator('[value=opus]').check();how.locator('[value=haiku]').check();p.wait_for_timeout(700);assert pill.inner_text()=='Claude Haiku · high' and p.evaluate("prefs.ai.ask.models.claude")=='haiku';how.locator('[value=opus]').check();how.locator('[value=codex]').check()
+   # A change that is slow on its way, or whose answer is, does not undo the one that was made after it.
+   p.evaluate("()=>{const real=window.fetch,slow=()=>new Promise(r=>setTimeout(r,300));window.fetch=async(...a)=>{const wait=String(a[1]?.body).includes('hydrogen');if(wait)await slow();const r=await real(...a);if(wait)await slow();return r}}")
+   how.locator('[value=gemini]').check();how.locator('[value=hydrogen]').check();how.locator('[value=helium]').check();p.wait_for_timeout(900)
+   assert pill.inner_text()=='Gemini Helium · high' and p.evaluate("prefs.ai.ask.models.gemini")==json.loads((home/'data/settings.json').read_text())['ai']['ask']['models']['gemini']=='helium';how.locator('[value=codex]').check()
    # What it got more of stays in sight.
    card,under=how.bounding_box(),pill.bounding_box();assert 0<card['y'] and card['y']+card['height']<=under['y'],(card,under)
    if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/how.png')

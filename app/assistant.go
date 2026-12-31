@@ -96,7 +96,7 @@ func (a *App) assistant(ctx context.Context, v Request) (Obj, error) {
 		return nil, errors.New("잘못된 요청입니다")
 	}
 	if v.Op == "consent" {
-		if e := atom(a.path("assistant", "consent"), []byte("Dayfolio\n")); e != nil {
+		if e := atom(a.path("assistant", "consent"), []byte(consentText)); e != nil {
 			return nil, e
 		}
 	}
@@ -118,8 +118,7 @@ func (a *App) assistant(ctx context.Context, v Request) (Obj, error) {
 			broken = e.Error()
 		}
 	}
-	_, e := os.Stat(a.path("assistant", "consent"))
-	return Obj{"tools": foundTools(), "consent": e == nil, "busy": busy, "broken": broken, "tool": c.Tool, "messages": c.Messages}, nil
+	return Obj{"tools": foundTools(), "consent": a.agreed("consent"), "busy": busy, "broken": broken, "tool": c.Tool, "messages": c.Messages}, nil
 }
 
 func foundTools() Obj {
@@ -203,7 +202,7 @@ func toml(s string) string {
 // toolArgs builds the command for one message. The message itself goes to standard input, so no text of
 // the user is ever on a command line. Built-in tools are switched off where the tool allows it. subject
 // says what this program's MCP server shows, or nothing for a message without tools, and config names its file for
-// Claude Code and the folder of settings for agy.
+// Claude Code.
 func (db *Store) toolArgs(ctx context.Context, tool, path, config string, subject []string, session, model, effort string) ([]string, error) {
 	exe, e := engineExecutable()
 	if e != nil {
@@ -214,7 +213,7 @@ func (db *Store) toolArgs(ctx context.Context, tool, path, config string, subjec
 		mcp = append(append([]string{"mcp"}, subject...), "--home", db.root)
 	}
 	if tool == "gemini" {
-		return geminiArgs(cmp.Or(config, "translation"), exe, mcp, session, model, effort)
+		return geminiArgs(exe, mcp, session, model, effort)
 	}
 	// Tools do not pass every variable on, and ssh needs the agent's.
 	agent := os.Getenv("SSH_AUTH_SOCK")
@@ -414,8 +413,9 @@ func (db *Store) run(ctx context.Context, tool, path string, args []string, sess
 		cmd.Stdin = strings.NewReader(prompt)
 	case "gemini":
 		cmd.Stdin, read = strings.NewReader(geminiPrompt(prompt)), func(b []byte) { out.geminiLine(b, halt) }
+		defer os.RemoveAll(strings.TrimPrefix(args[0], "--gemini_dir="))
 		if out.once {
-			defer out.forget(path)
+			defer out.forget(path, args[:2])
 		}
 	default:
 		in, e := cmd.StdinPipe()
@@ -462,6 +462,15 @@ func (db *Store) run(ctx context.Context, tool, path string, args []string, sess
 	return nil
 }
 
+const consentText = "Anthropic, OpenAI, Google\n"
+
+// agreed tells whether the terms were accepted. Older ones do not name Google, so who has nothing but Gemini is asked
+// again. With another tool there, Gemini answers only when it was chosen.
+func (db *Store) agreed(file string) bool {
+	b, e := os.ReadFile(db.path("assistant", file))
+	return e == nil && (string(b) == consentText || toolPath("claude")+toolPath("codex") != "")
+}
+
 // ask answers one message. The reply is one JSON object per line: text and steps while they come, and at
 // the end the stored message. Closing the request stops the tool.
 func (a *App) ask(w http.ResponseWriter, r *http.Request) {
@@ -491,7 +500,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 			key = fmt.Sprintf("papers/%s/page-%d %s", v.Paper, v.Page, v.Passage)
 		}
 	}
-	if _, e := os.Stat(a.path("assistant", consent)); e != nil {
+	if !a.agreed(consent) {
 		fail(errors.New("처음에는 ‘시작하기’를 눌러 주세요"))
 		return
 	}
@@ -635,7 +644,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	out, e := attempt(args)
 	// A session that never opens is gone: the journal folder moved, or the tool's history was cleared.
-	restarted := false
+	session, restarted := c.Session, false
 	if e != nil && c.Session != "" && out.session == "" && ctx.Err() == nil {
 		c.Session, restarted = "", true
 		if args, e = a.toolArgs(ctx, v.Tool, path, config, subject, "", v.Model, v.Effort); e == nil {
@@ -644,6 +653,8 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	if out.session != "" && ident.MatchString(out.session) {
 		c.Session = out.session
+	} else if restarted {
+		c.Session = session // a new one did not open either, so something else was wrong
 	}
 	if e == nil {
 		c.Told = told

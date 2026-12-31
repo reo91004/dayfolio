@@ -503,7 +503,7 @@ function askedOn(n) {
     pin = pinShown(),
     asked = (P?.chats || []).flatMap((c) => {
       const list = c.messages.length ? c.messages : c === reader.card && c.about ? [c.about] : [];
-      if (c.temp && c !== reader.card && leftAt(list[0])) return [];
+      if (c.temp && c !== reader.card && list[0]?.page === n && leftAt(list[0]).some((x) => x.comment && list.some((m) => m.role === 'ai' && m.text.includes(x.comment)))) return [];
       // What was asked on about the same passage has one sign.
       return list.flatMap((m, at) => (m.passage && m.page === n && !samePassage(list, at) ? [{ text: m.passage, nth: m.nth, talk: c, at, asked: m, question: m.text }] : []));
     });
@@ -550,10 +550,10 @@ function fillTalkList(P) {
       ? pages.map((n) => group(n ? n + '쪽' : '논문 전체', asked.filter(({ m }) => (m.page || 0) === n).map((x) => row(x, (x.c.temp ? '임시 ' : '') + (passageOf(x.m) || (x.at ? esc(talkName(x.c)) : '')))).join(''))).join('')
       : talks(false) + group('임시 질문 · 7일 뒤에 지웁니다', talks(true))) || empty(term ? '찾는 내용이 없습니다' : '대화가 없습니다');
 }
-async function dropTalk(id) {
+async function dropTalk(id, op = 'delete') {
   const { sha } = reader.paper,
     P = talksOf(sha);
-  await api('assistant', { op: 'delete', paper: sha, id });
+  await api('assistant', { op, paper: sha, id });
   P.chats = P.chats.filter((c) => c.id !== id);
   if (P.open.id === id && !(P.open = P.chats.find((c) => !c.temp))) P.chats.push((P.open = newTalk()));
   if (reader.card?.id === id) reader.card = null;
@@ -571,13 +571,12 @@ function rememberAnswer(text) {
   toast('‘답변’ 주석으로 저장했습니다. 다음 질문부터 참고합니다.');
 }
 // An answer about a passage stays beside it, as the comment on a box does.
-const leftAt = (m, comment) =>
-  paperMarks().notes.some((n) => n.shape === 'answer' && n.page === m?.page && n.nth === (m.nth || 1) && pdfLetters(n.text) === pdfLetters(m.passage) && (!comment || n.comment === comment));
+const leftAt = (m) => paperMarks().notes.filter((n) => n.shape === 'answer' && n.page === m.page && n.nth === (m.nth || 1) && pdfLetters(n.text) === pdfLetters(m.passage));
 function leaveAnswer(asked, text, card) {
   const paper = paperBySha(reader.paper.sha);
   text = text.trim();
   if (!paper) return toast('내 일지에 없는 논문입니다.', true);
-  if (leftAt(asked, text)) return toast('이미 옆에 남긴 답변입니다.');
+  if (leftAt(asked).some((n) => n.comment === text)) return toast('이미 옆에 남긴 답변입니다.');
   addNote(paper, savedAnswer, `${pdfPassage(paper, { text: asked.passage, page: asked.page }, asked.nth)}\n\n${text}`, 'answer');
   if (card) closeCard();
   notesChanged();
@@ -681,7 +680,7 @@ async function askAction(b, v) {
     case 'shutCard':
       return closeCard();
     case 'dropCard':
-      return dropTalk(c.id).then(() => reader?.box.focus({ preventScroll: true }), (e) => toast(e.message, true));
+      return dropTalk(c.id, 'drop').then(() => reader?.box.focus({ preventScroll: true }), (e) => toast(e.message, true));
     case 'keepTalk':
       return keepTalk(c).catch((e) => toast(e.message, true));
     case 'unpin':

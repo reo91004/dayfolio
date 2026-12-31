@@ -16,7 +16,7 @@ const sorting = 'this.#textChildren.sort(TextAccessibilityManager.#compareElemen
 const quickSort = {
   name: 'quick-sort',
   setup: (b) =>
-    b.onLoad({ filter: /legacy\/web\/pdf_viewer\.mjs$/ }, ({ path }) => {
+    b.onLoad({ filter: /legacy[\\/]web[\\/]pdf_viewer\.mjs$/ }, ({ path }) => {
       const source = readFileSync(path, 'utf8');
       if (source.split(sorting).length !== 2) throw Error('pdf_viewer.mjs changed: ' + sorting);
       return { contents: source.replace(sorting, askedOnce), loader: 'js' };

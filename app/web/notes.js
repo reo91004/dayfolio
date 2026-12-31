@@ -21,7 +21,7 @@ const savedAnswer = '답변',
   sides = { box: 'right', answer: 'right', line: 'left' },
   // The number of a box is its colour, which is another one than those before and after it, so that each is seen as one.
   boxColors = ['#cf3f4c', '#2b62c9', '#1b8055', '#8a4cc4'];
-const noteColor = (label) => cutColors.get(label) || { 상자: boxColors[1], 취소선: '#4b5654' }[label] || noteColors.get(label) || furtherColors[[...label].reduce((n, c) => (n * 31 + c.codePointAt()) % 9973, 7) % furtherColors.length];
+const noteColor = (label) => cutColors.get(label) || { 상자: boxColors[1], 취소선: '#4b5654', [savedAnswer]: '#0f7390' }[label] || noteColors.get(label) || furtherColors[[...label].reduce((n, c) => (n * 31 + c.codePointAt()) % 9973, 7) % furtherColors.length];
 const noteTag = (label, color = noteColor(label)) => tag({ name: label, color });
 
 // The quotes from papers in a text: the quoted lines above each link to a place. nth tells which of the same

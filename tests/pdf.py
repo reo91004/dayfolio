@@ -579,6 +579,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       seven='.page[data-page-number="7"] ';assert asked.locator('[data-ai=remember]').count()==0;asked.locator('[data-ai=leave]').click();asked.wait_for(state='detached');left=p.locator(seven+'.besideNote');left.filter(has_text='도구').wait_for();shot('left')
       mark=p.locator(seven+'.pdfMarks i[data-note$="-answer"]').first.bounding_box();at=left.bounding_box();assert at['x']>=mark['x']+mark['width'] and abs(at['y']-mark['y'])<12 and p.locator(seven+'.noteSign').count()==0 and len(cards())==1,(mark,at)
       until('saved===version');assert '-answer' in p.evaluate("draft.parts.at(-1).id") and p.evaluate("draft.parts.at(-1).title")=='답변'
+      # A comment of other words there is not that answer, and the question has its sign again.
+      left.click();note.locator('.cm-content').click();p.keyboard.press('ControlOrMeta+a');p.keyboard.type('다른 답');p.keyboard.press('Escape');p.locator(seven+'.noteSign[data-talk]').wait_for();assert left.inner_text()=='다른 답'
       left.click();p.locator('.noteCard .drop').click();p.locator('.modal .btn.warn').click();p.locator(seven+'.noteSign[data-talk]').click();asked.wait_for();asked.locator('[data-ai=dropCard]').click();asked.wait_for(state='detached');until("!$('.page[data-page-number=\"7\"] .noteSign')");assert not cards() and left.count()==0
       # The translation that a card asked for is that of the pinned passage.
       field.fill('6');field.press('Enter');p.locator('.page[data-page-number="6"] .textLayer span').first.wait_for();p.evaluate(pick,[6,0,'page']);bar.locator('.korean').click();asked.locator('.msg.reply').wait_for();until("!$('.askCard [data-ai=stop]')");asked.locator('[data-ai=keepTalk]').click();pinned.filter(has_text='page 6').wait_for();had=len(told())
@@ -603,7 +605,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       # The original of a term stands back, an index stands low, and a footnote is no italics. Citations and code stay.
       assert turned.locator('.term').all_inner_texts()==['[alignment]','[note]'] and turned.locator('sub').text_content()=='_{ℤ,x^{2}}' and turned.locator('sub sup').count()==1 and turned.locator('.aside').inner_text()=='¹ 각주[note]의 p값' and turned.locator('.md :not(.aside) > i').count()==0 and '[12]와 등[18]을' in turned.inner_text() and turned.locator('code').inner_text()=='a[b]'
       turned.locator('[data-turn]',has_text='다음 쪽').click();turned.filter(has_text='3쪽 번역하기').wait_for();field.fill('2');field.press('Enter');turned.filter(has_text='옮김').wait_for()
-      p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();turned.filter(has_text='옮김').wait_for();assert len(told())==had+1
+      until('prefs.pdfPages[reader.paper.sha]===2');p.wait_for_timeout(200);p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();turned.filter(has_text='옮김').wait_for();assert len(told())==had+1
       turned.locator('[data-ai=translate]').click();until("!$('[data-ai=translateStop]')");assert len(told())==had+2
       # It is made with what was chosen when it was asked for. What cannot be stored, or was stopped, is still shown.
       kept=tmp/'data/assistant/papers'/sha/'translation-ko.json';kept.unlink();kept.mkdir();field.fill('3');field.press('Enter');turned.filter(has_text='3쪽 번역하기').wait_for()

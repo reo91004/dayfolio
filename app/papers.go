@@ -131,7 +131,7 @@ func (a *App) paperChats(v Request) (Obj, error) {
 	dir := a.path("assistant", "papers", v.Paper)
 	switch v.Op {
 	case "consent":
-		if e := atom(a.path("assistant", paperConsent), []byte("Dayfolio\n")); e != nil {
+		if e := atom(a.path("assistant", paperConsent), []byte(consentText)); e != nil {
 			return nil, e
 		}
 	case "text":
@@ -140,14 +140,19 @@ func (a *App) paperChats(v Request) (Obj, error) {
 			return nil, e
 		}
 		return Obj{}, a.forPaper(v.Paper, func() error { return atom(filepath.Join(dir, "text.json"), b) })
-	case "delete", "keep":
+	case "delete", "keep", "drop":
 		kept, temp := talkKey(v.Paper, v.ID, false), talkKey(v.Paper, v.ID, true)
 		a.answering.Lock()
 		defer a.answering.Unlock()
-		if v.Op == "keep" {
+		keys := []string{kept, temp}
+		if v.Op != "delete" {
+			// Another window can still show the question that this one has kept.
 			if _, e := os.Stat(a.chatFile(kept)); e == nil {
 				return nil, errors.New("이미 대화로 옮긴 질문입니다. 앱을 다시 열면 대화 목록에 있습니다")
 			}
+			keys = keys[1:]
+		}
+		if v.Op == "keep" {
 			if e := os.Rename(a.chatFile(temp), a.chatFile(kept)); e != nil {
 				return nil, e
 			}
@@ -158,12 +163,12 @@ func (a *App) paperChats(v Request) (Obj, error) {
 			}
 			return Obj{}, nil
 		}
-		for _, key := range []string{kept, temp} {
+		for _, key := range keys {
 			if _, busy := a.answers[key]; busy {
 				return nil, errors.New("답변을 마치거나 중지한 뒤 다시 누르세요")
 			}
 		}
-		for _, key := range []string{kept, temp} {
+		for _, key := range keys {
 			if e := os.Remove(a.chatFile(key)); e != nil && !os.IsNotExist(e) {
 				return nil, e
 			}
@@ -175,8 +180,7 @@ func (a *App) paperChats(v Request) (Obj, error) {
 		chats[i].Told = nil // for the tool only
 	}
 	_, e := paperPages(a.root, v.Paper)
-	_, asked := os.Stat(a.path("assistant", paperConsent))
-	return Obj{"tools": foundTools(), "consent": asked == nil, "text": e == nil, "chats": chats, "translated": translated[int](dir, translationFile), "passages": translated[string](dir, passageFile)}, nil
+	return Obj{"tools": foundTools(), "consent": a.agreed(paperConsent), "text": e == nil, "chats": chats, "translated": translated[int](dir, translationFile), "passages": translated[string](dir, passageFile)}, nil
 }
 
 const translating = `Translate %s of a research paper into Korean for a researcher of its field, so that it reads as if it had been written in Korean. Write nothing but the translation, as Markdown.

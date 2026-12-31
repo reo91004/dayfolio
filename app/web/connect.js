@@ -322,12 +322,13 @@ function notionInputs(inModal = false, page = prefs.notion) {
     )
   );
 }
-let prefsSent = 0;
+let prefsSent = Promise.resolve();
+// One after another, so that the last choice is the one that stays.
 async function savePrefs(p, t = '', forget = false) {
-  const turn = ++prefsSent,
-    r = await api('prefs', { prefs: p, token: t, forget });
+  const sent = (prefsSent = prefsSent.catch(() => {}).then(() => api('prefs', { prefs: p, token: t, forget }))),
+    r = await sent;
   // Something else was changed meanwhile, which this answer does not know.
-  if (turn === prefsSent) prefs = r.settings;
+  if (sent === prefsSent) prefs = r.settings;
   app.hasToken = r.hasToken;
   showPills();
 }
