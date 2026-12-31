@@ -397,10 +397,8 @@ function noteEvents(R, on) {
       id = at('[data-note]')?.dataset.note,
       label = at('[data-label]')?.dataset.label;
     const talk = at('.noteSign[data-talk]');
-    if (talk) {
-      const P = talksOf(R.paper.sha);
-      showTalk(P, P.chats.find((c) => c.id === talk.dataset.talk), +talk.dataset.at, true);
-    } else if (at('.noteFilter') && label !== undefined) {
+    if (talk) openAsked(talk.dataset.talk.split(' '), talk);
+    else if (at('.noteFilter') && label !== undefined) {
       R.label = label;
       if (label && theNote(R.note)?.label !== label) R.note = '';
       drawNotes(true);
@@ -436,25 +434,43 @@ function noteEvents(R, on) {
   });
   // The marks lie under the pointer without taking it, so that text below them can be selected.
   const under = (e, marks) =>
-    [...R.box.querySelectorAll(marks)].findLast((m) => {
+    [...(e.target.closest('.page')?.querySelectorAll(marks) || [])].filter((m) => {
       const b = m.getBoundingClientRect();
       return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
-    })?.dataset.note;
-  // Which passage a comment beside the text is about, and which comment is about a passage
-  const near = (id) => R.box.querySelectorAll('.pdfPen path, .besideNote').forEach((x) => x.classList.toggle('near', x.dataset.note === id));
-  R.box.addEventListener('mousemove', (e) => e.buttons || near(e.target.closest('.besideNote')?.dataset.note || under(e, '.pdfMarks .bare')));
-  R.box.addEventListener('mouseleave', () => near(''));
+    });
+  // Which passage a comment beside the text or a sign in the margin is about, and which of these is about a passage
+  let over = false;
+  const about = (x) => (x?.dataset.note ? [x.dataset.note] : x?.dataset.talk?.split(' ') || []),
+    near = (m) => {
+      const ids = about(m);
+      // Nothing to do while the pointer stays on it, unless the marks were drawn anew.
+      if (m ? m.classList.contains('near') : !over) return;
+      over = !!m;
+      R.box.querySelectorAll('.pdfPen path, .besideNote, [data-talk]').forEach((x) => x.classList.toggle('near', ids.some((id) => about(x).includes(id))));
+    };
+  R.box.addEventListener('mousemove', (e) => e.buttons || near(e.target.closest('.besideNote, .noteSign[data-talk]') || under(e, '.pdfMarks :is(.bare, [data-talk])').at(-1)));
+  R.box.addEventListener('mouseleave', () => near());
   // No click may come from an empty place, as pdf.js moves its sign for the end of the text away during it.
-  let pressed = null;
-  R.box.addEventListener('mousedown', (e) => (pressed = e.button ? null : e));
+  let pressed = null,
+    chosen = false;
+  R.box.addEventListener('mousedown', (e) => {
+    pressed = e.button ? null : e;
+    chosen = !getSelection().isCollapsed;
+  });
   R.box.addEventListener('mouseup', (e) => {
     if (!pressed || Math.hypot(e.clientX - pressed.clientX, e.clientY - pressed.clientY) > 3 || e.target.closest('a, .noteSign, .besideNote')) return;
-    const hit = under(e, ':is(.pdfMarks *, .cut)[data-note]');
+    const hit = under(e, ':is(.pdfMarks *, .cut)[data-note]').at(-1),
+      asked = hit || chosen ? [] : [...new Set(under(e, '.pdfMarks [data-talk]').map((m) => m.dataset.talk))];
     // What was selected is let go of only after this.
     setTimeout(() => {
       if (reader !== R || !getSelection().isCollapsed) return;
-      if (hit) editNote(hit);
+      if (hit) editNote(hit.dataset.note);
       else if (R.note && (!R.listed || besideText(theNote(R.note)))) openNote('');
+      else if (asked.length) {
+        // Whole paragraphs are asked about, and a second click in one selects a word. One elsewhere is newer, too.
+        const opening = setTimeout(() => reader === R && openAsked(asked, R.box.querySelector(`.noteSign[data-talk~="${asked[0]}"]`)), 260);
+        addEventListener('mousedown', () => clearTimeout(opening), { once: true, capture: true });
+      }
     });
   });
 }

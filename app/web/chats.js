@@ -122,10 +122,12 @@ function markPin() {
     key = p ? `${p.page} ${p.nth} ${p.passage}` : '';
   if ((reader.marked || '') !== key) (reader.marked = key), pdfMarkAll();
 }
-// The Korean of a passage: what was translated for it, or what was answered when its card asked for it.
+// The Korean of a passage: what was translated for it, or what was answered when a card asked for it. Either can still
+// be on its way.
 const passageKey = (p) => `${p.page} ${p.passage}`; // as in papers.go. No page alone has such a key.
 const asksKorean = (m, p) => m?.text === toKorean && m.passage && passageKey(m) === passageKey(p);
-const pinKorean = (c, P, p) => P.info.passages[passageKey(p)] || c.messages.find((a, i) => a.role === 'ai' && !a.note && asksKorean(c.messages[i - 1], p))?.text;
+const pinKorean = (P, p) => P.info.passages[passageKey(p)] || P.chats.flatMap((c) => c.messages.filter((a, i) => a.role === 'ai' && !a.note && asksKorean(c.messages[i - 1], p)))[0]?.text;
+const pinLive = (P, p) => P.turning[passageKey(p)] || P.chats.find((c) => c.live && asksKorean(lastAsked(c), p))?.live;
 const pinButton = (act, name, title) => icon(name, '', title, '', 'small', 14).replace('data-a=""', `data-ai="${act}"`);
 // The passage over the conversation, as it is, in Korean or both. Only its head and words are drawn anew, so that the
 // edge being dragged and the place to which the words were scrolled stay.
@@ -138,8 +140,7 @@ function drawPin() {
     p = pinnedIn(c),
     top = log.offsetTop,
     low = atEnd(log);
-  let pin = box.querySelector(':scope > .aiPin'),
-    wanted = false;
+  let pin = box.querySelector(':scope > .aiPin');
   if (!p) pin?.remove();
   else {
     if (!pin) {
@@ -150,27 +151,25 @@ function drawPin() {
         '<div class="pinHead"></div><div class="pinText" tabindex="0"></div><div class="grip pinGrip" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="고정한 구절의 높이"></div>';
       log.before(pin);
     }
-    const mode = prefs.pinShow || '',
-      folded = !!prefs.pinFolded,
+    const folded = !!prefs.pinFolded,
       key = passageKey(p),
-      live = P.turning[key],
-      saved = pinKorean(c, P, p),
-      // Its card can have become this conversation, with the translation being written in it, or stopped.
-      asked = asksKorean(lastAsked(c), p),
-      // In 'both' the translation is read as it is written. Alone it takes the place of the original once it is whole.
-      ko = mode && (saved || (mode === 'both' && live?.message.text)),
+      live = pinLive(P, p),
+      saved = pinKorean(P, p),
+      // A passage without its Korean is there as it is, however the last one was read.
+      mode = saved || live ? prefs.pinShow || '' : '',
+      ko = mode && (saved || P.turning[key]?.message.text),
       original = `<p class="pinOrig">${esc(p.passage)}</p>`,
       korean = ko ? `<div class="md pinKorean">${readable(md(ko))}</div>` : '',
       state =
-        !mode || saved
+        saved || (live && !mode)
           ? ''
           : live
             ? `<span class="waiting pinState" role="status">번역 중…</span><button class="quiet" data-ai="pinStop">중지</button>`
-            : P.unkept[key] || (asked && !c.live)
-              ? `<button class="quiet" data-ai="pinRetry">${ic('refresh-cw', 13)}다시</button>`
+            : P.unkept[key]
+              ? `<button class="quiet" data-ai="pinRetry" title="다시 번역">${ic('refresh-cw', 13)}다시</button>`
               : '',
       tab = (v, t) => `<button data-ai="pinShow" data-v="${v}" class="${v === mode ? 'current' : ''}" aria-pressed="${v === mode}"><span>${t}</span></button>`,
-      head = `<div class="segment">${tab('', '원문')}${tab('ko', '번역')}${tab('both', '같이')}</div><button class="link" data-ai="pinPage" title="논문에서 보기">${p.page}쪽</button><span class="pinState">· 이 구절에 질문</span><span class="grow"></span>${state}${pinButton('pinFold', folded ? 'chevron-down' : 'chevron-up', folded ? '펼치기' : '접기')}${pinButton('unpin', 'x', '논문 전체에 질문하기')}`,
+      head = `<div class="segment">${tab('', '원문')}${tab('ko', '번역')}${tab('both', '같이')}</div><button class="link" data-ai="pinPage" title="논문에서 보기">${p.page}쪽</button>${c.messages.length ? '<button class="link" data-ai="pinNew" title="이 구절로 대화를 새로 시작합니다">' + ic('square-pen', 13) + '새 대화로</button>' : '<span class="pinState">· 이 구절에 질문</span>'}<span class="grow"></span>${state}${pinButton('pinFold', folded ? 'chevron-down' : 'chevron-up', folded ? '펼치기' : '접기')}${pinButton('unpin', 'x', '논문 전체에 질문하기')}`,
       text = mode === 'both' ? original + korean : korean || original,
       shows = `${p.page} ${mode} ${folded} ${p.passage}`,
       [headBox, textBox] = pin.children;
@@ -179,13 +178,19 @@ function drawPin() {
     if (pin.shows !== shows) (pin.shows = shows), (textBox.scrollTop = 0);
     pin.classList.toggle('folded', folded);
     textBox.classList.toggle('both', mode === 'both' && !!korean);
-    wanted = mode && !folded && !saved && !live && !P.unkept[key] && !asked && P.info.consent && !!toolsIn(P.info).length;
   }
   // The log keeps what is read in it where it was, and its end when it was there.
   if (low && c.messages.length) log.scrollTop = 1e9;
   else if (c.messages.length) log.scrollTop += log.offsetTop - top;
   markPin();
-  if (wanted) translatePage(p.page, p.passage);
+}
+// Shows the pinned passage as it is (''), in Korean or both. It is translated once, and only when it is asked for here.
+function showPin(P, p, pinShow) {
+  const change = { pinShow, pinFolded: false };
+  Object.assign(prefs, change);
+  if (pinShow && P.info.consent && toolsIn(P.info).length && !pinKorean(P, p) && !pinLive(P, p)) translatePage(p.page, p.passage);
+  drawAsk();
+  return savePrefs(change).catch((e) => toast(e.message, true));
 }
 // The question by a passage, on the paper.
 function drawCard() {
@@ -395,17 +400,19 @@ function sendNext(c) {
   c.next = '';
   sendAsk(text, c);
 }
-// The buttons beside a selected passage: a card for it, or the one that it already has. text is asked at once.
+// The buttons beside a selected passage, to ask about it or to have it in Korean (text): a card for it, or the one that
+// it already has.
 function askAbout(text) {
   const found = onePage();
   if (!found) return;
   const P = talksOf(reader.paper.sha),
     about = { passage: found.text, page: found.page, nth: nthOf(found) };
-  // With the conversations beside the paper, a passage to ask about is pinned in the open one instead of getting a card.
-  if (!text && reader.tab === 'ask' && !P.list && !askNot() && !P.open.broken) {
+  // With the conversations beside the paper, the passage is pinned in the open one instead, and its Korean stands there.
+  if (reader.tab === 'ask' && !P.list && !askNot() && !P.open.broken) {
     pdfUnselect();
     Object.assign(P.open, { about, pin: null, unpinned: false });
-    drawAsk();
+    if (text) showPin(P, about, prefs.pinShow || 'ko');
+    else drawAsk();
     return $('#askText')?.focus();
   }
   let c = P.chats.find((x) => x.temp && [x.messages[0] || x.about].some((m) => m?.passage === about.passage && m.page === about.page && (m.nth || 1) === about.nth));
@@ -481,10 +488,12 @@ function addTalk(P) {
   if (!c) P.chats.unshift((c = newTalk()));
   openTalk(P, c);
 }
-// Opens a conversation, at its end or at one of its questions, with the paper at the passage that this is about. Who
-// comes from a sign in the margin (still) has that in sight.
+// Opens a conversation, at its end or at one of its questions, with the paper at the passage that this is about, which
+// stands over the conversation then. Who comes from the passage itself (still) has it in sight.
 function showTalk(P, c, at, still) {
-  const asked = c.messages[c.temp ? 0 : at || 0] || c.about || {}; // a card has one passage
+  const m = c.messages[c.temp ? 0 : at || 0], // a card has one passage
+    asked = m || c.about || {};
+  if (m && !c.temp && typeof at === 'number') Object.assign(c, { about: null, pin: asked, unpinned: !asked.passage });
   if (asked.page && !(still && +reader.el.querySelector('.pdfPage').value === asked.page)) {
     reader.quoted = '';
     reader.target = asked;
@@ -494,7 +503,29 @@ function showTalk(P, c, at, still) {
   else openTalk(P, c);
   const log = $(c.temp ? '#cardLog' : '#askLog'),
     row = log?.children[at];
-  if (row) log.scrollTop += row.getBoundingClientRect().top - log.getBoundingClientRect().top - 8;
+  if (!row) return;
+  log.scrollTop += row.getBoundingClientRect().top - log.getBoundingClientRect().top - 8;
+  // The conversation can have been there already, and then nothing else would answer the click.
+  row.animate([{ backgroundColor: '#ffe08a' }, {}], { duration: 1400, easing: 'ease-in' });
+}
+// What was asked about a passage, each as the id of its conversation and the number of the question in it. Of several
+// one is chosen first.
+function openAsked(ids, button) {
+  const P = talksOf(reader.paper.sha),
+    asked = ids.flatMap((x) => {
+      const [id, at] = x.split('/'),
+        c = P.chats.find((c) => c.id === id),
+        m = c?.messages[at];
+      return m ? [{ c, at: +at, m }] : []; // it can have been deleted since the page was drawn
+    });
+  if (asked.length < 2) return asked[0] && showTalk(P, asked[0].c, asked[0].at, true);
+  menu(button, '이 구절의 질문', `<div class="stack">${asked.map(({ c, at, m }) => askedRow({ c, at, m }, c.temp ? '임시' : at ? esc(talkName(c)) : '')).join('')}</div>`);
+  $$('#overlay .asked').forEach((b, i) => {
+    b.onclick = () => {
+      closeModal();
+      showTalk(P, asked[i].c, asked[i].at, true);
+    };
+  });
 }
 // The passages of a page that were asked about: each has a sign in the margin, and the one of the card is marked. Where
 // the answer of a card was left beside the text, that tells it.
@@ -505,13 +536,15 @@ function askedOn(n) {
       const list = c.messages.length ? c.messages : c === reader.card && c.about ? [c.about] : [];
       if (c.temp && c !== reader.card && list[0]?.page === n && leftAt(list[0]).some((x) => x.comment && list.some((m) => m.role === 'ai' && m.text.includes(x.comment)))) return [];
       // What was asked on about the same passage has one sign.
-      return list.flatMap((m, at) => (m.passage && m.page === n && !samePassage(list, at) ? [{ text: m.passage, nth: m.nth, talk: c, at, asked: m, question: m.text }] : []));
+      return list.flatMap((m, at) => (m.passage && m.page === n && !samePassage(list, at) ? [{ text: m.passage, nth: m.nth, talk: c, at, key: `${c.id}/${at}`, asked: m, question: m.text }] : []));
     });
   if (pin?.page === n) asked.push({ text: pin.passage, nth: pin.nth, talk: P.open, at: 0, asked: pin, pinned: true });
   return asked;
 }
 // The same words can be asked about many passages, so the lists name them.
 const passageOf = (m) => (m.passage ? `“${esc(m.passage)}”` : '');
+const askedRow = ({ c, at, m }, more = '', page = '') =>
+  `<button class="menuitem asked" data-ai="goto" data-v="${c.id}/${at}" title="${esc(m.passage || m.text)}"><span class="truncate grow">${esc(m.text)}</span>${more && `<small class="muted truncate">${more}</small>`}${page && `<small class="muted">${page}쪽</small>`}</button>`;
 // All that was asked about the paper, by conversation or by page.
 function drawTalkList(box, P) {
   box.talk = '';
@@ -533,8 +566,6 @@ function fillTalkList(P) {
             m.role === 'you' && [m.text, m.passage, c.messages[at + 1]?.text].join('\n').toLowerCase().includes(term) ? [{ c, at, m }] : [],
           ),
     ),
-    row = ({ c, at, m }, more = '') =>
-      `<button class="menuitem asked" data-ai="goto" data-v="${c.id}/${at}" title="${esc(m.passage || m.text)}"><span class="truncate grow">${esc(m.text)}</span>${more && `<small class="muted truncate">${more}</small>`}${m.page && P.by === 'talk' ? `<small class="muted">${m.page}쪽</small>` : ''}</button>`,
     talk = (c) =>
       `<div class="flex talk"><button class="menuitem grow" data-ai="goto" data-v="${c.id}${term && '/0'}" ${c === P.open ? 'aria-current="true"' : ''}>${ic('check', 14)}<span class="grow"><span class="truncate">${esc(talkName(c))}</span><small class="muted truncate">${[c.saved && short(iso(new Date(c.saved))), c.messages[0]?.page ? `${c.messages[0].page}쪽 ${passageOf(c.messages[0])}` : toolLabel[c.tool]].filter(Boolean).join(' · ')}</small></span></button>${
         c.live ? `<span class="waiting" title="답변을 받는 중">${ic('loader-circle', 15)}</span>` : c.messages.length || c.broken ? icon('trash-2', 'talkdrop', '대화 삭제', c.id, 'small', 15) : ''
@@ -542,12 +573,12 @@ function fillTalkList(P) {
     group = (title, body) => body && `<section><h3 class="xs muted">${title}</h3>${body}</section>`,
     talks = (temp) => {
       const there = asked.filter(({ c }) => !!c.temp === temp);
-      return [...new Set(there.map(({ c }) => c))].map((c) => talk(c) + there.filter((x) => x.c === c && x.at).map((x) => row(x)).join('')).join('');
+      return [...new Set(there.map(({ c }) => c))].map((c) => talk(c) + there.filter((x) => x.c === c && x.at).map((x) => askedRow(x, '', x.m.page || '')).join('')).join('');
     },
     pages = [...new Set(asked.map(({ m }) => m.page || 0))].sort((a, b) => a - b);
   $('.talkList').innerHTML =
     (P.by === 'page'
-      ? pages.map((n) => group(n ? n + '쪽' : '논문 전체', asked.filter(({ m }) => (m.page || 0) === n).map((x) => row(x, (x.c.temp ? '임시 ' : '') + (passageOf(x.m) || (x.at ? esc(talkName(x.c)) : '')))).join(''))).join('')
+      ? pages.map((n) => group(n ? n + '쪽' : '논문 전체', asked.filter(({ m }) => (m.page || 0) === n).map((x) => askedRow(x, (x.c.temp ? '임시 ' : '') + (passageOf(x.m) || (x.at ? esc(talkName(x.c)) : '')))).join(''))).join('')
       : talks(false) + group('임시 질문 · 7일 뒤에 지웁니다', talks(true))) || empty(term ? '찾는 내용이 없습니다' : '대화가 없습니다');
 }
 async function dropTalk(id, op = 'delete') {
@@ -642,7 +673,7 @@ async function translatePage(n, passage) {
     else if (!passage) keep({ ...live.message, note: '중지했습니다' });
   } finally {
     delete P.turning[key];
-    // One that failed is asked for again only by its button.
+    // One that failed has a button to ask again.
     if (passage && !info.passages[key]) P.unkept[key] = true;
     if (passage || shown() || info.scanned) draw();
   }
@@ -690,11 +721,19 @@ async function askAction(b, v) {
       if (card) return;
       Object.assign(c, { unpinned: false, about: null, pin: c.messages[v] });
       return drawAsk();
+    case 'pinNew': {
+      // What is being typed is about the passage, and goes along.
+      const t = P.chats.find((x) => !x.temp && x !== c && blankTalk(x)) || newTalk();
+      Object.assign(t, { about: { passage: pin.passage, page: pin.page, nth: pin.nth }, input: c.input, pin: null, unpinned: false });
+      Object.assign(c, { about: null, input: '' });
+      if (!P.chats.includes(t)) P.chats.unshift(t);
+      return openTalk(P, t);
+    }
     case 'pinShow':
+      return showPin(P, pin, v);
     case 'pinFold': {
-      const change = b.dataset.ai === 'pinShow' ? { pinShow: v } : { pinFolded: !prefs.pinFolded };
+      const change = { pinFolded: !prefs.pinFolded };
       Object.assign(prefs, change);
-      if (change.pinShow) delete P.unkept[passageKey(pin)]; // choosing it asks again
       drawAsk();
       return savePrefs(change).catch((e) => toast(e.message, true));
     }
@@ -703,9 +742,9 @@ async function askAction(b, v) {
       reader.target = pin;
       return pdfGo(pin.page);
     case 'pinStop':
-      return P.turning[passageKey(pin)]?.abort.abort();
+      return pinLive(P, pin)?.abort.abort();
     case 'pinRetry':
-      return translatePage(pin.page, pin.passage);
+      return showPin(P, pin, prefs.pinShow || 'ko');
     case 'copy':
       return copyText(aiChosen(b, c.messages[v].text));
     case 'keep':
@@ -727,6 +766,7 @@ async function askAction(b, v) {
         drawTalks();
         $(card ? '#cardText' : '#askText')?.focus();
         if (reader.card) sendNext(reader.card);
+        else if (pin && prefs.pinShow) showPin(P, pin, prefs.pinShow); // it was asked for before
       } catch (x) {
         toast(x.message, true);
       }
