@@ -36,7 +36,7 @@ function talksOf(sha) {
   let P = paperTalks.get(sha);
   if (P) return P;
   const first = newTalk();
-  paperTalks.set(sha, (P = { open: first, chats: [first], turning: {}, unkept: {}, by: 'talk', term: '' }));
+  paperTalks.set(sha, (P = { open: first, chats: [first], turning: {}, unkept: {}, by: 'talk', term: '', heard: app.sync.talked?.[sha] }));
   api('assistant', { paper: sha }).then(
     (info) => {
       const known = info.chats.map((c) => ({ ...newTalk(), ...c, messages: c.messages || [] })),
@@ -48,6 +48,7 @@ function talksOf(sha) {
       drawTalks();
       pdfMarkAll();
       if (reader?.paper.sha === sha && reader.card) sendNext(reader.card);
+      hearTalks(sha);
     },
     (e) => {
       paperTalks.delete(sha);
@@ -55,6 +56,48 @@ function talksOf(sha) {
     },
   );
   return P;
+}
+// Reads the conversations about a paper again when another computer had more to say about it (papersync.go). What is on
+// its way here is waited for, and calls this when it is done. What is being typed stays.
+async function hearTalks(sha) {
+  const P = paperTalks.get(sha),
+    now = app.sync.talked?.[sha],
+    here = () => JSON.stringify([P.chats.map((c) => [c.id, c.temp, c.messages.length]), P.info.translated, P.info.passages]),
+    busy = () => !P.info || P.chats.some((c) => c.live || c.moving) || Object.keys(P.turning).length;
+  if (!P || P.heard === now || busy()) return;
+  const was = here(),
+    info = await api('assistant', { paper: sha }).catch(() => null); // a lost app is told elsewhere
+  if (!info || busy()) return;
+  if (here() !== was) return hearTalks(sha); // meanwhile one was deleted, or an answer came
+  P.heard = now;
+  P.info = { ...info, text: info.text || P.info.text, scanned: P.info.scanned };
+  // What is being typed stays about its passage, whatever was asked last elsewhere.
+  for (const c of P.chats) {
+    const p = pinnedIn(c);
+    if (c.input && !c.about) Object.assign(c, { pin: p, unpinned: !p });
+  }
+  const had = new Map(P.chats.map((c) => [c.id, c])),
+    // The tool can have been chosen for the next question.
+    known = info.chats.map((c) => Object.assign(had.get(c.id) || newTalk(), { temp: false, broken: '' }, c, { messages: c.messages || [], tool: had.get(c.id)?.tool || c.tool })),
+    ids = new Set(known.map((c) => c.id)),
+    // One that was deleted there leaves what was being typed in it.
+    left = new Map(
+      P.chats.flatMap((c) => {
+        const p = c.input && pinnedIn(c);
+        return ids.has(c.id) ? [] : !c.messages.length ? [[c, c]] : c.input ? [[c, { ...newTalk(), temp: c.temp, input: c.input, about: p && { passage: p.passage, page: p.page, nth: p.nth } }]] : [];
+      }),
+    );
+  // The first conversation opens as it does with the paper.
+  if (blankTalk(P.open) && !P.chats.some((c) => !c.temp && c.messages.length)) P.open = known.find((c) => !c.temp) || P.open;
+  P.chats = [...left.values(), ...known];
+  if (!P.chats.includes(P.open)) P.open = left.get(P.open) || P.chats.find((c) => !c.temp) || newTalk();
+  if (!P.chats.includes(P.open)) P.chats.push(P.open);
+  if (reader?.paper.sha !== sha) return;
+  const { card } = reader;
+  if (card && !P.chats.includes(card)) reader.card = left.get(card) || null;
+  if (card && !card.temp) (reader.card = null), openTalk(P, card); // it was moved to the conversations
+  drawTalks();
+  pdfMarkAll();
 }
 const talkName = (c) => (c.broken ? '읽지 못한 대화' : c.messages[0]?.text || '새 대화');
 // Over an empty conversation stands how many others there are.
@@ -391,6 +434,7 @@ async function sendAsk(text, c) {
     // Another conversation keeps what is selected in it.
     if (info.scanned && reader?.paper.sha === paper.sha) drawTalks();
     else draw();
+    hearTalks(paper.sha);
   }
 }
 // What a button asked for before the terms were agreed to or the conversations were there.
@@ -462,6 +506,7 @@ async function keepTalk(c) {
       throw e;
     } finally {
       c.moving = false;
+      hearTalks(sha);
     }
     P.open = c;
   } else {
@@ -639,7 +684,7 @@ function drawTranslation() {
         ? `<div class="aiLog">${aiMessage(done)}${n < R.doc?.numPages ? turnTo(n + 1, '다음 쪽') : ''}</div>`
         : !tools.length || !info.consent
           ? `<div class="aiLog"></div>${aiBefore(tools, paperTerms)}`
-          : `<div class="aiEmpty"><p class="hint">한 번 번역한 쪽은 이 컴퓨터에 저장해 다시 보여 줍니다.</p>${pill}<button class="btn primary" data-ai="translate">${n}쪽 번역하기</button></div>`
+          : `<div class="aiEmpty"><p class="hint">한 번 번역한 쪽은 저장해 두고 다시 보여 줍니다.</p>${pill}<button class="btn primary" data-ai="translate">${n}쪽 번역하기</button></div>`
   }`;
   const log = box.querySelector('.aiLog');
   if (log) log.scrollTop = at;
@@ -676,6 +721,7 @@ async function translatePage(n, passage) {
     // One that failed has a button to ask again.
     if (passage && !info.passages[key]) P.unkept[key] = true;
     if (passage || shown() || info.scanned) draw();
+    hearTalks(paper.sha);
   }
 }
 async function askAction(b, v) {

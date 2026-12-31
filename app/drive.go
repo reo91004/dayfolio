@@ -366,7 +366,7 @@ func (d drive) join(ctx context.Context, s JournalSync) (journalKey, chain, erro
 
 // pull follows the chain from where this computer stopped.
 func (d drive) pull(ctx context.Context, s JournalSync) (journalPage, error) {
-	page := journalPage{Items: map[string]VaultItem{}, Files: map[string]int64{}, Key: WrappedKey{ID: s.Key.id()}}
+	page := journalPage{Items: map[string]VaultItem{}, Files: map[string]int64{}, Talks: []string{}, Key: WrappedKey{ID: s.Key.id()}}
 	c, seq, vault := s.Chain, s.Seq, s.Vault
 	root := func() (driveRoot, error) {
 		r, e := d.root(ctx, c.Root)
@@ -414,6 +414,8 @@ func (d drive) pull(ctx context.Context, s JournalSync) (journalPage, error) {
 			for _, f := range files {
 				if name, ours := strings.CutPrefix(f.Name, vault+" "); ours {
 					page.Files[name], _ = strconv.ParseInt(f.Size, 10, 64)
+				} else if name, ours := strings.CutPrefix(f.Name, "paper "+vault+" "); ours {
+					page.Talks = append(page.Talks, name)
 				}
 			}
 			break
@@ -576,10 +578,19 @@ func (db *Store) compact(ctx context.Context) error {
 	return nil
 }
 
+// fileTitle is what a file is called in Drive. Versions up to 1.24 delete every file that begins with the ID of the copy
+// and that no day uses, so what was said about papers begins with another word.
+func fileTitle(vault, name string) string {
+	if talksName.MatchString(name) {
+		return "paper " + vault + " " + name
+	}
+	return vault + " " + name
+}
+
 func (d drive) putFile(ctx context.Context, vault, name string, size int64, src io.Reader) error {
 	ctx, cancel := context.WithTimeout(ctx, transferTime(size))
 	defer cancel()
-	session, e := d.session(ctx, "", vault+" "+name, size)
+	session, e := d.session(ctx, "", fileTitle(vault, name), size)
 	if e != nil {
 		return e
 	}
@@ -597,7 +608,7 @@ func (d drive) putFile(ctx context.Context, vault, name string, size int64, src 
 }
 
 func (d drive) getFile(ctx context.Context, vault, name string) (io.ReadCloser, error) {
-	files, e := d.list(ctx, vault+" "+name)
+	files, e := d.list(ctx, fileTitle(vault, name))
 	if e != nil {
 		return nil, e
 	}
@@ -622,6 +633,19 @@ func (d drive) drop(ctx context.Context, s JournalSync, unused []VaultRef) error
 			if e := d.remove(ctx, f.ID); e != nil {
 				return e
 			}
+		}
+	}
+	return nil
+}
+
+func (d drive) dropTalks(ctx context.Context, s JournalSync, names []string) error {
+	for _, name := range names {
+		files, e := d.list(ctx, fileTitle(s.Vault, name))
+		for _, f := range files {
+			e = errors.Join(e, d.remove(ctx, f.ID))
+		}
+		if e != nil {
+			return e
 		}
 	}
 	return nil

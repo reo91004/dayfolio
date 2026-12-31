@@ -2,8 +2,8 @@ package main
 
 // The research assistant. Dayfolio starts the user's own Claude Code, Codex or agy (Gemini) once for each message,
 // with no tools of its own and with this program's MCP server for one research folder or one paper
-// (papers.go), and resumes the tool's session for the next one. Conversations stay in the assistant
-// folder of this computer: neither backups nor synchronisation take them.
+// (papers.go), and resumes the tool's session for the next one. Conversations stay in the assistant folder. Backups do
+// not take them, and synchronisation takes those about papers (papersync.go).
 
 import (
 	"bufio"
@@ -41,13 +41,18 @@ type message struct {
 	Note    string   `json:"note,omitempty"`   // why the answer ended early
 	Steps   []string `json:"steps,omitempty"`  // what was read for it
 	Drafts  []string `json:"drafts,omitempty"` // journal drafts queued while answering
+	At      int64    `json:"at,omitempty"`     // in milliseconds; an answer has that of its question
 }
 
 type chat struct {
 	Tool     string            `json:"tool"`
 	Session  string            `json:"session"`
 	Messages []message         `json:"messages"`
-	Told     map[string]string `json:"told,omitempty"` // the notes on its paper that the session knows
+	Told     map[string]string `json:"told,omitempty"`  // the notes on its paper that the session knows
+	Saved    int64             `json:"saved,omitempty"` // in milliseconds
+	// Of a conversation about a paper: it is a question by its passage, or was deleted and says so to other computers.
+	Temp bool `json:"temp,omitempty"`
+	Gone bool `json:"gone,omitempty"`
 }
 
 // The key of a conversation is the id of its research folder, or that of talkKey.
@@ -65,6 +70,11 @@ func readChat(path string) (c chat, e error) {
 	if e != nil || json.Unmarshal(b, &c) != nil {
 		// Not an empty one, which the next message would put in its place.
 		return chat{}, errors.New("저장된 대화를 읽지 못했습니다. 파일이 손상되었을 수 있습니다")
+	}
+	for i := range c.Messages {
+		if c.Messages[i].At == 0 {
+			c.Messages[i].At = int64(i + 1) // versions up to 1.24 stored no time
+		}
 	}
 	return c, nil
 }
@@ -545,7 +555,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	save := func(c chat) error {
 		a.answering.Lock()
 		defer a.answering.Unlock()
-		return a.saveChat(running.key, c)
+		return a.saveTalk(running.key, c)
 	}
 	// Only now, so that the lock stops this answer or is seen here.
 	if personalLocked(a.root) {
@@ -601,7 +611,9 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		turn = "[Journal day on screen: " + v.Date + ". Today: " + time.Now().Format("2006-01-02") + "]\n" + v.Text
 	}
 	a.answering.Lock()
-	c, e := a.loadChat(running.key) // it can have been kept since
+	a.talks.Lock()
+	c, e := a.loadChat(a.talkHere(running.key))
+	a.talks.Unlock()
 	a.answering.Unlock()
 	if e != nil {
 		fail(e)
@@ -616,7 +628,11 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	history := c.Messages
-	c.Messages = append(c.Messages, message{Role: "you", Text: v.Text, Passage: v.Passage, Page: v.Page, Nth: v.Nth})
+	at := time.Now().UnixMilli()
+	if n := len(history); n > 0 {
+		at = max(at, history[n-1].At+1) // the clock of another computer can be ahead
+	}
+	c.Messages = append(c.Messages, message{Role: "you", Text: v.Text, Passage: v.Passage, Page: v.Page, Nth: v.Nth, At: at})
 	if e = save(c); e != nil {
 		fail(e)
 		return
@@ -667,9 +683,13 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 			out.Drafts = append(out.Drafts, id)
 		}
 	}
+	out.At = at
 	c.Messages = append(c.Messages, out.message)
 	if e = save(c); e != nil {
 		out.Note = e.Error()
+	}
+	if v.Paper != "" {
+		a.talksLater()
 	}
 	emit(Obj{"t": "done", "message": out.message, "items": a.waiting()})
 }

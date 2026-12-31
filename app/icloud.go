@@ -22,7 +22,7 @@ import (
 // keeps two files when two Macs write one, so each computer writes only its own folder and reads all of them:
 //
 //	Dayfolio/<copy>/<computer>/<date> or projects   one version of a day, sealed
-//	Dayfolio/<copy>/files/<name>                    attachments, sealed, written once
+//	Dayfolio/<copy>/files/<name>                    attachments and what was said about papers, sealed, written once
 //	Dayfolio/<copy>.cleared                         the user deleted that copy
 //
 // The seal's key comes from the copy's name. It shows a half-arrived file, and keeps nothing secret from
@@ -569,6 +569,7 @@ func (db *Store) cloudExchange(ctx context.Context) error {
 	for name := range files {
 		db.sync.stored[name] = 0
 	}
+	db.sync.talks = talksListed(slices.AppendSeq([]string{}, maps.Keys(files)))
 	return nil
 }
 
@@ -624,6 +625,15 @@ func (c cloud) getFile(ctx context.Context, _, name string) (io.ReadCloser, erro
 
 // drop keeps every attachment: a computer that is away may still need it.
 func (cloud) drop(context.Context, JournalSync, []VaultRef) error { return nil }
+
+func (c cloud) dropTalks(_ context.Context, _ JournalSync, names []string) error {
+	for _, name := range names {
+		if e := os.Remove(c.file(name)); e != nil && !os.IsNotExist(e) {
+			return e
+		}
+	}
+	return nil
+}
 
 // clear marks the copy that this computer knows as deleted and removes it. A newer copy has another name.
 func (c cloud) clear(context.Context, JournalSync) error {

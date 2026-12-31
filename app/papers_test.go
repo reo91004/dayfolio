@@ -304,13 +304,15 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 		t.Fatal(x)
 	}
 	do(Request{Op: "keep", ID: "t1"})
-	// Asked on in a window that did not see it move, it does not replace what was kept.
 	// The card that another window still shows takes away only what is temporary.
 	if _, e := a.assistant(all, Request{Op: "drop", Paper: paperSHA, ID: "t1"}); e == nil {
 		t.Fatal("a kept conversation was deleted from its card")
 	}
 	do(Request{Op: "drop", ID: "none"})
-	temp("t1", "in short")
+	// Asked on in a window that did not see it move, it goes on there, and the tool knows what was said.
+	if temp("t1", "once again"); !strings.Contains(read("again.args"), "s-short") {
+		t.Fatal(read("again.args"))
+	}
 	if _, e := a.assistant(all, Request{Op: "keep", Paper: paperSHA, ID: "t1"}); e == nil {
 		t.Fatal("replaced a conversation")
 	}
@@ -362,18 +364,21 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 		t.Fatal(len(x))
 	}
 	past := time.Now().Add(-8 * 24 * time.Hour)
-	for _, id := range []string{"chat-t1", "temp-t2", "temp-t2 copy"} {
-		file := db.chatFile("papers/" + paperSHA + "/" + id)
-		if id == "temp-t2 copy" {
-			put(t, file, "{}")
+	for _, id := range []string{"chat-t1", "temp-t2", "temp-t2 copy", "temp-t0"} {
+		key := "papers/" + paperSHA + "/" + id
+		c, e := db.loadChat(key)
+		check(t, e)
+		if c.Saved = past.UnixMilli(); id == "temp-t0" {
+			c.Saved = 0 // as versions up to 1.24 stored it
 		}
-		os.Chtimes(file, past, past)
+		check(t, db.saveChat(key, c))
+		os.Chtimes(db.chatFile(key), past, past)
 	}
 	a.dropOldTemps()
 	if _, e := os.Stat(db.chatFile("papers/" + paperSHA + "/temp-t2 copy")); e != nil {
 		t.Fatal("deleted a file of the user")
 	}
-	if x := fmt.Sprint(do(Request{})["chats"]); !strings.Contains(x, " t1 ") || strings.Contains(x, " t2 ") {
+	if x := fmt.Sprint(do(Request{})["chats"]); !strings.Contains(x, " t1 ") || strings.Contains(x, " t2 ") || strings.Contains(x, " t0 ") {
 		t.Fatal(x)
 	}
 

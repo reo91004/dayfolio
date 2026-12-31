@@ -28,7 +28,7 @@ Dayfolio는 하루 단위로 쓰는 연구 일지입니다. 한 일과 질문, �
 | **강의 진도** | 링크와 멈춘 위치를 적어 두고 다음 날 이어서 기록 |
 | **보고서와 통계** | 기간과 프로젝트로 주간 미팅 초안을 만들고 Markdown, PDF, Notion으로 내보내기 |
 | **공동 공간** | 스터디와 프로젝트마다 같은 달력을 두고, 직접 고른 글과 파일만 공유. 글마다 댓글로 이야기하고, 그림판에서 그린 그림을 올림 |
-| **내 기기끼리 동기화** | 켜면 여러 컴퓨터에서 같은 일지를 이어 씀. 내 Google Drive, iCloud Drive(Mac), 공동 공간 서버 중에서 고르며 암호화한 뒤 보냄 |
+| **내 기기끼리 동기화** | 켜면 여러 컴퓨터에서 같은 일지와 논문에 남긴 대화·번역을 이어 씀. 내 Google Drive, iCloud Drive(Mac), 공동 공간 서버 중에서 고르며 암호화한 뒤 보냄 |
 | **연구 도우미** | 이 컴퓨터나 SSH 서버의 연구 폴더를 Claude Code, Codex, Gemini가 읽고 설명하며, 일지 초안을 제안 |
 | **외부 연동** | Notion, Slack, Claude Code, Codex를 버튼으로 연결. Git과 SSH 서버의 기록 가져오기 |
 | **백업** | 날짜별 Markdown과 원본 파일이 든 ZIP. 복원 전에 파일을 검증하고 기존 일지를 따로 보관 |
@@ -122,4 +122,4 @@ go build -o Dayfolio ./app
 
 ## 오픈소스
 
-[Pretendard](https://github.com/orioncactus/pretendard), [Lucide](https://lucide.dev), [CodeMirror](https://codemirror.net), [go-webview2](https://github.com/wailsapp/go-webview2), [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)를 사용합니다. 각 라이선스는 [`app/licenses/`](app/licenses)에 있으며 앱의 ‘설정 → 일반’에서도 볼 수 있습니다.
+[Pretendard](https://github.com/orioncactus/pretendard), [Lucide](https://lucide.dev), [CodeMirror](https://codemirror.net), [PDF.js](https://github.com/mozilla/pdf.js), [docx-preview](https://github.com/VolodymyrBaydalka/docxjs), [rhwp](https://github.com/edwardkim/rhwp), [go-webview2](https://github.com/wailsapp/go-webview2), [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)를 사용합니다. 각 라이선스는 [`app/licenses/`](app/licenses)에 있으며 앱의 ‘설정 → 일반’에서도 볼 수 있습니다.
