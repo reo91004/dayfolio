@@ -81,11 +81,10 @@ function archiveView() {
 function drawArchive() {
   let fs = days()
     .reverse()
-    .flatMap((d) => normalize(entry(d)).files.map((f) => [d, f]))
+    .flatMap((d) => filesOf(normalize(entry(d))).map((f) => [d, f]))
     .filter(
       ([d, f]) =>
         (!archKind || kindValue(entry(d), f) === archKind) &&
-        (!filter || within(filter)({ projects: ownersOf(entry(d), f) })) &&
         (d + ' ' + f.name).toLowerCase().includes(query.toLowerCase()),
     );
   $('#archive').innerHTML =
@@ -99,7 +98,7 @@ function statsView() {
     ds = daysIn(String(y)),
     vs = ds.map((d) => normalize(entry(d))),
     tasks = vs.flatMap((v) => v.tasks),
-    files = vs.flatMap((v) => v.files),
+    files = vs.flatMap(filesOf),
     months = Array.from({ length: 12 }, (_, i) => ds.filter((d) => +d.slice(5, 7) === i + 1).length);
   let dateTool = `<div class="flex">${icon('chevron-left', 'year', '이전 연도', -1)}<h2>${y}년</h2>${icon('chevron-right', 'year', '다음 연도', 1)}</div>`;
   const shown = filter && new Set([filter, ...tree(filter).map((p) => p.id)]);
@@ -198,7 +197,7 @@ function weeklyText(ds) {
       if (t.key !== 'work' && t.key !== 'learn') more.set(t.title, [...(more.get(t.title) || []), ...items(t.text)]);
     for (let t of v.tasks) (t.done ? done : todo).push(t.text.trim());
     for (let l of v.lectures) files.push('- ' + prefix + '[강의] ' + lectureText(l).slice(2));
-    for (let f of v.files.filter((f) => !filter || within(filter)({ projects: ownersOf(v, f) }))) files.push('- ' + prefix + '[' + kindName(v, f) + '] ' + f.name);
+    for (let f of filesOf(v)) files.push('- ' + prefix + '[' + kindName(v, f) + '] ' + f.name);
   }
   let top = [...groups]
     .filter(([, ls]) => ls.length)
@@ -258,7 +257,7 @@ function reportBody() {
     return;
   }
   const vs = ds.map((d) => normalize(entry(d))),
-    fileCount = vs.flatMap((v) => v.files).length;
+    fileCount = vs.flatMap(reportKind === 'weekly' ? filesOf : (v) => v.files).length;
   const title =
     (reportKind === 'weekly' ? '주간 연구 미팅' : '연구 일지') +
     (filter ? ' · ' + project(filter).name : '');

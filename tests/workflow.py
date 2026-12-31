@@ -106,6 +106,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.reload();exists('example.pdf');assert dots(0)==1 and owner.input_value()=='reading'
   click('view','archive');assert p.locator('.fileline').count()==4 and p.locator('.fileline .tag').count()==7;project('기초 공부');assert p.locator('.fileline').count()==3
   assert '연구 노트.md' not in p.evaluate('weeklyText([selected])') and 'example.pdf' in p.evaluate('weeklyText([selected])')
+  click('view','reports');exists('첨부 3개');click('reportKind','full');exists('첨부 4개');click('reportKind','weekly')
   click('view','home','#side ');project('기초 공부');load_files('#files',{'기초.txt':b'x'});exists('기초.txt');assert p.locator('[data-owner]').last.input_value()=='study' and dots(4)==1
   p.locator('.fileline').last.locator('[data-a=rmfile]').click();click('unbind');owner.click();p.locator('#picker .menuitem',has_text='모두').click();saved();p.wait_for_timeout(700);assert not state()['entries'][D].get('parts')
   click('view','home','#side ')

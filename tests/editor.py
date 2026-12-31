@@ -52,6 +52,9 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     start('가\n- ## 제목');keys('ArrowUp','End','ArrowRight');k.type('새 ');text('가\n- ## 새 제목')
     # The dot can be clicked: from another line it leads to the text, from its own line into the mark.
     start('- 하나\n끝');looks('하나','끝');p.locator('#work .mdSign').click();p.wait_for_timeout(450);k.type('새 ');text('- 새 하나\n끝');p.locator('#work .mdSign').click();looks('- 새 하나','끝')
+    # A mouse that moves a little on the dot does not take that for a second click.
+    start('- 하나\n끝');looks('하나','끝');at=p.evaluate("(r=>[r.left+4,r.top+r.height/2])(document.querySelector('#work .mdSign').getBoundingClientRect())")
+    p.mouse.move(*at);p.mouse.down();p.mouse.move(at[0]+1,at[1]);p.mouse.up();k.type('새 ');text('- 새 하나\n끝')
     # They do not come up under a pressed mouse, where they would move the words.
     start('## 제목 하나\n끝');looks('제목 하나','끝');at=p.evaluate("(()=>{const v=$('#work').view,c=v.coordsAtPos(4);return [c.left+4,(c.top+c.bottom)/2]})()")
     p.mouse.move(*at);p.mouse.down();p.mouse.move(at[0]+1,at[1]);p.wait_for_timeout(50);assert shown()[0]=='제목 하나',shown()

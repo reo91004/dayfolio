@@ -161,7 +161,7 @@ class Sign extends WidgetType {
     else el.dataset.level = this.level;
     return el;
   }
-  // A click on it goes to the text of the item, and on the line of the cursor into the mark.
+  // A click on it goes to the text of the item. On the line of the cursor its left half leads into the mark.
   ignoreEvent() {
     return false;
   }
@@ -350,18 +350,19 @@ const look = StateField.define({
   create: (state) => decorate(state, false),
   update(value, tr) {
     let { active, held, starts, shown, atoms } = value;
+    // A key can come before the release of the mouse has been told.
+    if (tr.selection && !tr.isUserEvent('select.pointer')) held = null;
     if (composes(tr)) {
       const { changes } = tr;
       starts = new Map([...starts].map(([line, start]) => [changes.mapPos(line), changes.mapPos(start)]));
       return { active, held, starts, shown: shown.map(changes), atoms: atoms.map(changes) };
     }
     for (const e of tr.effects)
-      if (e.is(focused)) (active = e.value), (held &&= active);
+      if (e.is(focused)) (active = e.value), (held = active ? held : null);
       else if (e.is(pressed)) held = e.value;
     // Marks that came up under a pressed mouse would move the words, and the click would select some.
-    // A key can come before the release has been told.
-    if (tr.selection && !tr.isUserEvent('select.pointer')) held = false;
     if (held && !tr.docChanged) return { ...value, active, held };
+    if (held) held = { ...held, from: tr.changes.mapPos(held.from) };
     return tr.docChanged || tr.selection || held !== value.held || active !== value.active || tr.effects.some((e) => e.is(settled)) || syntaxTree(tr.state) !== syntaxTree(tr.startState)
       ? { ...decorate(tr.state, active), held }
       : value;
@@ -383,9 +384,13 @@ const afterMarks = EditorState.transactionFilter.of((tr) => {
   if (ranges.length > 1 || !main.empty) return tr;
   const start = startOf(tr.state, main.head);
   if (main.head >= start) return tr;
-  const before = tr.changes.mapPos(tr.startState.selection.main.from),
+  // A mouse that moves a little while it is pressed still comes from where the cursor was before.
+  const pointer = tr.isUserEvent('select.pointer'),
+    { active, held } = tr.startState.field(look),
+    was = (pointer && held) || { active, from: tr.startState.selection.main.from },
+    before = tr.changes.mapPos(was.from),
     here = tr.newDoc.lineAt(before).from === tr.newDoc.lineAt(main.head).from;
-  if (here && tr.startState.field(look).active && (before <= start || tr.isUserEvent('select.pointer'))) return tr;
+  if (here && was.active && (before <= start || pointer)) return tr;
   return [tr, { selection: { anchor: start }, sequential: true }];
 });
 
@@ -498,6 +503,7 @@ class MarkdownText extends HTMLElement {
   }
   fresh(doc) {
     const oneLine = this.hasAttribute('oneline');
+    let released;
     return EditorState.create({
       doc,
       extensions: [
@@ -533,10 +539,11 @@ class MarkdownText extends HTMLElement {
         EditorView.domEventHandlers({
           mousedown(e, view) {
             if (e.button || e.ctrlKey) return;
-            view.dispatch({ effects: pressed.of(true) });
+            clearTimeout(released);
+            view.dispatch({ effects: pressed.of({ from: view.state.selection.main.from, active: view.state.field(look).active }) });
             const ends = new AbortController();
             // The click that follows still needs what is under the mouse.
-            const end = () => (ends.abort(), setTimeout(() => view.dispatch({ effects: pressed.of(false) })));
+            const end = () => (ends.abort(), (released = setTimeout(() => view.dispatch({ effects: pressed.of(null) }))));
             for (const name of ['mouseup', 'dragend']) document.addEventListener(name, end, { signal: ends.signal });
           },
           // Files dropped here become attachments, which the page takes care of.

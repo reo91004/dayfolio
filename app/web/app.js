@@ -439,9 +439,12 @@ function ownersOf(v, f) {
   return own && v.projects.includes(own) ? [own] : v.projects || [];
 }
 function setOwner(v, f, project) {
+  freeText(v, ownerID(f));
   v.parts = v.parts.filter((p) => p.id !== ownerID(f));
   if (project) Object.assign(addPart(v, ownerID(f)), { title: project, off: true });
 }
+// The files of a day that belong to the project chosen on the left.
+const filesOf = (v) => v.files.filter((f) => !filter || within(filter)({ projects: ownersOf(v, f) }));
 // A new file on a day with several projects belongs to the one that is chosen on the left.
 function ownByFilter(v, f) {
   const mine = filter ? v.projects.filter((p) => within(filter)({ projects: [p] })) : [];

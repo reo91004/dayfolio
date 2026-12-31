@@ -304,14 +304,13 @@ async function extraActions(a, v) {
       break;
     case 'reuseOne': {
       const row = allFiles().find((x) => x.f.id === v);
-      state = (
-        await api('reuse', {
-          id: v,
-          date: selected,
-          where: row.date,
-          project: blank(entry(selected)) ? filterTag() : '',
-        })
-      ).state;
+      const r = await api('reuse', {
+        id: v,
+        date: selected,
+        where: row.date,
+        project: blank(entry(selected)) ? filterTag() : '',
+      });
+      state = r.state;
       resetDraft();
       const f = draft.files.find((f) => materialID(f) === materialID(row.f)),
         label = labelOf(entry(row.date), row.f);
@@ -319,7 +318,7 @@ async function extraActions(a, v) {
         setKind(f, 'label:' + label);
         mark();
       }
-      if (f && ownByFilter(draft, f)) mark();
+      if (f && r.added && ownByFilter(draft, f)) mark();
       closeModal();
       render();
       toast('첨부했습니다.');
