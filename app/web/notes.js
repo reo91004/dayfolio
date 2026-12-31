@@ -439,12 +439,13 @@ function noteEvents(R, on) {
       return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
     });
   // Which passage a comment beside the text or a sign in the margin is about, and which of these is about a passage
-  let over = '';
+  let over = false;
   const about = (x) => (x?.dataset.note ? [x.dataset.note] : x?.dataset.talk?.split(' ') || []),
     near = (m) => {
       const ids = about(m);
-      if (over === ids.join()) return;
-      over = ids.join();
+      // Nothing to do while the pointer stays on it, unless the marks were drawn anew.
+      if (m ? m.classList.contains('near') : !over) return;
+      over = !!m;
       R.box.querySelectorAll('.pdfPen path, .besideNote, [data-talk]').forEach((x) => x.classList.toggle('near', ids.some((id) => about(x).includes(id))));
     };
   R.box.addEventListener('mousemove', (e) => e.buttons || near(e.target.closest('.besideNote, .noteSign[data-talk]') || under(e, '.pdfMarks :is(.bare, [data-talk])').at(-1)));

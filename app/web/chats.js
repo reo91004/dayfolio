@@ -122,10 +122,12 @@ function markPin() {
     key = p ? `${p.page} ${p.nth} ${p.passage}` : '';
   if ((reader.marked || '') !== key) (reader.marked = key), pdfMarkAll();
 }
-// The Korean of a passage: what was translated for it, or what was answered when its card asked for it.
+// The Korean of a passage: what was translated for it, or what was answered when a card asked for it. Either can still
+// be on its way.
 const passageKey = (p) => `${p.page} ${p.passage}`; // as in papers.go. No page alone has such a key.
 const asksKorean = (m, p) => m?.text === toKorean && m.passage && passageKey(m) === passageKey(p);
-const pinKorean = (c, P, p) => P.info.passages[passageKey(p)] || c.messages.find((a, i) => a.role === 'ai' && !a.note && asksKorean(c.messages[i - 1], p))?.text;
+const pinKorean = (P, p) => P.info.passages[passageKey(p)] || P.chats.flatMap((c) => c.messages.filter((a, i) => a.role === 'ai' && !a.note && asksKorean(c.messages[i - 1], p)))[0]?.text;
+const pinLive = (P, p) => P.turning[passageKey(p)] || P.chats.find((c) => c.live && asksKorean(lastAsked(c), p))?.live;
 const pinButton = (act, name, title) => icon(name, '', title, '', 'small', 14).replace('data-a=""', `data-ai="${act}"`);
 // The passage over the conversation, as it is, in Korean or both. Only its head and words are drawn anew, so that the
 // edge being dragged and the place to which the words were scrolled stay.
@@ -151,19 +153,21 @@ function drawPin() {
     }
     const folded = !!prefs.pinFolded,
       key = passageKey(p),
-      live = P.turning[key],
-      saved = pinKorean(c, P, p),
-      // A passage of which no Korean was asked for is there as it is, however the last one was read.
-      mode = saved || live || P.unkept[key] ? prefs.pinShow || '' : '',
-      ko = mode && (saved || live?.message.text),
+      live = pinLive(P, p),
+      saved = pinKorean(P, p),
+      // A passage without its Korean is there as it is, however the last one was read.
+      mode = saved || live ? prefs.pinShow || '' : '',
+      ko = mode && (saved || P.turning[key]?.message.text),
       original = `<p class="pinOrig">${esc(p.passage)}</p>`,
       korean = ko ? `<div class="md pinKorean">${readable(md(ko))}</div>` : '',
       state =
-        !mode || saved
+        saved || (live && !mode)
           ? ''
           : live
             ? `<span class="waiting pinState" role="status">번역 중…</span><button class="quiet" data-ai="pinStop">중지</button>`
-            : `<button class="quiet" data-ai="pinRetry">${ic('refresh-cw', 13)}다시</button>`,
+            : P.unkept[key]
+              ? `<button class="quiet" data-ai="pinRetry" title="다시 번역">${ic('refresh-cw', 13)}다시</button>`
+              : '',
       tab = (v, t) => `<button data-ai="pinShow" data-v="${v}" class="${v === mode ? 'current' : ''}" aria-pressed="${v === mode}"><span>${t}</span></button>`,
       head = `<div class="segment">${tab('', '원문')}${tab('ko', '번역')}${tab('both', '같이')}</div><button class="link" data-ai="pinPage" title="논문에서 보기">${p.page}쪽</button>${c.messages.length ? '<button class="link" data-ai="pinNew" title="이 구절로 대화를 새로 시작합니다">' + ic('square-pen', 13) + '새 대화로</button>' : '<span class="pinState">· 이 구절에 질문</span>'}<span class="grow"></span>${state}${pinButton('pinFold', folded ? 'chevron-down' : 'chevron-up', folded ? '펼치기' : '접기')}${pinButton('unpin', 'x', '논문 전체에 질문하기')}`,
       text = mode === 'both' ? original + korean : korean || original,
@@ -184,7 +188,7 @@ function drawPin() {
 function showPin(P, p, pinShow) {
   const change = { pinShow, pinFolded: false };
   Object.assign(prefs, change);
-  if (pinShow && !pinKorean(P.open, P, p) && !P.turning[passageKey(p)]) translatePage(p.page, p.passage);
+  if (pinShow && P.info.consent && toolsIn(P.info).length && !pinKorean(P, p) && !pinLive(P, p)) translatePage(p.page, p.passage);
   drawAsk();
   return savePrefs(change).catch((e) => toast(e.message, true));
 }
@@ -738,9 +742,9 @@ async function askAction(b, v) {
       reader.target = pin;
       return pdfGo(pin.page);
     case 'pinStop':
-      return P.turning[passageKey(pin)]?.abort.abort();
+      return pinLive(P, pin)?.abort.abort();
     case 'pinRetry':
-      return translatePage(pin.page, pin.passage);
+      return showPin(P, pin, prefs.pinShow || 'ko');
     case 'copy':
       return copyText(aiChosen(b, c.messages[v].text));
     case 'keep':
@@ -762,6 +766,7 @@ async function askAction(b, v) {
         drawTalks();
         $(card ? '#cardText' : '#askText')?.focus();
         if (reader.card) sendNext(reader.card);
+        else if (pin && prefs.pinShow) showPin(P, pin, prefs.pinShow); // it was asked for before
       } catch (x) {
         toast(x.message, true);
       }
