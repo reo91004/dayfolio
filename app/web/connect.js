@@ -322,9 +322,12 @@ function notionInputs(inModal = false, page = prefs.notion) {
     )
   );
 }
+let prefsSent = 0;
 async function savePrefs(p, t = '', forget = false) {
-  const r = await api('prefs', { prefs: p, token: t, forget });
-  prefs = r.settings;
+  const turn = ++prefsSent,
+    r = await api('prefs', { prefs: p, token: t, forget });
+  // Something else was changed meanwhile, which this answer does not know.
+  if (turn === prefsSent) prefs = r.settings;
   app.hasToken = r.hasToken;
   showPills();
 }
