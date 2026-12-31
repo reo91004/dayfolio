@@ -443,7 +443,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		Folder, Paper, Chat, Name, Tool, Model, Effort, Text, Date, Passage string
 		Page, Nth                                                           int
 		Temp                                                                bool // a question by its passage, which is not kept for long
-		Translate                                                           bool // the page, instead of a question
+		Translate                                                           bool // the page, or the passage, instead of a question
 		Daybreak                                                            bool // only for Codex
 	}
 	// The whole body is read: only then does the server notice that the window gave up, which is how 중지 works.
@@ -457,7 +457,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	if v.Paper != "" {
 		key, config, consent, subject = talkKey(v.Paper, v.Chat, v.Temp), "papers/"+v.Paper+"/paper", paperConsent, []string{"--paper", v.Paper}
 		if v.Translate {
-			key = fmt.Sprintf("papers/%s/page-%d", v.Paper, v.Page)
+			key = fmt.Sprintf("papers/%s/page-%d %s", v.Paper, v.Page, v.Passage)
 		}
 	}
 	if _, e := os.Stat(a.path("assistant", consent)); e != nil {
@@ -517,7 +517,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	if v.Translate {
 		out := &reply{message: message{Role: "ai"}, once: true, daybreak: v.Daybreak, emit: emit}
-		if e := a.translate(ctx, v.Paper, v.Page, v.Tool, path, v.Model, v.Effort, out); e != nil {
+		if e := a.translate(ctx, v.Paper, v.Page, v.Passage, v.Tool, path, v.Model, v.Effort, out); e != nil {
 			fail(e)
 			return
 		}
