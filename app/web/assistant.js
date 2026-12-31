@@ -52,7 +52,7 @@ const readable = (html) =>
   );
 // pages is how many the paper has, in a conversation about one.
 function aiMessage(m, i, pages) {
-  if (m.role === 'you') return `<div class="msg you">${m.passage ? `<span class="aiPassage">${esc(m.passage)}</span>${turnTo(m.page, m.page + '쪽')}\n` : ''}${esc(m.text)}</div>`;
+  if (m.role === 'you') return `<div class="msg you">${m.passage ? `<button class="aiQuote" data-ai="pinAt" data-v="${i}" title="이 구절 고정"><span class="aiPassage">${esc(m.passage)}</span></button>` : ''}${esc(m.text)}</div>`;
   const text = readable(md(m.text || '')),
     steps = (m.steps || []).map((x) => esc(stepWords(x))),
     act = (name, n, t) => `<button class="quiet" data-ai="${name}" data-v="${i}">${ic(n, 14)}${t}</button>`,
@@ -204,7 +204,8 @@ function drawTalk(box, c) {
       ready && !c.live && c.starters.length
         ? `<div class="aiStart">${c.starters.map(([t, , n], i) => `<button class="quiet" data-ai="starter" data-v="${i}" ${off}>${ic(n, 15)}${t}</button>`).join('')}</div>`
         : '',
-    log = c.messages.map((m, i) => aiMessage(m, i, c.pages)).join('') + (c.live ? `<div id="${c.name}Answer">${aiLive(c.live, c.pages)}</div>` : '');
+    // A passage is named where it changes, not before every question on it.
+    log = c.messages.map((m, i) => aiMessage(m.passage && samePassage(c.messages, i) ? { ...m, passage: '' } : m, i, c.pages)).join('') + (c.live ? `<div id="${c.name}Answer">${aiLive(c.live, c.pages)}</div>` : '');
   next.innerHTML = `<div class="aiHead">${c.head}</div>
  <div class="aiLog" id="${c.name}Log">${log ? log + start : ready ? `<div class="aiEmpty">${c.title ? `<b>${c.title}</b><p class="hint">${c.hint}</p>` : ''}${start}</div>` : ''}</div>
  ${

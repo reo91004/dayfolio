@@ -1014,7 +1014,7 @@ function pdfMark(n) {
       continue;
     }
     if (q.comment?.trim() || q.question) page.append(noteSign(q, rects[0], base, page));
-    if (q.talk && q.talk !== reader.card && !hot) continue;
+    if (q.talk && q.talk !== reader.card && !q.pinned && !hot) continue;
     for (const r of rects) {
       const m = document.createElement('i');
       if (hot) m.className = 'hot';
@@ -1050,9 +1050,9 @@ function noteSign(n, r, base, page) {
   sign.className = 'noteSign';
   if (n.talk) Object.assign(sign.dataset, { talk: n.talk.id, at: n.at });
   else sign.dataset.note = n.id;
-  sign.title = n.question || plainText(n.comment);
+  sign.title = n.talk ? `${n.talk.temp ? '팝업으로' : '채팅으로'} 열기 · ${n.question}` : plainText(n.comment);
   sign.setAttribute('aria-label', n.talk ? `${n.talk.temp ? '임시 질문' : '질문'} · ${n.question}` : `주석 · ${n.label}`);
-  sign.innerHTML = ic(n.talk ? 'messages-square' : 'sticky-note', 13);
+  sign.innerHTML = ic(n.talk ? (n.talk.temp ? 'message-square' : 'messages-square') : 'sticky-note', 13);
   sign.style.cssText = `--tone:${n.talk ? 'var(--accent)' : noteColor(n.label)};${side}:max(1%, var(--cut-${side}, -100%));top:${top}%`;
   return sign;
 }
