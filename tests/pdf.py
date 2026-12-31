@@ -590,12 +590,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       ask.fill('이어서 쓰던 말');(bin/'go').touch();until("talksOf(reader.paper.sha).chats.every(c=>!c.live&&!c.moving)");assert not cards() and ask.input_value()=='이어서 쓰던 말' and '기다리는 중 끝' in answers.last.inner_text()
       assert p.locator('.page[data-page-number="5"] .noteSign[data-talk]').get_attribute('title').startswith('채팅으로 열기')
       # The sign and the passage itself bring back what was asked about it: the question in the log, and over it the passage with its Korean.
-      five='.page[data-page-number="5"] ';first=p.locator(five+'.noteSign[title$="기다려 옮김"]');done=lambda n:until(f"$$('.paperAsk .msg.reply').length==={n}&&!$('.paperAsk [data-ai=stop]')")
+      five='.page[data-page-number="5"] ';moved=p.locator(five+'.noteSign[title$="기다려 옮김"]');done=lambda n:until(f"$$('.paperAsk .msg.reply').length==={n}&&!$('.paperAsk [data-ai=stop]')")
       # Its Korean stands over the conversation and not in it, and is made when it is asked for, not with a question.
       ask.fill('');had=answers.count();was=len(told());p.evaluate(pick,[5,0,'연구']);bar.locator('.korean').click();pinned.locator('.pinKorean',has_text='옮긴 구절: 연구').wait_for();assert len(told())==was+1 and answers.count()==had and asked.count()==0 and p.evaluate("document.activeElement===$('#askText')");shot('pinned')
       p.evaluate(pick,[5,0,'page']);bar.locator('.ask').click();pinned.filter(has_text='page 5').wait_for();send('둘째 질문');done(had+1);assert len(told())==was+2 and pinned.locator('.pinKorean').count()==0 and pinned.locator('.current').inner_text()=='원문' and p.evaluate('prefs.pinShow')=='ko'
       assert p.locator(five+'.noteSign[data-talk]').count()==2
-      pinned.locator('[data-v=ko]').click();pinned.locator('.pinKorean',has_text='옮긴 구절: page 5').wait_for();first.click()
+      pinned.locator('[data-v=ko]').click();pinned.locator('.pinKorean',has_text='옮긴 구절: page 5').wait_for();moved.click()
       assert p.evaluate("$('#askLog').getAnimations({subtree:true}).map(a=>a.effect.target.innerText).join()").endswith('기다려 옮김');pinned.locator('.pinKorean',has_text='옮긴 구절: 연구').wait_for()
       def passage(i):
         at=p.locator(five+f'.pdfMarks i.bare[data-talk]').nth(i).bounding_box();return at['x']+at['width']/2,at['y']+at['height']/2
