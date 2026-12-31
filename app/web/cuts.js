@@ -235,7 +235,7 @@ async function paperCopy({ paper, edges, wide }, notes, typed) {
             paths: { points: strokes.map((s) => s.flat()), lines: strokes.map((s) => s.flatMap((p) => [NaN, NaN, NaN, NaN, ...p])) },
             ...(words && popup(rect, words)),
           });
-          if (words) beside[x.shape].push({ words, tone: toneOf(x), top: Math.min(...rects.map((r) => r.top)) - base.top });
+          if (words) beside[x.shape].push({ at, words, tone: toneOf(x), top: Math.min(...rects.map((r) => r.top)) - base.top });
           continue;
         }
         if (!x.cut) {

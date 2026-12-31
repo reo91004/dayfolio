@@ -1114,13 +1114,15 @@ function besideNote(n) {
   el.setAttribute('aria-label', n.label + ' · ' + plainText(n.comment));
   return el;
 }
-// Each comment begins beside its passage, or below the one before it. What would leave the page moves up. When there
-// are more than fit, the long ones are cut off.
+// The comments follow each other as their passages are read, so in a paper of two columns those of the second come after
+// those of the first. Each begins beside its passage, or below the one before it. What would leave the page moves up.
+// When there are more than fit, the long ones are cut off.
 function stackBeside(page, shape) {
   for (const side of ['box', 'line']) {
     const list = [...page.querySelectorAll('.besideNote')].flatMap((el) => {
-      const n = theNote(el.dataset.note);
-      return n.shape === side ? [{ el, top: Math.min(...passageOn(shape, n).rects.map((r) => r.top)) - 2, high: el.offsetHeight }] : [];
+      const n = theNote(el.dataset.note),
+        { at, rects } = passageOn(shape, n);
+      return n.shape === side ? [{ el, at, top: Math.min(...rects.map((r) => r.top)) - 2, high: el.offsetHeight }] : [];
     });
     stackNotes(list, shape.height);
     for (const { el, top, cut } of list) (el.style.top = (top / shape.height) * 100 + '%'), (el.style.maxHeight = cut ? cut + 'px' : ''), el.classList.toggle('long', !!cut);
@@ -1129,7 +1131,7 @@ function stackBeside(page, shape) {
 function stackNotes(list, height, gap = 6) {
   const share = height / list.length - gap;
   if (list.reduce((sum, x) => sum + x.high + gap, 0) > height) for (const x of list) if (x.high > share) x.high = x.cut = share;
-  list.sort((a, b) => a.top - b.top);
+  list.sort((a, b) => a.at - b.at);
   let end = 0;
   for (const x of list) (x.top = Math.max(x.top, end)), (end = x.top + x.high + gap);
   end = height - gap;
@@ -1229,7 +1231,7 @@ function noteSign(n, r, page, base) {
   sign.setAttribute('aria-label', n.talk ? `${n.talk.temp ? '임시 질문' : '질문'} · ${n.question}` : `주석 · ${n.label}`);
   sign.innerHTML = ic(n.talk ? 'messages-square' : 'sticky-note', 13);
   // Beside the text when the comments have their room there, and else at the edge of what is seen.
-  sign.style.cssText = `--tone:${n.talk ? 'var(--accent)' : toneOf(n)};${side}:${reader.room ? `calc(${(right ? 1 - reader.edges[1] / reader.wide : reader.edges[0] / reader.wide) * 100}% - 19px)` : `max(1%, var(--cut-${side}, -100%))`};top:${top}%`;
+  sign.style.cssText = `--tone:${n.talk ? 'var(--accent)' : toneOf(n)};${side}:${reader.room?.[right ? 'box' : 'line'] ? `calc(${(right ? 1 - reader.edges[1] / reader.wide : reader.edges[0] / reader.wide) * 100}% - 19px)` : `max(1%, var(--cut-${side}, -100%))`};top:${top}%`;
   return sign;
 }
 
