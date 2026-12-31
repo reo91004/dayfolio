@@ -4032,7 +4032,6 @@ body:has(#pdfReader.away) #main {
 /* A page whose middle is open for comments, see columns.js */
 .page.open {
   padding-right: var(--open);
-  border-right-width: 0;
 }
 .page:not(.open) {
   --open: 0px;
@@ -4194,15 +4193,6 @@ body:has(#pdfReader) #toasts {
   text-align: left;
   overflow: hidden;
   overflow-wrap: break-word;
-}
-.besideNote.inner {
-  padding-left: 7px;
-  border-left: 2px solid;
-}
-.besideNote.inner.last {
-  padding: 1px 7px 1px 0;
-  border-left: 0;
-  border-right: 2px solid;
 }
 .besideNote .md > :first-child {
   margin-top: 0;

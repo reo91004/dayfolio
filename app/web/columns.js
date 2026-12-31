@@ -1,6 +1,6 @@
-// The middle of a paper in two columns opens for the comments on its boxes, so that each stands next to its passage. pdf.js
-// draws the page as always. Then the right column of its picture, words and links moves aside, and what goes over both
-// columns, as a title or a wide figure, moves by half of that.
+// The middle of a paper in two columns opens for the comments on the boxes of its left column, so that those of both columns
+// stand to the right of their passage. pdf.js draws the page as always. Then the right column of its picture, words and
+// links moves aside, and what goes over both columns, as a title or a wide figure, moves by half of that.
 
 // Where the columns of a page end and begin, in points, and the lines of text in either. words are the places of its words,
 // or of its lines, whichever the file has.
@@ -98,16 +98,17 @@ function moveColumns(canvas, { cut, zones }, wide, high, now) {
   openPages.set(canvas, now);
 }
 const openBy = (page) => (page.classList.contains('open') ? reader.room?.open || 0 : 0);
-// The columns of a page whose middle is open: at is where that begins and lane its room for comments, in pixels, as are
-// the zones.
+// The columns of a page whose middle is open: where that begins and the zones are in pixels here.
 function middleOf(page) {
   const open = openBy(page);
   if (!open) return;
   const columns = reader.columns.get(+page.dataset.pageNumber),
     unit = (page.clientWidth - open) / reader.wide;
-  return { ...columns, at: columns.end * unit, lane: (columns.begin - columns.end) * unit + open - 3 * innerGap, zones: columns.zones.map((zone) => zone.map((y) => y * unit)) };
+  return { ...columns, cut: columns.end * unit, zones: columns.zones.map((zone) => zone.map((y) => y * unit)) };
 }
-const innerGap = 12; // between a column and a comment in the open middle
+const innerGap = 12; // between the left column and a comment there
+// Whether a comment stands there: one on the right of a passage that begins in the left column.
+const inMiddle = (n, middle, { left, top, bottom }) => n.side === 'right' && !!middle && moves(middle, left, (top + bottom) / 2) === 0;
 const pageAt = (R, n) => R.box.querySelector(`.page[data-page-number="${n}"]`);
 // Opens the middle of a page as far as the comments need now, or closes it. rough leaves an open one as it is, as while the
 // paper is made larger: pdf.js stretches the pictures and draws them anew afterwards.

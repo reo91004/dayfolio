@@ -620,10 +620,11 @@ function pdfRefit(R, n = R.viewer.currentPageNumber) {
   const wide = R.box.clientWidth;
   if (R.zoom === 'text' && R.edges) {
     const [left, right] = roomNeeded(R).map((x) => x || pdfMargin);
-    R.fitted = String((wide - left - right) / (R.edges[1] - R.edges[0]) / pdfUnit);
+    R.fitted = String((wide - left - right - (R.room?.open || 0)) / (R.edges[1] - R.edges[0]) / pdfUnit);
   } else if (R.zoom === 'page-fit' && R.room) {
+    const beside = scaleBeside(R, wide - 24); // the next line gives the comments the room that they get at a size by hand
     R.viewer.currentScaleValue = 'page-fit';
-    R.fitted = String(Math.min(R.viewer.currentScale, scaleBeside(R, wide - 24)));
+    R.fitted = String(Math.min(R.viewer.currentScale, beside));
   } else R.fitted = R.room ? String(scaleBeside(R, wide - 24)) : R.zoom === 'text' ? 'page-width' : R.zoom;
   R.viewer.currentScaleValue = R.fitted;
   if (isPdf(R.paper.name)) pdfWiden(R);
@@ -1236,21 +1237,27 @@ function roomOf(R, fits = pdfFitting(R)) {
     onLeft = notes.some((n) => n.side === 'left' && (n.comment.trim() || n.id === R.note));
   if (!R.edges || wide < 560 || !(onRight || onLeft)) return null;
   const most = [between(wide * 0.13, 90, 170), between(wide * 0.26, 150, 250)],
-    // In a paper of two columns the room of the right side opens between them.
-    rooms = (right, left) => ({ right, left, open: right && twoColumns(R) ? right + besideGap + 8 - pdfMargin : 0 });
-  if (!fits) return rooms(onRight ? most[1] : 0, onLeft && wide >= 700 ? most[0] : 0);
+    gap = besideGap + 8,
+    two = onRight && twoColumns(R),
+    rooms = (right, left, open) => ({ right, left, open: open ? right + gap - pdfMargin : 0 });
+  if (!fits) return rooms(onRight ? most[1] : 0, onLeft && wide >= 700 ? most[0] : 0, two);
   const [from, to] = R.edges,
     text = R.zoom === 'text',
-    gap = besideGap + 8,
     unit = 9.5 / R.letters, // pixels of a point when the letters are that large
     // the margins that the page keeps where no comments are
     [left, right] = text ? [pdfMargin, pdfMargin] : [from * unit, (R.wide - to) * unit],
     spare = wide - (text ? 0 : 24) - (to - from) * unit,
-    beside = onLeft && spare >= gap + 84 + (onRight ? gap + 130 : right) ? Math.round(between((onRight ? spare * 0.36 : spare - right) - gap, 84, most[0])) : 0,
-    room = onRight ? Math.round(between(spare - (beside ? beside + gap : left) - gap, 130, most[1])) : 0;
-  // Where even that makes the letters too small, there are only signs.
-  if (spare - (beside ? beside + gap : left) - (room ? room + gap : right) < (to - from) * unit * -0.16) return null;
-  return rooms(room, beside);
+    // In a paper of two columns the middle opens as well, so that the comments on the left one stand to its right, too.
+    fit = (open) => {
+      const least = open ? 110 : 130,
+        needs = (room) => (!onRight ? right : open ? 2 * (room + gap) - pdfMargin : room + gap),
+        beside = onLeft && spare >= gap + 84 + needs(least) ? Math.round(between((onRight ? spare * (open ? 0.26 : 0.36) : spare - right) - gap, 84, most[0])) : 0,
+        rest = spare - (beside ? beside + gap : left),
+        room = onRight ? Math.round(between((open ? (rest + pdfMargin) / 2 : rest) - gap, least, most[1])) : 0;
+      return rest - needs(room) < (to - from) * unit * -0.16 ? null : rooms(room, beside, open);
+    };
+  // Where that makes the letters too small, all stand beside the page, and where even that does, there are only signs.
+  return (two && fit(true)) || fit(false);
 }
 // After a change of the notes: whether the text has to move for their comments.
 async function pdfRoom() {
@@ -1286,8 +1293,7 @@ function pdfWiden(R) {
 function scaleBeside(R, width) {
   const [left, right] = roomNeeded(R),
     [from, to] = R.edges,
-    { open } = R.room,
-    wide = (s) => Math.max(from * s, left) + (to - from) * s + (open ? open + (R.wide - to) * s : Math.max((R.wide - to) * s, right));
+    wide = (s) => Math.max(from * s, left) + (to - from) * s + R.room.open + Math.max((R.wide - to) * s, right);
   let [low, high] = [0.1, 10];
   for (let i = 0; i < 24; i++) wide(((low + high) / 2) * pdfUnit) > width ? (high = (low + high) / 2) : (low = (low + high) / 2);
   return low;
@@ -1295,52 +1301,43 @@ function scaleBeside(R, width) {
 // A place across a page that is given in points, as CSS. After the middle it lies further to the right.
 const acrossPage = (x, after) => `((100% - var(--open)) * ${x / reader.wide}${after ? ' + var(--open)' : ''})`;
 function besideNote(n, middle, [first]) {
-  const el = document.createElement('button');
-  // In the open middle it stands at the column of its passage, and a line on that side tells which.
-  const inner = n.side === 'right' && middle,
-    last = inner && first.left > inner.at + 4;
-  el.className = 'besideNote' + (n.id === reader.note ? ' on' : '') + (inner ? (last ? ' inner last' : ' inner') : '');
+  const el = document.createElement('button'),
+    inner = inMiddle(n, middle, first),
+    { edges, room } = reader,
+    place =
+      n.side === 'left'
+        ? `right:calc(100% - ${acrossPage(edges[0])} + ${besideGap}px)`
+        : `left:calc(${inner ? acrossPage(middle.end) : acrossPage(edges[1], true)} + ${inner ? innerGap : besideGap}px)`;
+  el.className = 'besideNote' + (n.id === reader.note ? ' on' : '');
   el.dataset.note = n.id;
   el.innerHTML = `<span class="md">${readable(md(n.comment))}</span>`;
-  const { edges, room } = reader,
-    place = !inner
-      ? n.side === 'right'
-        ? `left:calc(${acrossPage(edges[1])} + ${besideGap}px)`
-        : `right:calc(100% - ${acrossPage(edges[0])} + ${besideGap}px)`
-      : last
-        ? `right:calc(100% - ${acrossPage(middle.begin, true)} + ${innerGap}px)`
-        : `left:calc(${acrossPage(middle.end)} + ${innerGap}px)`;
   el.style.cssText = `--tone:${toneOf(n)};width:max-content;max-width:${room[n.side]}px;${place}`;
   el.setAttribute('aria-label', n.label + ' · ' + plainText(n.comment));
   return el;
 }
-// The comments follow each other as their passages are read. In an open middle, between the two columns, they stand from top
-// to bottom, and those on a title or a caption over both columns begin where the middle does. Each begins beside its
-// passage, or below the one before it. What would leave the page moves up. When there are more than fit, the long ones are
-// cut off.
-function stackBeside(page, shape, { zones = [], lane } = {}) {
-  for (const side of ['right', 'left']) {
-    const list = [...page.querySelectorAll('.besideNote')].flatMap((el) => {
+// The comments follow each other as their passages are read. Beside a page whose middle is open those on the right belong
+// to one column, or to what is over both, and stand from top to bottom. Each begins beside its passage, or below the one
+// before it. What would leave the page, or the open middle, moves up. When there are more than fit, the long ones are cut
+// off.
+function stackBeside(page, shape, middle) {
+  const list = [...page.querySelectorAll('.besideNote')].map((el) => {
       const n = theNote(el.dataset.note),
-        { at, rects } = passageOn(shape, n);
-      return n.side === side ? [{ el, at, top: Math.min(...rects.map((r) => r.top)) - 2, high: el.offsetHeight, wide: el.offsetWidth }] : [];
-    });
-    if (side === 'right' && zones.length)
-      zones.forEach(([from, to], i) => {
-        const here = list.filter((x) => zones.findIndex(([, end], k) => x.top < end || k === zones.length - 1) === i);
-        for (const x of here) x.at = x.top -= from;
-        // Those of the two columns stand side by side where they are short enough.
-        const [left, right] = [false, true].map((last) => here.filter((x) => x.el.classList.contains('last') === last));
-        for (const c of [left, right]) stackNotes(c, to - from);
-        if (right.some((x) => left.some((o) => x.wide + o.wide > lane && x.top < o.top + o.high && o.top < x.top + x.high))) {
-          for (const x of here) x.top = x.at;
-          stackNotes(here, to - from);
-        }
-        for (const x of here) x.top += from;
-      });
-    else stackNotes(list, shape.height);
-    for (const { el, top, cut } of list) (el.style.top = (top / shape.height) * 100 + '%'), (el.style.maxHeight = cut ? cut + 'px' : ''), el.classList.toggle('long', !!cut);
-  }
+        { at, rects } = passageOn(shape, n),
+        inner = inMiddle(n, middle, rects[0]),
+        // One can go on in the next column.
+        top = Math.min(...rects.filter((r) => !inner || r.left < middle.cut).map((r) => r.top)) - 2;
+      return { el, side: inner ? 'inner' : n.side, at: middle && n.side === 'right' ? top : at, y: (rects[0].top + rects[0].bottom) / 2, top, high: el.offsetHeight };
+    }),
+    stack = (side, from = 0, to = shape.height) => {
+      const here = list.filter((x) => x.side === side && x.y > from && x.y < to);
+      for (const x of here) x.top -= from;
+      stackNotes(here, to - from);
+      for (const x of here) x.top += from;
+    };
+  stack('left');
+  stack('right');
+  for (const zone of middle?.zones || []) stack('inner', ...zone);
+  for (const { el, top, cut } of list) (el.style.top = (top / shape.height) * 100 + '%'), (el.style.maxHeight = cut ? cut + 'px' : ''), el.classList.toggle('long', !!cut);
 }
 function stackNotes(list, height, gap = 6) {
   const share = height / list.length - gap;
@@ -1362,19 +1359,17 @@ function stayBeside(card) {
     shown = R.box.getBoundingClientRect(),
     mark = page?.querySelector(`.pdfMarks [data-note="${n.id}"]`),
     base = page ? pageBox(page) : shown,
-    middle = n.side === 'right' && mark && middleOf(page),
-    unit = (base.width - (page ? openBy(page) : 0)) / R.wide,
-    side = !middle
-      ? n.side === 'right'
-        ? base.left + R.edges[1] * unit + besideGap - 9
-        : base.left + R.edges[0] * unit - besideGap + 9 - width
-      : mark.getBoundingClientRect().left > base.left + middle.at + 4
-        ? base.left + middle.begin * unit + openBy(page) - innerGap + 9 - width
-        : base.left + middle.end * unit + innerGap - 9,
-    at = mark && mark.getBoundingClientRect().top,
-    // What stands over both columns has its comment where the middle begins below it.
-    zone = middle && middle.zones.find(([, end]) => at - base.top < end),
-    top = !mark ? shown.top : zone && at - base.top < zone[0] - 4 ? base.top + zone[0] : at - 36;
+    open = page ? openBy(page) : 0,
+    middle = open && middleOf(page),
+    unit = (base.width - open) / R.wide,
+    at = mark?.getBoundingClientRect(),
+    side =
+      n.side === 'left'
+        ? base.left + R.edges[0] * unit - besideGap + 9 - width
+        : at && inMiddle(n, middle, { left: at.left - base.left, top: at.top - base.top, bottom: at.bottom - base.top })
+          ? base.left + middle.cut + innerGap - 9
+          : base.left + R.edges[1] * unit + open + besideGap - 9,
+    top = at ? at.top - 36 : shown.top;
   const high = card.offsetHeight;
   card.style.left = Math.max(shown.left + 4, Math.min(side, shown.right - width - 4)) - el.left + 'px';
   card.style.top = Math.max(shown.top + 8, Math.min(top, shown.bottom - high - 8)) - el.top + 'px';
