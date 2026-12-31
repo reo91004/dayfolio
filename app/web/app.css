@@ -4295,7 +4295,7 @@ body.pdfSplit #main {
 .askCard {
   position: absolute;
   z-index: 6;
-  width: min(392px, 100% - 16px);
+  width: min(var(--card, 392px), 100% - 16px);
   height: auto;
   gap: 6px;
   padding: 7px 14px 0;
@@ -4351,6 +4351,132 @@ body.pdfSplit #main {
   border-radius: 0 0 12px 12px;
   background: none;
   box-shadow: none;
+}
+/* The card is moved by its head and resized at its edges, which the cursor tells (pointCard). */
+.askCard .aiHead {
+  cursor: grab;
+  touch-action: none;
+}
+.askCard[data-edge]:not([data-edge='']) {
+  touch-action: none;
+}
+.askCard:is([data-edge='n'], [data-edge='s']),
+.askCard:is([data-edge='n'], [data-edge='s']) * {
+  cursor: ns-resize;
+}
+.askCard:is([data-edge='w'], [data-edge='e']),
+.askCard:is([data-edge='w'], [data-edge='e']) * {
+  cursor: ew-resize;
+}
+.askCard:is([data-edge='nw'], [data-edge='se']),
+.askCard:is([data-edge='nw'], [data-edge='se']) * {
+  cursor: nwse-resize;
+}
+.askCard:is([data-edge='ne'], [data-edge='sw']),
+.askCard:is([data-edge='ne'], [data-edge='sw']) * {
+  cursor: nesw-resize;
+}
+.askCard[data-edge='move'],
+.askCard[data-edge='move'] * {
+  cursor: grabbing;
+}
+.pulling {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.askCard.sized > :is(.aiLog, .aiEmpty) {
+  flex: 1;
+}
+/* The passage pinned over the questions about it: a small head, its words, and an edge to drag. */
+.aiPin {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 0;
+  max-height: min(var(--pinned, 33%), 60%);
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line);
+  container-type: inline-size;
+}
+.pinHead {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+}
+.pinState {
+  font-size: 12px;
+  color: var(--muted);
+}
+.pinText {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.pinText p {
+  margin: 0;
+  line-height: inherit;
+}
+.pinText.both .pinKorean {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+}
+@container (min-width: 600px) {
+  .pinText.both {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+    gap: 18px;
+  }
+  .pinText.both .pinKorean {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+}
+.aiPin.folded .pinText {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+}
+.pinGrip {
+  display: block;
+  position: absolute;
+  inset: auto 0 -6px;
+  height: 11px;
+  cursor: row-resize;
+}
+.pinGrip::after {
+  inset: 4px 0;
+}
+.folded .pinGrip {
+  display: none;
+}
+/* In the low sheet there is little height: the passage begins with three lines of it. */
+#pdfReader.cover .aiPin {
+  max-height: min(var(--pinnedLow, 60%), 60%);
+}
+#pdfReader.cover .pinText {
+  max-height: var(--pinnedLow, 5em);
+}
+#pdfReader.cover .pinText.both {
+  max-height: var(--pinnedLow, 8em);
+}
+.aiQuote {
+  display: block;
+  max-width: 100%;
+  text-align: left;
+}
+.msg.you .aiPassage {
+  -webkit-line-clamp: 1;
 }
 /* All conversations: the name of each, with what was asked further on below it. */
 .talkBar {

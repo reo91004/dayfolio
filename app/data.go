@@ -99,6 +99,9 @@ type Prefs struct {
 	// PaperTab is what stands beside a paper: its notes, the questions about it (ask), its translation, or the day when
 	// empty.
 	PaperTab string `json:"paperTab,omitempty"`
+	// The passage over the questions about a paper is shown as it is, in Korean (ko) or both, or folded to a line.
+	PinShow   string `json:"pinShow,omitempty"`
+	PinFolded bool   `json:"pinFolded,omitempty"`
 	// AI is how the tools are asked questions (ask) and for translations (translate).
 	AI struct {
 		Ask       Asking `json:"ask"`

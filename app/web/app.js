@@ -1948,6 +1948,8 @@ const grip = '<div class="grip" role="separator" aria-orientation="vertical" tab
 function edge(el) {
   const desk = $('#desk').clientWidth;
   if (el.id === 'sideGrip') return { key: 'side', column: $('#side'), way: 1, least: 180, most: 400 };
+  if (el.matches('.pinGrip'))
+    return { key: el.closest('#pdfReader.cover') ? 'pinnedLow' : 'pinned', column: el.parentElement, way: 1, least: 90, most: el.closest('.paperAsk').offsetHeight * 0.6, size: 'offsetHeight', at: 'clientY' };
   if (el.matches('.low')) return { key: 'sheet', column: el.parentElement, way: -1, least: 150, most: $('#pdfReader').offsetHeight - 210, size: 'offsetHeight', at: 'clientY' };
   if (el.closest('#pdfReader')) return { key: 'notes', column: $('#main'), way: -1, least: 320, most: desk - 380 };
   const home = el.parentElement;

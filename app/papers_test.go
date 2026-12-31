@@ -365,6 +365,18 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 		t.Fatal(x)
 	}
 
+	// A passage is translated with its page around it, and stays beside the pages.
+	passage, _ := json.Marshal(Obj{"paper": paperSHA, "translate": true, "page": 2, "passage": "many words", "tool": "claude", "effort": "low", "date": "2026-12-30"})
+	w := httptest.NewRecorder()
+	a.ask(w, httptest.NewRequest("POST", "/", bytes.NewReader(passage)))
+	sent := read("words.in")
+	if x := w.Body.String(); !strings.Contains(x, `"t":"done"`) || do(Request{})["passages"].(map[string]string)["many words"] == "" || !strings.Contains(do(Request{})["translated"].(map[int]string)[2], "(p. 1)") {
+		t.Fatal(x)
+	}
+	if !strings.Contains(sent, "a passage of page 2") || !strings.Contains(sent, "--- the passage ---\nmany words") || !strings.Contains(sent, "not to be translated ---\nmany words many") {
+		t.Fatal(sent)
+	}
+
 	if no := "번역을 제공할 수 없습니다."; !declined("a short page", strings.Repeat("옮긴 글 ", 50), no) || declined(strings.Repeat("0.1 ", 100), "", "*그림 1. 정확도.*") {
 		t.Fatal("what counts as declined")
 	}
@@ -387,7 +399,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	if x := <-late; !strings.Contains(x, `"t":"done"`) {
 		t.Fatal(x)
 	}
-	for _, name := range []string{"text.json", translationFile} {
+	for _, name := range []string{"text.json", translationFile, passageFile} {
 		if _, e := os.Stat(db.path("assistant", "papers", paperSHA, name)); !os.IsNotExist(e) {
 			t.Fatal("the words of a deleted paper stayed", name)
 		}

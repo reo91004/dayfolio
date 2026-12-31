@@ -1194,7 +1194,7 @@ function pdfMark(n) {
     const drawn = q.shape === 'box' || q.shape === 'line';
     if (drawn) pen.append(penPath(q, found));
     if (q.comment?.trim() || q.question) page.append(drawn && besideText(q) ? besideNote(q) : noteSign(q, rects[0], page, shape));
-    if (q.talk && q.talk !== reader.card && !hot) continue;
+    if (q.talk && q.talk !== reader.card && !q.pinned && !hot) continue;
     for (const r of q.shape === 'box' ? found.covered().covers : rects) {
       const m = document.createElement('i');
       if (hot) m.className = 'hot';
@@ -1231,9 +1231,9 @@ function noteSign(n, r, page, base) {
   sign.className = 'noteSign';
   if (n.talk) Object.assign(sign.dataset, { talk: n.talk.id, at: n.at });
   else sign.dataset.note = n.id;
-  sign.title = n.question || plainText(n.comment);
+  sign.title = n.talk ? `${n.talk.temp ? '팝업으로' : '채팅으로'} 열기 · ${n.question}` : plainText(n.comment);
   sign.setAttribute('aria-label', n.talk ? `${n.talk.temp ? '임시 질문' : '질문'} · ${n.question}` : `주석 · ${n.label}`);
-  sign.innerHTML = ic(n.talk ? 'messages-square' : 'sticky-note', 13);
+  sign.innerHTML = ic(n.talk ? (n.talk.temp ? 'message-square' : 'messages-square') : 'sticky-note', 13);
   // Beside the text, or at the edge of what is seen
   sign.style.cssText = `--tone:${n.talk ? 'var(--accent)' : toneOf(n)};${side}:max(1%, var(--cut-${side}, -100%)${reader.room ? `, ${(right ? 1 - reader.edges[1] / reader.wide : reader.edges[0] / reader.wide) * 100}% - 26px` : ''});top:${top}%`;
   return sign;
