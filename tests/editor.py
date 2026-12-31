@@ -23,11 +23,42 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         p.wait_for_timeout(100)
       raise AssertionError(js)
     shown=lambda:box.inner_text().split('\n')
+    def looks(*want):
+      for _ in range(40): # what a click shows comes a moment after it
+        if shown()[:len(want)]==list(want):return
+        p.wait_for_timeout(50)
+      raise AssertionError((sys._getframe(1).f_lineno,shown(),want))
 
     # Lists go on with Enter and end with a second one. The marks are not shown, and Backspace takes them away.
     start();k.type('## 정리');keys('Enter');k.type('- 첫째');keys('Enter');k.type('둘째');keys('Enter','Tab');k.type('안쪽');keys('Enter','Enter','Enter');k.type('끝')
     text('## 정리\n- 첫째\n- 둘째\n  - 안쪽\n끝');assert shown()[0]=='정리',shown()
-    start('# 제목');keys('Home');k.type('새 ');text('# 새 제목');keys('Home','Backspace');text('새 제목')
+    start('# 제목');keys('Home');k.type('새 ');text('# 새 제목');keys('Home','Backspace','Backspace');text('새 제목')
+    # As in Obsidian, the marks of a heading and a quote show with their line and those around words with the words.
+    start('## 제목\n> 인용\n가 **굵게**\n끝');looks('제목','인용','가 굵게','끝')
+    keys('ArrowUp','End');looks('제목','인용','가 **굵게**','끝')
+    keys('Home','ArrowUp');looks('제목','> 인용','가 굵게','끝')
+    keys('ArrowUp');k.type('새 ');looks('## 새 제목','인용')
+    # The keys lead on into them: the second Home goes before them, and a letter more makes another heading.
+    keys('Home','Home');k.type('#');text('### 새 제목\n> 인용\n가 **굵게**\n끝')
+    # The dot and the box of an item stay until the cursor goes left of its text. Coming from another line it does not.
+    start('- 하나\n  - [ ] 둘');keys('Home');looks('하나','둘')
+    keys('ArrowLeft');looks('하나','- [ ] 둘')
+    keys('ArrowLeft');k.type('!');text('- 하나!\n  - [ ] 둘')
+    keys('ArrowDown','End','Home','Backspace');text('- 하나!\n둘');start('> - 하나');keys('Home','Backspace');text('> 하나')
+    # Chosen marks go without the rest, and a selection that began inside them ends there again.
+    start('가\n- [ ] 할 일');keys('End','Home','ArrowLeft','ArrowRight','ArrowRight',*['Shift+ArrowRight']*4,'Backspace');text('가\n- 할 일')
+    start('## 제목');keys('Home','ArrowLeft','ArrowLeft','Shift+End','ArrowLeft');k.type('#');text('### 제목')
+    # In an item a heading keeps its marks before the text, too.
+    start('가\n- ## 제목');keys('ArrowUp','End','ArrowRight');k.type('새 ');text('가\n- ## 새 제목')
+    # The dot can be clicked: from another line it leads to the text, from its own line into the mark.
+    start('- 하나\n끝');looks('하나','끝');p.locator('#work .mdSign').click();p.wait_for_timeout(450);k.type('새 ');text('- 새 하나\n끝');p.locator('#work .mdSign').click();looks('- 새 하나','끝')
+    # A mouse that moves a little on the dot does not take that for a second click.
+    start('- 하나\n끝');looks('하나','끝');at=p.evaluate("(r=>[r.left+4,r.top+r.height/2])(document.querySelector('#work .mdSign').getBoundingClientRect())")
+    p.mouse.move(*at);p.mouse.down();p.mouse.move(at[0]+1,at[1]);p.mouse.up();k.type('새 ');text('- 새 하나\n끝')
+    # They do not come up under a pressed mouse, where they would move the words.
+    start('## 제목 하나\n끝');looks('제목 하나','끝');at=p.evaluate("(()=>{const v=$('#work').view,c=v.coordsAtPos(4);return [c.left+4,(c.top+c.bottom)/2]})()")
+    p.mouse.move(*at);p.mouse.down();p.mouse.move(at[0]+1,at[1]);p.wait_for_timeout(50);assert shown()[0]=='제목 하나',shown()
+    p.mouse.up();until("$('#work .cm-line').innerText==='## 제목 하나'");sel=p.evaluate("(m=>[m.anchor,m.head])($('#work').view.state.selection.main)");assert sel==[4,4],sel
     start();k.type('[] 할 일');keys('Enter');k.type('다음');text('- [ ] 할 일\n- [ ] 다음')
     p.locator('#work .mdMark input').first.click();text('- [x] 할 일\n- [ ] 다음')
     start();k.type('```py');keys('Enter');k.type('# 주석');text('```py\n# 주석\n```')
@@ -71,7 +102,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
 
     # The text of an item starts at the same place after a dot, a box and a number, here and there.
     items='- 가\n- [ ] 나\n\n1. 다\n> - 라\n> - [ ] 마'
-    start(items)
+    start(items);p.locator('#learn .cm-content').click();until("!$('#work .mdSyntax')")
     p.evaluate('s=>{const d=document.createElement("div");d.className="md";d.id="readItems";d.innerHTML=md(s);$("#work").after(d)}',items)
     for root,rows in (('#work','.cm-line'),('#readItems','li')):
       at=p.evaluate('''([root,rows])=>[...document.querySelectorAll(`${root} ${rows}`)].filter(r=>/[가-마]/.test(r.textContent)).map(r=>{const w=document.createTreeWalker(r,NodeFilter.SHOW_TEXT);
@@ -130,6 +161,14 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # Closing at once keeps the size, too.
     p.evaluate('readyToClose()');p.reload();box.wait_for();until('sizes.length');assert p.evaluate('sizes')==[1.1] and p.inner_text('.zoomNow')=='110%'
     p.click('.zoomNow');assert p.evaluate('sizes')==[1.1,1]
+
+    # A new version is told where it was looked for, and not a second time above the page.
+    p.evaluate("()=>{const old=api;api=async(k,...x)=>k==='update'?{available:true,latest:'9.9.9',version:app.version,page:'https://a.test'}:old(k,...x)}")
+    p.set_viewport_size(dict(width=700,height=420));p.evaluate("view='general';render()");p.click('[data-a=checkUpdate]');new=p.locator('#main [data-a=applyUpdate]');new.wait_for()
+    assert p.evaluate("(r=>r.top>=0&&r.bottom<=innerHeight)($('#main [data-a=applyUpdate]').getBoundingClientRect())") and not p.locator('#updateBar').is_visible() and '9.9.9' in p.locator('#main').inner_text()
+    if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/update.png')
+    # One that was taken back is not offered any more.
+    p.evaluate("()=>{const old=api;api=async(k,...x)=>k==='update'?{available:false,version:app.version}:old(k,...x)}");new.click();p.locator('#main [data-a=checkUpdate]').wait_for();assert new.count()==0
     assert not errors,errors
   finally:app.terminate()
 print('Markdown text box, report text, to-dos left, page size OK')

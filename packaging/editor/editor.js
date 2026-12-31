@@ -161,6 +161,10 @@ class Sign extends WidgetType {
     else el.dataset.level = this.level;
     return el;
   }
+  // A click on it goes to the text of the item. On the line of the cursor its left half leads into the mark.
+  ignoreEvent() {
+    return false;
+  }
 }
 class Check extends WidgetType {
   constructor(done) {
@@ -226,13 +230,19 @@ class Table extends WidgetType {
 }
 
 const focused = StateEffect.define(),
+  pressed = StateEffect.define(),
   settled = StateEffect.define();
 const hidden = Decoration.replace({});
 const mark = (name) => Decoration.mark({ class: name });
+const syntax = mark('mdSyntax'),
+  signSyntax = mark('mdSyntax mdSignSyntax');
+const quoteMarks = (line) => /^[ \t]*(?:>[ \t]?)+/.exec(line.text)?.[0].length || 0;
 const inlineMarks = { StrongEmphasis: mark('mdB'), Emphasis: mark('mdI'), Strikethrough: mark('mdS'), InlineCode: mark('mdC') };
 const lineClass = (name, style) => Decoration.line({ class: name, attributes: style ? { style } : undefined });
 
-// `starts` maps the beginning of a line to where its own text begins, after the marks that are not shown.
+// As in Obsidian, marks are hidden until the cursor comes to them: those of a heading or a quote with their line, those
+// around words with the words, and the dot, number or box of an item once the cursor goes left of its text.
+// `starts` maps the beginning of a line to where its own text begins, after its marks.
 function decorate(state, active) {
   const { doc } = state,
     text = doc.toString(),
@@ -241,6 +251,7 @@ function decorate(state, active) {
   const add = (deco, from, to = from) => (from < to || deco.spec.class?.startsWith('mdL')) && found.push(deco.range(from, to));
   const touched = (from, to) => active && state.selection.ranges.some((r) => r.from <= to && r.to >= from);
   const lineAt = (pos) => doc.lineAt(pos);
+  const seen = (from, to) => (touched(from, to) ? syntax : hidden);
   let depth = 0;
   (ensureSyntaxTree(state, text.length, 200) || syntaxTree(state)).iterate({
     enter(ref) {
@@ -252,8 +263,8 @@ function decorate(state, active) {
           line = lineAt(from);
         if (!skip) return;
         add(lineClass('mdLine mdH' + Math.min(+name.at(-1), 3)), line.from);
-        add(hidden, from, from + skip);
-        if (/^[\s>]*$/.test(line.text.slice(0, from - line.from))) starts.set(line.from, from + skip);
+        add(seen(line.from, line.to), from, from + skip);
+        if (/^[\s>]*$/.test(line.text.slice(0, from - line.from)) || starts.get(line.from) === from) starts.set(line.from, from + skip);
       } else if (name === 'ListItem') {
         const mark = node.getChild('ListMark'),
           line = lineAt(from),
@@ -267,20 +278,18 @@ function decorate(state, active) {
         const lead = /^[\s>]*$/.test(line.text.slice(0, from - line.from));
         add(lineClass('mdLine mdItem' + (done ? ' mdDone' : ''), `--depth:${depth}`), line.from);
         if (lead) starts.set(line.from, start);
-        if (task) add(Decoration.replace({ widget: new Check(done) }), from, start);
+        if (active && state.selection.ranges.some((r) => [r.anchor, r.head].some((at) => at >= line.from && at < start))) add(signSyntax, from, start);
+        else if (task) add(Decoration.replace({ widget: new Check(done) }), from, start);
         else add(Decoration.replace({ widget: new Sign(Math.min(depth - 1, 2), /^\d/.test(text[from]) ? text.slice(mark.from, mark.to) : '') }), from, start);
-        if (lead) {
-          const quote = /^[ \t]*(?:>[ \t]?)+/.exec(line.text);
-          add(hidden, line.from + (quote ? quote[0].length : 0), from);
-        }
+        if (lead) add(hidden, line.from + quoteMarks(line), from);
       } else if (name === 'Blockquote') {
         for (let pos = from; pos <= to; ) {
           const line = lineAt(pos),
-            quote = /^[ \t]*(?:>[ \t]?)+/.exec(line.text);
+            quote = quoteMarks(line);
           if (quote && !starts.has(line.from)) {
             add(lineClass('mdLine mdQuote'), line.from);
-            add(hidden, line.from, line.from + quote[0].length);
-            starts.set(line.from, line.from + quote[0].length);
+            add(seen(line.from, line.to), line.from, line.from + quote);
+            starts.set(line.from, line.from + quote);
           }
           pos = line.to + 1;
         }
@@ -304,22 +313,19 @@ function decorate(state, active) {
           return false;
         }
       } else if (name === 'HorizontalRule') {
-        if (!touched(from, to)) add(Decoration.replace({ widget: new Rule() }), from, to);
+        add(touched(from, to) ? syntax : Decoration.replace({ widget: new Rule() }), from, to);
       } else if (inlineMarks[name]) {
         add(inlineMarks[name], from, to);
-        if (!touched(from, to))
-          for (const kind of ['EmphasisMark', 'StrikethroughMark', 'CodeMark'])
-            for (const m of node.getChildren(kind)) add(hidden, m.from, m.to);
+        for (const kind of ['EmphasisMark', 'StrikethroughMark', 'CodeMark'])
+          for (const m of node.getChildren(kind)) add(seen(from, to), m.from, m.to);
       } else if (name === 'Escape') {
-        if (!touched(from, to)) add(hidden, from, from + 1);
+        add(seen(from, to), from, from + 1);
       } else if (name === 'Link') {
         const link = linkParts(node, text);
         if (!link) return;
         add(Decoration.mark({ class: 'mdA', attributes: { 'data-href': link.href, title: pdfPage(link.href) ? 'PDF에서 보기' : link.href } }), link.from, link.to);
-        if (!touched(from, to)) {
-          add(hidden, from, link.from);
-          add(hidden, link.to, to);
-        }
+        add(seen(from, to), from, link.from);
+        add(seen(from, to), link.to, to);
         // The address itself needs no look of its own.
         for (let c = node.firstChild; c; c = c.nextSibling) if (c.name === 'URL') return;
       } else if (name === 'URL' && node.parent.name !== 'Link' && node.parent.name !== 'Image') {
@@ -343,15 +349,22 @@ function composes(tr) {
 const look = StateField.define({
   create: (state) => decorate(state, false),
   update(value, tr) {
-    let { active, starts, shown, atoms } = value;
+    let { active, held, starts, shown, atoms } = value;
+    // A key can come before the release of the mouse has been told.
+    if (tr.selection && !tr.isUserEvent('select.pointer')) held = null;
     if (composes(tr)) {
       const { changes } = tr;
       starts = new Map([...starts].map(([line, start]) => [changes.mapPos(line), changes.mapPos(start)]));
-      return { active, starts, shown: shown.map(changes), atoms: atoms.map(changes) };
+      return { active, held, starts, shown: shown.map(changes), atoms: atoms.map(changes) };
     }
-    for (const e of tr.effects) if (e.is(focused)) active = e.value;
-    return tr.docChanged || tr.selection || active !== value.active || tr.effects.some((e) => e.is(settled)) || syntaxTree(tr.state) !== syntaxTree(tr.startState)
-      ? decorate(tr.state, active)
+    for (const e of tr.effects)
+      if (e.is(focused)) (active = e.value), (held = active ? held : null);
+      else if (e.is(pressed)) held = e.value;
+    // Marks that came up under a pressed mouse would move the words, and the click would select some.
+    if (held && !tr.docChanged) return { ...value, active, held };
+    if (held) held = { ...held, from: tr.changes.mapPos(held.from) };
+    return tr.docChanged || tr.selection || held !== value.held || active !== value.active || tr.effects.some((e) => e.is(settled)) || syntaxTree(tr.state) !== syntaxTree(tr.startState)
+      ? { ...decorate(tr.state, active), held }
       : value;
   },
   provide: (field) => [
@@ -363,13 +376,22 @@ const startOf = (state, pos) => {
   const line = state.doc.lineAt(pos);
   return state.field(look).starts.get(line.from) ?? line.from;
 };
-// The place before a hidden mark looks the same as the place after it. Text belongs after it.
+// A cursor that comes to a line goes to its text, after the marks. From the beginning of the text the keys lead on
+// into them, and so does a click on the line of the cursor.
 const afterMarks = EditorState.transactionFilter.of((tr) => {
   if (!tr.selection && !tr.docChanged) return tr;
   const { main, ranges } = tr.newSelection;
   if (ranges.length > 1 || !main.empty) return tr;
   const start = startOf(tr.state, main.head);
-  return main.head < start ? [tr, { selection: { anchor: start }, sequential: true }] : tr;
+  if (main.head >= start) return tr;
+  // A mouse that moves a little while it is pressed still comes from where the cursor was before.
+  const pointer = tr.isUserEvent('select.pointer'),
+    { active, held } = tr.startState.field(look),
+    was = (pointer && held) || { active, from: tr.startState.selection.main.from },
+    before = tr.changes.mapPos(was.from),
+    here = tr.newDoc.lineAt(before).from === tr.newDoc.lineAt(main.head).from;
+  if (here && was.active && (before <= start || pointer)) return tr;
+  return [tr, { selection: { anchor: start }, sequential: true }];
 });
 
 const inCode = (state, pos) => {
@@ -393,19 +415,21 @@ function followPdf(view) {
   link?.click();
   return !!link;
 }
-// At the beginning of a heading, an item or a quote, Backspace makes it plain text again.
+// Backspace after the dot, number or box of an item takes it away. Marks that are shown go letter by letter.
 function plain({ state, dispatch }) {
   const { main } = state.selection,
-    line = state.doc.lineAt(main.head);
-  if (!main.empty || main.head !== startOf(state, main.head) || main.head === line.from) return false;
-  dispatch(state.update({ changes: { from: line.from, to: main.head }, userEvent: 'delete.backward' }));
+    line = state.doc.lineAt(main.head),
+    from = line.from + quoteMarks(line);
+  if (!main.empty || main.head !== startOf(state, main.head) || !/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]*)?$/.test(state.sliceDoc(from, main.head))) return false;
+  dispatch(state.update({ changes: { from, to: main.head }, userEvent: 'delete.backward' }));
   return true;
 }
+// The space before the mark of an inner item is not shown, so the cursor does not stop there.
 function left({ state, dispatch }) {
   const { main } = state.selection,
     line = state.doc.lineAt(main.head);
-  if (!main.empty || main.head === line.from || main.head !== startOf(state, main.head)) return false;
-  if (line.from) dispatch(state.update({ selection: { anchor: line.from - 1 }, scrollIntoView: true }));
+  if (!main.empty || !line.from || main.head === line.from || !/^[ \t]+$/.test(state.sliceDoc(line.from, main.head)) || !/^(?:[-*+]|\d+[.)])[ \t]/.test(state.sliceDoc(main.head, line.to))) return false;
+  dispatch(state.update({ selection: { anchor: line.from - 1 }, scrollIntoView: true }));
   return true;
 }
 // Enter after an opening ``` also writes the closing one.
@@ -479,6 +503,7 @@ class MarkdownText extends HTMLElement {
   }
   fresh(doc) {
     const oneLine = this.hasAttribute('oneline');
+    let released;
     return EditorState.create({
       doc,
       extensions: [
@@ -512,6 +537,15 @@ class MarkdownText extends HTMLElement {
         ]),
         oneLine ? [] : todo,
         EditorView.domEventHandlers({
+          mousedown(e, view) {
+            if (e.button || e.ctrlKey) return;
+            clearTimeout(released);
+            view.dispatch({ effects: pressed.of({ from: view.state.selection.main.from, active: view.state.field(look).active }) });
+            const ends = new AbortController();
+            // The click that follows still needs what is under the mouse.
+            const end = () => (ends.abort(), (released = setTimeout(() => view.dispatch({ effects: pressed.of(null) }))));
+            for (const name of ['mouseup', 'dragend']) document.addEventListener(name, end, { signal: ends.signal });
+          },
           // Files dropped here become attachments, which the page takes care of.
           drop: (e) => e.dataTransfer.files.length > 0,
           // The next syllable begins at once. Without one the text gets its looks now.

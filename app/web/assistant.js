@@ -387,7 +387,7 @@ document.addEventListener('click', async (e) => {
   }
 });
 document.addEventListener('change', (e) => {
-  if (e.target.matches('.pop select')) e.target.parentNode.firstChild.textContent = e.target.selectedOptions[0].text;
+  if (e.target.matches('.pop:not(.ownerPick) select')) e.target.parentNode.firstChild.textContent = e.target.selectedOptions[0].text;
   if (e.target.id === 'aiFolder') {
     ai.folder = e.target.value;
     ai.tool = ''; // the one its conversation was held with

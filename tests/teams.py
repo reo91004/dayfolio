@@ -57,6 +57,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         click(a,'today')
         shot(a,'journal')
         personal_view=a.locator('.cal .cell').evaluate_all('(els)=>els.map(e=>e.dataset.v)')
+        a.evaluate('Promise.all(document.getAnimations().map((x)=>x.finished))') # on the last day of a month the calendar has just moved
         bounds=a.locator('.cal').bounding_box()
         click(a,'view','spaces')
         shot(a,'setup')

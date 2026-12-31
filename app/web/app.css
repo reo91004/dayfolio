@@ -1334,6 +1334,14 @@ div.task input[type='checkbox'] {
 .fileline a:hover {
   color: var(--accent);
 }
+.owners {
+  display: flex;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.ownerPick .flex {
+  gap: 3px;
+}
 .editorFooter {
   padding: 10px 20px;
   background: var(--grey);
@@ -2249,6 +2257,9 @@ details[open] > summary {
   padding: 8px 24px;
   background: var(--pale);
   font-size: 13.5px;
+}
+#desk:has(#main [data-a='applyUpdate']) .updateBar {
+  display: none;
 }
 .control textarea {
   resize: vertical;
@@ -3443,6 +3454,18 @@ details[open] > summary {
 }
 .mdSign[data-level]::before {
   margin: 0 0.2em 0 0;
+}
+/* The marks where the cursor is. Those of an item take the room of its dot, box or number. */
+.mdSyntax {
+  color: var(--muted);
+}
+.mdSignSyntax {
+  display: inline-block;
+  min-width: 1.7em;
+  margin-left: -1.7em;
+}
+.mdQuote.mdItem > .mdSyntax:first-child:not(.mdSignSyntax) {
+  margin: 0 calc(var(--depth) * 1.7em) 0 calc(var(--depth) * -1.7em);
 }
 /* Before a quote, a table or another list the browser's own mark stays on the line. */
 .md ul > li:not(.todo):has(> :not(p, h1, h2, h3, h4, h5, h6):first-child) {
