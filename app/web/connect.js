@@ -74,7 +74,7 @@ function generalView() {
         app.demo
           ? line('데스크톱 앱에서 확인')
           : lineSwitch('updateCheck', '새 버전이 나오면 알리기', !prefs.noUpdateCheck, '앱을 열 때와 하루에 한 번 GitHub에서 확인합니다.') +
-              line('새 버전 확인', btn('지금 확인', 'checkUpdate', '', 'tiny')),
+              (newer ? line(`${esc(newer.latest)} 버전이 나왔습니다`, updateButtons()) : line('새 버전 확인', btn('지금 확인', 'checkUpdate', '', 'tiny'))),
         `일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다. 오픈소스 라이선스: ${[['Pretendard.txt', 'Pretendard'], ['Lucide.txt', 'Lucide'], ['CodeMirror.txt', 'CodeMirror'], ['pdfjs.txt', 'PDF.js'], ['documents.txt', 'docx-preview·rhwp'], ['go-webview2.txt', 'go-webview2'], ['golang.org-x-sys.txt', 'golang.org/x/sys']].map(([f, n]) => `<a href="${f}" target="_blank">${n}</a>`).join(', ')}`,
       ),
   );
@@ -605,12 +605,16 @@ function backupView() {
    `바꾸기 전에 현재 기록을 자동으로 백업합니다. 연동 설정과 받은 초안은 바뀌지 않습니다.${app.sync?.on ? ' 동기화는 꺼집니다.' : ''}`,
  )}`);
 }
+// The version that can be installed. The settings show it where it is looked for, all other pages in the bar.
+let newer = null;
+const updateButtons = () => `<a href="${esc(newer.page)}" target="_blank" rel="noopener">바뀐 점</a>${btn('업데이트', 'applyUpdate', '', 'primary tiny')}`;
 async function checkUpdate(auto = false) {
   const r = await api('update', { auto });
-  $('#updateBar').hidden = !r.available;
-  if (r.available)
-    $('#updateBar').innerHTML =
-      `<span class="grow">Dayfolio ${esc(r.latest)} 버전이 나왔습니다. 지금은 ${esc(r.version)}입니다.</span><a href="${esc(r.page)}" target="_blank" rel="noopener">바뀐 점</a>${btn('업데이트', 'applyUpdate', '', 'primary tiny')}`;
+  newer = r.available ? r : null;
+  $('#updateBar').hidden = !newer;
+  if (newer)
+    $('#updateBar').innerHTML = `<span class="grow">Dayfolio ${esc(r.latest)} 버전이 나왔습니다. 지금은 ${esc(r.version)}입니다.</span>${updateButtons()}`;
+  if (newer && view === 'general') generalView();
   return r;
 }
 // Text that exists only in this window.
@@ -669,7 +673,8 @@ async function connectActions(a, v, el) {
       break;
     case 'checkUpdate': {
       const r = await checkUpdate();
-      if (!r.available) toast('최신 버전을 쓰고 있습니다.');
+      if (r.available) $('#main [data-a=applyUpdate]')?.focus();
+      else toast('최신 버전을 쓰고 있습니다.');
       break;
     }
     case 'import':
