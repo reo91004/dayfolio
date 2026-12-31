@@ -4147,6 +4147,9 @@ body:has(#pdfReader) #toasts {
   background: none;
   box-shadow: none;
 }
+.pdfMarks i.near[data-talk] {
+  background: color-mix(in srgb, var(--accent) 45%, white);
+}
 /* Boxes around passages, and lines through what does not matter */
 .pdfPen {
   position: absolute;
@@ -4239,7 +4242,20 @@ canvas.cut.on {
   background: var(--tone);
   border-radius: 5px;
 }
-.noteSign.on {
+/* How many questions it stands for */
+.noteSign b {
+  position: absolute;
+  inset: -6px -6px auto auto;
+  min-width: 13px;
+  border: 1px solid var(--tone);
+  border-radius: 7px;
+  background: white;
+  color: var(--tone);
+  font-size: 9px;
+  line-height: 11px;
+  text-align: center;
+}
+.noteSign:is(.on, .near) {
   box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--tone) 40%, transparent);
 }
 /* The notes on a paper: in the column of the day, below the paper, on the day, and one by its passage */

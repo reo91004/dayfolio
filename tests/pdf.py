@@ -524,7 +524,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
 
       # With the conversations shown, 질문 pins the passage in the open one. A card comes where they are not shown.
       p.evaluate("getSelection().removeAllRanges()");had=len(told());field.fill('4');field.press('Enter');p.locator('.page[data-page-number="4"] .textLayer span').first.wait_for();
-      p.evaluate(pick,[4,0,'연구']);bar.locator('.ask').click();pinned.filter(has_text='연구').wait_for();assert asked.count()==0 and p.evaluate("document.activeElement===$('#askText')") and '이 구절에 질문' in pinned.inner_text() and len(told())==had
+      p.evaluate(pick,[4,0,'연구']);bar.locator('.ask').click();pinned.filter(has_text='연구').wait_for();assert asked.count()==0 and p.evaluate("document.activeElement===$('#askText')") and '새 대화로' in pinned.inner_text() and len(told())==had
       pinned.locator('[data-ai=unpin]').click();p.locator('.besideTabs [data-beside=notes]').click()
       # A question by a passage: a card on the paper. It goes on while it is closed, and its sign brings it back.
       (bin/'go').unlink();signs=p.locator('.page[data-page-number="2"] .noteSign[data-talk]');field.fill('2');field.press('Enter');p.locator('.page[data-page-number="2"] .textLayer span').first.wait_for();had=len(told())
@@ -589,6 +589,23 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       asked.locator('[data-ai=keepTalk]').click();p.locator('#askAnswer',has_text='기다리는 중').wait_for();assert asked.count()==0 and '연구' in pinned.inner_text() and p.evaluate("document.activeElement===$('#askText')");until('!paperTalks.get(reader.paper.sha).open.moving');assert not cards()
       ask.fill('이어서 쓰던 말');(bin/'go').touch();until("talksOf(reader.paper.sha).chats.every(c=>!c.live&&!c.moving)");assert not cards() and ask.input_value()=='이어서 쓰던 말' and '기다리는 중 끝' in answers.last.inner_text()
       assert p.locator('.page[data-page-number="5"] .noteSign[data-talk]').get_attribute('title').startswith('채팅으로 열기')
+      # The sign and the passage itself bring back what was asked about it: the question in the log, and over it the passage with its Korean.
+      five='.page[data-page-number="5"] ';first=p.locator(five+'.noteSign[title$="기다려 옮김"]');done=lambda n:until(f"$$('.paperAsk .msg.reply').length==={n}&&!$('.paperAsk [data-ai=stop]')")
+      ask.fill('');had=answers.count();p.evaluate(pick,[5,0,'page']);bar.locator('.ask').click();pinned.filter(has_text='page 5').wait_for();send('둘째 질문');done(had+1);assert p.locator(five+'.noteSign[data-talk]').count()==2
+      pinned.locator('[data-v=ko]').click();pinned.locator('.pinKorean',has_text='옮긴 구절: page 5').wait_for();first.click()
+      assert p.evaluate("$('#askLog').getAnimations({subtree:true}).map(a=>a.effect.target.innerText).join()").endswith('기다려 옮김');pinned.locator('.pinKorean',has_text='옮긴 구절: 연구').wait_for()
+      def passage(i):
+        at=p.locator(five+f'.pdfMarks i.bare[data-talk]').nth(i).bounding_box();return at['x']+at['width']/2,at['y']+at['height']/2
+      assert p.locator(five+'.pdfMarks i:not(.bare)').count()==1;tops=p.evaluate("s=>$$(s).map(m=>m.getBoundingClientRect().top)",five+'.pdfMarks i.bare[data-talk]');other=tops.index(min(tops))
+      p.mouse.move(*passage(other));assert p.locator(five+'.noteSign.near').get_attribute('title').endswith('둘째 질문');shot('passagenear')
+      # A second click selects a word there and opens nothing.
+      p.mouse.dblclick(*passage(other));p.wait_for_timeout(400);assert 'page' in p.evaluate('getSelection().toString()') and '구절: 연구' in pinned.inner_text()
+      p.mouse.click(*passage(other));p.wait_for_timeout(400);assert '구절: 연구' in pinned.inner_text() # it only let go of the word
+      p.mouse.click(*passage(other));pinned.filter(has_text='page 5').wait_for()
+      # Who wants to go on elsewhere takes the passage into a new conversation. Its questions have one sign.
+      ask.fill('셋째 질문');pinned.locator('[data-ai=pinNew]').click();assert p.locator('.paperAsk .msg').count()==0 and 'page 5' in pinned.inner_text() and pinned.locator('[data-ai=pinNew]').count()==0 and ask.input_value()=='셋째 질문';ask.press('Enter');done(1)
+      both=p.locator(five+'.noteSign[title="이 구절의 질문 2개 보기"]');assert both.inner_text()=='2' and p.locator(five+'.noteSign[data-talk]').count()==2;both.click();choices=p.locator('.modal.menu .asked');assert choices.count()==2;p.wait_for_timeout(300);shot('passagemenu')
+      choices.filter(has_text='둘째 질문').click();done(had+1);assert '둘째 질문' in p.locator('.paperAsk .aiLog').inner_text();pinned.locator('[data-ai=pinShow][data-v=""]').click()
       # The answer of a card can stay beside the text. Its question then has no sign of its own, until that note is gone.
       # A question that is no longer wanted goes at once.
       field.fill('7');field.press('Enter');p.locator('.page[data-page-number="7"] .textLayer span').first.wait_for();p.evaluate(pick,[7,0,'page']);bar.locator('.korean').click();asked.locator('.msg.reply').wait_for();until("!$('.askCard [data-ai=stop]')")

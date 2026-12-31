@@ -1340,11 +1340,15 @@ function pdfMark(n) {
     }
     if (path) pen.append(path);
     if (q.comment?.trim() || q.question) page.append(besideText(q) ? besideNote(q) : noteSign(q, rects[0], page, shape));
-    if (q.talk && q.talk !== reader.card && !q.pinned && !hot) continue;
+    if (q.talk && !q.question && q.talk !== reader.card && !q.pinned) continue;
     for (const r of q.shape === 'box' ? found.covered().covers : linesOf(rects)) {
       const m = document.createElement('i');
       if (hot) m.className = 'hot';
       if (path) m.className = 'bare'; // only takes the click
+      if (q.question) {
+        m.dataset.talk = q.key;
+        if (q.talk !== reader.card && !hot) m.className = 'bare';
+      }
       if (q.id) {
         m.dataset.note = q.id;
         m.classList.toggle('on', q.id === reader.note);
@@ -1365,9 +1369,12 @@ function pdfMark(n) {
   else placeNote();
 }
 // A note with a comment and a passage that was asked about have a sign in the nearer margin, beside the first line.
+// Questions about passages that begin in the same line have one together.
 function noteSign(n, r, page, base) {
+  const right = r.left > base.width * 0.48,
+    same = n.talk && [...page.querySelectorAll('.noteSign[data-talk]')].find((s) => s.right === right && Math.abs(s.line - r.top) < (8 * base.height) / 1000);
+  if (same) return nameSign(same, [...same.asked, n]);
   const sign = document.createElement('button'),
-    right = r.left > base.width * 0.48,
     side = right ? 'right' : 'left',
     taken = [...page.querySelectorAll('.noteSign')].filter((s) => s.style[side]).map((s) => parseFloat(s.style.top)),
     step = 2000 / base.height; // 20 pixels
@@ -1375,13 +1382,26 @@ function noteSign(n, r, page, base) {
   // Below the signs that are there. Beside them it would lie on the text.
   while (taken.some((t) => Math.abs(t - top) < step * 0.9)) top += step;
   sign.className = 'noteSign';
-  if (n.talk) Object.assign(sign.dataset, { talk: n.talk.id, at: n.at });
-  else sign.dataset.note = n.id;
-  sign.title = n.talk ? `${n.talk.temp ? '팝업으로' : '채팅으로'} 열기 · ${n.question}` : plainText(n.comment);
-  sign.setAttribute('aria-label', n.talk ? `${n.talk.temp ? '임시 질문' : '질문'} · ${n.question}` : `주석 · ${n.label}`);
-  sign.innerHTML = ic(n.talk ? (n.talk.temp ? 'message-square' : 'messages-square') : 'sticky-note', 13);
+  if (n.talk) nameSign(Object.assign(sign, { right, line: r.top }), [n]);
+  else {
+    sign.dataset.note = n.id;
+    sign.title = plainText(n.comment);
+    sign.setAttribute('aria-label', `주석 · ${n.label}`);
+    sign.innerHTML = ic('sticky-note', 13);
+  }
   // Beside the text, or at the edge of what is seen
   sign.style.cssText = `--tone:${n.talk ? 'var(--accent)' : toneOf(n)};${side}:max(1%, var(--cut-${side}, -100%)${reader.room ? `, ${(right ? 1 - reader.edges[1] / reader.wide : reader.edges[0] / reader.wide) * 100}% - 26px` : ''});top:${top}%`;
+  return sign;
+}
+
+function nameSign(sign, asked) {
+  const [{ talk, question }] = asked,
+    many = asked.length > 1;
+  sign.asked = asked;
+  sign.dataset.talk = asked.map((q) => q.key).join(' ');
+  sign.title = many ? `이 구절의 질문 ${asked.length}개 보기` : `${talk.temp ? '팝업으로' : '채팅으로'} 열기 · ${question}`;
+  sign.setAttribute('aria-label', many ? `질문 ${asked.length}개` : `${talk.temp ? '임시 질문' : '질문'} · ${question}`);
+  sign.innerHTML = ic(asked.every((q) => q.talk.temp) ? 'message-square' : 'messages-square', 13) + (many ? `<b>${asked.length}</b>` : '');
   return sign;
 }
 
