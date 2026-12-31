@@ -442,6 +442,13 @@ function setOwner(v, f, project) {
   v.parts = v.parts.filter((p) => p.id !== ownerID(f));
   if (project) Object.assign(addPart(v, ownerID(f)), { title: project, off: true });
 }
+// A new file on a day with several projects belongs to the one that is chosen on the left.
+function ownByFilter(v, f) {
+  const mine = filter ? v.projects.filter((p) => within(filter)({ projects: [p] })) : [];
+  if (v.projects.length < 2 || mine.length !== 1) return false;
+  setOwner(v, f, mine[0]);
+  return true;
+}
 // A note on a paper is a part of the day and none of its items, see notes.js.
 const onPaper = (p) => /^(note|cut|own)-[0-9a-f]{12}-/.test(p.id);
 const isText = (id) => !['tasks', 'lectures', 'files'].includes(id);
@@ -975,7 +982,7 @@ function titleMenu(button, id) {
 function addSectionMenu(button) {
   const shown = new Set(dayLayout(draft).map((x) => x.id)),
     list = sectionList(draft),
-    own = draft.parts.filter((p) => !/^(template|label)-/.test(p.id) && !onPaper(p) && !list.some((x) => x.id === p.id)),
+    own = draft.parts.filter((p) => !/^(template|label|of)-/.test(p.id) && !onPaper(p) && !list.some((x) => x.id === p.id)),
     off = [...list, ...own].filter((x) => !shown.has(x.id)),
     t = templateOf(draft);
   menu(
@@ -1179,11 +1186,11 @@ function guess(name) {
         : 'other';
 }
 // Only a day with several projects asks to which one a file belongs.
+const ownerDots = (f) => ownersOf(draft, f).map((p) => dot(project(p))).join('');
 function ownerPick(f) {
   if (draft.projects.length < 2) return '';
-  const own = ownersOf(draft, f),
-    one = own.length === 1 ? own[0] : '';
-  return `<span class="ownerPick" title="${esc(own.map((p) => project(p).name).join(', '))}의 파일">${own.map((p) => dot(project(p))).join('')}<select class="kindSelect" aria-label="어느 프로젝트의 파일인지" data-owner="${f.id}"><option value="">모두</option>${projectOptions(one, draft.projects.map(project).map((p) => ({ ...p, depth: 0 })))}</select></span>`;
+  const own = ownersOf(draft, f);
+  return `<span class="pop quiet ownerPick" title="어느 프로젝트의 파일인지"><span class="flex">${ownerDots(f)}</span><select aria-label="어느 프로젝트의 파일인지" data-owner="${f.id}"><option value="">모두</option>${projectOptions(own.length === 1 ? own[0] : '', draft.projects.map((p) => ({ ...project(p), depth: 0 })))}</select></span>`;
 }
 function fileLine(d, f, edit) {
   let type = f.name.includes('.') ? f.name.split('.').pop().toLowerCase() : 'file';
@@ -1418,12 +1425,8 @@ async function uploads(fs, deck = false) {
             v.projects.push(filter);
             state = (await api('save', { date: d, entry: v, base: entry(d) })).state;
           }
-          // Among the projects of the day it is the one that is chosen on the left.
-          if (latest && !fresh && entry(d).projects.length > 1 && entry(d).projects.includes(filter)) {
-            const v = normalize(entry(d));
-            setOwner(v, latest, filter);
-            state = (await api('save', { date: d, entry: v, base: entry(d) })).state;
-          }
+          const owned = normalize(entry(d));
+          if (latest && ownByFilter(owned, latest)) state = (await api('save', { date: d, entry: owned, base: entry(d) })).state;
           if (isDeck(f.name) && eligibleSlack(d, deck)) {
             if (!latest) {
               toast('이미 첨부된 PPT입니다. 보내려면 파일 옆의 전송 버튼을 이용하세요.', true);
@@ -2046,8 +2049,7 @@ document.addEventListener('change', (e) => {
   if (t.dataset.owner) {
     setOwner(draft, draft.files.find((x) => x.id === t.dataset.owner), t.value);
     mark();
-    drawBook();
-    $(`#book [data-owner="${t.dataset.owner}"]`).focus();
+    t.previousElementSibling.innerHTML = ownerDots(draft.files.find((x) => x.id === t.dataset.owner));
   }
   if (t.id === 'dayTemplate') {
     setTemplate(draft, t.value);

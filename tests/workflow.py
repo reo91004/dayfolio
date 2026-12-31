@@ -99,6 +99,16 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   other=p.locator('.kindSelect[data-kind]').nth(1);other.click();assert '회의록' in names();p.keyboard.press('Escape')
   kind.click();p.locator('#picker .menuitem',has_text='논문·자료').click();saved();p.wait_for_timeout(700);assert not state()['entries'][D].get('parts')
   p.reload();exists('example.pdf');other.click();assert '회의록' not in names();p.keyboard.press('Escape')
+  # A day with two projects: each file belongs to both until one is chosen. The archive and the report of a project leave out what is of the other.
+  dots=lambda i:p.locator('.fileline').nth(i).locator('.dot').count();owner=p.locator('[data-owner]').first;project=lambda name:p.locator(f'.projnav[title="{name}"]').click()
+  assert dots(0)==2;owner.click();assert names()==['모두','기초 공부','논문 읽기'];p.locator('#picker .menuitem',has_text='논문 읽기').click();assert (dots(0),dots(1))==(1,2);saved()
+  p.locator('[data-a=addsection]').click();assert 'reading' not in p.locator('#overlay .modal').inner_text();p.keyboard.press('Escape')
+  p.reload();exists('example.pdf');assert dots(0)==1 and owner.input_value()=='reading'
+  click('view','archive');assert p.locator('.fileline').count()==4 and p.locator('.fileline .tag').count()==7;project('기초 공부');assert p.locator('.fileline').count()==3
+  assert '연구 노트.md' not in p.evaluate('weeklyText([selected])') and 'example.pdf' in p.evaluate('weeklyText([selected])')
+  click('view','home','#side ');project('기초 공부');load_files('#files',{'기초.txt':b'x'});exists('기초.txt');assert p.locator('[data-owner]').last.input_value()=='study' and dots(4)==1
+  p.locator('.fileline').last.locator('[data-a=rmfile]').click();click('unbind');owner.click();p.locator('#picker .menuitem',has_text='모두').click();saved();p.wait_for_timeout(700);assert not state()['entries'][D].get('parts')
+  click('view','home','#side ')
   with p.expect_download() as down:p.locator('a[download]').first.click()
   assert Path(down.value.path()).read_bytes()==data['연구 노트.md']
   click('search');p.fill('#search','실험 결과 비교');p.keyboard.press('Enter');p.locator('.modal').wait_for(state='detached');p.locator('.lock').wait_for(state='detached');assert p.evaluate('selected')==D

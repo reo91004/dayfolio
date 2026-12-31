@@ -319,6 +319,7 @@ async function extraActions(a, v) {
         setKind(f, 'label:' + label);
         mark();
       }
+      if (f && ownByFilter(draft, f)) mark();
       closeModal();
       render();
       toast('첨부했습니다.');

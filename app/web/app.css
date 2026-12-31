@@ -1334,30 +1334,13 @@ div.task input[type='checkbox'] {
 .fileline a:hover {
   color: var(--accent);
 }
-.ownerPick,
 .owners {
   display: flex;
-  align-items: center;
   gap: 3px;
   flex-shrink: 0;
 }
-/* The dots are the button: the list lies over them unseen. */
-.ownerPick {
-  position: relative;
-  padding: 8px 6px;
-  border-radius: 7px;
-}
-.ownerPick:is(:hover, :has([aria-expanded='true'])) {
-  background: var(--grey);
-}
-.ownerPick:has(:focus-visible) {
-  outline: 2px solid var(--accent);
-}
-.ownerPick select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
+.ownerPick .flex {
+  gap: 3px;
 }
 .editorFooter {
   padding: 10px 20px;

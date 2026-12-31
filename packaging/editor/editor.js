@@ -161,6 +161,10 @@ class Sign extends WidgetType {
     else el.dataset.level = this.level;
     return el;
   }
+  // A click on it goes to the text of the item, and on the line of the cursor into the mark.
+  ignoreEvent() {
+    return false;
+  }
 }
 class Check extends WidgetType {
   constructor(done) {
@@ -260,7 +264,7 @@ function decorate(state, active) {
         if (!skip) return;
         add(lineClass('mdLine mdH' + Math.min(+name.at(-1), 3)), line.from);
         add(seen(line.from, line.to), from, from + skip);
-        if (/^[\s>]*$/.test(line.text.slice(0, from - line.from))) starts.set(line.from, from + skip);
+        if (/^[\s>]*$/.test(line.text.slice(0, from - line.from)) || starts.get(line.from) === from) starts.set(line.from, from + skip);
       } else if (name === 'ListItem') {
         const mark = node.getChild('ListMark'),
           line = lineAt(from),
@@ -274,7 +278,7 @@ function decorate(state, active) {
         const lead = /^[\s>]*$/.test(line.text.slice(0, from - line.from));
         add(lineClass('mdLine mdItem' + (done ? ' mdDone' : ''), `--depth:${depth}`), line.from);
         if (lead) starts.set(line.from, start);
-        if (active && state.selection.ranges.some((r) => r.head >= line.from && r.head < start)) add(signSyntax, from, start);
+        if (active && state.selection.ranges.some((r) => [r.anchor, r.head].some((at) => at >= line.from && at < start))) add(signSyntax, from, start);
         else if (task) add(Decoration.replace({ widget: new Check(done) }), from, start);
         else add(Decoration.replace({ widget: new Sign(Math.min(depth - 1, 2), /^\d/.test(text[from]) ? text.slice(mark.from, mark.to) : '') }), from, start);
         if (lead) add(hidden, line.from + quoteMarks(line), from);
@@ -352,9 +356,11 @@ const look = StateField.define({
       return { active, held, starts, shown: shown.map(changes), atoms: atoms.map(changes) };
     }
     for (const e of tr.effects)
-      if (e.is(focused)) active = e.value;
+      if (e.is(focused)) (active = e.value), (held &&= active);
       else if (e.is(pressed)) held = e.value;
     // Marks that came up under a pressed mouse would move the words, and the click would select some.
+    // A key can come before the release has been told.
+    if (tr.selection && !tr.isUserEvent('select.pointer')) held = false;
     if (held && !tr.docChanged) return { ...value, active, held };
     return tr.docChanged || tr.selection || held !== value.held || active !== value.active || tr.effects.some((e) => e.is(settled)) || syntaxTree(tr.state) !== syntaxTree(tr.startState)
       ? { ...decorate(tr.state, active), held }
@@ -377,7 +383,7 @@ const afterMarks = EditorState.transactionFilter.of((tr) => {
   if (ranges.length > 1 || !main.empty) return tr;
   const start = startOf(tr.state, main.head);
   if (main.head >= start) return tr;
-  const before = tr.changes.mapPos(tr.startState.selection.main.head),
+  const before = tr.changes.mapPos(tr.startState.selection.main.from),
     here = tr.newDoc.lineAt(before).from === tr.newDoc.lineAt(main.head).from;
   if (here && tr.startState.field(look).active && (before <= start || tr.isUserEvent('select.pointer'))) return tr;
   return [tr, { selection: { anchor: start }, sequential: true }];
@@ -409,7 +415,7 @@ function plain({ state, dispatch }) {
   const { main } = state.selection,
     line = state.doc.lineAt(main.head),
     from = line.from + quoteMarks(line);
-  if (!main.empty || main.head !== startOf(state, main.head) || !/^[ \t]*(?:[-*+]|\d+[.)])[ \t]/.test(state.sliceDoc(from, main.head))) return false;
+  if (!main.empty || main.head !== startOf(state, main.head) || !/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]*)?$/.test(state.sliceDoc(from, main.head))) return false;
   dispatch(state.update({ changes: { from, to: main.head }, userEvent: 'delete.backward' }));
   return true;
 }
@@ -417,7 +423,7 @@ function plain({ state, dispatch }) {
 function left({ state, dispatch }) {
   const { main } = state.selection,
     line = state.doc.lineAt(main.head);
-  if (!main.empty || !line.from || main.head === line.from || main.head >= startOf(state, main.head) || state.sliceDoc(line.from, main.head).trim()) return false;
+  if (!main.empty || !line.from || main.head === line.from || !/^[ \t]+$/.test(state.sliceDoc(line.from, main.head)) || !/^(?:[-*+]|\d+[.)])[ \t]/.test(state.sliceDoc(main.head, line.to))) return false;
   dispatch(state.update({ selection: { anchor: line.from - 1 }, scrollIntoView: true }));
   return true;
 }

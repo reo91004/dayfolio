@@ -614,7 +614,7 @@ async function checkUpdate(auto = false) {
   $('#updateBar').hidden = !newer;
   if (newer)
     $('#updateBar').innerHTML = `<span class="grow">Dayfolio ${esc(r.latest)} 버전이 나왔습니다. 지금은 ${esc(r.version)}입니다.</span>${updateButtons()}`;
-  if (newer && view === 'general') generalView();
+  if (view === 'general') generalView();
   return r;
 }
 // Text that exists only in this window.
@@ -646,6 +646,7 @@ async function applyUpdate() {
     throw Error('공유하지 않은 초안, 보내지 않은 질문, 고친 보고서 중 남은 것이 있습니다. 보내거나 복사하고 지운 뒤 업데이트하세요.');
   const r = await api('update', { write: true });
   if (!r.restarting) {
+    await checkUpdate();
     toast('이미 최신 버전입니다.');
     return;
   }
@@ -673,8 +674,8 @@ async function connectActions(a, v, el) {
       break;
     case 'checkUpdate': {
       const r = await checkUpdate();
-      if (r.available) $('#main [data-a=applyUpdate]')?.focus();
-      else toast('최신 버전을 쓰고 있습니다.');
+      $('#main :is([data-a=applyUpdate], [data-a=checkUpdate])')?.focus();
+      if (!r.available) toast('최신 버전을 쓰고 있습니다.');
       break;
     }
     case 'import':
