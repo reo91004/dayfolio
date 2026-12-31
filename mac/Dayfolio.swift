@@ -40,6 +40,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
 {
   var window: Window!
   var web: WKWebView!
+  var outline: NSWindow?
+  var outlineTitle: NSKeyValueObservation?
   var mouseDown: NSEvent?
   let engine = Process()
   let toEngine = Pipe()
@@ -59,6 +61,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     c.userContentController.add(self, name: "zoom")
     c.userContentController.add(self, name: "bar")
     c.userContentController.add(self, name: "keys")
+    c.userContentController.add(self, name: "raise")
     c.userContentController.addUserScript(
       WKUserScript(
         source: """
@@ -201,10 +204,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
 
   // MARK: Closing
 
-  // Without a window there is nothing to do, so closing it quits and nothing keeps running.
-  func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
-
+  // Without its window there is nothing to do, so closing it quits and nothing keeps running.
   func windowShouldClose(_ w: NSWindow) -> Bool {
+    if w == outline { return true }
     NSApp.terminate(nil)
     return false
   }
@@ -258,7 +260,52 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     if action.navigationType == .linkActivated, let u, ["http", "https"].contains(u.scheme) { NSWorkspace.shared.open(u) }
   }
 
-  func webViewWebContentProcessDidTerminate(_ v: WKWebView) { v.reload() }
+  // The other window is filled anew by the page.
+  func webViewWebContentProcessDidTerminate(_ v: WKWebView) {
+    if v == web { v.reload() } else { outline?.close() }
+  }
+
+  // The page opens one window, for its outline (outline.js), and is the one that fills it. The first time it stands
+  // beside this one as far as there is room.
+  func webView(
+    _ v: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures
+  ) -> WKWebView? {
+    guard a.request.url?.lastPathComponent == "outline.html" else { return nil }
+    let page = WKWebView(frame: .zero, configuration: c)
+    page.uiDelegate = self
+    page.navigationDelegate = self
+    page.allowsLinkPreview = false
+    page.pageZoom = web.pageZoom
+    let size = NSSize(width: f.width?.doubleValue ?? 460, height: f.height?.doubleValue ?? 720)
+    let w = NSWindow(
+      contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable],
+      backing: .buffered, defer: false)
+    outlineTitle = page.observe(\.title) { p, _ in w.title = p.title ?? "" }
+    w.tabbingMode = .disallowed
+    w.collectionBehavior = .fullScreenAuxiliary
+    w.appearance = window.appearance
+    w.backgroundColor = .white
+    w.minSize = NSSize(width: 320, height: 240)
+    w.contentView = page
+    w.delegate = self
+    w.isReleasedWhenClosed = false
+    if !w.setFrameUsingName("outline"), let room = window.screen?.visibleFrame {
+      w.setFrameTopLeftPoint(NSPoint(x: min(window.frame.maxX, room.maxX - w.frame.width), y: window.frame.maxY))
+    }
+    w.setFrameAutosaveName("outline")
+    w.makeKeyAndOrderFront(nil)
+    outline = w
+    return page
+  }
+
+  func webViewDidClose(_ v: WKWebView) { if v != web { outline?.close() } }
+
+  func windowWillClose(_ n: Notification) {
+    guard let w = n.object as? NSWindow, w == outline else { return }
+    outlineTitle = nil
+    outline = nil
+    (w.contentView as? WKWebView)?.evaluateJavaScript("close()") // or the page would still write into it
+  }
 
   func webView(
     _ v: WKWebView, runOpenPanelWith p: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo,
@@ -273,8 +320,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
   func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
     if m.name == "bar" { return barMessage(m.body as? String ?? "") }
     if m.name == "keys" { return setKeys(m.body as? [String: String] ?? [:]) }
+    if m.name == "raise" { return (m.body as? String == "outline" ? outline : window)?.makeKeyAndOrderFront(nil) ?? () }
     if m.name == "zoom" {
       web.pageZoom = m.body as? CGFloat ?? 1
+      (outline?.contentView as? WKWebView)?.pageZoom = web.pageZoom
       return fitBar()
     }
     let info = NSPrintInfo.shared.copy() as! NSPrintInfo
@@ -299,7 +348,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     }
   }
   // The identifier of such a menu item is the name of an action in app.js.
-  @objc func pageAction(_ i: NSMenuItem) { web.evaluateJavaScript("menuAction('\(i.identifier!.rawValue)')") }
+  @objc func pageAction(_ i: NSMenuItem) {
+    let name = i.identifier!.rawValue
+    if !name.hasPrefix("zoom") { window.makeKeyAndOrderFront(nil) }
+    web.evaluateJavaScript("menuAction('\(name)')")
+  }
 }
 
 func menuBar(_ app: App) -> NSMenu {

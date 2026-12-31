@@ -23,14 +23,14 @@ WM_CLOSE, WM_COMMAND, IDYES, IDNO = 0x10, 0x111, 6, 7
 QUIET = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
 
 
-def windows(cls, title="Dayfolio"):
+def windows(cls, title="Dayfolio", more=""):
     found = []
 
     def see(h, _):
         c, t = ctypes.create_unicode_buffer(64), ctypes.create_unicode_buffer(64)
         u.GetClassNameW(wintypes.HWND(h), c, 64)
         u.GetWindowTextW(wintypes.HWND(h), t, 64)
-        if c.value.startswith(cls) and t.value == title and u.IsWindowVisible(wintypes.HWND(h)):
+        if c.value.startswith(cls) and (t.value == title or more and t.value.startswith(more)) and u.IsWindowVisible(wintypes.HWND(h)):
             found.append(h)
         return True
 
@@ -160,6 +160,30 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-window-", ignore_cleanup_error
         until("a larger page", lambda: abs(page.evaluate("innerWidth") * 1.1 - wide) < 3)
         press(CONTROL, MINUS)
         until("the page in its own size", lambda: page.evaluate("innerWidth") == wide)
+
+        # The table of contents has a window of its own. The keys of the app bring the app to the front from there, and
+        # it goes with its page.
+        outline = lambda: windows("Chrome_WidgetWin", more="목차표")
+        page.locator("#side .projnav").first.click()
+        page.click("[data-a=outline]")
+        own = until("the outline", outline)[0]
+        until("the outline in front", lambda: u.GetForegroundWindow() == own)
+        press(ord("A"))
+        until("what was written", lambda: page.evaluate("outlineNow().text") == "# a")
+        shot("outline", own)
+        press(CONTROL, ord("K"))
+        page.locator("#search").wait_for()
+        until("the app in front", lambda: u.GetForegroundWindow() == h)
+        press(ESCAPE)
+        page.click("[data-a=outline]")
+        until("the outline in front again", lambda: u.GetForegroundWindow() == own)
+        post(own, WM_CLOSE)
+        until("the page to see it close", lambda: page.evaluate("outlineWindow.closed"))
+        page.click("[data-a=outline]")
+        until("the outline once more", outline)
+        page.reload()
+        page.locator("#work").wait_for()
+        until("the outline to go with its page", lambda: not outline())
 
         u.ShowWindow(wintypes.HWND(h), 6)  # minimize
         second = subprocess.Popen([exe], env=env, **QUIET)

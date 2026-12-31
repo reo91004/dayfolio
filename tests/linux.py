@@ -35,6 +35,17 @@ if case == "zoom":
     PAGE = """<script>const wide = innerWidth; webkit.messageHandlers.zoom.postMessage(1.5)
     window.readyToClose = () => Promise.resolve(true)
     setTimeout(() => fetch('zoom-' + Math.round(10 * wide / innerWidth)), 1000)</script>%.0s%.0s"""
+if case == "outline":
+    # A click opens the other window. What it calls here is told, and when it is gone.
+    PAGE = """<script>
+    const say = (s) => fetch('outline-' + s), raise = (w) => webkit.messageHandlers.raise.postMessage(w)
+    let other
+    window.readyToClose = () => Promise.resolve(true)
+    window.filled = () => {
+      say('filled'); setTimeout(() => raise('main'), 2000); setTimeout(() => raise('outline'), 5000)
+      const t = setInterval(() => other.closed && (clearInterval(t), say('closed')), 100)
+    }
+    onclick = () => (other = open('outline.html', 'o', 'popup,width=300,height=320'))</script>%.0s%.0s"""
 if case == "stops":
     PAGE = "<script>window.readyToClose = () => Promise.resolve(true)</script>%.0s%.0s"
 class Page(http.server.BaseHTTPRequestHandler):
@@ -46,6 +57,8 @@ class Page(http.server.BaseHTTPRequestHandler):
         note(("outside " if self.server is outside else "") + self.path + " " + self.headers["User-Agent"])
         self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers()
         away = "http://127.0.0.1:%d/" % outside.server_port
+        if self.path.endswith("/outline.html"):
+            return self.wfile.write("<meta charset=utf-8><title>목차표 · 시험</title><script>opener.filled()</script>".encode())
         self.wfile.write((PAGE % (away, away)).encode())
 outside = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
 inside = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
@@ -155,6 +168,26 @@ with tempfile.TemporaryDirectory() as tmp:
     close()
     assert p.wait(20) == 0
     print("page size OK")
+
+    p, seen = start("outline")
+    wait("page not loaded", lambda: "/x/ " in seen.read_text())
+    time.sleep(1)
+    front = lambda: out("xdotool", "getactivewindow", "getwindowname").strip()
+    click = lambda: subprocess.run(["xdotool", "mousemove", "--window", windows()[0].split()[0], "200", "200", "click", "1"], check=True)
+    click()
+    wait("the outline was not filled: " + seen.read_text(), lambda: "/x/outline-filled" in seen.read_text())
+    wait("no window for the outline", lambda: windows("목차표 · 시험"))
+    wait("the main window did not come to the front", lambda: front() == "Dayfolio")
+    wait("the outline did not come to the front", lambda: front() == "목차표 · 시험")
+    subprocess.run(["wmctrl", "-F", "-c", "목차표 · 시험"], check=True)
+    wait("the page did not see it close: " + seen.read_text(), lambda: "/x/outline-closed" in seen.read_text())
+    click()
+    wait("no second window for the outline", lambda: windows("목차표 · 시험"))
+    close()  # and it goes with the app
+    assert p.wait(20) == 0
+    wait("processes left:\n" + running(), lambda: not running(), 20)
+    assert "[outline]" in (tmp / "data" / "window.ini").read_text()
+    print("window of the outline OK")
 
     p, seen = start("print")
     press("Print", "Escape")

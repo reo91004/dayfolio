@@ -69,6 +69,8 @@ dense=['The cost of a table grows with','the square of its length. A window','ke
 columns=lambda **more:pdf([[]],extra=[b''.join(b'BT /F1 9.2 Tf %d %d Td 1.9 Tw (%s) Tj ET\n'%(x,720-11*j,(dense*9)[j].encode()) for x in (44,400) for j in range(54))],**more)
 narrow=columns();cropped=columns(sizes={1:'595 842] /CropBox [20 0 575 842'}) # which shows a part of its page
 sentences=['The cost of a table grows with the square of its length.','A window keeps it small.','Each word sees only those near it, and so the table has as many rows as before but few columns.','Layers carry the rest on.']
+# A title and a figure over both columns, which have little between them, and a link in the right one
+between=pdf([[],[]],link=2,extra=[b'BT /F1 20 Tf 150 780 Td (A Title over Both of the Columns) Tj ET\n0.2 0.6 0.5 rg 80 640 440 100 re f 0 g\n'+b''.join(b'BT /F1 14 Tf %d %d Td (%s) Tj ET\n'%(x,610-17*j,(dense*6)[j].encode() if x<312 or j else b'See https://example.org/tables') for x in (80,312) for j in range(32)),b'']).replace(b'[60 600 300 630] /Border',b'[312 600 500 630]/Border')
 big=pdf([[f'Section {n}','연구 결과를 정리한 쪽'] for n in range(1,301)],pad=40000)
 
 # A stand-in for Claude Code. It keeps what it was sent, reads through the server that Dayfolio gives it, and waits when
@@ -309,7 +311,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     written=lambda d=day:(until('saved===version'),p.evaluate("async d=>((await api('status')).state.entries[d]?.parts||[]).filter(onPaper).map(p=>[p.title,p.text])",d))[1]
     spot=lambda t,page=1:f'> {t}\n> [twice.pdf {page}쪽](#pdf-{sha}-{page}'
     # The second of the same words on the page is marked at once, and the day gets the paper.
-    p.evaluate(pick,[1,1,'We align']);bar.locator('.mark').wait_for();assert bar.locator('button:visible').all_inner_texts()==['상자','취소선','형광펜','가리기','질문','번역','인용','','복사'];bar.locator('.mark').click()
+    p.evaluate(pick,[1,1,'We align']);bar.locator('.mark').wait_for();assert bar.locator('button:visible').all_inner_texts()==['상자','취소선','형광펜','가리기','질문','번역','인용','','목차표','복사'];bar.locator('.mark').click()
     assert written()==[['핵심',spot('We align the traces.')+'-2)']],written()
     where=p.evaluate("['.pdfMarks [data-note]'].concat([0,2].map(i=>`.page[data-page-number='1'] .textLayer span:nth-of-type(${i+1})`)).map(s=>$(s).getBoundingClientRect().top)");assert where[0]-where[1]>20,where
     # It is as wide as its words, whatever fonts stand for those of the paper.
@@ -490,7 +492,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       reader.locator('.pdfClose').click();line('scan.pdf').click();p.locator('.paperAsk .aiStart button').first.click();p.locator('.paperAsk',has_text='글자가 없는 PDF입니다').wait_for();assert len(told())==8;(bin/'go').touch()
       p.wait_for_timeout(300);reader.locator('.pdfClose').click();line('paper.pdf').click();until("$('.paperAsk .msg.reply')?.innerText.includes('기다리는 중 끝')");assert ask.input_value()=='쓰던 말'
       # Below 900 px it is in the sheet, and it is all there after a restart.
-      p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for();reader.locator('.noteToggle').click();ask.wait_for();assert p.locator('.besideTabs button:visible').all_inner_texts()==['주석','질문','번역'];shot('ask750')
+      p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for();reader.locator('.noteToggle').click();ask.wait_for();assert p.locator('.besideTabs button:visible').all_inner_texts()==['주석','질문','번역','목차표'];shot('ask750')
       # Escape closes the open choice, and not the sheet as well.
       pill.click();p.locator('.howMenu').wait_for();p.keyboard.press('Escape');assert p.locator('#overlay .howMenu').count()==0 and p.locator('#pdfReader.cover.listed').count()==1
       # However low the sheet and long the question, the button to send it stays in sight.
@@ -795,6 +797,23 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       return [lost,view,stamps.length,stamps.every(r=>(r[0]>Math.max(...xs)||r[2]<Math.min(...xs))&&r[0]>=view[0]&&r[2]<=view[2])]}'''
     got=p.evaluate(copy);assert got[0]==0 and got[1]==[0,0,595,842] and got[3],got;reader.locator('.pdfClose').click();boxed('cropped.pdf');got=p.evaluate(copy);assert got[0]==0 and got[1]==[20,0,575,842] and got[3],got
     reader.locator('.pdfClose').click();line('narrow.pdf').click();until("$$('.pdfPen path').length===5");got=p.evaluate(copy);assert got[0]==0 and got[1]==[-122,0,749,842] and got[2:]==[5,True],got
+    # The columns of a paper move apart for the comments on its boxes, with their words and links. What stands over both of
+    # them stays in the middle of the page.
+    (tmp/'between.pdf').write_bytes(between);reader.locator('.pdfClose').click();p.set_input_files('#files',str(tmp/'between.pdf'));until('draft.files.length===13&&saved===version');line('between.pdf').click()
+    until("$$('.page[data-page-number=\"1\"] .textLayer span').length>60&&$('.annotationLayer section')");assert p.evaluate("$$('.page.open').length")==0
+    p.evaluate('''text=>{const paper=paperHere();[[1,'왼쪽 단의 메모'],[6,'오른쪽 단의 메모']].forEach(([k,said],i)=>addNote(paper,'상자',pdfPassage(paper,{text,page:1},k)+'\\n\\n'+said,'box'+(i+1)));notesChanged()}''',' '.join(dense))
+    apart='''()=>{const page=$('.page[data-page-number="1"]'),canvas=page.querySelector('canvas'),base=pageBox(page),k=canvas.width/base.width,look=canvas.getContext('2d'),dark=r=>{const {data}=look.getImageData((r.left-base.left)*k,(r.top-base.top)*k,Math.max(1,(r.right-r.left)*k),Math.max(1,(r.bottom-r.top)*k));let n=0;for(let i=0;i<data.length;i+=4)n+=data[i]<128;return n/(data.length/4)};
+      const spans=[...page.querySelectorAll('.textLayer span')].filter(s=>s.textContent.trim()).map(s=>[s.textContent,s.getBoundingClientRect()]),lines=spans.filter(([t])=>!t.startsWith('A Title')),half=base.left+base.width/2,left=Math.max(...lines.map(([,r])=>r).filter(r=>r.left<half-60).map(r=>r.right)),right=Math.min(...lines.map(([,r])=>r).filter(r=>r.left>=half-60).map(r=>r.left)),title=spans.find(([t])=>t.startsWith('A Title'))[1],[link,address]=['section:not([data-annotation-id^=inferred])','[data-annotation-id^=inferred]'].map(s=>page.querySelector('.annotationLayer '+s).getBoundingClientRect()),said=spans.find(([t])=>t.startsWith('See https'))[1],box=[...page.querySelectorAll('.pdfMarks [data-note]')].at(-1)?.getBoundingClientRect(),notes=[...page.querySelectorAll('.besideNote')].map(n=>n.getBoundingClientRect());
+      return {open:page.classList.contains('open'),gap:right-left,words:spans.filter(([,r])=>dark(r)<.03).length,middle:dark({left:left+4,right:right-4,top:lines[0][1].top,bottom:lines.at(-1)[1].bottom}),title:Math.abs((title.left+title.right)/2-half)/base.width,link:Math.abs(link.left-right),address:Math.abs(address.right-said.right),box:box&&Math.abs(box.left-right),notes:notes.length===2&&notes[0].left-left<30&&right-notes[1].right<30}}'''
+    until("$$('.page.open').length===1&&$$('.besideNote').length===2");p.wait_for_timeout(600);got=p.evaluate(apart);shot('between')
+    fine=lambda g:g['open'] and g['gap']>120 and g['words']==0 and g['middle']==0 and g['title']<.03 and g['link']<4 and g['address']<4 and g['box']<4 and g['notes'];assert fine(got),got
+    # pdf.js finds the addresses in the text when the page is drawn, here with its middle open already.
+    reader.locator('.pdfClose').click();line('between.pdf').click();until("$$('.page.open').length===1&&$('[data-annotation-id^=inferred]')");p.wait_for_timeout(600);got=p.evaluate(apart);assert fine(got),got
+    choose_scale('125%');p.wait_for_timeout(900);got=p.evaluate(apart);assert fine(got),got
+    choose_scale('한 쪽 전체 보기');p.wait_for_timeout(900);was=p.evaluate("reader.room.open");p.set_viewport_size(dict(width=1300,height=900));p.wait_for_timeout(900);got=p.evaluate(apart);assert fine(got) and p.evaluate("reader.room.open")<was,(got,was)
+    p.set_viewport_size(dict(width=1440,height=900));choose_scale('창 너비에 맞추기');p.evaluate("paperMarks().notes.map(n=>n.id).forEach(id=>dropNote(id))");until("!$('.page.open')&&!$('.besideNote')");p.wait_for_timeout(900);got=p.evaluate(apart);assert got['gap']<60 and got['words']==0,got
+    # A table in a paper of one column is not taken for two.
+    assert p.evaluate("()=>{const row=(y,...cells)=>cells.map(([left,right])=>({left,right,top:y-8,bottom:y+2})),rows=(n,y,...cells)=>Array.from({length:n},(_,i)=>row(y+12*i,...cells)).flat();return [columnsOf([...rows(30,60,[72,540]),...rows(12,440,[72,290],[320,540])],612),columnsOf([...rows(6,60,[72,540]),...rows(40,140,[54,297],[315,558])],612)?.both]}")==[None,True]
     # What was written on a paper can be read after the paper was taken off the journal.
     reader.locator('.pdfClose').click();p.evaluate("()=>{draft.files=draft.files.filter(f=>f.name!=='stiff.pdf');mark();drawDayNotes()}");until('saved===version')
     p.locator('#dayNotes .paperRow',has_text='stiff.pdf').click();said=p.locator('.modal',has_text='stiff.pdf');assert said.locator('.noteRow').count()==5 and '3번 문장에 대한 메모' in said.inner_text();shot('lostpaper');p.keyboard.press('Escape')

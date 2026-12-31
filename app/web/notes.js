@@ -4,7 +4,7 @@
 // label, and its text is a quote of the passage with a link to the place, an empty line, and the comment.
 let reader = null; // the open paper, see pdf.js
 // Every day of the journal, with what is being written on it in place of what is saved.
-const journalDays = () => [[selected, draft], ...Object.entries(state.entries).filter(([d]) => d !== selected).map(([d, v]) => [d, others.get(d)?.now || v])];
+const journalDays = () => [[selected, draft], ...[...new Set([...Object.keys(state.entries), ...others.keys()])].filter((d) => d !== selected).map((d) => [d, others.get(d)?.now || state.entries[d]])];
 
 const noteColors = new Map([['배경지식', '#4782ea'], ['핵심', '#e0a100'], ['방법', '#17a48a'], ['결과', '#9166d8'], ['질문', '#db668f']]),
   furtherColors = ['#35a3cc', '#e57153', '#5c9e3a', '#b455b0', '#96684a', '#4968b2', '#80905e'];
@@ -72,13 +72,14 @@ function drawDayNotes() {
   if (!box) return;
   box.innerHTML = byPaper(notes)
     .map(([name, list]) => `<button class="paperRow" data-note="${list[0].id}">${ic('file-text', 15)}<span class="grow truncate">${esc(name)}</span><span class="muted">주석 ${list.length}개</span>${ic('chevron-right', 14)}</button>`)
+    .concat(outlinesIn(draft).map((p) => `<button class="paperRow" data-outline="${p.id}">${ic('list-tree', 15)}<span class="grow truncate">${esc(outlineOwner(p.id)?.name || outlineName)}</span><span class="muted">${outlineName}</span>${ic('chevron-right', 14)}</button>`))
     .join('');
   const row = box.closest('.dayFiles'),
     sum = row.querySelector('.fileSum'),
     name = sum.dataset.name,
     files = name && draft.files.length;
-  sum.textContent = [files && `${name === '첨부 자료' ? '자료' : name} ${files}개`, notes.length && `논문 주석 ${notes.length}개`].filter(Boolean).join(' · ') || name;
-  row.hidden = !name && !notes.length;
+  sum.textContent = [files && `${name === '첨부 자료' ? '자료' : name} ${files}개`, notes.length && `논문 주석 ${notes.length}개`, outlinesIn(draft).length && outlineName].filter(Boolean).join(' · ') || name;
+  row.hidden = !name && !box.innerHTML;
 }
 document.addEventListener('click', (e) => {
   const id = !locked && e.target.closest('#dayNotes [data-note]')?.dataset.note,
@@ -363,7 +364,7 @@ function newLabel(button, id) {
     labelNote(id, name);
   };
 }
-// What stands beside the paper: its notes, the conversations about it, or the day.
+// What stands beside the paper: its notes, the conversations about it, its translation, the outline, or the day.
 function showBeside(tab) {
   prefs.paperTab = tab === 'day' ? '' : tab;
   reader.sheet ||= reader.el.classList.contains('cover');

@@ -596,8 +596,8 @@ func (x exchange) state(d string) (v Entry, j State, m noteDay, known bool, e er
 	}
 	m, known = x.db.mirror.Days[d]
 	v = x.db.s.Entries[d]
-	// Notes on papers stay here. take() merges, so the day keeps them.
-	v.Parts = slices.DeleteFunc(slices.Clone(v.Parts), Part.onPaper)
+	// Notes on papers and tables of contents stay here. take() merges, so the day keeps them.
+	v.Parts = slices.DeleteFunc(slices.Clone(v.Parts), func(p Part) bool { return p.onPaper() || p.outline() })
 	return v, x.db.s, m, known, e
 }
 

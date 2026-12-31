@@ -12,13 +12,14 @@
 static const char *engine, *state_dir, *icon;
 static GtkWindow *window;
 static WebKitWebView *view;
+static GtkWindow *outline;  // the window that the page opened for its outline
 static char *origin;  // set once the engine gave its address
 static off_t log_start;
 static char *log_path;
 static guint answer_timer;  // nonzero while the page is asked whether it may close
 static int question;        // number of the latest time it was asked
 static gboolean closing, restart;
-static int width = 1200, height = 820, maximized;
+static int width = 1200, height = 820, maximized, outline_width = 460, outline_height = 720;
 
 static int ask(GtkMessageType type, const char *title, const char *text, const char *keep, const char *leave) {
   GtkWidget *d = gtk_message_dialog_new(window, GTK_DIALOG_MODAL, type, GTK_BUTTONS_NONE, "%s", text);
@@ -140,7 +141,9 @@ static gboolean on_policy(WebKitWebView *v, WebKitPolicyDecision *d, WebKitPolic
   if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) return FALSE;
   WebKitNavigationAction *a = webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(d));
   const char *uri = webkit_uri_request_get_uri(webkit_navigation_action_get_request(a));
-  if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION && origin && g_str_has_prefix(uri, origin)) return FALSE;
+  if (origin && g_str_has_prefix(uri, origin) &&
+      (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION || g_str_has_suffix(uri, "/outline.html")))
+    return FALSE;
   webkit_policy_decision_ignore(d);
   return TRUE;
 }
@@ -155,6 +158,7 @@ static gboolean on_load_failed(WebKitWebView *v, WebKitLoadEvent event, const ch
 }
 
 static void on_crash(WebKitWebView *v, WebKitWebProcessTerminationReason reason, gpointer data) {
+  if (outline) gtk_widget_destroy(GTK_WIDGET(outline));
   fail("화면이 예기치 않게 멈췄습니다. 다시 불러옵니다.");
   webkit_web_view_reload(v);
 }
@@ -168,7 +172,39 @@ static void print_page(void) {
 }
 
 static void page_zoom(WebKitUserContentManager *m, WebKitJavascriptResult *r, gpointer data) {
-  webkit_web_view_set_zoom_level(view, jsc_value_to_double(webkit_javascript_result_get_js_value(r)));
+  double zoom = jsc_value_to_double(webkit_javascript_result_get_js_value(r));
+  webkit_web_view_set_zoom_level(view, zoom);
+  if (outline) webkit_web_view_set_zoom_level(WEBKIT_WEB_VIEW(gtk_bin_get_child(GTK_BIN(outline))), zoom);
+}
+
+// --- the window for the outline, see outline.js. The page fills it, and it goes with the page.
+
+static void on_title(WebKitWebView *v, GParamSpec *p, GtkWindow *w) { gtk_window_set_title(w, webkit_web_view_get_title(v)); }
+
+static void on_outline_size(GtkWidget *w, GdkRectangle *r, gpointer data) {
+  gtk_window_get_size(GTK_WINDOW(w), &outline_width, &outline_height);
+}
+
+static GtkWidget *on_create(WebKitWebView *v, WebKitNavigationAction *a, gpointer data) {
+  outline = GTK_WINDOW(gtk_window_new(GTK_WINDOW_TOPLEVEL));
+  g_object_add_weak_pointer(G_OBJECT(outline), (gpointer *)&outline);
+  gtk_window_set_icon_from_file(outline, icon, NULL);
+  gtk_window_set_default_size(outline, outline_width, outline_height);
+  GtkWidget *page = webkit_web_view_new_with_related_view(v);
+  webkit_web_view_set_zoom_level(WEBKIT_WEB_VIEW(page), webkit_web_view_get_zoom_level(v));
+  g_signal_connect(page, "decide-policy", G_CALLBACK(on_policy), NULL);
+  g_signal_connect(page, "notify::title", G_CALLBACK(on_title), outline);
+  g_signal_connect_swapped(page, "ready-to-show", G_CALLBACK(gtk_widget_show_all), outline);
+  g_signal_connect_swapped(page, "close", G_CALLBACK(gtk_widget_destroy), outline);
+  g_signal_connect(outline, "size-allocate", G_CALLBACK(on_outline_size), NULL);
+  gtk_container_add(GTK_CONTAINER(outline), page);
+  return page;
+}
+
+static void page_raise(WebKitUserContentManager *m, WebKitJavascriptResult *r, gpointer data) {
+  char *which = jsc_value_to_string(webkit_javascript_result_get_js_value(r));
+  gtk_window_present(outline && !strcmp(which, "outline") ? outline : window);
+  g_free(which);
 }
 
 // --- the window
@@ -185,12 +221,17 @@ static void size_file(gboolean save) {
     g_key_file_set_integer(k, "window", "width", width);
     g_key_file_set_integer(k, "window", "height", height);
     g_key_file_set_integer(k, "window", "maximized", maximized);
+    g_key_file_set_integer(k, "outline", "width", outline_width);
+    g_key_file_set_integer(k, "outline", "height", outline_height);
     g_key_file_save_to_file(k, path, NULL);
   } else if (g_key_file_load_from_file(k, path, G_KEY_FILE_NONE, NULL)) {
     int w = g_key_file_get_integer(k, "window", "width", NULL);
     int h = g_key_file_get_integer(k, "window", "height", NULL);
     if (w > 0 && h > 0) width = w, height = h;
     maximized = g_key_file_get_integer(k, "window", "maximized", NULL);
+    w = g_key_file_get_integer(k, "outline", "width", NULL);
+    h = g_key_file_get_integer(k, "outline", "height", NULL);
+    if (w > 0 && h > 0) outline_width = w, outline_height = h;
   }
   g_free(path);
   g_key_file_free(k);
@@ -221,11 +262,14 @@ static void on_activate(GtkApplication *app, gpointer data) {
   webkit_user_content_manager_register_script_message_handler(content, "print");
   g_signal_connect(content, "script-message-received::zoom", G_CALLBACK(page_zoom), NULL);
   webkit_user_content_manager_register_script_message_handler(content, "zoom");
+  g_signal_connect(content, "script-message-received::raise", G_CALLBACK(page_raise), NULL);
+  webkit_user_content_manager_register_script_message_handler(content, "raise");
   WebKitUserScript *script = webkit_user_script_new("window.print=()=>window.webkit.messageHandlers.print.postMessage(0)",
       WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
   webkit_user_content_manager_add_script(content, script);
   webkit_user_script_unref(script);
 
+  g_signal_connect(view, "create", G_CALLBACK(on_create), NULL);
   g_signal_connect(view, "decide-policy", G_CALLBACK(on_policy), NULL);
   g_signal_connect(view, "load-failed", G_CALLBACK(on_load_failed), NULL);
   g_signal_connect(view, "web-process-terminated", G_CALLBACK(on_crash), NULL);

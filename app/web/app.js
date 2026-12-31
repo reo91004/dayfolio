@@ -478,6 +478,9 @@ function ownByFilter(v, f) {
 }
 // A note on a paper is a part of the day and none of its items, see notes.js.
 const onPaper = (p) => /^(note|cut|own)-[0-9a-f]{12}-/.test(p.id);
+// Nor is a table of contents, see outline.js.
+const isOutline = (p) => p.id.startsWith('outline-');
+const apart = (p) => onPaper(p) || isOutline(p);
 const isText = (id) => !['tasks', 'lectures', 'files'].includes(id);
 const partOf = (v, id) => v.parts?.find((p) => p.id === id);
 const textOf = (v, k) => (k === 'work' || k === 'learn' ? v[k] : partOf(v, k)?.text) || '';
@@ -498,7 +501,7 @@ function dayLayout(v) {
   const list = sectionList(v);
   return [
     ...list.filter((x) => holds(v, x.id) || !(partOf(v, x.id) || x).off),
-    ...(v.parts || []).filter((p) => !onPaper(p) && !list.some((x) => x.id === p.id) && (!p.off || p.text)),
+    ...(v.parts || []).filter((p) => !apart(p) && !list.some((x) => x.id === p.id) && (!p.off || p.text)),
   ].map((x) => ({ id: x.id, title: titleFor(x.id, v) }));
 }
 // The text boxes of a day. textOf and setText reach one by its key.
@@ -535,7 +538,7 @@ function clean(v) {
 const blank = (v) =>
   ![v?.work, v?.learn, ...(v?.parts || []).map((p) => p.text)].join('').trim() &&
   !['tasks', 'projects', 'lectures', 'files'].some((k) => v?.[k]?.length);
-// What is left of days that are deleted: the notes on papers and the papers they are on. A paper with notes on another
+// What is left of days that are deleted: tables of contents, the notes on papers and the papers they are on. A paper with notes on another
 // day only stays when no other day keeps it.
 function emptied(days, all) {
   const noted = (f, list) => list.some(([d, v]) => notesIn(d, v).some((n) => materialID(f).startsWith(n.sha))),
@@ -546,7 +549,7 @@ function emptied(days, all) {
       .map(([d, v]) => [
         d,
         normalize({
-          parts: v.parts?.filter((p) => onPaper(p) || /^(label|of)-/.test(p.id)),
+          parts: v.parts?.filter((p) => apart(p) || /^(label|of)-/.test(p.id)),
           files: v.files?.filter((f) => noted(f, [[d, v]]) || (noted(f, all) && !kept(f))),
         }),
       ]),
@@ -598,7 +601,7 @@ function daysIn(m = month) {
 }
 const firstWords = new Map(); // by the text, as each save asks for those of every day
 function summary(v) {
-  const texts = [...dayTexts(v).map((t) => t.text), ...(v.lectures || []).map((l) => l.title), ...(v.tasks || []).map((t) => t.text)];
+  const texts = [...dayTexts(v).map((t) => t.text), ...(v.lectures || []).map((l) => l.title), ...(v.tasks || []).map((t) => t.text), ...outlinesIn(v).map((p) => p.text)];
   if (firstWords.size > 5000) firstWords.clear();
   for (const s of texts) {
     const words = firstWords.get(s) ?? plainText(s || '');
@@ -715,6 +718,7 @@ async function run(f, msg = '처리하고 있습니다.') {
   el.innerHTML = `<div class="spinner" role="status">${ic('loader-circle', 20)}${esc(msg)}</div>`;
   document.body.append(el);
   if (typing()) document.activeElement.blur();
+  lockOutline();
   try {
     await saveNow();
     await f();
@@ -723,6 +727,7 @@ async function run(f, msg = '처리하고 있습니다.') {
     console.error(e);
   } finally {
     locked = false;
+    lockOutline();
     el.remove();
   }
 }
@@ -908,6 +913,7 @@ function render() {
       backup: backupView,
       keys: keysView,
     })[view]();
+  drawOutline();
 }
 function calendarTools(shown, display, shared = false) {
   return `<div class="flex monthbar"><h2><button data-a="${shared ? 'roomJump' : 'jump'}">${monthLabel(shown)}</button></h2><div class="pager">${icon('chevron-left', shared ? 'roomMonth' : 'month', '이전 달', '-1')}${icon('chevron-right', shared ? 'roomMonth' : 'month', '다음 달', '1')}</div><button data-a="${shared ? 'roomToday' : 'today'}" class="todayBtn">오늘</button>
@@ -1077,7 +1083,7 @@ function titleMenu(button, id) {
 function addSectionMenu(button) {
   const shown = new Set(dayLayout(draft).map((x) => x.id)),
     list = sectionList(draft),
-    own = draft.parts.filter((p) => !/^(template|label|of)-/.test(p.id) && !onPaper(p) && !list.some((x) => x.id === p.id)),
+    own = draft.parts.filter((p) => !/^(template|label|of)-/.test(p.id) && !apart(p) && !list.some((x) => x.id === p.id)),
     off = [...list, ...own].filter((x) => !shown.has(x.id) && x.id !== 'lectures'),
     t = templateOf(draft),
     lecture = draft.lectures.length
@@ -1495,6 +1501,7 @@ function searchResults(q) {
         d,
         ...dayTexts(v).map((t) => t.text),
         ...notesIn(d, v).flatMap((n) => [n.label, n.text, n.comment]),
+        ...outlinesIn(v).map((p) => p.text),
         ...v.tasks.map((x) => x.text),
         ...v.lectures.flatMap((l) => [l.title, l.url, l.progress]),
         ...v.files.map((x) => x.name),
@@ -2007,6 +2014,7 @@ const shortcutGroups = [
       ['sel:ask', '질문', 'A'],
       ['sel:korean', '번역', 'T'],
       ['sel:quote', '인용', 'Q'],
+      ['sel:outline', '목차표에 넣기', 'O'],
     ],
   ],
 ];
@@ -2197,6 +2205,7 @@ document.addEventListener('click', (e) => {
     $('#decks').click();
     return;
   }
+  if (a === 'outline') return openOutline(filterTag());
   if (a === 'upload') {
     uploadKind = v;
     $('#files').click();

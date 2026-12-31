@@ -4033,6 +4033,23 @@ body:has(#pdfReader.away) #main {
 .pdfViewer .page::after {
   display: none !important;
 }
+/* A page whose middle is open for comments, see columns.js */
+.page.open {
+  padding-right: var(--open);
+  border-right-width: 0;
+}
+.page:not(.open) {
+  --open: 0px;
+}
+.open .canvasWrapper {
+  width: calc(100% + var(--open));
+}
+.open .textLayer {
+  width: 100% !important;
+}
+.opening .page:not([data-laid]) .canvasWrapper {
+  visibility: hidden;
+}
 /* pdf.js keeps the words of ten pages. Those out of sight would slow down every letter that is written or selected. */
 .textLayer {
   content-visibility: auto;
@@ -4182,6 +4199,15 @@ body:has(#pdfReader) #toasts {
   overflow: hidden;
   overflow-wrap: break-word;
 }
+.besideNote.inner {
+  padding-left: 7px;
+  border-left: 2px solid;
+}
+.besideNote.inner.last {
+  padding: 1px 7px 1px 0;
+  border-left: 0;
+  border-right: 2px solid;
+}
 .besideNote .md > :first-child {
   margin-top: 0;
 }
@@ -4258,6 +4284,148 @@ canvas.cut.on {
 .noteSign:is(.on, .near) {
   box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--tone) 40%, transparent);
 }
+/* A table of contents in own words, beside a paper or in a window of its own. The level of a line gives it its looks. */
+.outlineBody,
+.outlineBody > .outlineBox {
+  height: 100vh;
+  background: white;
+}
+.paperOutline {
+  flex: 1;
+  min-height: 0;
+}
+.outlineBox {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.outlineHead,
+.outlineTools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px 0 8px;
+}
+.outlineBody .outlineHead {
+  padding-top: 8px;
+}
+.outlinePick {
+  min-width: 0;
+  font-size: 14px;
+}
+.outlineTools {
+  justify-content: space-between;
+  padding: 6px 10px 9px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.outlineTools .segment button {
+  min-width: 46px;
+  font-weight: 650;
+}
+.outlineTools .segment .out0,
+.outlineBox .outLine.out0 {
+  color: #c2311f;
+}
+.outlineTools .segment .out1,
+.outlineBox .outLine.out1 {
+  color: #1d5bc4;
+}
+.outlineTools .segment .out2,
+.outlineBox .outLine.out2 {
+  color: var(--ink);
+}
+.outlineTools .segment .out3,
+.outlineBox .outLine.out3 {
+  color: #5a696e;
+}
+.outlineChoices {
+  position: absolute;
+  z-index: 5;
+  top: 38px;
+  left: 8px;
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - 60px);
+  padding: 5px;
+  background: white;
+  border-radius: 10px;
+  box-shadow: var(--lift);
+  overflow: auto;
+}
+.outlineChoices .menuitem:not([aria-current]) .ic:first-child {
+  visibility: hidden;
+}
+.outlineBox md-text {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 16px 40px 14px;
+}
+.outlineBox .cm-content {
+  min-height: 100%;
+}
+.outlineBox .cm-placeholder {
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.6;
+  white-space: normal;
+}
+/* The words of a long line stand below each other, right of its number. */
+.outlineBox .outLine.out0 {
+  margin-top: 16px;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+.outlineBox .outLine.out0:first-child {
+  margin-top: 0;
+}
+.outlineBox .outLine.out1 {
+  padding: 3px 0 0 26px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.outlineBox .outLine.out2 {
+  padding-left: 50px;
+  font-size: 14.5px;
+}
+.outlineBox .outLine.out3 {
+  padding-left: 68px;
+  font-size: 13.5px;
+}
+.outNumber {
+  display: inline-block;
+  min-width: 24px;
+  margin-left: -24px;
+  font-variant-numeric: tabular-nums;
+}
+.out3 .outNumber {
+  min-width: 15px;
+  margin-left: -15px;
+}
+.outLine .mdB {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: #fff0c4;
+  color: #8a5800;
+}
+.outSource {
+  margin-left: 7px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 17px;
+  vertical-align: 1px;
+}
+.outSource:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
 /* The notes on a paper: in the column of the day, below the paper, on the day, and one by its passage */
 .paperNotes {
   display: none;
@@ -4284,9 +4452,10 @@ canvas.cut.on {
   bottom: 0;
 }
 #pdfReader:is(:not(.listed), .asking) :is(.noteHead, .noteFilter, .noteList),
-#pdfReader.translating :is(.noteHead, .noteFilter, .noteList),
+#pdfReader:is(.translating, .outlining) :is(.noteHead, .noteFilter, .noteList),
 #pdfReader:not(.asking) .paperAsk,
 #pdfReader:not(.translating) .paperTranslation,
+#pdfReader:not(.outlining) .paperOutline,
 #pdfReader.cover [data-beside='day'],
 #pdfReader:not(.cover) :is(.noteToggle, .noteShut, .grip.low) {
   display: none;
@@ -4312,7 +4481,7 @@ canvas.cut.on {
   margin: 4px 0 14px;
 }
 .besideTabs button {
-  min-width: 64px;
+  min-width: 58px;
 }
 /* Below the switch between the day and the notes */
 body.pdfSplit #main {
