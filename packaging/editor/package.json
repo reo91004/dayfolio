@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild editor.js --bundle --minify --format=iife --target=safari16,chrome110 --legal-comments=none --alias:@codemirror/lang-html=./unused.js --alias:@codemirror/autocomplete=./unused.js --outfile=../../app/web/editor.js"
+    "build": "esbuild editor.js --bundle --minify --format=iife --target=safari16,chrome110 --legal-comments=none --external:./katex/katex.js --alias:@codemirror/lang-html=./unused.js --alias:@codemirror/autocomplete=./unused.js --outfile=../../app/web/editor.js"
   },
   "devDependencies": {
     "@codemirror/commands": "^6.11.2",

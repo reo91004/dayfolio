@@ -1,12 +1,13 @@
 // The journal's text boxes: Markdown that looks finished while it is written. The text itself stays plain
 // Markdown, letter for letter. `npm ci --ignore-scripts && npm run build` writes app/web/editor.js.
-import { standardKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
+import { deleteCharBackward, standardKeymap, history, historyKeymap, indentLess, indentMore, insertNewlineAndIndent } from '@codemirror/commands';
 import { insertNewlineContinueMarkupCommand, markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree, indentUnit, syntaxTree } from '@codemirror/language';
-import { EditorSelection, EditorState, Facet, StateEffect, StateField } from '@codemirror/state';
+import { EditorSelection, EditorState, Facet, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, keymap, placeholder } from '@codemirror/view';
 import { InlineContext } from '@lezer/markdown';
-import { addLine, countLines, drawOutline, levelOf, lineParts, lineText, number, numbering, ofHeading, outline, outlineKeys, relevel, strong } from './outline.js';
+import { canDraw, loadKatex, maths } from './math.js';
+import { addLine, bare, bodyAround, countLines, drawOutline, levelOf, lineParts, lineText, number, numbering, ofHeading, outline, outlineKeys, relevel, strong } from './outline.js';
 
 // Every line is a block of its own, as in Notion, so lines never run together. What would surprise people
 // who only write plain text is left out: underlined titles, indented code, tags and link definitions.
@@ -38,15 +39,16 @@ const base = {
     },
   ],
 };
-const blocks = ['ATXHeading', 'Blockquote', 'BulletList', 'OrderedList', 'FencedCode', 'HorizontalRule', 'Table', 'TaskList'];
+const blocks = ['ATXHeading', 'Blockquote', 'BulletList', 'OrderedList', 'FencedCode', 'HorizontalRule', 'Table', 'TaskList', 'MathBlock'];
 const language = (oneLine) =>
   markdown({
     base: markdownLanguage,
     addKeymap: false,
     completeHTMLTags: false,
-    extensions: oneLine ? [base, { remove: blocks }] : base,
+    extensions: [base, maths, oneLine ? { remove: blocks } : []],
   });
-const { parser } = language().language;
+const journal = language(),
+  { parser } = journal.language;
 
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const web = (url) => (/^https?:\/\//i.test(url) ? url : /^www\./i.test(url) ? 'https://' + url : '');
@@ -61,6 +63,13 @@ const linkParts = (node, text) => {
   const address = url && text.slice(url.from, url.to),
     href = address && (web(address) || pdfPage(address));
   return href && marks.length > 1 ? { href, from: marks[0].to, to: marks[1].from } : null;
+};
+
+// A formula with its signs, or nothing while the second ones are missing. Inside a quote each of its lines has a mark.
+const formula = (node, text) => {
+  let source = text.slice(node.from, node.to);
+  for (let up = node.parent; up; up = up.parent) if (up.name === 'Blockquote') source = source.replace(/\n[ \t]*>/g, '\n');
+  return node.name === 'Math' || /\S\s*\$\$\s*$/.test(source.slice(2)) ? source.trim() : '';
 };
 
 // Reading: Markdown as HTML.
@@ -107,6 +116,10 @@ function shown(node, text) {
   if (name === 'InlineCode') return `<code>${inside(node, text)}</code>`;
   if (name === 'Table') return `<div class="mdTable"><table>${inside(node, text)}</table></div>`;
   if (name === 'Escape') return esc(source.slice(1));
+  if (/^Math/.test(name)) {
+    const found = formula(node, text);
+    return found ? `<tex-math>${esc(found)}</tex-math>` : `<p>${esc(source).replace(/\n\s*/g, '<br>')}</p>`;
+  }
   const link = name === 'Link' && linkParts(node, text),
     href = link ? link.href : name === 'URL' && web(source);
   if (href) return `<a href="${esc(href)}" title="${esc(pdfPage(href) ? 'PDF에서 보기' : href)}" target="_blank" rel="noopener noreferrer">${link ? inside(node, text, link.from, link.to) : esc(source)}</a>`;
@@ -123,10 +136,10 @@ window.plainText = (text) =>
     .replace(/\n+/g, '\n')
     .trim();
 
-// Where code and tables begin and end. Their lines only make sense together.
+// Where code, tables and formulas begin and end. Their lines only make sense together.
 window.mdBlocks = (text) => {
   const out = [];
-  parser.parse(text).iterate({ enter: ({ name, from, to }) => void (/^(FencedCode|Table)$/.test(name) && out.push([from, to])) });
+  parser.parse(text).iterate({ enter: ({ name, from, to }) => void (/^(FencedCode|Table|MathBlock)$/.test(name) && out.push([from, to])) });
   return out;
 };
 
@@ -205,28 +218,42 @@ class Rule extends WidgetType {
     return el;
   }
 }
-class Table extends WidgetType {
-  constructor(text) {
+// Shows what a text says in its place. A click opens the text for editing.
+class Shown extends WidgetType {
+  constructor(text, place = '') {
     super();
     this.text = text;
+    this.place = place; // a class: in an outline, where the body stands
   }
   eq(other) {
-    return other.text === this.text;
+    return other.text === this.text && other.place === this.place;
   }
-  toDOM(view) {
-    const el = document.createElement('div');
-    el.className = 'md';
-    el.innerHTML = window.md(this.text);
-    // A click opens the table's text for editing.
+  opens(view, el, by = 0) {
+    if (this.place) el.classList.add(this.place);
     el.onmousedown = (e) => {
       e.preventDefault();
-      view.dispatch({ selection: { anchor: view.posAtDOM(el) } });
+      view.dispatch({ selection: { anchor: view.posAtDOM(el) + by } });
       view.focus();
     };
     return el;
   }
   ignoreEvent() {
     return true;
+  }
+}
+class Table extends Shown {
+  toDOM(view) {
+    const el = document.createElement('div');
+    el.className = 'md';
+    el.innerHTML = window.md(this.text);
+    return this.opens(view, el);
+  }
+}
+class Formula extends Shown {
+  toDOM(view) {
+    const el = document.createElement('tex-math');
+    el.textContent = this.text;
+    return this.opens(view, el, 1);
   }
 }
 
@@ -241,24 +268,49 @@ const quoteMarks = (line) => /^[ \t]*(?:>[ \t]?)+/.exec(line.text)?.[0].length |
 const inlineMarks = { StrongEmphasis: mark('mdB'), Emphasis: mark('mdI'), Strikethrough: mark('mdS'), InlineCode: mark('mdC') };
 const lineClass = (name, style) => Decoration.line({ class: name, attributes: style ? { style } : undefined });
 
+// Until KaTeX is there formulas show as they are written. Where a Hangul syllable is being put together they wait for the next
+// key.
+let later;
+const shownLater = () =>
+  (later ||= loadKatex().then(
+    () => document.querySelectorAll('md-text').forEach(({ view }) => view.state.field(look).composing || view.dispatch({ effects: settled.of(null) })),
+    () => {},
+  ));
+
 // As in Obsidian, marks are hidden until the cursor comes to them: those of a heading or a quote with their line, those
 // around words with the words, and the dot, number or box of an item once the cursor goes left of its text.
 // `starts` maps the beginning of a line to where its own text begins, after its marks.
 const isOutline = Facet.define({ combine: (v) => v.length > 0 }),
-  structure = /^(ATXHeading\d|ListItem|Blockquote|FencedCode|Table|HorizontalRule|Escape)$/;
+  structure = /^(ATXHeading\d|ListItem|Blockquote|FencedCode|Table|HorizontalRule|Escape|MathBlock)$/;
 function decorate(state, active) {
   const { doc } = state,
     text = doc.toString(),
-    outlined = state.facet(isOutline),
-    found = outlined ? drawOutline(state) : [],
-    starts = new Map();
+    starts = new Map(),
+    covered = new Map(); // lines of an outline whose place a table or a formula takes, and what it is
+  // In an outline: whether these are its levels, or else where the body stands and how long the marks of its lines are
+  let { found, texts } = state.facet(isOutline) ? drawOutline(state) : { found: [] },
+    outlined = false,
+    place = '',
+    lead = 0;
   const add = (deco, from, to = from) => (from < to || deco.spec.class?.startsWith('mdL')) && found.push(deco.range(from, to));
   // In an outline marks show only while the cursor is between them.
   const touched = (from, to) => active && state.selection.ranges.some(outlined ? (r) => [r.from, r.to].some((x) => x > from && x < to) : (r) => r.from <= to && r.to >= from);
-  const lineAt = (pos) => doc.lineAt(pos);
+  const lineAt = (pos) => doc.lineAt(pos),
+    begin = (line) => line.from + lead,
+    // Takes the place of all from one line to another, and of the marks before it, unless it stands in a quote or an item.
+    instead = (widget, from, to) => {
+      const start = lineAt(from),
+        block = !text.slice(start.from, from).trim(),
+        deco = Decoration.replace({ widget, block });
+      add(deco, block ? start.from : from, to);
+      for (let line = block ? start : lineAt(start.to + 1); texts && line.from <= to; line = lineAt(line.to + 1)) {
+        covered.set(line.from, deco);
+        if (line.to === doc.length) break;
+      }
+    };
   const seen = (from, to) => (touched(from, to) ? syntax : hidden);
   let depth = 0;
-  (ensureSyntaxTree(state, text.length, 200) || syntaxTree(state)).iterate({
+  const looks = {
     enter(ref) {
       const { name, from, to } = ref,
         node = ref.node;
@@ -281,20 +333,20 @@ function decorate(state, active) {
           start = Math.min(rest.to + /^[ \t]*/.exec(text.slice(rest.to, line.to))[0].length, line.to),
           done = task && /x/i.test(text.slice(task.from, task.to));
         // Items inside a quote or another item keep the space of the marks before them.
-        const lead = /^[\s>]*$/.test(line.text.slice(0, from - line.from));
+        const first = /^[\s>]*$/.test(line.text.slice(0, from - line.from));
         add(lineClass('mdLine mdItem' + (done ? ' mdDone' : ''), `--depth:${depth}`), line.from);
-        if (lead) starts.set(line.from, start);
+        if (first) starts.set(line.from, start);
         if (active && state.selection.ranges.some((r) => [r.anchor, r.head].some((at) => at >= line.from && at < start))) add(signSyntax, from, start);
         else if (task) add(Decoration.replace({ widget: new Check(done) }), from, start);
         else add(Decoration.replace({ widget: new Sign(Math.min(depth - 1, 2), /^\d/.test(text[from]) ? text.slice(mark.from, mark.to) : '') }), from, start);
-        if (lead) add(hidden, line.from + quoteMarks(line), from);
+        if (first) add(hidden, line.from + Math.max(quoteMarks(line), lead), from);
       } else if (name === 'Blockquote') {
         for (let pos = from; pos <= to; ) {
           const line = lineAt(pos),
             quote = quoteMarks(line);
           if (quote && !starts.has(line.from)) {
             add(lineClass('mdLine mdQuote'), line.from);
-            add(seen(line.from, line.to), line.from, line.from + quote);
+            add(seen(line.from, line.to), begin(line), line.from + quote);
             starts.set(line.from, line.from + quote);
           }
           pos = line.to + 1;
@@ -308,16 +360,28 @@ function decorate(state, active) {
             last = line.to >= to,
             fence = first || (last && closed);
           add(lineClass('mdLine mdCode' + (first ? ' mdFirst' : '') + (last ? ' mdLast' : '') + (fence ? ' mdFence' : '')), line.from);
-          if (fence && !open) add(hidden, line.from, line.to);
+          if (fence && !open) add(hidden, begin(line), line.to);
           pos = line.to + 1;
         }
         return false;
       } else if (name === 'Table') {
-        const start = lineAt(from);
-        if (!touched(from, to) && !text.slice(start.from, from).trim()) {
-          add(Decoration.replace({ widget: new Table(text.slice(from, to)), block: true }), start.from, to);
+        if (!touched(from, to) && !text.slice(lineAt(from).from, from).trim()) {
+          instead(new Table(bare(text.slice(from, to)), place), from, to);
           return false;
         }
+      } else if (/^Math/.test(name)) {
+        // Unlike other marks its signs show with the cursor beside them, as there would be no way in with the keys.
+        const start = lineAt(from),
+          near = active && state.selection.ranges.some((r) => r.from <= to && r.to >= from),
+          source = !near && canDraw() && bare(formula(node, text));
+        if (!canDraw()) shownLater();
+        if (source && (name === 'MathBlock' || (source.startsWith('$$') && to === start.to && !text.slice(start.from, from).trim()))) instead(new Formula(source, place), from, to);
+        else if (name === 'Math') add(source ? Decoration.replace({ widget: new Formula(source) }) : inlineMarks.InlineCode, from, to);
+        else
+          for (let line = start; line.from <= to; line = lineAt(line.to + 1)) {
+            add(lineClass('mdLine mdCode' + (line === start ? ' mdFirst' : '') + (line.to >= to ? ' mdLast' : '')), line.from);
+            if (line.to === doc.length) break;
+          }
       } else if (name === 'HorizontalRule') {
         add(touched(from, to) ? syntax : Decoration.replace({ widget: new Rule() }), from, to);
       } else if (inlineMarks[name]) {
@@ -343,7 +407,16 @@ function decorate(state, active) {
     leave(ref) {
       if (/List$/.test(ref.name)) depth--;
     },
-  });
+  };
+  if (!texts) (ensureSyntaxTree(state, text.length, 200) || syntaxTree(state)).iterate(looks);
+  else
+    for (const { ranges, owner, lead: own } of texts) {
+      outlined = !own;
+      place = own ? 'in' + owner : '';
+      lead = own || 0;
+      parser.parse(text, [], ranges).iterate(looks);
+    }
+  if (covered.size) found = found.filter(({ from, value }) => (covered.get(lineAt(from).from) ?? value) === value);
   return { active, starts, shown: Decoration.set(found, true), atoms: Decoration.set(found.filter((r) => r.value.spec.widget || r.value === hidden), true) };
 }
 // While a Hangul syllable is being put together nothing around it may change its looks. macOS does not even call
@@ -362,7 +435,7 @@ const look = StateField.define({
     if (composes(tr)) {
       const { changes } = tr;
       starts = new Map([...starts].map(([line, start]) => [changes.mapPos(line), changes.mapPos(start)]));
-      return { active, held, starts, shown: shown.map(changes), atoms: atoms.map(changes) };
+      return { active, held, starts, shown: shown.map(changes), atoms: atoms.map(changes), composing: true };
     }
     for (const e of tr.effects)
       if (e.is(focused)) (active = e.value), (held = active ? held : null);
@@ -412,9 +485,10 @@ function toggle(view, pos) {
   if (!m) return false;
   const at = line.from + m[1].length;
   if (inCode(view.state, at)) return false;
-  view.dispatch({ changes: { from: at, to: at + 1, insert: m[2] === ' ' ? 'x' : ' ' }, userEvent: 'input' });
+  view.dispatch(view.state.update({ changes: { from: at, to: at + 1, insert: m[2] === ' ' ? 'x' : ' ' }, userEvent: 'input' }));
   return true;
 }
+const check = (view) => toggle(view, view.state.selection.main.head);
 // The keyboard's way along a link to a page of a PDF, on the line of the cursor.
 function followPdf(view) {
   const { number } = view.state.doc.lineAt(view.state.selection.main.head);
@@ -466,15 +540,68 @@ const wrap = (marks) => ({ state, dispatch }) => {
   );
   return true;
 };
-// As in Notion, `[]` and a space begin a to-do.
-const todo = EditorView.inputHandler.of((view, from, to, text) => {
-  const line = view.state.doc.lineAt(from);
-  if (text !== ' ' || from !== to || !/^\s*(?:[-*+] )?\[\]$/.test(line.text.slice(0, from - line.from)) || inCode(view.state, from)) return false;
-  const at = line.from + /^\s*/.exec(line.text)[0].length;
-  view.dispatch({ changes: { from: at, to: from, insert: '- [ ] ' }, selection: { anchor: at + 6 }, userEvent: 'input.type' });
+const goOn = insertNewlineContinueMarkupCommand({ nonTightLists: false });
+// The body of an outline is written as the journal is: the same keys work on its text, and what they do is taken over.
+const inBody = (command) => (view) => {
+  const part = bodyAround(view.state);
+  if (!part) return false;
+  const { from, first, text, mark, end, link } = part,
+    { main } = view.state.selection,
+    into = (pos) => pos - from - mark.length * (view.state.doc.lineAt(pos).number - first + 1),
+    out = (text, pos) => from + pos + mark.length * text.slice(0, pos).split('\n').length;
+  let done;
+  const state = EditorState.create({ doc: text, selection: { anchor: into(main.anchor), head: into(main.head) }, extensions: [journal, look, indentUnit.of('  '), EditorState.tabSize.of(4)] });
+  if (!command({ state, dispatch: (tr) => (done = tr) })) return false;
+  if (!done) return true;
+  const changes = [],
+    { anchor, head } = done.newSelection.main,
+    now = done.newDoc.toString();
+  let by = 0;
+  done.changes.iterChanges((a, b, _a, _b, insert) => {
+    let words = insert.toString().replaceAll('\n', '\n' + mark);
+    // When a line is split, its link to the page of a paper stays with the first part.
+    if (link && view.state.doc.lineAt(main.from).to >= main.to && words.includes('\n') && !inCode(state, state.selection.main.head)) {
+      words = words.replace('\n', link + '\n');
+      changes.push({ from: end, to: end + link.length });
+      by = link.length;
+    }
+    changes.push({ from: out(text, a), to: out(text, b), insert: words });
+  });
+  view.dispatch({ changes, selection: { anchor: out(now, anchor) + by, head: out(now, head) + by }, userEvent: done.annotation(Transaction.userEvent), scrollIntoView: true });
   return true;
-});
+};
+const lineHere = ({ state }) => state.doc.lineAt(state.selection.main.head).text;
+const bodyKeys = [
+  // On an empty line Enter leads out of the body, but not out of code.
+  { key: 'Enter', run: inBody((v) => (lineHere(v).trim() || inCode(v.state, v.state.selection.main.head)) && (openCode(v) || goOn(v) || insertNewlineAndIndent(v))) },
+  { key: 'Mod-Enter', run: inBody(check) },
+  // At the beginning of a line outline.js knows what to do.
+  { key: 'Backspace', run: inBody((v) => plain(v) || (/[^\n]$/.test(v.state.sliceDoc(0, v.state.selection.main.from)) && v.state.selection.main.empty && deleteCharBackward(v))) },
+  { key: 'ArrowLeft', run: inBody(left) },
+  { key: 'Tab', run: inBody(inList(indentMore)), shift: inBody((v) => /^\s/.test(lineHere(v)) && inList(indentLess)(v)) },
+];
+// As in Notion, `[]` and a space begin a to-do.
+function beginTodo({ state, dispatch }) {
+  const { main } = state.selection,
+    line = state.doc.lineAt(main.head);
+  if (!main.empty || !/^\s*(?:[-*+] )?\[\]$/.test(line.text.slice(0, main.head - line.from)) || inCode(state, main.head)) return false;
+  const at = line.from + /^\s*/.exec(line.text)[0].length;
+  dispatch(state.update({ changes: { from: at, to: main.head, insert: '- [ ] ' }, selection: { anchor: at + 6 }, userEvent: 'input.type' }));
+  return true;
+}
+const todo = (run) => EditorView.inputHandler.of((view, _from, _to, text) => text === ' ' && run(view));
 
+// When a letter takes the place of words over several lines, browsers put the letters of a button or a formula that follows
+// them into the text, and CodeMirror mends that only when it all took less than 50 ms.
+const replacing = EditorView.domEventHandlers({
+  beforeinput(e, view) {
+    const { state } = view,
+      { from, to } = state.selection.main;
+    if (e.inputType !== 'insertText' || !e.data || state.doc.lineAt(from).to >= to) return false;
+    view.dispatch(state.replaceSelection(e.data), { userEvent: 'input.type', scrollIntoView: true });
+    return true;
+  },
+});
 const pasting = EditorView.domEventHandlers({
   paste(e, view) {
     const text = e.clipboardData.getData('text/plain') || e.clipboardData.getData('text/uri-list'),
@@ -515,10 +642,11 @@ class MarkdownText extends HTMLElement {
     return EditorState.create({
       doc,
       extensions: [
-        outlined ? [] : pasting,
-        language(oneLine),
+        outlined ? [] : [pasting, oneLine ? language(true) : journal],
         look,
-        outlined ? [isOutline.of(true), outline] : afterMarks,
+        replacing,
+        outlined ? [isOutline.of(true), outline] : [],
+        afterMarks,
         history(),
         indentUnit.of('  '),
         EditorState.tabSize.of(4),
@@ -527,15 +655,15 @@ class MarkdownText extends HTMLElement {
         EditorView.contentAttributes.of({ 'aria-label': this.getAttribute('aria-label') || '', spellcheck: 'true' }),
         EditorView.focusChangeEffect.of((_, on) => focused.of(on)),
         keymap.of([
-          ...(outlined ? outlineKeys : []),
+          ...(outlined ? [...bodyKeys, ...outlineKeys] : []),
           { key: 'Mod-b', run: wrap('**') },
           { key: 'Mod-i', run: wrap('*') },
           ...(oneLine || outlined
             ? []
             : [
                 { key: 'Enter', run: openCode },
-                { key: 'Enter', run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) },
-                { key: 'Mod-Enter', run: (view) => toggle(view, view.state.selection.main.head) || followPdf(view) },
+                { key: 'Enter', run: goOn },
+                { key: 'Mod-Enter', run: (view) => check(view) || followPdf(view) },
                 { key: 'Backspace', run: plain },
                 { key: 'ArrowLeft', run: left },
                 { key: 'Tab', run: inList(indentMore), shift: inList(indentLess) },
@@ -544,7 +672,7 @@ class MarkdownText extends HTMLElement {
           // Enter in a one-line box belongs to the page.
           ...standardKeymap.filter((k) => !oneLine || k.key !== 'Enter'),
         ]),
-        oneLine || outlined ? [] : todo,
+        oneLine ? [] : todo(outlined ? inBody(beginTodo) : beginTodo),
         EditorView.domEventHandlers({
           mousedown(e, view) {
             if (e.button || e.ctrlKey) return;
@@ -606,7 +734,7 @@ class MarkdownText extends HTMLElement {
     addLine(this.view, words, link);
   }
   strong() {
-    strong(this.view);
+    strong(this.view) || wrap('**')(this.view);
   }
   // What was written in another place. Only the difference is changed, so that the cursor stays by its words.
   follow(text) {

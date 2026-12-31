@@ -44,6 +44,15 @@ func TestOutlineIsNoItemOfItsDay(t *testing.T) {
 	}
 }
 
+// A body, whose lines begin with nine spaces, is code to Markdown until it stands below the words of its line.
+func TestOutlineBodyInMarkdown(t *testing.T) {
+	const b = "         "
+	text := "# 가\n" + b + "나\n" + b + "  다\n1. 라\n" + b + "| 마 |\n   1. 바\n" + b + "사\n      - 아\n" + b + "자\n---\n# 차"
+	if got, want := outlineMarkdown(text), "# 가\n\n나\n  다\n1. 라\n\n   | 마 |\n   1. 바\n\n      사\n      - 아\n\n        자\n\n---\n# 차"; got != want {
+		t.Fatalf("%q", got)
+	}
+}
+
 func TestOutlineStaysOutOfNotion(t *testing.T) {
 	outline := Part{ID: "outline-all", Title: "목차표", Text: anOutline}
 	n, db, id, row := synced(t, Entry{Learn: "배움", Parts: []Part{outline}})

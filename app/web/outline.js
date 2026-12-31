@@ -11,6 +11,7 @@ const outlineName = '목차표',
     ['1.', '주제 아래의 절'],
     ['1)', '절 아래의 항목'],
     ['–', '항목의 세부 내용'],
+    ['본문', '일지처럼 Markdown으로 쓰는 글'],
   ];
 const outlinesIn = (v) => (v?.parts || []).filter((p) => isOutline(p) && p.text?.trim());
 // The first of a project is outline-<project>, and the others have twelve letters of their own behind it.
@@ -38,7 +39,7 @@ const outlinesHere = () => (filter ? taggable().filter((p) => p.id === filter ||
 // One among the files of its project, with its first lines
 function outlineCard(p) {
   const pages = outlinePages(p.text),
-    lines = p.text.split('\n').filter((l) => outlineText(l)).slice(0, 9);
+    lines = p.text.split('\n').filter((l) => outlineText(l) && plainText(outlineParts(l).words)).slice(0, 9);
   return `<div class="material"><button data-outline="${p.id}"><span class="sheet outlineSheet"><span>${lines.map((l) => `<span class="out${outlineParts(l).level ?? 0}">${esc(plainText(outlineParts(l).words))}</span>`).join('')}</span></span><span class="name strong">${esc(outlineTitle(p))}</span></button>
  <div class="row">${lastDay(p.day)}<span class="truncate grow">· ${outlineName}${pages.length > 1 ? ` ${pages.length}쪽` : ''}</span></div>${tree(filter).length ? `<span class="owners">${tag(outlineOwner(p.id))}</span>` : ''}</div>`;
 }
@@ -330,7 +331,7 @@ function drawOutline() {
   if (outlineShown()) outlineWindow.document.title = [title, p?.name].filter(Boolean).join(' · ');
 }
 // How the levels look, for all outlines and on every computer. What was not changed is not kept.
-const plainLooks = { color0: '#c2311f', color1: '#1d5bc4', color2: '#1c2f2c', color3: '#5a696e', size0: 19, size1: 16, size2: 14.5, size3: 13.5, bold0: true, bold1: true, bold2: false, bold3: false, italic0: false, italic1: false, italic2: false, italic3: false, indent: 24, font: '', paper: '' },
+const plainLooks = { color0: '#c2311f', color1: '#1d5bc4', color2: '#1c2f2c', color3: '#5a696e', color4: '#1c2f2c', size0: 19, size1: 16, size2: 14.5, size3: 13.5, size4: 13.5, bold0: true, bold1: true, bold2: false, bold3: false, bold4: false, italic0: false, italic1: false, italic2: false, italic3: false, italic4: false, indent: 24, font: '', paper: '' },
   lookColors = [
     ['#1c2f2c', '검정'],
     ['#5a696e', '회색'],
@@ -384,6 +385,7 @@ function wear(box) {
   // On ruled paper all rows are as high as the largest words need.
   box.style.setProperty('--row', Math.ceil(Math.max(...outlineLevels.map((_, i) => l['size' + i])) * 0.8) * 2 + 'px');
   Object.assign(box.dataset, { font: l.font, paper: l.paper });
+  box.querySelectorAll('tex-math').forEach((x) => x.fit());
 }
 // What the looks are changed with: buttons and sliders, first for a level and then for all.
 function drawLooks(box, level = +box.querySelector('.outlineMenu [data-look=level].current').dataset.v) {
@@ -434,17 +436,31 @@ function raise(win) {
   else if (win === window && window.chrome?.webview && native) chrome.webview.postMessage('raise:0');
   else win.focus();
 }
-async function copyOutline(button) {
-  const text = outlineNow()
-    .text.split('\n')
+// As other apps read it: a body stands below the words of its line, after an empty one, and a page of a paper by its name.
+function outlineMarkdown(text) {
+  let room = '', // before the words of a line, where Markdown wants its body, after an empty line
+    inBody = false;
+  return text
+    .split('\n')
     .map((l) => {
-      if (l === '---') return l;
-      const { level, words, link } = outlineParts(l);
-      return outlineLine(level ?? 0, words) + (link && ` (${/\[(.*?)\]/.exec(link)[1]})`);
+      if (l === '---') {
+        room = '';
+        inBody = false;
+        return '\n---'; // right below words it would make them a heading
+      }
+      const { level, from, words, link } = outlineParts(l),
+        first = level === 4 && !inBody,
+        page = link && ` (${/\[(.*?)\]/.exec(link)[1]})`;
+      inBody = level === 4;
+      if (inBody) return (first ? '\n' : '') + room + words + page;
+      room = level ? ' '.repeat(from) : '';
+      return outlineLine(level ?? 0, words) + page;
     })
     .join('\n');
+}
+async function copyOutline(button) {
   try {
-    await button.ownerDocument.defaultView.navigator.clipboard.writeText(text);
+    await button.ownerDocument.defaultView.navigator.clipboard.writeText(outlineMarkdown(outlineNow().text));
   } catch (e) {
     return toast(e.message, true);
   }

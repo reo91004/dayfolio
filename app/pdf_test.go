@@ -19,13 +19,14 @@ func TestPDFViewerFiles(t *testing.T) {
 		return w
 	}
 	for path, wasm := range map[string]bool{"": false, "pdf.js": false, "pdfjs/view.js": false, "pdfjs/worker.js": true, "pdfjs/cmaps/UniKS-UCS2-H.bcmap": false, "pdfjs/wasm/jbig2.wasm": false, "pdfjs.txt": false,
-		"documents.js": false, "documents/docx.js": false, "documents/hwp.js": true, "documents/hwp.wasm": false, "documents.txt": false} {
+		"documents.js": false, "documents/docx.js": false, "documents/hwp.js": true, "documents/hwp.wasm": false, "documents.txt": false,
+		"katex/katex.js": false, "katex/katex.css": false, "katex/fonts/KaTeX_Main-Regular.woff2": false, "katex.txt": false} {
 		w := get(path)
 		if w.Code != http.StatusOK || strings.Contains(w.Header().Get("Content-Security-Policy"), "wasm-unsafe-eval") != wasm {
 			t.Fatal(path, w.Code, w.Header())
 		}
 	}
-	for _, path := range []string{"pdfjs/../main.go", "pdfjs/../../licenses/pdfjs.txt", "other/app.js", "pdfjs", "documents", "documents/../app.js"} {
+	for _, path := range []string{"pdfjs/../main.go", "pdfjs/../../licenses/pdfjs.txt", "other/app.js", "pdfjs", "documents", "documents/../app.js", "katex/../app.js"} {
 		if w := get(path); w.Code != http.StatusNotFound {
 			t.Fatal(path, w.Code)
 		}

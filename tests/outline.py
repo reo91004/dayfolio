@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     def paste(s):p.evaluate("s=>{const d=new DataTransfer();d.setData('text/plain',s);document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))}",s)
     # Enter goes on at the same level, below a topic one further in, and in an empty line one level out. Tab moves a line.
     start('');k.type('주제');keys('Enter');k.type('하나');keys('Enter');k.type('둘');keys('Enter','Tab');k.type('안');keys('Enter','Tab');k.type('더');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더')
-    keys('Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더');keys('Enter','Enter','Enter','Enter');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더\n# ')
+    keys('Tab','Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n'+' '*9+'더');keys('Shift+Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더');keys('Enter','Enter','Enter','Enter');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더\n# ')
     assert p.evaluate("$$('#out .outNumber').map(e=>e.innerText)")==['1.','2.','1)','–'],p.evaluate("$$('#out .outNumber').map(e=>e.innerText)")
     # Before the words Backspace makes it one level higher and a topic a part of the line above, and undo brings all back.
     start('# 주제\n1. 하나\n   1. 안',7);keys('Home');k.type('X');keys('Home','Backspace');text('# 주제\n# X하나\n1. 안');keys('Backspace');text('# 주제X하나\n1. 안');keys('ControlOrMeta+z','ControlOrMeta+z');text('# 주제\n1. X하나\n   1. 안')
@@ -65,8 +65,40 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # The page of a line stays with it, and those of the pasted lines with them.
     other=link.replace('-3)','-5)').replace('p.3','p.5');start('1. 하나 '+link);keys('ArrowLeft');paste('둘\n1. 셋 '+other);text('1. 하둘 '+link+'\n1. 셋나 '+other)
     start('1. 하나 '+link);keys('Home','Shift+End');paste('둘 '+other+'\n셋');text('1. 둘 '+other+'\n1. 셋')
+    # Also in a slow browser a letter that takes the place of several lines comes without the letters of the button or the formula after them.
+    p.evaluate("()=>{window.slow=()=>{const t=performance.now();while(performance.now()-t<80);};$('#out').addEventListener('beforeinput',slow)}")
+    start('# 주제\n1. 하나 '+link);keys('ControlOrMeta+a');k.type('다');text('# 다');keys('ControlOrMeta+z');text('# 주제\n1. 하나 '+link);p.evaluate("$('#out').removeEventListener('beforeinput',slow)")
     # Stars that make nothing stand out are letters.
     for line in ('1. x**2','1. `x**2 + y**2`'):start(line);keys('ControlOrMeta+b');text(line)
+    # A body below any line, written as in the journal: lists, boxes, code and quotes go on by themselves, and an empty line leads out.
+    b=' '*9;signs=lambda:[x.strip() for x in p.locator('#out .outNumber').all_inner_texts()]
+    start('1. 하나\n      - 둘');keys('Tab');text('1. 하나\n'+b+'둘');keys('Shift+Tab');text('1. 하나\n      - 둘');keys('Tab','Enter');k.type('- 가');keys('Enter');k.type('나');keys('Tab');text(f'1. 하나\n{b}둘\n{b}- 가\n{b}  - 나')
+    keys('Shift+Tab','Enter','Enter');text(f'1. 하나\n{b}둘\n{b}- 가\n{b}- 나\n{b}');keys('Enter');text(f'1. 하나\n{b}둘\n{b}- 가\n{b}- 나\n1. ');k.type('셋');assert signs()==['1.','2.'],signs()
+    start('# 가\n'+b);k.type('[] 할 일');keys('Enter');k.type('다음');text(f'# 가\n{b}- [ ] 할 일\n{b}- [ ] 다음');p.locator('#out .mdMark input').first.click();text(f'# 가\n{b}- [x] 할 일\n{b}- [ ] 다음')
+    start('# 가\n'+b);k.type('```py');keys('Enter');k.type('if x:');keys('Enter');k.type('  y = x**2');keys('Enter','Enter');k.type('z');text(f'# 가\n{b}```py\n{b}if x:\n{b}  y = x**2\n{b}\n{b}  z\n{b}```');keys('Backspace','Backspace','Backspace');text(f'# 가\n{b}```py\n{b}if x:\n{b}  y = x**2\n{b}\n{b}```')
+    # Code of a body that has no end changes nothing in the lines after it, and a body does not count.
+    start(f'1. 가\n{b}```\n1. 나 **다**\n{b}1. 라\n1. 마');assert p.locator('#out .mdB').count()==1 and signs()==['1.','2.','3.'],signs()
+    # Backspace takes the dot, joins the lines and leaves the body at its first one. A body stays below its line whatever level that gets.
+    start(f'1. 가\n{b}나\n{b}- 다');keys('Home','Backspace');text(f'1. 가\n{b}나\n{b}다');keys('Backspace');text(f'1. 가\n{b}나다');keys('Home','Backspace');text('1. 가\n      - 나다')
+    start(f'1. 가\n{b}나');keys('ArrowUp','Tab');text(f'   1. 가\n{b}나');keys('End','Enter');text(f'   1. 가\n{b}\n{b}나')
+    # Bold is written as in the journal there. Pasted lines are all of the body, with their own room, and lines copied from one are a body again.
+    start(f'# 가\n{b}나');keys('Shift+Home','ControlOrMeta+b');text(f'# 가\n{b}**나**');keys('ControlOrMeta+z');keys('End','Enter');paste('- 다\n  - 라\n\n끝\n');text(f'# 가\n{b}나\n{b}- 다\n{b}  - 라\n{b}\n{b}끝');start('# ');paste(f'# 가\n{b}  나\n1. 다');text(f'# 가\n{b}  나\n1. 다')
+    # Pasted code keeps all of its room, others get a copied body without its marks, and in an outline it is one again.
+    start(f'# 가\n{b}');paste('f(a,\n            b)');text(f'# 가\n{b}f(a,\n{b}            b)');start(f'# 가\n{b}');paste(b);text(f'# 가\n{b}')
+    copy="()=>{const d=new DataTransfer();document.activeElement.dispatchEvent(new ClipboardEvent('copy',{clipboardData:d,bubbles:true,cancelable:true}));return d.getData('text/plain')}"
+    start(f'# 가\n{b}나\n{b}  다\n# 라');keys('ArrowUp','Home','Shift+ArrowUp');assert p.evaluate(copy)=='나\n';keys('End','ArrowDown','End','Shift+ArrowUp','Shift+Home');had=p.evaluate(copy);assert had=='나\n  다',had
+    keys('ControlOrMeta+End');paste(had);text(f'# 가\n{b}나\n{b}  다\n# 라나\n{b}  다');start(f'# 가\n{b}');paste(had);text(f'# 가\n{b}나\n{b}  다');start('# 가\n# ');paste(had);text(f'# 가\n{b}나\n{b}  다')
+    start(f'# 가\n{b}{b}f()');p.evaluate("$('#out').view.dispatch({selection:{anchor:12,head:24}})");had=p.evaluate(copy);start('# 가\n# ');paste(had);text(f'# 가\n{b}{had}')
+    # A split line keeps its page in its first part, but not in code.
+    start(f'# 가\n{b}- 나다 {link}');keys('ArrowLeft','Enter');text(f'# 가\n{b}- 나 {link}\n{b}- 다');k.type('라');text(f'# 가\n{b}- 나 {link}\n{b}- 라다');start(f'# 가\n{b}나 {link}');keys('Enter');k.type('다');text(f'# 가\n{b}나 {link}\n{b}다');start(f'# 가\n{b}나다라 {link}');keys('ArrowLeft','Shift+ArrowLeft','Enter');text(f'# 가\n{b}나 {link}\n{b}라')
+    # A table and a formula show, and a click or the keys open them.
+    start(f'1. 가\n{b}| a | b |\n{b}|---|---|\n{b}| 1 | 2 |\n{b}끝 $x^2$ 이고\n{b}$$\n{b}\\sum_i x_i\n{b}$$\n1. 나');until("document.querySelectorAll('#out .katex').length===2");assert p.locator('#out td').count()==2 and p.locator('#out .cm-line').count()==3,p.locator('#out .cm-content').inner_html()
+    p.locator('#out td').first.click();assert p.locator('#out td').count()==0;k.press('ControlOrMeta+End');until("document.querySelectorAll('#out td').length===2");p.locator('#out tex-math.display').click();assert p.locator('#out .mdCode').count()==3
+    # On ruled paper what follows a formula, a table and code stands on the lines again.
+    p.evaluate("()=>{const e=$('#out');e.className='outlineBox';e.dataset.paper='lines';e.style.setProperty('--row','32px')}");start(f'1. 가 `x`\n{b}$$\n{b}\\sum_i x_i\n{b}$$\n{b}| a | b |\n{b}|---|---|\n{b}| 1 | $\\frac{{a}}{{b}}$ |\n{b}나 $\\dfrac{{a}}{{b}}$ `x`\n1. 다')
+    until("document.querySelectorAll('#out .katex').length===3");high=p.evaluate("[...document.querySelector('#out .cm-content').children].map(e=>e.getBoundingClientRect().height)");assert len(high)==5 and all(abs(h/32-round(h/32))<.05 for h in high),high
+    # Copied it is what other apps read, as in the backup, see TestOutlineBodyInMarkdown.
+    assert p.evaluate("t=>outlineMarkdown(t)",f'# 가\n{b}나\n{b}  다\n1. 라 {link}\n{b}| 마 |\n   1. 바\n{b}사\n      - 아\n{b}자\n---\n# 차')=='# 가\n\n나\n  다\n1. 라 (p.3)\n\n   | 마 |\n   1. 바\n\n      사\n      - 아\n\n        자\n\n---\n# 차'
     p.evaluate("$('#out').remove()")
 
     # --- the window

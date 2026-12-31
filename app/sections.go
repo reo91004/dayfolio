@@ -76,6 +76,28 @@ func (s State) outlined(p Part) string {
 	return ""
 }
 
+var outlineItem = regexp.MustCompile(`^ *(?:\d+\.|-) `)
+
+// outlineMarkdown puts each body of an outline, whose lines begin with nine spaces, where Markdown wants it: after an empty
+// line and below the words that it belongs to.
+func outlineMarkdown(text string) string {
+	lines, room, inBody := strings.Split(text, "\n"), "", false
+	for i, l := range lines {
+		words, body := strings.CutPrefix(l, "         ")
+		switch {
+		case l == "---":
+			room, lines[i] = "", "\n---" // right below words it would make them a heading
+		case !body:
+			room = strings.Repeat(" ", len(outlineItem.FindString(l)))
+		case inBody:
+			lines[i] = room + words
+		default:
+			lines[i] = "\n" + room + words
+		}
+		inBody = body
+	}
+	return strings.Join(lines, "\n")
+}
 func (v Entry) outlines() []Part {
 	return slices.DeleteFunc(slices.Clone(v.Parts), func(p Part) bool { return !p.outline() || strings.TrimSpace(p.Text) == "" })
 }

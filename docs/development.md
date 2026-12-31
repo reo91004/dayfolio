@@ -85,6 +85,14 @@ cd packaging/editor && npm ci --ignore-scripts && npm run build
 
 `<md-text>` 요소 하나와 함수 두 개를 만듭니다. `md(글)`은 Markdown을 HTML로, `plainText(글)`은 앞부분을 기호 없이 돌려줍니다. `outline` 속성이 있으면 목차표의 글 상자가 되며, 단계와 번호는 [outline.js](../packaging/editor/outline.js)가 맡습니다. 한글을 치는 동안에는 주변의 모양을 바꾸지 않습니다. macOS는 조합 이벤트 없이 기억한 위치의 글자를 바꿔 넣으므로, 그 사이 기호가 숨으면 다른 글자를 지웁니다. WebKitGTK에서는 조합을 끝낸 바로 뒤의 Enter를 CodeMirror가 버리므로 그 표시를 지웁니다.
 
+목차표의 본문은 공백 아홉 칸으로 시작하는 줄입니다. 이어진 본문 줄은 따로 떼어 Markdown으로 읽으므로, 닫지 않은 코드가 있어도 아래 단계에 영향을 주지 않습니다. 본문 안에서는 일지의 키를 그 글에 적용한 다음 결과를 목차표에 옮깁니다(`inBody`). 다른 앱으로 복사하거나 백업의 Markdown을 만들 때는 위 줄의 글자가 시작하는 칸에 맞춥니다(`outlineMarkdown`).
+
+수식은 [math.js](../packaging/editor/math.js)가 찾고 [KaTeX](https://katex.org)가 그립니다. [app/web/katex](../app/web/katex)는 [packaging/math](../packaging/math)에서 묶은 것이며, 라이선스 파일 [katex.txt](../app/licenses/katex.txt)도 같은 명령이 만듭니다. 첫 수식이 나올 때 불러옵니다.
+
+```sh
+cd packaging/math && npm ci --ignore-scripts && npm run build
+```
+
 ### PDF 보기
 
 [app/web/pdfjs](../app/web/pdfjs)는 Mozilla [PDF.js](https://github.com/mozilla/pdf.js)의 legacy 빌드를 [packaging/pdf](../packaging/pdf)에서 묶은 것이며 저장소에 함께 둡니다. 라이선스 파일 [pdfjs.txt](../app/licenses/pdfjs.txt)도 같은 명령이 만듭니다.
@@ -157,6 +165,7 @@ python3 -m playwright install chromium
 DAYFOLIO_BIN="$PWD/Dayfolio" CHECK_GIT=1 python3 tests/workflow.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/editor.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/outline.py
+DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/formulas.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/pdf.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/documents.py
 DAYFOLIO_BIN="$PWD/Dayfolio" python3 tests/teams.py
@@ -175,6 +184,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 | [workflow.py](../tests/workflow.py) | 일지, 첨부, 보고서, 백업 등 개인 일지의 흐름 |
 | [editor.py](../tests/editor.py) | Markdown 글 상자, 보고서로 옮긴 글, 화면 크기 버튼 |
 | [outline.py](../tests/outline.py) | 목차표의 글 상자, 창, 논문 옆의 탭. WebKit은 아래와 같이 확인합니다. |
+| [formulas.py](../tests/formulas.py) | 수식의 입력, 읽기, 복사, 인쇄. WebKit은 아래와 같이 확인합니다. |
 | [pdf.py](../tests/pdf.py) | PDF 미리보기, 읽기 화면, 인용, 주석, 질문. `BROWSER_ENGINE=webkit`이면 WebKit으로 확인합니다. |
 | [documents.py](../tests/documents.py) | Word와 한글 문서의 읽기 화면, 인용, 악성 문서와 손상된 문서. WebKit은 위와 같이 확인합니다. |
 | [teams.py](../tests/teams.py) | 두 사용자와 서버 하나로 공동 공간 사용 |
