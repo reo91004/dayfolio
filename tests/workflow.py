@@ -471,7 +471,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.locator('#onlyProject').click();assert p.locator('#picker [role=option]').nth(4).inner_text().endswith('센서 보정과 잡음 측정 실험')
   if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/tree-picker.png')
   p.keyboard.press('Escape')
-  click('filter','','#bar ');click('view','home','#side ');click('today')
+  click('view','home','#side ');click('today')
   click('pickprojects');shot('tree-choose');click('close')
   p.set_viewport_size({'width':640,'height':860});click('sidebar',None,'#bar ');p.wait_for_timeout(400);shot('tree-640')
   p.locator('#side [data-a=filter][data-v="'+leaf+'"]').hover();shot('tree-640-hover')
