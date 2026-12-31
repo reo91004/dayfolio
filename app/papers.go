@@ -268,7 +268,7 @@ func (s State) memos(sha string) []memo {
 				kinds[0] = append(kinds[0], memo{p.ID, fmt.Sprintf("[%s] %s", p.Title, comment)})
 			case comment != "":
 				kinds[1] = append(kinds[1], memo{p.ID, fmt.Sprintf("[%s] p. %s, on “%s”: %s", p.Title, page, passage, comment)})
-			case passage != "" && !cut: // one that is hidden is not wanted
+			case passage != "" && !cut && !strings.HasSuffix(p.ID, "-line"): // one that is hidden or struck out is not wanted
 				kinds[2] = append(kinds[2], memo{p.ID, fmt.Sprintf("[%s] p. %s: “%s”", p.Title, page, passage)})
 			}
 		}

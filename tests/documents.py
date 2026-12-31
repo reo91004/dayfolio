@@ -148,7 +148,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.locator('.pdfMarks i').first.wait_for()
     # Notes are written on these documents as on papers.
     noted="(async()=>(await api('status')).state.entries[selected].parts.filter(onPaper).map(x=>x.text))()"
-    p.evaluate(choose,['무작위','구했다.']);p.locator('.pdfSel .note').click();p.keyboard.type('메모');until('saved===version');p.keyboard.press('Escape')
+    p.evaluate(choose,['무작위','구했다.']);p.locator('.pdfSel .box').click();p.keyboard.type('메모');until('saved===version');p.keyboard.press('Escape')
     assert p.evaluate(noted)==[f'> 무작위 시드를 고정하고 다섯 번 반복해 평균을 구했다.\n> [report.docx](#pdf-{sha}-1)\n\n메모'],p.evaluate(noted)
     close();p.locator('#dayNotes .paperRow').click();p.locator('.pdfMarks [data-note].on').first.wait_for();assert '자리를' not in p.locator('.noteCard').inner_text();p.keyboard.press('Escape')
     close();p.locator('#work .mdA').click();p.locator('.pdfMarks i.hot').first.wait_for();close()

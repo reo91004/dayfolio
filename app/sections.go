@@ -55,7 +55,8 @@ func itemsOf(list []Section) []Section {
 
 // A part of a paper is named after it, with the start of its sha256: note-<12 of it>-<12 random>. The title is the
 // label. The text is a quote of the passage with a link to its place, #pdf-<12 of it>-<page>[-<which one on the
-// page>], and below it the comment. The passage of a cut- is hidden, and its comment stands in the place. own- is not used.
+// page>], and below it the comment. A note- that ends in -box or -line is a box around its passage or a line through it. The
+// passage of a cut- is hidden, and its comment stands in the place. own- is not used.
 var paperPart = regexp.MustCompile(`^(note|cut|own)-[0-9a-f]{12}-`)
 
 func (p Part) onPaper() bool { return paperPart.MatchString(p.ID) }

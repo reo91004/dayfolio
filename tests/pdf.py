@@ -285,14 +285,15 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     written=lambda d=day:(until('saved===version'),p.evaluate("async d=>((await api('status')).state.entries[d]?.parts||[]).filter(onPaper).map(p=>[p.title,p.text])",d))[1]
     spot=lambda t,page=1:f'> {t}\n> [twice.pdf {page}쪽](#pdf-{sha}-{page}'
     # The second of the same words on the page is marked at once, and the day gets the paper.
-    p.evaluate(pick,[1,1,'We align']);bar.locator('.mark').wait_for();assert bar.locator('button:visible').all_inner_texts()==['표시','주석','가리기','질문','번역','인용','','복사'];bar.locator('.mark').click()
+    p.evaluate(pick,[1,1,'We align']);bar.locator('.mark').wait_for();assert bar.locator('button:visible').all_inner_texts()==['상자','취소선','형광펜','가리기','질문','번역','인용','','복사'];bar.locator('.mark').click()
     assert written()==[['핵심',spot('We align the traces.')+'-2)']],written()
     where=p.evaluate("['.pdfMarks [data-note]'].concat([0,2].map(i=>`.page[data-page-number='1'] .textLayer span:nth-of-type(${i+1})`)).map(s=>$(s).getBoundingClientRect().top)");assert where[0]-where[1]>20,where
     # It is as wide as its words, whatever fonts stand for those of the paper.
     wide=p.evaluate("(async()=>{const pg=await reader.doc.getPage(1),{items}=await pg.getTextContent();return $('.pdfMarks [data-note]').getBoundingClientRect().width/$('.page').clientWidth*pg.view[2]/items.find(i=>i.str.startsWith('We align')).width})()");assert .98<wide<1.03,wide
     until("entry(selected).files?.[0]?.name==='twice.pdf'&&draft.files.length===1&&$('#book .fileline')");assert note.count()==0
-    # A note is written beside its passage. A key that belongs to the input method does not close it.
-    p.evaluate(pick,[1,0,'A *star*']);bar.locator('.note').click();note.wait_for();p.keyboard.type('첫 줄\n- [ ] 확인');note.locator('[data-label="질문"]').click()
+    # A click on what is marked opens a card for a note. A key that belongs to the input method does not close it.
+    mark_note=lambda:(bar.locator('.mark').click(),until('saved===version'),p.evaluate("editNote([...document.querySelectorAll('.pdfMarks [data-note]')].at(-1).dataset.note)"),note.wait_for())
+    p.evaluate(pick,[1,0,'A *star*']);mark_note();p.keyboard.type('첫 줄\n- [ ] 확인');note.locator('[data-label="질문"]').click()
     want=['질문',spot('A \\*star\\* and a_b.')+')\n\n첫 줄\n- [ ] 확인'];assert written()[1]==want,written()
     p.locator('.noteSign').wait_for();assert '첫 줄' in p.locator('.noteSign').get_attribute('title');shot('note')
     note.locator('.cm-content').click();p.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',keyCode:229,bubbles:true}))");assert note.count()==1
@@ -315,7 +316,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
 
     # The list beside the paper has the notes of all days. One of another day is changed there, together with what
     # another window changed on it.
-    p.evaluate('d=>goDate(d)',today);p.evaluate(pick,[2,0,'도식이',None,'간단']);bar.locator('.note').click();p.keyboard.type('오늘 쓴 것');until('saved===version');p.keyboard.press('Escape')
+    p.evaluate('d=>goDate(d)',today);p.evaluate(pick,[2,0,'도식이',None,'간단']);mark_note();p.keyboard.type('오늘 쓴 것');until('saved===version');p.keyboard.press('Escape')
     p.locator('.besideTabs [data-beside=notes]').click();assert rows.count()==4 and p.locator('.noteCount').inner_text()=='주석 4개' and p.evaluate("$('#main').inert");shot('list')
     order=p.locator('.noteList .notePassage').all_inner_texts();assert order==['We align the traces.','A *star* and a_b.','The last line of the page.','도식이 간단하다.'],order
     before=written(today);rows.nth(0).click();note.wait_for();until("$('.pdfPage').value==='1'")
@@ -584,15 +585,38 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     field.fill('3');field.press('Enter');number(3);p.locator('.page[data-page-number="3"] .textLayer span').first.wait_for();p.wait_for_timeout(300)
     p.evaluate(pick,[3,0,'3.4 ']);bar.wait_for()
     inside=lambda s:p.evaluate("s=>{const r=$(s).getBoundingClientRect(),b=$('.pdfScroll').getBoundingClientRect();return r.left>=b.left-.5&&r.right<=b.right+.5}",s)
-    assert inside('.pdfSel'),'selection bar';bar.locator('.note').click();note.wait_for();p.keyboard.type('여백');p.locator('.noteSign').wait_for()
+    assert inside('.pdfSel'),'selection bar';mark_note();p.keyboard.type('여백');p.locator('.noteSign').wait_for()
     assert inside('.noteSign') and inside('.noteCard'),'note';shot('fitnote');p.keyboard.press('Escape')
     # The sign of a second note on the line stands below the first, not on the text.
-    p.evaluate(pick,[3,0,'3.4 ',3,'3.5 ']);bar.wait_for();bar.locator('.note').click();note.wait_for();p.keyboard.type('둘째');until("$$('.noteSign').length===2")
+    p.evaluate(pick,[3,0,'3.4 ',3,'3.5 ']);bar.wait_for();mark_note();p.keyboard.type('둘째');until("$$('.noteSign').length===2")
     signs=p.evaluate("[...$$('.noteSign')].map(s=>s.getBoundingClientRect()).map(r=>[r.left,r.top,r.bottom,r.right])");signs.sort(key=lambda r:r[1]);text=p.evaluate("[...$$('.page[data-page-number=\"3\"] .textLayer span')].find(s=>s.textContent.startsWith('3.4 ')).getBoundingClientRect().left")
     assert signs[0][0]==signs[1][0] and signs[1][1]>=signs[0][2] and signs[1][3]<=text+6,(signs,text);shot('fitsigns')
     for _ in range(2):
       if note.count()==0:p.locator('.noteSign').first.click();note.wait_for()
       note.locator('.drop').click();p.locator('.modal .btn.warn').click();p.locator('.modal').wait_for(state='detached')
+    # Boxes, each in another colour than the ones before and after it, which it keeps, with their comments beside the
+    # text on the right, and lines with theirs on the left. A copy has all of it.
+    # The words are not there while the page is drawn in its new size.
+    passage=lambda a,b:(p.wait_for_timeout(300),until("$('.page[data-page-number=\"3\"] .textLayer')?.getClientRects().length"),p.evaluate(pick,[3,0,a,3,b]),bar.wait_for())
+    def penned(a,b,words,button='box'):
+      passage(a,b);bar.locator('.'+button).click()
+      if button=='line':until('saved===version');p.evaluate("editNote([...document.querySelectorAll('.pdfPen .line')].at(-1).dataset.note)")
+      note.wait_for();p.keyboard.type(words);until('saved===version');p.keyboard.press('Escape');note.wait_for(state='detached')
+    boxes=lambda:p.evaluate('''()=>{const page=$('.page[data-page-number="3"]'),r=(e)=>e.getBoundingClientRect(),words=(a)=>r([...page.querySelectorAll('.textLayer span')].find(s=>s.textContent.startsWith(a)));
+      return {colours:[...page.querySelectorAll('.pdfPen .box')].map(e=>[r(e).top,getComputedStyle(e).stroke]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]),beside:[...page.querySelectorAll('.besideNote')].map(e=>[e.textContent,r(e).left>words('3.4 ').right,r(e).right<words('3.4 ').left,r(e).top-words('3.4 ').top]),fits:reader.box.scrollWidth<=reader.box.clientWidth+1}}''')
+    p.set_viewport_size(dict(width=1000,height=860));p.wait_for_timeout(500);choose_scale('창 너비에 맞추기')
+    penned('3.4 ','3.5 ','첫째 문단');penned('3.8 ','3.9 ','셋째 문단');penned('3.6 ','3.6 ','둘째');penned('3.12 ','3.13 ','몰라도 됨','line');p.wait_for_timeout(300);got=boxes();shot('boxes')
+    assert len(set(got['colours']))==3 and got['fits'] and sorted(x[:3] for x in got['beside'])==[['둘째',True,False],['몰라도 됨',False,True],['셋째 문단',True,False],['첫째 문단',True,False]],got
+    tops=[x[3] for w in ('첫째 문단','둘째','셋째 문단') for x in got['beside'] if x[0]==w];assert tops==sorted(tops) and abs(tops[0])<12 and tops[1]-tops[0]>12,got
+    was=got['colours'];p.locator('.besideNote',has_text='둘째').click();note.wait_for();note.locator('.drop').click();p.locator('.modal .btn.warn').click();p.locator('.modal').wait_for(state='detached');assert boxes()['colours']==[was[0],was[2]],(was,boxes())
+    # A mark of the highlighter becomes a box.
+    passage('3.6 ','3.6 ');mark_note();p.keyboard.type('다시');note.locator('.toBox').click();until("$$('.besideNote').length===4");p.keyboard.press('Escape');assert len(set(boxes()['colours']))==3
+    assert p.evaluate("(()=>{const l=paperMarks().notes.map(n=>n.label).sort();return l.join()})()")=='상자,상자,상자,취소선'
+    copied=p.evaluate('''async()=>{const {bytes,lost}=await paperCopy({...reader,paper:paperHere()},paperMarks().notes),task=pdfLoad(await pdfLib(),{data:bytes}),all=await(await(await task.promise).getPage(3)).getAnnotations();task.destroy();
+      return [lost,all.filter(a=>a.subtype==='Ink').map(a=>a.contentsObj.str).sort(),all.filter(a=>a.subtype==='Stamp').length]}''');assert copied==[0,['다시','몰라도 됨','셋째 문단','첫째 문단'],4],copied
+    # In a narrow window signs stand for the comments.
+    p.set_viewport_size(dict(width=520,height=860));until("$$('.noteSign').length===4&&!$$('.besideNote').length");p.wait_for_timeout(300);shot('boxes520');p.set_viewport_size(dict(width=1000,height=860));until("$$('.besideNote').length===4")
+    p.evaluate("()=>{for(const n of [...paperMarks().notes])dropNote(n.id)}");until("!$$('.pdfPen').length&&saved===version");choose_scale('본문에 맞추기')
     # The next opening keeps the fit, and sizing by hand ends it for this paper only.
     reader.locator('.pdfClose').click();p.set_viewport_size(dict(width=1280,height=860));line('margins.pdf').click();p.locator('#pdfReader .textLayer span').first.wait_for();filled()
     for button in ('.in','.out'):

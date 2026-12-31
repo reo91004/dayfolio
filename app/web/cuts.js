@@ -104,7 +104,7 @@ function wrapWords(g, text, width) {
 }
 // Own words as a picture of that size, on the screen and in the copy alike, as a PDF has no Hangul of its own. The
 // letters get smaller until all is there, and at the smallest size the rest is left out.
-function drawWords(text, { width, height, line, scale }) {
+function drawWords(text, { width, height, line, scale, tone = '#0b5c50' }) {
   const c = document.createElement('canvas'),
     g = c.getContext('2d');
   c.width = Math.ceil(width * scale);
@@ -126,26 +126,28 @@ function drawWords(text, { width, height, line, scale }) {
     while (s && g.measureText(s + '…').width > width) s = s.slice(0, -1);
     lines = [...lines.slice(0, room - 1), s + '…'];
   }
-  g.fillStyle = '#0b5c50';
+  g.fillStyle = tone;
   lines.forEach((l, i) => g.fillText(l, 0, size * (1.02 + 1.5 * i)));
   return c;
 }
 const plainWords = (text) =>
   Object.assign(document.createElement('div'), { innerHTML: md(text).replace(/<\/(p|h\d|li|tr|pre)>/g, '$&\n') }).textContent.replace(/\n+/g, '\n').trim();
-// Covers a passage on its page in the reader. rects and others are measured on the screen.
-function drawCut(n, rects, others, page, base) {
-  const { covers, room, line } = coversOf(rects, others),
+// Covers a passage on its page in the reader. found is what passageOn says of it.
+function drawCut(n, found, page, shape) {
+  const { covers, room, line } = found.covered(),
     put = (el, r) => {
       el.dataset.note = n.id;
       el.classList.toggle('on', n.id === reader.note);
-      el.style.cssText = `left:${((r.left - base.left) / base.width) * 100}%;top:${((r.top - base.top) / base.height) * 100}%;width:${((r.right - r.left) / base.width) * 100}%;height:${((r.bottom - r.top) / base.height) * 100}%`;
-      page.append(el);
+      page.append(placeOn(el, r, shape));
       return el;
     },
     words = plainWords(n.comment),
     drawn = covers.map((r) => put(Object.assign(document.createElement('i'), { className: words ? 'cut' : 'cut bare' }), r));
   if (words) {
-    const c = drawWords(words, { width: room.right - room.left, height: room.bottom - room.top, line, scale: devicePixelRatio });
+    // The picture stays while the words and the size do.
+    const key = devicePixelRatio + words;
+    if (found.drawn?.key !== key) found.drawn = { key, c: drawWords(words, { width: room.right - room.left, height: room.bottom - room.top, line, scale: devicePixelRatio }) };
+    const { c } = found.drawn;
     c.className = 'cut';
     c.setAttribute('role', 'img');
     c.setAttribute('aria-label', '내 말 · ' + words);
@@ -155,7 +157,7 @@ function drawCut(n, rects, others, page, base) {
 }
 
 // The copy: the file as it is, with the marks as those of PDF programs, and pictures over what is covered.
-async function paperCopy(paper, notes, typed) {
+async function paperCopy({ paper, edges, wide }, notes, typed) {
   const task = pdfLoad(await pdfLib(), await pdfSource(paper)),
     { TextLayer } = globalThis.pdfjsLib, // which pdf.js leaves there for its viewer
     host = document.createElement('div');
@@ -193,6 +195,21 @@ async function paperCopy(paper, notes, typed) {
             [c, d] = at(r.right, r.top);
           return [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)];
         };
+      const picture = async ({ left, top, right, bottom }, text, line, more) => {
+          const width = Math.ceil(right - left),
+            height = Math.ceil(bottom - top);
+          put({
+            annotationType: 13,
+            pageIndex: n - 1,
+            rect: points({ left, top, right: left + width, bottom: top + height }),
+            rotation: page.rotate,
+            bitmapId: 'p' + pictures++,
+            bitmap: await createImageBitmap(drawWords(text, { width, height, line, scale: text ? 2 : 1, tone: more?.tone })),
+            isSvg: false,
+            ...more,
+          });
+        },
+        beside = { box: [], line: [] };
       // What is covered comes last, over the marks.
       for (const x of notes.filter((x) => x.page === n).sort((a, b) => a.cut - b.cut)) {
         const at = placeIn(text, x),
@@ -203,6 +220,24 @@ async function paperCopy(paper, notes, typed) {
         }
         const words = plainWords(x.comment),
           popup = (rect, contents) => ({ popup: { contents, rect: [rect[2], rect[1], rect[2] + 180, rect[3] + 60] } });
+        if (x.shape === 'box' || x.shape === 'line') {
+          const strokes = strokesOf(x, { rects, covered: () => coversOf(rects, others()) }, 2).map((s) => s.map(([a, b]) => points({ left: a, right: a, top: b, bottom: b }).slice(0, 2))),
+            [xs, ys] = [0, 1].map((i) => strokes.flat().map((p) => p[i])),
+            rect = [Math.min(...xs) - 1, Math.min(...ys) - 1, Math.max(...xs) + 1, Math.max(...ys) + 1];
+          put({
+            annotationType: 15,
+            pageIndex: n - 1,
+            color: toneOf(x).match(/\w\w/g).map((h) => parseInt(h, 16)),
+            opacity: 1,
+            thickness: 1.1,
+            rect,
+            // Four numbers that are none stand for a straight line.
+            paths: { points: strokes.map((s) => s.flat()), lines: strokes.map((s) => s.flatMap((p) => [NaN, NaN, NaN, NaN, ...p])) },
+            ...(words && popup(rect, words)),
+          });
+          if (words) beside[x.shape].push({ at, words, tone: toneOf(x), top: Math.min(...rects.map((r) => r.top)) - base.top });
+          continue;
+        }
         if (!x.cut) {
           const lines = linesOf(rects).map(points),
             rect = [0, 1, 2, 3].map((i) => Math[i < 2 ? 'min' : 'max'](...lines.map((l) => l[i])));
@@ -221,23 +256,23 @@ async function paperCopy(paper, notes, typed) {
         }
         const { covers, room, line } = coversOf(rects, others()),
           // The place has the shape of its picture to the pixel, as Preview does not stretch it.
-          stamp = async ({ left, top, right, bottom }, text, more) => {
-            const width = Math.ceil(right - left),
-              height = Math.ceil(bottom - top);
-            put({
-              annotationType: 13,
-              pageIndex: n - 1,
-              rect: points({ left, top, right: left + width, bottom: top + height }),
-              rotation: page.rotate,
-              bitmapId: 'p' + pictures++,
-              bitmap: await createImageBitmap(drawWords(text, { width, height, line, scale: text ? 2 : 1 })),
-              isSvg: false,
-              ...more,
-            });
-          };
+          stamp = (place, text, more) => picture(place, text, line, more);
         // Letters reach a little over their place.
         for (const r of covers) await stamp({ left: r.left - 3, top: r.top - 1, right: r.right + 3, bottom: r.bottom + 1 }, '');
         if (words) await stamp(room, words, popup(points(room), words));
+      }
+      // The comments stand in the margins that the page has, as far as they have room there.
+      if (!edges || Math.abs(viewport.width / 2 - wide) > 1) continue;
+      const g = document.createElement('canvas').getContext('2d'),
+        size = 14; // 7 points
+      for (const [side, list] of Object.entries(beside)) {
+        const [from, to] = side === 'box' ? [edges[1] * 2 + 16, viewport.width - 8] : [8, edges[0] * 2 - 16];
+        if (!list.length || to - from < size * 4) continue;
+        g.font = `500 ${size}px Pret, sans-serif`;
+        for (const c of list) c.high = (wrapWords(g, c.words, to - from).length - 1) * size * 1.5 + size * 1.3;
+        stackNotes(list, viewport.height, 8);
+        for (const { words, tone, top, high } of list)
+          await picture({ left: base.left + from, right: base.left + to, top: base.top + top, bottom: base.top + top + high }, words, size / 0.86, { tone });
       }
     }
     return { bytes: await doc.saveDocument(), lost };
@@ -268,7 +303,7 @@ function copyDialog() {
     b.disabled = true;
     b.textContent = '만드는 중…';
     copyJob(
-      paperCopy(paper, notes, typed)
+      paperCopy({ ...reader, paper }, notes, typed)
         .then(async ({ bytes, lost }) => {
           if (!b.closest('#overlay')) return; // cancelled
           await download(paper.name.replace(/\.pdf$/i, '') + ' (내 주석).pdf', bytes);

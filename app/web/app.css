@@ -3972,7 +3972,10 @@ body:has(#pdfReader.away) #main {
 }
 .pdfViewer .page {
   margin: 12px auto;
-  border: 0;
+  /* Room for comments beside the text, as on wider paper */
+  box-sizing: content-box;
+  border: 0 solid white;
+  border-width: 0 var(--right, 0) 0 var(--left, 0);
   background: white;
   box-shadow: 0 1px 5px rgb(16 45 41 / 16%);
 }
@@ -4084,6 +4087,65 @@ body:has(#pdfReader) #toasts {
 .pdfMarks i.on {
   background: var(--tone);
   box-shadow: 0 0 0 1.5px var(--tone);
+}
+.pdfMarks i.bare {
+  background: none;
+  box-shadow: none;
+}
+/* Boxes around passages, and lines through what does not matter */
+.pdfPen {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.pdfPen path {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.pdfPen :is(.on, .near) {
+  stroke-width: 2.6;
+}
+.besideNote {
+  position: absolute;
+  z-index: 2;
+  padding: 1px 0;
+  color: var(--tone);
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.45;
+  text-align: left;
+  overflow: hidden;
+  overflow-wrap: break-word;
+}
+.besideNote .md > :first-child {
+  margin-top: 0;
+}
+.besideNote .md > :last-child {
+  margin-bottom: 0;
+}
+.besideNote .md :is(p, li, h1, h2, h3, h4) {
+  color: inherit;
+  font-size: inherit;
+}
+.besideNote:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+/* More than there is room for */
+.besideNote.long {
+  mask-image: linear-gradient(#000 calc(100% - 1.5em), transparent);
+}
+/* The field lies over it. */
+.besideNote.on {
+  visibility: hidden;
 }
 /* Over a passage that is hidden, or stands there in own words */
 .cut {
@@ -4580,6 +4642,9 @@ body.pdfSplit #main {
   box-shadow: none;
   font-size: 14px;
   line-height: 1.65;
+}
+.ofPen md-text.txt {
+  min-height: 42px;
 }
 /* One bar, with a line between what is written on the paper, what is asked, and what is taken away. */
 .pdfSel {
