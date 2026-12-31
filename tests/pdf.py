@@ -467,8 +467,16 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       pill.click();p.locator('.howMenu').wait_for();p.keyboard.press('Escape');assert p.locator('#overlay .howMenu').count()==0 and p.locator('#pdfReader.cover.listed').count()==1
       # However low the sheet and long the question, the button to send it stays in sight.
       p.evaluate("$('#pdfReader').style.setProperty('--sheet','150px')");ask.fill('줄\n'*12);low=p.locator('.paperAsk [data-ai=send]').bounding_box();assert low['y']+low['height']<=860 and ask.bounding_box()['height']>=20,low
-      ask.fill('  ');assert p.locator('.paperAsk [data-ai=send]').is_disabled();ask.fill('쓰던 말');assert p.locator('.paperAsk [data-ai=send]').is_enabled();p.evaluate("$('#pdfReader').style.removeProperty('--sheet')")
-      p.set_viewport_size(dict(width=1280,height=860));p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();ask.wait_for();assert '기다려 하나' in p.locator('[data-ai=talks]').inner_text() and answers.count()==1
+      ask.fill('  ');assert p.locator('.paperAsk [data-ai=send]').is_disabled();ask.fill('쓰던 말');assert p.locator('.paperAsk [data-ai=send]').is_enabled()
+      # A pinned passage gives way to the answer below it, and that to the button.
+      for tall,least in ((285,60),(200,15)):
+        p.evaluate("h=>{Object.assign(talksOf(reader.paper.sha).open,{pin:{passage:'긴 구절 '.repeat(90),page:2,nth:1},unpinned:false});drawAsk();$('#pdfReader').style.setProperty('--sheet',h+'px')}",tall)
+        low=p.locator('.paperAsk [data-ai=send]').bounding_box();log=p.locator('#askLog').bounding_box();assert low['y']+low['height']<=860 and log['height']>=least and p.locator('.aiPin').bounding_box()['height']>=40,(tall,low,log)
+      p.evaluate("talksOf(reader.paper.sha).open.pin=null;drawAsk();$('#pdfReader').style.removeProperty('--sheet')")
+      p.set_viewport_size(dict(width=1280,height=860));p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();ask.wait_for();
+      # Only the passage of a card is where the card stands. Notes are not, before the first one is opened.
+      p.locator('.pdfMarks [data-note]').first.wait_for();assert p.locator('.pdfMarks [data-card]').count()==0
+      assert '기다려 하나' in p.locator('[data-ai=talks]').inner_text() and answers.count()==1
       # All that was asked, by conversation or by page. A question leads to its place in the paper and in the conversation.
       chats();rows2=p.locator('.talkList .asked');assert talks.count()==5 and rows2.all_inner_texts()==['다음 질문\n2쪽','또 질문\n2쪽'],rows2.all_inner_texts()
       # Drawing the list again, as when the paper is ready, leaves the box to search as it is.

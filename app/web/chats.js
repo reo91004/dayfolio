@@ -14,9 +14,9 @@ const paperStarters = [
 ];
 const toKorean = '한국어로 번역해 줘. 번역만 써 줘.';
 const passageStarters = [
-  ['번역', toKorean, 'languages'],
   ['쉽게 설명', '무슨 뜻인지 앞뒤 맥락에 맞춰 쉽게 설명해 줘.', 'lightbulb'],
   ['근거 찾기', '이 내용의 근거가 논문 어디에 있는지 찾아 줘.', 'search'],
+  ['번역', toKorean, 'languages'],
 ];
 // The passage over a conversation: the one about to be asked about, one picked in the log, or that of its last question
 // that had one. It stays until it is taken off.
@@ -109,7 +109,7 @@ function drawAskTab() {
     title: pin ? '이 구절에 대해 물어보세요' : '이 논문에 대해 물어보세요',
     ask: pin ? (c.messages.length ? '이 구절에 대해 이어서 질문하기' : '이 구절에 대해 질문하기') : '이 논문에 대해 질문하기',
     hint: pin ? '' : '답변에 붙는 쪽 번호를 누르면 논문이 그 쪽으로 넘어갑니다. 내 주석도 참고합니다.',
-    starters: c.messages.length ? [] : pin ? passageStarters : paperStarters,
+    starters: c.messages.length ? [] : pin ? passageStarters.slice(0, 2) : paperStarters, // its translation is a switch over it
     about: '',
   });
   drawPin();

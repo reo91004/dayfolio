@@ -1204,7 +1204,7 @@ function pdfMark(n) {
         m.classList.toggle('on', q.id === reader.note);
         m.style.setProperty('--tone', noteColor(q.label));
       }
-      if (q.talk === reader.card) m.dataset.card = '';
+      if (q.talk && q.talk === reader.card) m.dataset.card = '';
       if (hot || (reader.seek === n && q.id && q.id === reader.target)) jump ||= m;
       marks.append(placeOn(m, r, shape));
     }

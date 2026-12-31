@@ -4197,7 +4197,7 @@ canvas.cut.on {
   position: relative;
   display: flex;
   flex: none;
-  height: var(--sheet, 44%);
+  height: var(--sheet, 50%);
   max-height: calc(100% - 190px);
   border-top: 1px solid var(--line);
   box-shadow: 0 -6px 20px rgb(16 45 41 / 8%);
@@ -4387,17 +4387,26 @@ body.pdfSplit #main {
 .askCard.sized > :is(.aiLog, .aiEmpty) {
   flex: 1;
 }
-/* The passage pinned over the questions about it: a small head, its words, and an edge to drag. */
+/* It can be taken a little outside, too, as a window. */
+.askCard::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  z-index: -1;
+}
+/* The passage pinned over the questions about it: a small head, its words, and an edge to drag. Where there is little
+   room it gives way before what is written below. */
 .aiPin {
   position: relative;
   display: flex;
-  flex: 0 1 auto;
+  flex: 0 99 auto;
   flex-direction: column;
   gap: 5px;
-  min-height: 0;
-  max-height: min(var(--pinned, 33%), 60%);
-  padding-bottom: 7px;
-  border-bottom: 1px solid var(--line);
+  min-height: 42px;
+  max-height: min(var(--pinned, 36%), 60%);
+  padding: 6px 6px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
   container-type: inline-size;
 }
 .pinHead {
@@ -4413,6 +4422,9 @@ body.pdfSplit #main {
 }
 .pinText {
   min-height: 0;
+  padding: 0 6px 9px 0;
+  /* What does not fit fades. The end of the words stands above that. */
+  mask-image: linear-gradient(black calc(100% - 12px), transparent);
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
@@ -4450,12 +4462,16 @@ body.pdfSplit #main {
 .pinGrip {
   display: block;
   position: absolute;
-  inset: auto 0 -6px;
+  inset: auto 12px -6px;
   height: 11px;
   cursor: row-resize;
 }
 .pinGrip::after {
   inset: 4px 0;
+}
+/* However small the window, some of the answer is seen below. */
+.aiPin + .aiLog {
+  flex: 1 9 76px;
 }
 .folded .pinGrip {
   display: none;
@@ -4465,10 +4481,10 @@ body.pdfSplit #main {
   max-height: min(var(--pinnedLow, 60%), 60%);
 }
 #pdfReader.cover .pinText {
-  max-height: var(--pinnedLow, 5em);
+  max-height: var(--pinnedLow, calc(5em + 9px));
 }
 #pdfReader.cover .pinText.both {
-  max-height: var(--pinnedLow, 8em);
+  max-height: var(--pinnedLow, calc(8.3em + 9px));
 }
 .aiQuote {
   display: block;
