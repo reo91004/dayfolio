@@ -431,10 +431,9 @@ function noteEvents(R, on) {
       return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
     })?.dataset.note;
   // Which passage a comment beside the text is about, and which comment is about a passage
-  R.box.addEventListener('mouseover', (e) => {
-    const id = e.target.closest('.besideNote')?.dataset.note || under(e, '.pdfMarks .bare');
-    R.box.querySelectorAll('.pdfPen path, .besideNote').forEach((x) => x.classList.toggle('near', x.dataset.note === id));
-  });
+  const near = (id) => R.box.querySelectorAll('.pdfPen path, .besideNote').forEach((x) => x.classList.toggle('near', x.dataset.note === id));
+  R.box.addEventListener('mousemove', (e) => e.buttons || near(e.target.closest('.besideNote')?.dataset.note || under(e, '.pdfMarks .bare')));
+  R.box.addEventListener('mouseleave', () => near(''));
   // No click may come from an empty place, as pdf.js moves its sign for the end of the text away during it.
   let pressed = null;
   R.box.addEventListener('mousedown', (e) => (pressed = e.button ? null : e));

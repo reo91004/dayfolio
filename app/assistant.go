@@ -561,7 +561,9 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		brief = fmt.Sprintf(briefing, folder.Name)
 		turn = "[Journal day on screen: " + v.Date + ". Today: " + time.Now().Format("2006-01-02") + "]\n" + v.Text
 	}
-	c, e := a.loadChat(key)
+	a.answering.Lock()
+	c, e := a.loadChat(running.key) // it can have been kept since
+	a.answering.Unlock()
 	if e != nil {
 		fail(e)
 		return

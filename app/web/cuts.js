@@ -158,37 +158,41 @@ function drawCut(n, found, page, shape) {
   return drawn[0];
 }
 
-// How far the words of a page go, from the left and from the right edge of its text, in points. Those that run up a margin
-// count, too.
-function textEnds(items, [left, , right]) {
-  const xs = items.flatMap(({ str, transform: [a, b, c, d, x], width, height }) => {
-    if (!str?.trim() || x < left || x > right) return [];
-    const along = (a / Math.hypot(a, b)) * width,
-      up = (c / Math.hypot(c, d)) * height;
-    return [x, x + along, x + up, x + along + up];
-  });
-  return [Math.min(...xs), Math.max(...xs)];
-}
-// Makes pages of a saved copy wider. pdf.js wrote each of them anew after the first length bytes, as they got marks. What
-// comes later in the file must stay in its place, so the spaces that say nothing make the room for longer numbers.
-// Returns the pages that say nothing of their size themselves and so stay as they are.
+// Makes pages of a saved copy wider, by the room that they need on the left and on the right. pdf.js wrote each of them
+// anew after the first length bytes, as they got marks. What comes later in the file must stay in its place, so the spaces
+// that say nothing make the room for longer numbers. A page that shows only a part of itself stays as it is, as the rest
+// would come into sight.
 function widenPages(bytes, length, pages) {
-  const stiff = [];
-  const text = pages.size && new TextDecoder('latin1').decode(bytes.subarray(length));
-  for (const [n, { ref, from, to }] of pages) {
+  const text = new TextDecoder('latin1').decode(bytes.subarray(length)),
+    boxes = /\/(MediaBox|CropBox)\s*\[([^\]]*)\]/g;
+  for (const { ref, left, right } of pages.values()) {
     const m = new RegExp(`((?:^|\\s)${ref.num} ${ref.gen} obj\\s*)(<<[^]*?>>)\\s*endobj`).exec(text),
       at = m && length + m.index + m[1].length,
-      dict = m && String.fromCharCode(...bytes.subarray(at, at + m[2].length)),
+      dict = m ? String.fromCharCode(...bytes.subarray(at, at + m[2].length)) : '',
+      sizes = new Set([...dict.matchAll(boxes)].map(([, , box]) => box.trim().split(/\s+/).map(Number).join())),
       wider = dict
-        ?.replace(/\/(MediaBox|CropBox)\s*\[([^\]]*)\]/g, (_, name, box) => {
+        .replace(boxes, (_, name, box) => {
           const [a, b, c, d] = box.trim().split(/\s+/);
-          return `/${name}[${Math.min(a, c, Math.floor(from))} ${b} ${Math.max(a, c, Math.ceil(to))} ${d}]`;
+          return `/${name}[${Math.floor(Math.min(a, c) - left)} ${b} ${Math.ceil(Math.max(a, c) + right)} ${d}]`;
         })
         .replace(/\((?:\\.|[^\\()])*\)|\s+(?=[/[<>(])/g, (s) => s.trim());
-    if (!/\/MediaBox\[/.test(wider) || wider.length > dict.length) stiff.push(n);
-    else [...wider.padEnd(dict.length)].forEach((c, i) => (bytes[at + i] = c.charCodeAt(0)));
+    if (sizes.size === 1 && wider.length <= dict.length) [...wider.padEnd(dict.length)].forEach((c, i) => (bytes[at + i] = c.charCodeAt(0)));
   }
-  return stiff;
+}
+// The pages that are not as wide in a saved copy as they should be: some take their size from elsewhere in the file.
+async function notWider(bytes, pages) {
+  const task = pdfLoad(await pdfLib(), { data: bytes.slice() });
+  try {
+    const doc = await task.promise,
+      not = [];
+    for (const [n, { wide }] of pages) {
+      const [a, , b] = (await doc.getPage(n)).view;
+      if (b - a < wide) not.push(n);
+    }
+    return not;
+  } finally {
+    task.destroy();
+  }
 }
 // The copy: the file as it is, with the marks as those of PDF programs, and pictures over what is covered. stiff are the
 // pages that cannot be made wider.
@@ -221,8 +225,7 @@ async function paperCopy(paper, notes, typed, stiff = []) {
       layer.className = 'textLayer';
       host.style.cssText = `width:${viewport.width}px;height:${viewport.height}px;--scale-factor:2;--total-scale-factor:2;--scale-round-x:1px;--scale-round-y:1px`;
       host.replaceChildren(layer);
-      const content = await page.getTextContent();
-      await new TextLayer({ textContentSource: content, container: layer, viewport }).render();
+      await new TextLayer({ textContentSource: await page.getTextContent(), container: layer, viewport }).render();
       const { text, places } = pageLetters(layer),
         base = host.getBoundingClientRect(),
         // to the points of the page
@@ -299,38 +302,41 @@ async function paperCopy(paper, notes, typed, stiff = []) {
         for (const r of covers) await stamp({ left: r.left - 3, top: r.top - 1, right: r.right + 3, bottom: r.bottom + 1 }, '');
         if (words) await stamp(room, words, popup(points(room), words));
       }
-      // The comments stand beside the words of the page, which gets wider where its margins are too narrow for them.
-      // shortcut: a page that is turned has them only in its popups; turn the room with it when somebody boxes such pages.
-      if (page.rotate) continue;
+      // The comments stand beside the page, which gets wider for them, so that they lie on nothing. One that cannot (stiff)
+      // has them between its words and its edges.
       const g = document.createElement('canvas').getContext('2d'),
         size = 16, // 8 points
-        [left, , right] = page.view,
-        [start, end] = textEnds(content.items, page.view),
-        room = { from: left, to: right };
+        end = viewport.width,
+        words = page.rotate || stiff.includes(n) ? [...layer.querySelectorAll('span')].map((x) => x.getBoundingClientRect()).filter((r) => r.width) : null,
+        room = { left: 0, right: 0 };
       for (const [side, list] of Object.entries(beside)) {
         if (!list.length) continue;
-        let [from, to] = side === 'box' ? [end + 12, end + 152] : [start - 122, start - 12];
-        if (stiff.includes(n)) (from = Math.max(from, left + 6)), (to = Math.min(to, right - 6));
-        else (room.from = Math.min(room.from, from - 10)), (room.to = Math.max(room.to, to + 10));
-        if (to - from < 56) continue;
+        let from, to;
+        if (side === 'box') [from, to] = words ? [Math.max(...words.map((r) => r.right)) - base.left + 16, end - 12] : [end + 12, end + 292];
+        else [from, to] = words ? [12, Math.min(...words.map((r) => r.left)) - base.left - 16] : [-232, -12];
+        if (!words) room[side === 'box' ? 'right' : 'left'] = side === 'box' ? 154 : 122; // points
+        if (to - from < 112) continue;
         g.font = `500 ${size}px Pret, sans-serif`;
         for (const c of list) {
-          const lines = wrapWords(g, c.words, (to - from) * 2);
+          const lines = wrapWords(g, c.words, to - from);
           c.wide = Math.max(...lines.map((l) => g.measureText(l.trimEnd()).width)) + 1;
           c.high = (lines.length - 1) * size * 1.5 + size * 1.3;
         }
         stackNotes(list, viewport.height, 8);
         for (const { words, tone, top, wide, high } of list) {
-          const x = base.left + (side === 'box' ? (from - left) * 2 : (to - left) * 2 - wide);
+          const x = base.left + (side === 'box' ? from : to - wide);
           await picture({ left: x, right: x + wide, top: base.top + top, bottom: base.top + top + high }, words, size / 0.86, { tone });
         }
       }
-      if (room.from < left || room.to > right) wider.set(n, { ref: page.ref, ...room });
+      if (room.left || room.right) wider.set(n, { ref: page.ref, ...room, wide: page.view[2] - page.view[0] + room.left + room.right });
     }
-    const bytes = await doc.saveDocument(),
-      not = widenPages(bytes, (await doc.getDownloadInfo()).length, wider);
-    // What stands beside the words of those would be cut off, so it is put into their margins.
-    return not.length ? paperCopy(paper, notes, typed, not) : { bytes, lost };
+    const bytes = await doc.saveDocument();
+    if (wider.size) {
+      widenPages(bytes, (await doc.getDownloadInfo()).length, wider);
+      const not = await notWider(bytes, wider);
+      if (not.length) return paperCopy(paper, notes, typed, not);
+    }
+    return { bytes, lost };
   } finally {
     host.remove();
     task.destroy();
@@ -346,7 +352,7 @@ function copyDialog() {
   if (!notes.length) return toast('이 논문에 표시하거나 가린 곳이 없습니다.', true);
   modal(
     '주석 넣은 사본 저장',
-    `<p class="detail">${count.join(', ')}를 넣은 사본을 ${native ? '다운로드 폴더에 ' : ''}저장합니다. 여백이 좁은 쪽은 메모가 들어가게 넓힙니다. 원본은 바뀌지 않습니다.</p>${
+    `<p class="detail">${count.join(', ')}를 넣은 사본을 ${native ? '다운로드 폴더에 ' : ''}저장합니다. 상자와 취소선에 메모가 있는 쪽은 메모가 들어가게 옆으로 넓힙니다. 원본은 바뀌지 않습니다.</p>${
       cuts ? '<p class="noteBox"><b>가린 글은 사본에 남습니다.</b> 흰 상자로 덮기만 하므로 사본을 받은 사람이 꺼내 볼 수 있습니다. 비밀을 지우는 데 쓰지 마세요.</p>' : ''
     }`,
     btn('취소', 'close') + btn('저장', '', 'download', 'primary'),

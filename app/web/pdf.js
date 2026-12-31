@@ -538,7 +538,7 @@ async function pdfMeasure(R, n) {
 function pdfRefit(R, n = R.viewer.currentPageNumber) {
   if (!R.box.clientWidth) return;
   R.viewer.update?.(); // the place that is kept is the one on the screen now
-  R.room = isPdf(R.paper.name) ? roomOf(R) : null;
+  R.room = isPdf(R.paper.name) ? roomOf(R, true) : null;
   const wide = R.box.clientWidth;
   if (R.zoom === 'text' && R.edges) {
     const [left, right] = roomNeeded(R).map((x) => x || pdfMargin);
@@ -1079,8 +1079,8 @@ function strokesOf(n, found, unit = 1) {
       space = Math.min(above, below, ...spaces),
       // Lines end a little before or after each other, which is no step in the box.
       ends = (end, most) => b.map((r) => most(...b.map((o) => o[end]).filter((v) => Math.abs(v - r[end]) < 8 * unit))),
-      left = ends('left', Math.min).map((x, i) => x - (beside(before, b[i]) && before.right < b[i].left + 1 ? out(b[i].left - before.right, 4) : 4 * unit)),
-      right = ends('right', Math.max).map((x, i) => x + (beside(after, b[i]) && after.left > b[i].right - 1 ? out(after.left - b[i].right, 4) : 4 * unit)),
+      left = ends('left', Math.min).map((x, i) => (beside(before, b[i]) && before.right < b[i].left + 1 ? b[i].left - out(b[i].left - before.right, 4) : x - 4 * unit)),
+      right = ends('right', Math.max).map((x, i) => (beside(after, b[i]) && after.left > b[i].right - 1 ? b[i].right + out(after.left - b[i].right, 4) : x + 4 * unit)),
       // A line that goes further than the one before it has the other sentence above it, and one before a shorter below.
       side = (xs, sign) =>
         b.flatMap((r, i) =>
@@ -1121,14 +1121,14 @@ const penned = () => paperMarks().notes.some((n) => n.shape === 'box' || n.shape
 const besideText = (n) => !!reader.room?.[n?.shape];
 // Papers have narrow margins, and two columns fill the page. So the comments get what is left when the letters of the
 // paper have a size that can be read, those on boxes first, and the paper gets smaller only down to that.
-function roomOf(R) {
+function roomOf(R, fits = pdfFitting(R)) {
   const { notes } = paperMarks(),
     wide = R.box.clientWidth,
     box = notes.some((n) => n.shape === 'box'),
     line = notes.some((n) => n.shape === 'line' && (n.comment.trim() || n.id === R.note));
   if (!R.edges || wide < 560 || !(box || line)) return null;
   const most = [between(wide * 0.13, 90, 170), between(wide * 0.26, 150, 250)];
-  if (!pdfFitting(R)) return { box: box ? most[1] : 0, line: line && wide >= 700 ? most[0] : 0 };
+  if (!fits) return { box: box ? most[1] : 0, line: line && wide >= 700 ? most[0] : 0 };
   const [from, to] = R.edges,
     text = R.zoom === 'text',
     gap = besideGap + 8,

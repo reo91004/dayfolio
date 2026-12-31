@@ -336,6 +336,22 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 		t.Fatal(x)
 	}
 	do(Request{Op: "delete", ID: "t3"})
+	// Kept before the engine has read what was said, it keeps that, too.
+	temp("t4", "in short")
+	a.Lock()
+	go func() { moved <- temp("t4", "in more") }()
+	wait("a question on its way", func() bool {
+		a.answering.Lock()
+		defer a.answering.Unlock()
+		return a.answers[talkKey(paperSHA, "t4", true)] != nil
+	})
+	do(Request{Op: "keep", ID: "t4"})
+	a.Unlock()
+	<-moved
+	if x := tool("read_chats", Obj{"id": "t4"}); !strings.Contains(x, "answer to short") || !strings.Contains(x, "answer to more") {
+		t.Fatal(x)
+	}
+	do(Request{Op: "delete", ID: "t4"})
 	// However long the last message is, its beginning is there.
 	if x := transcript([]message{{Role: "you", Text: "short"}, {Role: "ai", Text: strings.Repeat("가", 20000)}}, 40000, 40000); !strings.HasPrefix(x, "Assistant: 가") || !strings.HasSuffix(x, "가…\n") || strings.Contains(x, "short") {
 		t.Fatal(len(x))

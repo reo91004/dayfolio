@@ -66,7 +66,8 @@ margins=pdf([[f'{n}.{k} The quick brown fox jumps over the lazy dog and runs awa
 mixed=pdf([[f'{n}.{k} The quick brown fox jumps over the lazy dog and runs' for k in range(29)] for n in range(1,9)]+[['9.0 '+'A table that is wider than the text around it '*2],['']*12+['10.0 A page on its side']],starts=(100,)*8+(20,100),sizes={10:'842 595'})
 # Two columns with narrow margins, as most papers have, in small letters. Sentences end and begin within the lines.
 dense=['The cost of a table grows with','the square of its length. A window','keeps it small. Each word sees only','those near it, and so the table has','as many rows as before but few','columns. Layers carry the rest on.']
-narrow=pdf([[]],extra=[b''.join(b'BT /F1 9.2 Tf %d %d Td 1.9 Tw (%s) Tj ET\n'%(x,720-11*j,(dense*9)[j].encode()) for x in (44,400) for j in range(54))])
+columns=lambda **more:pdf([[]],extra=[b''.join(b'BT /F1 9.2 Tf %d %d Td 1.9 Tw (%s) Tj ET\n'%(x,720-11*j,(dense*9)[j].encode()) for x in (44,400) for j in range(54))],**more)
+narrow=columns();cropped=columns(sizes={1:'595 842] /CropBox [20 0 575 842'}) # which shows a part of its page
 sentences=['The cost of a table grows with the square of its length.','A window keeps it small.','Each word sees only those near it, and so the table has as many rows as before but few columns.','Layers carry the rest on.']
 big=pdf([[f'Section {n}','연구 결과를 정리한 쪽'] for n in range(1,301)],pad=40000)
 
@@ -569,6 +570,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       field.fill('6');field.press('Enter');p.locator('.page[data-page-number="6"] .textLayer span').first.wait_for();p.evaluate(pick,[6,0,'page']);bar.locator('.korean').click();asked.locator('.msg.reply').wait_for();until("!$('.askCard [data-ai=stop]')");asked.locator('[data-ai=keepTalk]').click();pinned.filter(has_text='page 6').wait_for();had=len(told())
       pinned.locator('[data-v=ko]').click();pinned.locator('.pinKorean',has_text='도구').wait_for();p.wait_for_timeout(300);assert len(told())==had
       pinned.locator('[data-ai=pinShow][data-v=""]').click()
+      # One that was stopped is asked for again only by its button.
+      assert p.evaluate("()=>{const P=talksOf(reader.paper.sha),was=P.open,show=prefs.pinShow;P.open={...newTalk(),messages:[{role:'you',text:toKorean,page:6,passage:'page 6 or so'},{role:'ai',text:'쪽',note:'중지했습니다'}]};prefs.pinShow='ko';drawAsk();const got=[Object.keys(P.turning).length,$$('.paperAsk [data-ai=pinRetry]').length];P.open=was;prefs.pinShow=show;drawAsk();return got}")==[0,1]
 
       # A page in Korean: on demand, once, and there again after a restart. It follows the page.
       field.fill('2');field.press('Enter');p.locator('.page[data-page-number="2"] .textLayer span').first.wait_for()
@@ -712,8 +715,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
 
     # Sentence by sentence in a narrow paper of two columns: each box keeps to its side where one ends and the next begins
     # within a line, the letters stay large enough to be read, and the comments have room.
-    (tmp/'narrow.pdf').write_bytes(narrow);(tmp/'stiff.pdf').write_bytes(narrow.replace(b'/MediaBox [0 0 595 842] /Resources',b' '*24+b'/Resources'))
-    p.set_viewport_size(dict(width=1440,height=900));p.set_input_files('#files',[str(tmp/'narrow.pdf'),str(tmp/'stiff.pdf')]);until('draft.files.length===11&&saved===version')
+    (tmp/'narrow.pdf').write_bytes(narrow);(tmp/'stiff.pdf').write_bytes(narrow.replace(b'/MediaBox [0 0 595 842] /Resources',b' '*24+b'/Resources'));(tmp/'cropped.pdf').write_bytes(cropped)
+    p.set_viewport_size(dict(width=1440,height=900));p.set_input_files('#files',[str(tmp/f'{n}.pdf') for n in ('narrow','stiff','cropped')]);until('draft.files.length===12&&saved===version')
     def boxed(name):
       line(name).click();until('reader.viewer?.pagesCount');p.locator('#pdfReader .textLayer span').first.wait_for()
       p.evaluate("list=>{const paper=paperHere();list.forEach((text,i)=>addNote(paper,i<4?'상자':'취소선',pdfPassage(paper,{text,page:1},i<4?1:4)+'\\n\\n'+`${i+1}번 문장에 대한 메모`,i<4?'box'+(i+1):'line'));notesChanged()}",sentences+sentences[:1])
@@ -721,14 +724,21 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     letters=lambda:p.evaluate("reader.letters*reader.viewer.currentScale*96/72")
     crossed='''()=>{const all=[...$$('.pdfPen .box')],inside=(a,b)=>{for(let i=0,l=a.getTotalLength();i<l;i+=3)if(b.isPointInFill(a.getPointAtLength(i)))return 1};return all.length+all.filter(a=>all.some(b=>a!==b&&inside(a,b))).length*10}'''
     boxed('narrow.pdf');shot('narrow');assert p.evaluate(crossed)==4 and letters()>8.5 and p.evaluate("reader.box.scrollWidth<=reader.box.clientWidth+1&&$$('.besideNote').length>=4"),(p.evaluate(crossed),letters(),p.evaluate('reader.room'))
+    # A short word of the next sentence at the end of a line stays out of the box that goes further above it.
+    assert p.evaluate("()=>{const rects=[[0,100],[0,94]].map(([left,right],i)=>({left,right,top:i*12,bottom:i*12+10})),next={left:97,right:100,top:12,bottom:22},others=()=>[next];return strokesOf({shape:'box'},{rects,others,ends:()=>[undefined,next],covered:()=>coversOf(rects,others())})[0].filter(([,y])=>y>15).every(([x])=>x<97)}")
+    # From another size it fits as when it was opened. The pointer tells the sentences of one line apart.
+    was=letters();choose_scale('125%');choose_scale('창 너비에 맞추기');p.wait_for_timeout(500);assert abs(letters()-was)<.05,(was,letters())
+    for i,part in ((0,-1),(1,0)):
+      x,y,id=p.evaluate("([i,part])=>{const id=paperMarks().notes.filter(n=>n.shape==='box')[i].id,b=[...$$(`.pdfMarks [data-note=\"${id}\"]`)].at(part).getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2,id]}",[i,part]);p.mouse.move(x,y);assert p.evaluate("[...$$('.besideNote.near')].map(e=>e.dataset.note)")==[id]
+    p.mouse.move(5,5)
     # The side can be folded away for larger letters. The next paper opens like that.
     small=letters();wide=reader.locator('.pdfWide');wide.click();until("$('#pdfReader.cover')&&$$('.besideNote').length===5");p.wait_for_timeout(500);assert letters()>small*1.15 and p.evaluate(crossed)==4,(small,letters());shot('narrowwide')
     until('prefs.paperWide===true');reader.locator('.pdfClose').click();boxed('stiff.pdf');assert reader.get_attribute('class').split().count('cover')==1;wide.click();until("!$('#pdfReader.cover')")
-    # A copy is wider where the margins have no room, and no comment lies on the text in any case.
+    # A copy is wider, with the comments outside of what the page was. One that cannot be has them where nothing else is.
     copy='''async()=>{const {bytes,lost}=await paperCopy(paperHere(),paperMarks().notes),task=pdfLoad(await pdfLib(),{data:bytes}),page=await(await task.promise).getPage(1),stamps=(await page.getAnnotations()).filter(a=>a.subtype==='Stamp').map(a=>a.rect),xs=(await page.getTextContent()).items.flatMap(i=>i.str.trim()?[i.transform[4],i.transform[4]+i.width]:[]),view=page.view;task.destroy();
       return [lost,view,stamps.length,stamps.every(r=>(r[0]>Math.max(...xs)||r[2]<Math.min(...xs))&&r[0]>=view[0]&&r[2]<=view[2])]}'''
-    got=p.evaluate(copy);assert got[0]==0 and got[1]==[0,0,595,842] and got[3],got
-    reader.locator('.pdfClose').click();line('narrow.pdf').click();until("$$('.pdfPen path').length===5");got=p.evaluate(copy);assert got[0]==0 and got[1][0]<-60 and got[1][2]>650 and got[1][1::2]==[0,842] and got[2:]==[5,True],got
+    got=p.evaluate(copy);assert got[0]==0 and got[1]==[0,0,595,842] and got[3],got;reader.locator('.pdfClose').click();boxed('cropped.pdf');got=p.evaluate(copy);assert got[0]==0 and got[1]==[20,0,575,842] and got[3],got
+    reader.locator('.pdfClose').click();line('narrow.pdf').click();until("$$('.pdfPen path').length===5");got=p.evaluate(copy);assert got[0]==0 and got[1]==[-122,0,749,842] and got[2:]==[5,True],got
     # What was written on a paper can be read after the paper was taken off the journal.
     reader.locator('.pdfClose').click();p.evaluate("()=>{draft.files=draft.files.filter(f=>f.name!=='stiff.pdf');mark();drawDayNotes()}");until('saved===version')
     p.locator('#dayNotes .paperRow',has_text='stiff.pdf').click();said=p.locator('.modal',has_text='stiff.pdf');assert said.locator('.noteRow').count()==5 and '3번 문장에 대한 메모' in said.inner_text();shot('lostpaper');p.keyboard.press('Escape')

@@ -155,6 +155,8 @@ function drawPin() {
       key = passageKey(p),
       live = P.turning[key],
       saved = pinKorean(c, P, p),
+      // Its card can have become this conversation, with the translation being written in it, or stopped.
+      asked = asksKorean(lastAsked(c), p),
       // In 'both' the translation is read as it is written. Alone it takes the place of the original once it is whole.
       ko = mode && (saved || (mode === 'both' && live?.message.text)),
       original = `<p class="pinOrig">${esc(p.passage)}</p>`,
@@ -164,7 +166,7 @@ function drawPin() {
           ? ''
           : live
             ? `<span class="waiting pinState" role="status">번역 중…</span><button class="quiet" data-ai="pinStop">중지</button>`
-            : P.unkept[key]
+            : P.unkept[key] || (asked && !c.live)
               ? `<button class="quiet" data-ai="pinRetry">${ic('refresh-cw', 13)}다시</button>`
               : '',
       tab = (v, t) => `<button data-ai="pinShow" data-v="${v}" class="${v === mode ? 'current' : ''}" aria-pressed="${v === mode}"><span>${t}</span></button>`,
@@ -177,8 +179,7 @@ function drawPin() {
     if (pin.shows !== shows) (pin.shows = shows), (textBox.scrollTop = 0);
     pin.classList.toggle('folded', folded);
     textBox.classList.toggle('both', mode === 'both' && !!korean);
-    // Its card can have become this conversation while the translation was being written in it.
-    wanted = mode && !folded && !saved && !live && !P.unkept[key] && !(c.live && asksKorean(lastAsked(c), p)) && P.info.consent && !!toolsIn(P.info).length;
+    wanted = mode && !folded && !saved && !live && !P.unkept[key] && !asked && P.info.consent && !!toolsIn(P.info).length;
   }
   // The log keeps what is read in it where it was, and its end when it was there.
   if (low && c.messages.length) log.scrollTop = 1e9;
