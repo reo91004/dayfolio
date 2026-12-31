@@ -366,7 +366,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', words = '', fr
   back.innerHTML = ic('file-text', 16) + (isPdf(paper.name) ? '논문으로' : '문서로');
   pdfOwn(el);
   document.body.append(el, back);
-  const R = (reader = { el, back, paper, from, view, project: filter, quoted, sought, target: sought, places: new Map(), stop: new AbortController(), box: el.querySelector('.pdfScroll') });
+  const R = (reader = { el, back, paper, from, view, project: filter, quoted, sought, target: sought, places: new Map(), columns: new Map(), stop: new AbortController(), box: el.querySelector('.pdfScroll') });
   askNot(); // reads what was asked about the paper, for the signs in its margins
   R.zoom = pdfFits[prefs.paperFit] ? prefs.paperFit : 'page-width';
   if (R.zoom === 'text' && !isPdf(paper.name)) R.zoom = 'page-width';
@@ -514,8 +514,17 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', words = '', fr
       if ((await pdfMeasure(R, pageNumber).catch(() => {})) && reader === R && pdfFitting(R)) pdfRefit(R);
     });
     bus.on('scalechanging', ({ scale }) => (pdfPercent(el, scale), pdfWiden(R), pdfAlign(R)));
-    bus.on('textlayerrendered', ({ pageNumber }) => pdfMark(pageNumber));
-    bus.on('pagerendered', ({ pageNumber }) => {
+    // A picture that is new shows once it is known where its columns are.
+    bus.on('pagerender', ({ pageNumber: n }) => pageAt(R, n).querySelector('canvas') || delete pageAt(R, n).dataset.laid);
+    bus.on('annotationlayerrendered', ({ pageNumber }) => openMiddle(R, pageNumber, true));
+    bus.on('textlayerrendered', ({ pageNumber }) => (openMiddle(R, pageNumber, true), pdfMark(pageNumber)));
+    bus.on('pagerendered', async ({ pageNumber, cssTransform }) => {
+      if (R.room?.open && !R.columns.has(pageNumber)) {
+        await pdfMeasure(R, pageNumber).catch(() => {});
+        if (reader !== R) return;
+        if (!R.columns.has(pageNumber)) R.columns.set(pageNumber, null);
+      }
+      openMiddle(R, pageNumber, cssTransform);
       pdfMark(pageNumber);
       pdfAlign(R);
       if (R.turned !== pageNumber) return;
@@ -551,7 +560,8 @@ const pdfFitting = (R) => !!R.fitted && R.viewer?.currentScaleValue === R.fitted
 const pdfPercent = (el, scale) => (el.querySelector('.pdfScale span').textContent = Math.round(scale * 100) + '%');
 // Reads how far the text goes, in points, on the pages around n, and tells whether that is further than on those read
 // before. So the fit only gets wider while the paper is read, as for a table in the margins, and settles.
-async function pdfMeasure(R, n) {
+const pdfMeasure = (R, n) => (R.measuring = (R.measuring || Promise.resolve()).catch(() => {}).then(() => measurePages(R, n)));
+async function measurePages(R, n) {
   const read = (R.measured ||= new Set()),
     pages = R.doc.numPages;
   n = Math.max(1, Math.min(n, pages)); // a link can name any
@@ -566,7 +576,11 @@ async function pdfMeasure(R, n) {
     read.add(i);
     const page = await R.doc.getPage(i),
       view = page.getViewport({ scale: 1 });
-    if (Math.abs(view.width - R.wide) > 1) continue; // see pdfAlign
+    if (Math.abs(view.width - R.wide) > 1) {
+      R.columns.set(i, null);
+      continue; // see pdfAlign
+    }
+    const words = [];
     for (const { str, transform: [a, b, , , e, f], width, height } of (await page.getTextContent()).items) {
       const [x, y] = view.convertToViewportPoint(e, f),
         [x2, y2] = view.convertToViewportPoint(e + a, f + b);
@@ -574,8 +588,10 @@ async function pdfMeasure(R, n) {
       if (!str.trim() || x2 <= x || Math.abs(y2 - y) > (x2 - x) * 0.05 || x < 0 || x + width > view.width) continue;
       lefts.push(x);
       rights.push(x + width);
+      words.push({ left: x, right: x + width, top: y - height * 0.8, bottom: y + height * 0.2 });
       for (let k = str.length; k > 0; k -= 10) heights.push(height); // the most of the letters tell
     }
+    R.columns.set(i, columnsOf(words, view.width));
   }
   const rare = Math.floor(lefts.length * 0.005),
     left = lefts.sort((a, b) => a - b)[rare],
@@ -609,7 +625,7 @@ function pdfRefit(R, n = R.viewer.currentPageNumber) {
 // A page of another width, as a table on its side, can be scrolled.
 function pdfAlign(R) {
   const page = R.zoom === 'text' && !!R.edges && pdfFitting(R) && R.box.querySelector(`.page[data-page-number="${R.viewer.currentPageNumber}"]`),
-    on = !!page && Math.abs(page.clientWidth / R.viewer.currentScale / pdfUnit - R.wide) < 3;
+    on = !!page && Math.abs((page.clientWidth - openBy(page)) / R.viewer.currentScale / pdfUnit - R.wide) < 3;
   R.box.classList.toggle('textFit', on);
   if (!on) return ['--cut-left', '--cut-right'].forEach((v) => R.box.style.removeProperty(v));
   const cut = R.edges[0] * R.viewer.currentScale * pdfUnit - (roomNeeded(R)[0] || pdfMargin),
@@ -1210,8 +1226,11 @@ function roomOf(R, fits = pdfFitting(R)) {
     onRight = notes.some((n) => n.side === 'right'),
     onLeft = notes.some((n) => n.side === 'left' && (n.comment.trim() || n.id === R.note));
   if (!R.edges || wide < 560 || !(onRight || onLeft)) return null;
-  const most = [between(wide * 0.13, 90, 170), between(wide * 0.26, 150, 250)];
-  if (!fits) return { right: onRight ? most[1] : 0, left: onLeft && wide >= 700 ? most[0] : 0 };
+  const most = [between(wide * 0.13, 90, 170), between(wide * 0.26, 150, 250)],
+    // In a paper of two columns the room of the right side opens between them.
+    both = [...R.columns.values()].some((c) => c?.both),
+    rooms = (right, left) => ({ right, left, open: right && both ? right + besideGap + 8 - pdfMargin : 0 });
+  if (!fits) return rooms(onRight ? most[1] : 0, onLeft && wide >= 700 ? most[0] : 0);
   const [from, to] = R.edges,
     text = R.zoom === 'text',
     gap = besideGap + 8,
@@ -1223,7 +1242,7 @@ function roomOf(R, fits = pdfFitting(R)) {
     room = onRight ? Math.round(between(spare - (beside ? beside + gap : left) - gap, 130, most[1])) : 0;
   // Where even that makes the letters too small, there are only signs.
   if (spare - (beside ? beside + gap : left) - (room ? room + gap : right) < (to - from) * unit * -0.16) return null;
-  return { right: room, left: beside };
+  return rooms(room, beside);
 }
 // After a change of the notes: whether the text has to move for their comments.
 async function pdfRoom() {
@@ -1247,37 +1266,70 @@ function pdfWiden(R) {
     [left, right] = roomNeeded(R);
   R.box.style.setProperty('--left', (R.room ? Math.max(0, Math.ceil(left - R.edges[0] * unit)) : 0) + 'px');
   R.box.style.setProperty('--right', (R.room ? Math.max(0, Math.ceil(right - (R.wide - R.edges[1]) * unit)) : 0) + 'px');
+  R.box.style.setProperty('--open', (R.room?.open || 0) + 'px');
+  R.box.classList.toggle('opening', !!R.room?.open);
+  // At another size pdf.js draws the pages again.
+  const same = R.widened === unit;
+  R.widened = unit;
+  for (const page of R.box.querySelectorAll('.page')) if (page.querySelector('canvas')) openMiddle(R, +page.dataset.pageNumber, !same);
 }
 // The largest scale at which the page and the comments are as wide as the window.
 function scaleBeside(R, width) {
   const [left, right] = roomNeeded(R),
     [from, to] = R.edges,
-    wide = (s) => Math.max(from * s, left) + (to - from) * s + Math.max((R.wide - to) * s, right);
+    { open } = R.room,
+    wide = (s) => Math.max(from * s, left) + (to - from) * s + (open ? open + (R.wide - to) * s : Math.max((R.wide - to) * s, right));
   let [low, high] = [0.1, 10];
   for (let i = 0; i < 24; i++) wide(((low + high) / 2) * pdfUnit) > width ? (high = (low + high) / 2) : (low = (low + high) / 2);
   return low;
 }
-function besideNote(n) {
+// A place across a page that is given in points, as CSS. After the middle it lies further to the right.
+const acrossPage = (x, after) => `((100% - var(--open)) * ${x / reader.wide}${after ? ' + var(--open)' : ''})`;
+function besideNote(n, middle, [first]) {
   const el = document.createElement('button');
-  el.className = 'besideNote' + (n.id === reader.note ? ' on' : '');
+  // In the open middle it stands at the column of its passage, and a line on that side tells which.
+  const inner = n.side === 'right' && middle,
+    last = inner && first.left > inner.at + 4;
+  el.className = 'besideNote' + (n.id === reader.note ? ' on' : '') + (inner ? (last ? ' inner last' : ' inner') : '');
   el.dataset.note = n.id;
   el.innerHTML = `<span class="md">${readable(md(n.comment))}</span>`;
-  const { edges, wide, room } = reader;
-  el.style.cssText = `--tone:${toneOf(n)};width:max-content;max-width:${room[n.side]}px;${n.side === 'right' ? `left:calc(${(edges[1] / wide) * 100}% + ${besideGap}px)` : `right:calc(${(1 - edges[0] / wide) * 100}% + ${besideGap}px)`}`;
+  const { edges, room } = reader,
+    place = !inner
+      ? n.side === 'right'
+        ? `left:calc(${acrossPage(edges[1])} + ${besideGap}px)`
+        : `right:calc(100% - ${acrossPage(edges[0])} + ${besideGap}px)`
+      : last
+        ? `right:calc(100% - ${acrossPage(middle.begin, true)} + ${innerGap}px)`
+        : `left:calc(${acrossPage(middle.end)} + ${innerGap}px)`;
+  el.style.cssText = `--tone:${toneOf(n)};width:max-content;max-width:${room[n.side]}px;${place}`;
   el.setAttribute('aria-label', n.label + ' · ' + plainText(n.comment));
   return el;
 }
-// The comments follow each other as their passages are read, so in a paper of two columns those of the second come after
-// those of the first. Each begins beside its passage, or below the one before it. What would leave the page moves up.
-// When there are more than fit, the long ones are cut off.
-function stackBeside(page, shape) {
+// The comments follow each other as their passages are read. In an open middle, between the two columns, they stand from top
+// to bottom, and those on a title or a caption over both columns begin where the middle does. Each begins beside its
+// passage, or below the one before it. What would leave the page moves up. When there are more than fit, the long ones are
+// cut off.
+function stackBeside(page, shape, { zones = [], lane } = {}) {
   for (const side of ['right', 'left']) {
     const list = [...page.querySelectorAll('.besideNote')].flatMap((el) => {
       const n = theNote(el.dataset.note),
         { at, rects } = passageOn(shape, n);
-      return n.side === side ? [{ el, at, top: Math.min(...rects.map((r) => r.top)) - 2, high: el.offsetHeight }] : [];
+      return n.side === side ? [{ el, at, top: Math.min(...rects.map((r) => r.top)) - 2, high: el.offsetHeight, wide: el.offsetWidth }] : [];
     });
-    stackNotes(list, shape.height);
+    if (side === 'right' && zones.length)
+      zones.forEach(([from, to], i) => {
+        const here = list.filter((x) => zones.findIndex(([, end], k) => x.top < end || k === zones.length - 1) === i);
+        for (const x of here) x.at = x.top -= from;
+        // Those of the two columns stand side by side where they are short enough.
+        const [left, right] = [false, true].map((last) => here.filter((x) => x.el.classList.contains('last') === last));
+        for (const c of [left, right]) stackNotes(c, to - from);
+        if (right.some((x) => left.some((o) => x.wide + o.wide > lane && x.top < o.top + o.high && o.top < x.top + x.high))) {
+          for (const x of here) x.top = x.at;
+          stackNotes(here, to - from);
+        }
+        for (const x of here) x.top += from;
+      });
+    else stackNotes(list, shape.height);
     for (const { el, top, cut } of list) (el.style.top = (top / shape.height) * 100 + '%'), (el.style.maxHeight = cut ? cut + 'px' : ''), el.classList.toggle('long', !!cut);
   }
 }
@@ -1301,7 +1353,15 @@ function stayBeside(card) {
     shown = R.box.getBoundingClientRect(),
     mark = page?.querySelector(`.pdfMarks [data-note="${n.id}"]`),
     base = page ? pageBox(page) : shown,
-    side = n.side === 'right' ? base.left + (R.edges[1] / R.wide) * base.width + besideGap - 9 : base.left + (R.edges[0] / R.wide) * base.width - besideGap + 9 - width,
+    middle = n.side === 'right' && mark && middleOf(page),
+    unit = (base.width - (page ? openBy(page) : 0)) / R.wide,
+    side = !middle
+      ? n.side === 'right'
+        ? base.left + R.edges[1] * unit + besideGap - 9
+        : base.left + R.edges[0] * unit - besideGap + 9 - width
+      : mark.getBoundingClientRect().left > base.left + middle.at + 4
+        ? base.left + middle.begin * unit + openBy(page) - innerGap + 9 - width
+        : base.left + middle.end * unit + innerGap - 9,
     top = mark ? mark.getBoundingClientRect().top - 36 : shown.top;
   const high = card.offsetHeight;
   card.style.left = Math.max(shown.left + 4, Math.min(side, shown.right - width - 4)) - el.left + 'px';
@@ -1332,6 +1392,7 @@ function pdfMark(n) {
   const marks = document.createElement('div'),
     pen = document.createElementNS('http://www.w3.org/2000/svg', 'svg'),
     hint = pdfLetters(reader.quoted || ''),
+    middle = middleOf(page),
     known = reader.places.size;
   marks.className = 'pdfMarks';
   pen.setAttribute('class', 'pdfPen');
@@ -1351,7 +1412,7 @@ function pdfMark(n) {
       continue;
     }
     if (path) pen.append(path);
-    if (q.comment?.trim() || q.question) page.append(besideText(q) ? besideNote(q) : noteSign(q, rects[0], page, shape));
+    if (q.comment?.trim() || q.question) page.append(besideText(q) ? besideNote(q, middle, rects) : noteSign(q, rects[0], page, shape));
     if (q.talk && !q.question && q.talk !== reader.card && !q.pinned) continue;
     if (q === reader.sought && !hot) continue;
     for (const r of q.shape === 'box' ? found.covered().covers : linesOf(rects)) {
@@ -1372,7 +1433,7 @@ function pdfMark(n) {
       marks.append(placeOn(m, r, shape));
     }
   }
-  stackBeside(page, shape);
+  stackBeside(page, shape, middle);
   if (jump) {
     reader.seek = 0;
     reader.target = '';
@@ -1403,7 +1464,7 @@ function noteSign(n, r, page, base) {
     sign.innerHTML = ic('sticky-note', 13);
   }
   // Beside the text, or at the edge of what is seen
-  sign.style.cssText = `--tone:${n.talk ? 'var(--accent)' : toneOf(n)};${side}:max(1%, var(--cut-${side}, -100%)${reader.room ? `, ${(right ? 1 - reader.edges[1] / reader.wide : reader.edges[0] / reader.wide) * 100}% - 26px` : ''});top:${top}%`;
+  sign.style.cssText = `--tone:${n.talk ? 'var(--accent)' : toneOf(n)};${side}:max(1%, var(--cut-${side}, -100%)${reader.room ? `, ${right ? `100% - ${acrossPage(reader.edges[1], true)}` : acrossPage(reader.edges[0])} - 26px` : ''});top:${top}%`;
   return sign;
 }
 

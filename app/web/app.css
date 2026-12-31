@@ -4033,6 +4033,23 @@ body:has(#pdfReader.away) #main {
 .pdfViewer .page::after {
   display: none !important;
 }
+/* A page whose middle is open for comments, see columns.js */
+.page.open {
+  padding-right: var(--open);
+  border-right-width: 0;
+}
+.page:not(.open) {
+  --open: 0px;
+}
+.open .canvasWrapper {
+  width: calc(100% + var(--open));
+}
+.open .textLayer {
+  width: 100% !important;
+}
+.opening .page:not([data-laid]) .canvasWrapper {
+  visibility: hidden;
+}
 /* pdf.js keeps the words of ten pages. Those out of sight would slow down every letter that is written or selected. */
 .textLayer {
   content-visibility: auto;
@@ -4181,6 +4198,15 @@ body:has(#pdfReader) #toasts {
   text-align: left;
   overflow: hidden;
   overflow-wrap: break-word;
+}
+.besideNote.inner {
+  padding-left: 7px;
+  border-left: 2px solid;
+}
+.besideNote.inner.last {
+  padding: 1px 7px 1px 0;
+  border-left: 0;
+  border-right: 2px solid;
 }
 .besideNote .md > :first-child {
   margin-top: 0;
