@@ -2052,7 +2052,7 @@ select:is(.clicked, [aria-expanded='true']) {
   margin: 0;
   background: none;
   /* The steps lie under the middle of the knob, which is 18px wide. */
-  --end: calc(9px + (100% - 18px) * var(--at) / 4);
+  --end: calc(9px + (100% - 18px) * var(--at) / var(--last));
 }
 .slider input::-webkit-slider-runnable-track {
   height: 4px;
@@ -2080,8 +2080,9 @@ select:is(.clicked, [aria-expanded='true']) {
 }
 .stops {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  margin: 0 calc(9px - (100% - 18px) / 8);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  margin: 0 calc(9px - (100% - 18px) / 2 / var(--last));
   font-size: 11.5px;
   text-align: center;
   color: var(--muted);

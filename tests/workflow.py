@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
  if os.name!='nt':
   (home/'bin').mkdir()
   (home/'bin/claude').write_text('#!'+sys.executable+'\n'+FAKE_CLAUDE)
-  (home/'bin/codex').write_text('#!/bin/sh\nexit 1\n')
+  (home/'bin/codex').write_text('#!/bin/sh\nexit 1\n');(home/'bin/agy').write_text('#!/bin/sh\nexit 1\n')
   for f in (home/'bin').iterdir():f.chmod(0o700)
   env['PATH']=str(home/'bin')+os.pathsep+env['PATH']
  binary=os.environ['DAYFOLIO_BIN']
@@ -321,6 +321,10 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    how.locator('[type=range]').focus();p.keyboard.press('ArrowRight');assert how.locator('[type=range]').get_attribute('aria-valuetext')=='medium';how.locator('.stops span',has_text='high').first.click()
    how.locator('[value=opus]').check();assert pill.inner_text()=='Claude Opus · high'
    how.locator('[value=codex]').check();assert pill.inner_text()=='Codex · high' and how.locator('[value=astra]').count()==1;how.locator('.switch').check();assert pill.inner_text()=='Codex · high · Daybreak'
+   # Gemini has fewer steps, and one of its models fewer still. The step that was chosen is kept for the others.
+   steps=how.locator('.stops span');how.locator('.stops span',has_text='max').click();how.locator('[value=gemini]').check();assert pill.inner_text()=='Gemini Neon · xhigh' and steps.count()==4 and how.locator('.switch').count()==0
+   how.locator('[value=carbon]').check();assert pill.inner_text()=='Gemini Carbon · high' and steps.count()==3 and p.evaluate("document.activeElement.value")=='carbon'
+   how.locator('[value=codex]').check();assert pill.inner_text()=='Codex · max · Daybreak';steps.nth(2).click()
    # What it got more of stays in sight.
    card,under=how.bounding_box(),pill.bounding_box();assert 0<card['y'] and card['y']+card['height']<=under['y'],(card,under)
    if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/how.png')

@@ -30,7 +30,7 @@ function samePassage(messages, i) {
   return !!before && before.passage === m.passage && before.page === m.page && (before.nth || 1) === (m.nth || 1);
 }
 const paperTerms =
-  '질문하거나 번역하면 논문의 파일 이름과 글자, 이 논문에 쓴 주석, 이 대화가 고른 도구의 AI 서비스(보통 Anthropic 또는 OpenAI)로 전송됩니다. 도구가 필요하면 이 논문에 대한 내 다른 대화도 읽어 보냅니다. 비공개로 심사하는 원고에는 쓰지 마세요.';
+  '질문하거나 번역하면 논문의 파일 이름과 글자, 이 논문에 쓴 주석, 이 대화가 고른 도구의 AI 서비스(보통 Anthropic, OpenAI, Google)로 전송됩니다. 도구가 필요하면 이 논문에 대한 내 다른 대화도 읽어 보냅니다. 비공개로 심사하는 원고에는 쓰지 마세요.';
 
 function talksOf(sha) {
   let P = paperTalks.get(sha);

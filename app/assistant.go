@@ -1,6 +1,6 @@
 package main
 
-// The research assistant. Dayfolio starts the user's own Claude Code or Codex once for each message,
+// The research assistant. Dayfolio starts the user's own Claude Code, Codex or agy (Gemini) once for each message,
 // with no tools of its own and with this program's MCP server for one research folder or one paper
 // (papers.go), and resumes the tool's session for the next one. Conversations stay in the assistant
 // folder of this computer: neither backups nor synchronisation take them.
@@ -23,13 +23,14 @@ import (
 	"time"
 )
 
-var toolNames = map[string]string{"claude": "Claude Code", "codex": "Codex"}
+var toolNames = map[string]string{"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini"}
 
-// How long a tool may think, in the words of both.
+// How long a tool may think, in the words of all.
 var efforts = []string{"low", "medium", "high", "xhigh", "max"}
 
-// The models that can be chosen, by the names that stay when a new version comes. The empty one is that of the tool.
-var models = map[string][]string{"claude": {"", "opus", "sonnet", "haiku"}, "codex": {"", "astra", "sol", "luna"}}
+// The models that can be chosen, by the names that stay when a new version comes. The empty one is that of the tool. agy
+// has models of others as well, and one of them can be its own choice, so Gemini is always named.
+var models = map[string][]string{"claude": {"", "opus", "sonnet", "haiku"}, "codex": {"", "astra", "sol", "luna"}, "gemini": {"neon", "carbon", "helium", "hydrogen"}}
 
 type message struct {
 	Role    string   `json:"role"` // you or ai
@@ -122,7 +123,14 @@ func (a *App) assistant(ctx context.Context, v Request) (Obj, error) {
 }
 
 func foundTools() Obj {
-	return Obj{"claude": findTool("claude") != "", "codex": findTool("codex") != ""}
+	return Obj{"claude": toolPath("claude") != "", "codex": toolPath("codex") != "", "gemini": toolPath("gemini") != ""}
+}
+
+func toolPath(tool string) string {
+	if tool == "gemini" {
+		return findTool("agy")
+	}
+	return findTool(tool)
 }
 
 // answering is one answer on its way. done closes when its tool has ended and the conversation is saved.
@@ -195,13 +203,19 @@ func toml(s string) string {
 // toolArgs builds the command for one message. The message itself goes to standard input, so no text of
 // the user is ever on a command line. Built-in tools are switched off where the tool allows it. subject
 // says what this program's MCP server shows, or nothing for a message without tools, and config names its file for
-// Claude Code.
+// Claude Code and the folder of settings for agy.
 func (db *Store) toolArgs(ctx context.Context, tool, path, config string, subject []string, session, model, effort string) ([]string, error) {
 	exe, e := engineExecutable()
 	if e != nil {
 		return nil, e
 	}
-	mcp := append(append([]string{"mcp"}, subject...), "--home", db.root)
+	var mcp []string
+	if subject != nil {
+		mcp = append(append([]string{"mcp"}, subject...), "--home", db.root)
+	}
+	if tool == "gemini" {
+		return geminiArgs(cmp.Or(config, "translation"), exe, mcp, session, model, effort)
+	}
 	// Tools do not pass every variable on, and ssh needs the agent's.
 	agent := os.Getenv("SSH_AUTH_SOCK")
 	if tool == "claude" {
@@ -262,6 +276,7 @@ type reply struct {
 	session, failure string
 	once             bool // nothing is asked in this session later, and it has no tools
 	daybreak         bool // see codex.go
+	part             int  // of the answer that is on its way, see gemini.go
 	emit             func(Obj)
 }
 
@@ -350,10 +365,17 @@ func explain(tool, detail string) string {
 	switch {
 	case has("not logged in", "please run /login", "invalid api key", "401", "unauthorized", "authentication"):
 		how := "터미널에서 claude를 실행해 /login 하세요"
-		if tool == "codex" {
+		switch tool {
+		case "codex":
 			how = "터미널에서 codex login을 실행하세요"
+		case "gemini":
+			how = "터미널에서 agy login을 실행하세요"
 		}
 		return name + "에 로그인되어 있지 않습니다. " + how
+	case has("invalid model selection"):
+		return "고른 모델이나 추론 강도가 이 계정의 Gemini에 없습니다. 다른 모델을 고르세요"
+	case strings.HasPrefix(low, "unbound:"):
+		return "Gemini가 허락하지 않은 기능(" + strings.TrimSpace(list) + ")을 쓰려고 해서 멈췄습니다. agy를 업데이트한 뒤 다시 보내 보세요"
 	case has("cybersecurity risk"):
 		return name + "가 보안에 관한 내용으로 보고 답하지 않았습니다. 허가받은 보안 연구라면 모델을 고르는 곳에서 Daybreak를 켜고 다시 해 보세요"
 	case strings.HasPrefix(low, "models:"):
@@ -374,20 +396,28 @@ func explain(tool, detail string) string {
 }
 
 // run starts the tool in an empty folder and reads its output until it ends or ctx is cancelled. session is the one to
-// go on with. Claude Code has it, the model and the effort among its arguments.
+// go on with. Claude Code and agy have it, the model and the effort among their arguments.
 func (db *Store) run(ctx context.Context, tool, path string, args []string, session, model, effort, prompt string, out *reply) error {
 	// Claude Code finds a session again only from the same folder, so it is not a new one each time.
 	dir := db.path("assistant", "empty")
 	if e := os.MkdirAll(dir, 0700); e != nil {
 		return e
 	}
-	cmd := exec.CommandContext(ctx, path, args...)
+	running, halt := context.WithCancel(ctx)
+	defer halt()
+	cmd := exec.CommandContext(running, path, args...)
 	// Without this, Claude Code opens every file named as @path in the text, also outside the folder.
 	cmd.Dir, cmd.Env = dir, append(toolEnv(path), "CLAUDE_CODE_DISABLE_ATTACHMENTS=1")
 	read, server := out.line, (*appServer)(nil)
-	if tool == "claude" {
+	switch tool {
+	case "claude":
 		cmd.Stdin = strings.NewReader(prompt)
-	} else {
+	case "gemini":
+		cmd.Stdin, read = strings.NewReader(geminiPrompt(prompt)), func(b []byte) { out.geminiLine(b, halt) }
+		if out.once {
+			defer out.forget(path)
+		}
+	default:
 		in, e := cmd.StdinPipe()
 		if e != nil {
 			return e
@@ -465,9 +495,9 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		fail(errors.New("처음에는 ‘시작하기’를 눌러 주세요"))
 		return
 	}
-	path := findTool(v.Tool)
+	path := toolPath(v.Tool)
 	if path == "" {
-		fail(errors.New(toolNames[v.Tool] + " 명령을 찾지 못했습니다. 설치하고 터미널에서 한 번 로그인한 뒤 다시 보내세요"))
+		fail(errors.New(map[string]string{"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini를 실행하는 agy"}[v.Tool] + " 명령을 찾지 못했습니다. 설치하고 터미널에서 한 번 로그인한 뒤 다시 보내세요"))
 		return
 	}
 	ctx, stop := context.WithTimeout(r.Context(), 15*time.Minute)

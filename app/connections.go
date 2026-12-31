@@ -421,7 +421,7 @@ func toolDirs() []string {
 	slices.Reverse(nvm)
 	dirs = append(dirs, nvm...)
 	if runtime.GOOS == "windows" {
-		return append(dirs, filepath.Join(os.Getenv("APPDATA"), "npm"))
+		return append(dirs, filepath.Join(os.Getenv("APPDATA"), "npm"), filepath.Join(os.Getenv("LOCALAPPDATA"), "agy", "bin"))
 	}
 	return append(dirs, systemToolDirs...)
 }
@@ -516,7 +516,8 @@ func agentTools(ctx context.Context, op, which, home string, read bool) (Obj, er
 			}
 		}
 	}
-	result := Obj{}
+	// agy only answers questions.
+	result := Obj{"gemini": Obj{"found": toolPath("gemini") != ""}}
 	for _, name := range []string{"claude", "codex"} {
 		state := Obj{"found": false}
 		if path := findTool(name); path != "" {
