@@ -1382,11 +1382,15 @@ function pdfMark(n) {
   shape.marked = marked;
   // All places are read before anything is drawn. Each question after a change makes the browser lay out the page again,
   // which held up the scrolling where a page with many notes came into sight.
+  // The words are out of the browser's layout until it has seen that they are in sight, see app.css. The WebKit of macOS 15
+  // tells no place of them before that.
+  layer.style.contentVisibility = 'visible';
   const ready = quotes.map((q) => {
     const found = passageOn(shape, q);
     if (q.cut && found.rects.length) found.covered();
     return { q, found, path: (q.shape === 'box' || q.shape === 'line') && found.rects.length ? penPath(q, found) : null };
   });
+  layer.style.contentVisibility = '';
   page.querySelectorAll('.pdfMarks, .pdfPen, .cut, .noteSign, .besideNote').forEach((x) => x.remove());
   if (!quotes.length) return;
   const marks = document.createElement('div'),
