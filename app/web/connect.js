@@ -90,7 +90,7 @@ function modelsView() {
         ? group('질문과 연구 도우미', '', how('ask'), '논문에 묻거나 연구 도우미와 대화할 때 씁니다.') +
           group('논문 번역', '', how('translate'), '한 쪽씩 번역할 때 씁니다. 가벼운 모델로도 잘되어 빠른 모델이 처음 값입니다.')
         : '') +
-      `<p class="hint">${missing.length ? `${missing.join('와 ')}를 찾지 못했습니다. 설치하고 터미널에서 로그인하면 여기에 나옵니다. ` : ''}‘기본’은 그 도구가 스스로 고르는 모델입니다. 추론 강도를 올리면 더 오래 생각하고 사용량도 늘어납니다. 질문란 아래 단추에서도 바꿀 수 있습니다.</p>`,
+      `<p class="hint">${missing.length ? `${missing.join(', ')}를 찾지 못했습니다. 설치하고 터미널에서 로그인하면 여기에 나옵니다. ` : ''}‘기본’은 그 도구가 스스로 고르는 모델입니다. 추론 강도를 올리면 더 오래 생각하고 사용량도 늘어납니다. 질문란 아래 단추에서도 바꿀 수 있습니다.</p>`,
   );
   if (!toolState) loadTools();
 }
@@ -322,9 +322,13 @@ function notionInputs(inModal = false, page = prefs.notion) {
     )
   );
 }
+let prefsSent = Promise.resolve();
+// One after another, so that the last choice is the one that stays.
 async function savePrefs(p, t = '', forget = false) {
-  const r = await api('prefs', { prefs: p, token: t, forget });
-  prefs = r.settings;
+  const sent = (prefsSent = prefsSent.catch(() => {}).then(() => api('prefs', { prefs: p, token: t, forget }))),
+    r = await sent;
+  // Something else was changed meanwhile, which this answer does not know.
+  if (sent === prefsSent) prefs = r.settings;
   app.hasToken = r.hasToken;
   showPills();
 }

@@ -10,7 +10,7 @@ const ai = {
   // The answer on its way: its folder, what arrived so far, and how to stop it.
   live: null,
 };
-const toolLabel = { claude: 'Claude Code', codex: 'Codex' };
+const toolLabel = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini' };
 const starters = [
   ['오늘 한 일 정리', '화면에 열린 날짜에 이 프로젝트에서 한 일을 Git 커밋과 최근에 바뀐 파일에서 찾아 정리하고, 일지 초안으로 제안해 줘.', 'calendar-check'],
   ['이 프로젝트 설명', '이 프로젝트가 무엇을 하는지, 구조와 실행 방법을 파일을 읽고 설명해 줘.', 'folder-open'],
@@ -50,8 +50,8 @@ const readable = (html) =>
       return index ? `<${tag}><span class="marks">${index}{</span>${readable(words)}<span class="marks">}</span></${tag}>` : s;
     },
   );
-// pages is how many the paper has, in a conversation about one.
-function aiMessage(m, i, pages) {
+// pages is how many the paper has, in a conversation about one, and about the passage that was asked about.
+function aiMessage(m, i, pages, about) {
   if (m.role === 'you') return `<div class="msg you">${m.passage ? `<button class="aiQuote" data-ai="pinAt" data-v="${i}" title="이 구절 고정"><span class="aiPassage">${esc(m.passage)}</span></button>` : ''}${esc(m.text)}</div>`;
   const text = readable(md(m.text || '')),
     steps = (m.steps || []).map((x) => esc(stepWords(x))),
@@ -62,7 +62,7 @@ function aiMessage(m, i, pages) {
         : steps.length && `<p class="aiSteps">${ic('book-open', 14)}${steps[0]}</p>`;
   return `<div class="msg reply">${read || ''}<div class="md">${pages ? pageLinks(text, pages) : text}</div>
  ${m.note ? `<p class="aiNote">${esc(m.note)}</p>` : ''}${(m.drafts || []).map(aiDraft).join('')}
- ${m.text && i !== undefined ? `<div class="aiActs">${act('copy', 'copy', '복사')}${pages ? act('remember', 'bookmark-plus', '주석에 저장') : ''}${act('keep', 'notebook-pen', '일지에 넣기')}</div>` : ''}</div>`;
+ ${m.text && i !== undefined ? `<div class="aiActs">${act('copy', 'copy', '복사')}${pages ? (about ? act('leave', 'sticky-note', '옆에 남기기') : act('remember', 'bookmark-plus', '주석에 저장')) : ''}${act('keep', 'notebook-pen', '일지에 넣기')}</div>` : ''}</div>`;
 }
 function aiLive({ message: m }, pages) {
   const last = m.steps.length > 1 ? esc(stepWords(m.steps.at(-1))) + ' · ' : '';
@@ -80,13 +80,19 @@ function aiSelect(id, label, options, value, off) {
 const toolsIn = (info) => Object.keys(toolLabel).filter((t) => info.tools[t]);
 // How a tool is asked questions (ask) and for a translation (translate): its model and how long it thinks, in the
 // words of the tools. An empty model is the one that the tool takes by itself. Both begin with what is fast.
-const aiFirst = { ask: { claude: 'sonnet', codex: '' }, translate: { claude: 'sonnet', codex: 'luna' } };
-const aiModels = { claude: ['', 'opus', 'sonnet', 'haiku'], codex: ['', 'astra', 'sol', 'luna'] };
+const aiFirst = { ask: { claude: 'sonnet', codex: '', gemini: 'neon' }, translate: { claude: 'sonnet', codex: 'luna', gemini: 'helium' } };
+const aiModels = { claude: ['', 'opus', 'sonnet', 'haiku'], codex: ['', 'astra', 'sol', 'luna'], gemini: ['neon', 'carbon', 'helium', 'hydrogen'] };
 const aiEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+// Those that a model has. Of Gemini, none has the last one.
+const effortsOf = (tool, model) => (tool === 'gemini' ? aiEfforts.slice(0, model === 'carbon' ? 3 : 4) : aiEfforts);
 const modelName = (m) => m[0].toUpperCase() + m.slice(1);
 const aiHow = (use) => ({ effort: 'low', ...prefs.ai?.[use], models: { ...aiFirst[use], ...prefs.ai?.[use]?.models } });
-const toolOf = (info, use = 'ask') => [prefs.ai?.[use]?.tool, prefs.askTool, 'claude', 'codex'].find((t) => info.tools[t]) || '';
-const askedAs = (use, tool) => ({ tool, model: aiHow(use).models[tool], effort: aiHow(use).effort, daybreak: tool === 'codex' && !!aiHow(use).daybreak });
+const toolOf = (info, use = 'ask') => [prefs.ai?.[use]?.tool, prefs.askTool, ...Object.keys(toolLabel)].find((t) => info.tools[t]) || '';
+function askedAs(use, tool) {
+  const { models, effort, daybreak } = aiHow(use),
+    has = effortsOf(tool, models[tool]);
+  return { tool, model: models[tool], effort: has.includes(effort) ? effort : has.at(-1), daybreak: tool === 'codex' && !!daybreak };
+}
 // Who answers, on one button, which opens what can be chosen. place is the conversation it belongs to.
 function pillText(use, tool) {
   const { model, effort, daybreak } = askedAs(use, tool);
@@ -100,10 +106,11 @@ const choice = (label, name, options, value) =>
   `<div class="segment" role="radiogroup" aria-label="${label}">${options.map(([v, t]) => `<label><input type="radio" name="${name}" value="${v}" ${v === value ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>`;
 function howRows(use, tool, tools) {
   const { model, effort, daybreak } = askedAs(use, tool),
-    at = aiEfforts.indexOf(effort);
+    has = effortsOf(tool, model),
+    at = has.indexOf(effort);
   return `${tools.length > 1 ? line('도구', choice('도구', use + 'Tool', tools.map((t) => [t, toolLabel[t]]), tool)) : line('도구', `<span class="sm muted">${toolLabel[tool]}</span>`)}
  ${line('모델', choice('모델', use + 'Model', aiModels[tool].map((m) => [m, m ? modelName(m) : '기본']), model))}
- <div class="line effort"><b class="grow">추론 강도</b><div class="slider"><input type="range" min="0" max="${aiEfforts.length - 1}" value="${at}" style="--at:${at}" aria-label="추론 강도" aria-valuetext="${effort}"><div class="stops" aria-hidden="true">${aiEfforts.map((e, i) => `<span class="${i === at ? 'on' : ''}">${e}</span>`).join('')}</div></div></div>${tool === 'codex' ? lineSwitch(use + 'Daybreak', 'Daybreak', daybreak, '허가받은 보안 연구에서 거절을 줄입니다. OpenAI가 승인한 계정과 지원하는 모델에서만 됩니다.') : ''}`;
+ <div class="line effort"><b class="grow">추론 강도</b><div class="slider" style="--last:${has.length - 1}"><input type="range" min="0" max="${has.length - 1}" value="${at}" style="--at:${at}" aria-label="추론 강도" aria-valuetext="${effort}"><div class="stops" aria-hidden="true">${has.map((e, i) => `<span class="${i === at ? 'on' : ''}">${e}</span>`).join('')}</div></div></div>${tool === 'codex' ? lineSwitch(use + 'Daybreak', 'Daybreak', daybreak, '허가받은 보안 연구에서 거절을 줄입니다. OpenAI가 승인한 계정과 지원하는 모델에서만 됩니다.') : ''}`;
 }
 const howBox = (use, tool, tools, place = '') => `<div class="how" data-use="${use}" data-tool="${tool}" data-tools="${tools}" data-place="${place}">${howRows(use, tool, tools)}</div>`;
 function showEffort(range) {
@@ -147,9 +154,10 @@ document.addEventListener('change', (e) => {
     $$(`[data-how="${place}"]`).forEach((b) => (b.dataset.tool = value));
   }
   prefs.ai = { ...prefs.ai, [use]: { ...old, ...change, models: { ...old?.models, ...change.models } } };
-  if (change.tool) {
-    box.innerHTML = howRows(use, value, box.dataset.tools.split(','));
-    box.querySelector('input:checked').focus();
+  // Another tool has other models, and another model can have fewer steps.
+  if (change.tool || change.models) {
+    box.innerHTML = howRows(use, box.dataset.tool, box.dataset.tools.split(','));
+    box.querySelector(`[name=${name}]:checked`).focus();
   }
   showPills();
   savePrefs({ ai: { [use]: change } }).catch((x) => toast(x.message, true));
@@ -166,7 +174,7 @@ function showPills() {
 const aiBefore = (tools, terms) =>
   tools.length
     ? `<div class="aiConsent"><b>시작하기 전에</b><p>${terms}</p><button class="btn primary" data-ai="consent">시작하기</button></div>`
-    : '<p class="aiNote">Claude Code나 Codex를 찾지 못했습니다. 하나를 설치하고 터미널에서 로그인한 뒤 앱을 다시 여세요.</p>';
+    : '<p class="aiNote">Claude Code, Codex, Gemini(agy) 가운데 하나를 설치하고 터미널에서 로그인한 뒤 앱을 다시 여세요.</p>';
 const atEnd = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 40;
 // The box is as tall as what is written in it, up to eight lines, and only words can be sent.
 function fitForm(form) {
@@ -205,7 +213,7 @@ function drawTalk(box, c) {
         ? `<div class="aiStart">${c.starters.map(([t, , n], i) => `<button class="quiet" data-ai="starter" data-v="${i}" ${off}>${ic(n, 15)}${t}</button>`).join('')}</div>`
         : '',
     // A passage is named where it changes, not before every question on it.
-    log = c.messages.map((m, i) => aiMessage(m.passage && samePassage(c.messages, i) ? { ...m, passage: '' } : m, i, c.pages)).join('') + (c.live ? `<div id="${c.name}Answer">${aiLive(c.live, c.pages)}</div>` : '');
+    log = c.messages.map((m, i) => aiMessage(m.passage && samePassage(c.messages, i) ? { ...m, passage: '' } : m, i, c.pages, c.messages[i - 1]?.passage)).join('') + (c.live ? `<div id="${c.name}Answer">${aiLive(c.live, c.pages)}</div>` : '');
   next.innerHTML = `<div class="aiHead">${c.head}</div>
  <div class="aiLog" id="${c.name}Log">${log ? log + start : ready ? `<div class="aiEmpty">${c.title ? `<b>${c.title}</b><p class="hint">${c.hint}</p>` : ''}${start}</div>` : ''}</div>
  ${
@@ -299,7 +307,7 @@ function drawAI() {
     title: '이 폴더에 대해 물어보세요',
     ask: '이 폴더에 대해 질문하기',
     hint: '폴더를 읽고 설명하거나 일지 쓰기를 돕습니다. 파일을 고치거나 실행하지 않습니다.',
-    terms: '도우미는 고른 폴더와 저장된 일지를 읽을 수 있습니다. 읽은 내용과 열어 둔 날짜는 고른 도구의 AI 서비스(보통 Anthropic 또는 OpenAI)로 전송됩니다.',
+    terms: '도우미는 고른 폴더와 저장된 일지를 읽을 수 있습니다. 읽은 내용과 열어 둔 날짜는 고른 도구의 AI 서비스(보통 Anthropic, OpenAI, Google)로 전송됩니다.',
     starters,
   });
 }

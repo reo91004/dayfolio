@@ -37,6 +37,8 @@ function pdfLoad(lib, source) {
     iccUrl: at('iccs'),
     wasmUrl: at('wasm'),
     isEvalSupported: false,
+    // Without it WebKit copies the picture of the page again for every letter that is selected or written over it.
+    enableHWA: true,
     disableAutoFetch: true,
     disableStream: true,
     rangeChunkSize: 1 << 18,
@@ -297,7 +299,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', from = documen
   ${grip}
   <div class="pdfSel" role="toolbar" aria-label="고른 문장" hidden>${[
     ['box', 'square', '상자'],
-    ['line', 'strikethrough', '취소선'],
+    ['strike', 'strikethrough', '취소선'],
     ['mark', 'highlighter', '형광펜'],
     ['hide', 'eye-off', '가리기'],
     ['ask', 'messages-square', '질문'],
@@ -913,11 +915,11 @@ function pdfSelection() {
   bar.hidden = !found || reader.dragging || last.bottom < shown.top || last.top > shown.bottom;
   if (bar.hidden) return;
   bar.querySelectorAll('.quote, .quoteTo').forEach((b) => (b.hidden = reader.view !== 'home' || !!reader.paper.shared));
-  bar.querySelectorAll('.box, .line, .mark').forEach((b) => (b.hidden = !paperBySha(reader.paper.sha)));
+  bar.querySelectorAll('.box, .strike, .mark').forEach((b) => (b.hidden = !paperBySha(reader.paper.sha)));
   bar.querySelectorAll('.hide, .ask, .korean').forEach((b) => (b.hidden = !isPdf(reader.paper.name) || !paperBySha(reader.paper.sha)));
   bar.style.setProperty('--tone', noteColor(lastLabel()));
   bar.querySelector('.box').title = '문단을 상자로 묶고 오른쪽 여백에 메모합니다';
-  bar.querySelector('.line').title = '몰라도 되는 부분에 줄을 긋습니다. 누르면 왼쪽 여백에 까닭을 적습니다';
+  bar.querySelector('.strike').title = '몰라도 되는 부분에 줄을 긋습니다. 누르면 왼쪽 여백에 까닭을 적습니다';
   bar.querySelector('.hide').title = '이 자리를 비우거나 내 말로 바꿉니다';
   bar.querySelector('.mark').title = `‘${lastLabel()}’ 라벨로 칠합니다`;
   bar.querySelector('.quote').title = `‘${quoteBox()?.getAttribute('aria-label') || '일지'}’에 넣습니다`;
@@ -1047,7 +1049,7 @@ function passageOn(shape, q) {
     here = (list, base = pageBox(shape.page)) => list.map((r) => ({ left: r.left - base.left, top: r.top - base.top, right: r.right - base.left, bottom: r.bottom - base.top })),
     { rects, others, ends } = at < 0 ? { rects: [] } : passagePieces(shape.layer, places, at, q.text),
     once = (read, value) => () => (value ||= read()),
-    found = { at, rects: here(rects), others: once(() => here(others())), ends: () => ends().map((r) => r && here([r])[0]) };
+    found = { at, rects: here(rects), others: once(() => here(others())), ends: once(() => ends().map((r) => r && here([r])[0])) };
   found.covered = once(() => coversOf(found.rects, found.others()));
   shape.found.set(key, found);
   return found;
@@ -1113,22 +1115,22 @@ function stacksOf(covers, unit) {
   return stacks;
 }
 
-// The comments on boxes stand to the right of the text and those on struck words to the left, so that the right side
-// alone tells what the paper says. The page gets room for them there. Where there is none a sign stands for the
+// The comments on boxes and the answers stand to the right of the text and those on struck words to the left, so that the
+// right side alone tells what the paper says. The page gets room for them there. Where there is none a sign stands for the
 // comment, and so it does in Word and Hangul documents.
 const besideGap = 22; // between the text and the comments, for the signs
-const penned = () => paperMarks().notes.some((n) => n.shape === 'box' || n.shape === 'line');
-const besideText = (n) => !!reader.room?.[n?.shape];
+const penned = () => paperMarks().notes.some((n) => n.side);
+const besideText = (n) => !!reader.room?.[n?.side];
 // Papers have narrow margins, and two columns fill the page. So the comments get what is left when the letters of the
 // paper have a size that can be read, those on boxes first, and the paper gets smaller only down to that.
 function roomOf(R, fits = pdfFitting(R)) {
   const { notes } = paperMarks(),
     wide = R.box.clientWidth,
-    box = notes.some((n) => n.shape === 'box'),
-    line = notes.some((n) => n.shape === 'line' && (n.comment.trim() || n.id === R.note));
-  if (!R.edges || wide < 560 || !(box || line)) return null;
+    onRight = notes.some((n) => n.side === 'right'),
+    onLeft = notes.some((n) => n.side === 'left' && (n.comment.trim() || n.id === R.note));
+  if (!R.edges || wide < 560 || !(onRight || onLeft)) return null;
   const most = [between(wide * 0.13, 90, 170), between(wide * 0.26, 150, 250)];
-  if (!fits) return { box: box ? most[1] : 0, line: line && wide >= 700 ? most[0] : 0 };
+  if (!fits) return { right: onRight ? most[1] : 0, left: onLeft && wide >= 700 ? most[0] : 0 };
   const [from, to] = R.edges,
     text = R.zoom === 'text',
     gap = besideGap + 8,
@@ -1136,11 +1138,11 @@ function roomOf(R, fits = pdfFitting(R)) {
     // the margins that the page keeps where no comments are
     [left, right] = text ? [pdfMargin, pdfMargin] : [from * unit, (R.wide - to) * unit],
     spare = wide - (text ? 0 : 24) - (to - from) * unit,
-    beside = line && spare >= gap + 84 + (box ? gap + 130 : right) ? Math.round(between((box ? spare * 0.36 : spare - right) - gap, 84, most[0])) : 0,
-    room = box ? Math.round(between(spare - (beside ? beside + gap : left) - gap, 130, most[1])) : 0;
+    beside = onLeft && spare >= gap + 84 + (onRight ? gap + 130 : right) ? Math.round(between((onRight ? spare * 0.36 : spare - right) - gap, 84, most[0])) : 0,
+    room = onRight ? Math.round(between(spare - (beside ? beside + gap : left) - gap, 130, most[1])) : 0;
   // Where even that makes the letters too small, there are only signs.
   if (spare - (beside ? beside + gap : left) - (room ? room + gap : right) < (to - from) * unit * -0.16) return null;
-  return { box: room, line: beside };
+  return { right: room, left: beside };
 }
 // After a change of the notes: whether the text has to move for their comments.
 async function pdfRoom() {
@@ -1157,7 +1159,7 @@ async function pdfRoom() {
   else placeNote();
 }
 // The margins that the page has of its own count.
-const roomNeeded = (R) => [R.room?.line && R.room.line + besideGap + 8, R.room?.box && R.room.box + besideGap + 8].map((x) => x || 0);
+const roomNeeded = (R) => ['left', 'right'].map((side) => (R.room?.[side] ? R.room[side] + besideGap + 8 : 0));
 function pdfWiden(R) {
   R.room = isPdf(R.paper.name) ? roomOf(R) : null;
   const unit = R.viewer.currentScale * pdfUnit,
@@ -1178,9 +1180,9 @@ function besideNote(n) {
   const el = document.createElement('button');
   el.className = 'besideNote' + (n.id === reader.note ? ' on' : '');
   el.dataset.note = n.id;
-  el.innerHTML = `<span class="md">${md(n.comment)}</span>`;
+  el.innerHTML = `<span class="md">${readable(md(n.comment))}</span>`;
   const { edges, wide, room } = reader;
-  el.style.cssText = `--tone:${toneOf(n)};width:max-content;max-width:${room[n.shape]}px;${n.shape === 'box' ? `left:calc(${(edges[1] / wide) * 100}% + ${besideGap}px)` : `right:calc(${(1 - edges[0] / wide) * 100}% + ${besideGap}px)`}`;
+  el.style.cssText = `--tone:${toneOf(n)};width:max-content;max-width:${room[n.side]}px;${n.side === 'right' ? `left:calc(${(edges[1] / wide) * 100}% + ${besideGap}px)` : `right:calc(${(1 - edges[0] / wide) * 100}% + ${besideGap}px)`}`;
   el.setAttribute('aria-label', n.label + ' · ' + plainText(n.comment));
   return el;
 }
@@ -1188,11 +1190,11 @@ function besideNote(n) {
 // those of the first. Each begins beside its passage, or below the one before it. What would leave the page moves up.
 // When there are more than fit, the long ones are cut off.
 function stackBeside(page, shape) {
-  for (const side of ['box', 'line']) {
+  for (const side of ['right', 'left']) {
     const list = [...page.querySelectorAll('.besideNote')].flatMap((el) => {
       const n = theNote(el.dataset.note),
         { at, rects } = passageOn(shape, n);
-      return n.shape === side ? [{ el, at, top: Math.min(...rects.map((r) => r.top)) - 2, high: el.offsetHeight }] : [];
+      return n.side === side ? [{ el, at, top: Math.min(...rects.map((r) => r.top)) - 2, high: el.offsetHeight }] : [];
     });
     stackNotes(list, shape.height);
     for (const { el, top, cut } of list) (el.style.top = (top / shape.height) * 100 + '%'), (el.style.maxHeight = cut ? cut + 'px' : ''), el.classList.toggle('long', !!cut);
@@ -1215,9 +1217,9 @@ function stayBeside(card) {
     el = R.el.getBoundingClientRect(),
     shown = R.box.getBoundingClientRect(),
     mark = page?.querySelector(`.pdfMarks [data-note="${n.id}"]`),
-    width = Math.max(R.room[n.shape], 200),
+    width = Math.max(R.room[n.side], 200),
     base = page ? pageBox(page) : shown,
-    side = n.shape === 'box' ? base.left + (R.edges[1] / R.wide) * base.width + besideGap - 9 : base.left + (R.edges[0] / R.wide) * base.width - besideGap + 9 - width,
+    side = n.side === 'right' ? base.left + (R.edges[1] / R.wide) * base.width + besideGap - 9 : base.left + (R.edges[0] / R.wide) * base.width - besideGap + 9 - width,
     top = mark ? mark.getBoundingClientRect().top - 36 : shown.top;
   card.style.width = width + 'px';
   card.style.left = Math.max(shown.left + 4, Math.min(side, shown.right - width - 4)) - el.left + 'px';
@@ -1233,6 +1235,13 @@ function pdfMark(n) {
     marked = JSON.stringify([reader.room, ...quotes.map((q) => (q.talk ? [q.text, q.nth, q.talk.id, q.at, q.question, q.talk === reader.card] : [q.id, q.text, q.nth, q.comment, q.label, q.id && toneOf(q)]))]);
   if (shape.marked === marked && reader.seek !== n && (!quotes.length || page.querySelector('.pdfMarks'))) return;
   shape.marked = marked;
+  // All places are read before anything is drawn. Each question after a change makes the browser lay out the page again,
+  // which held up the scrolling where a page with many notes came into sight.
+  const ready = quotes.map((q) => {
+    const found = passageOn(shape, q);
+    if (q.cut && found.rects.length) found.covered();
+    return { q, found, path: (q.shape === 'box' || q.shape === 'line') && found.rects.length ? penPath(q, found) : null };
+  });
   page.querySelectorAll('.pdfMarks, .pdfPen, .cut, .noteSign, .besideNote').forEach((x) => x.remove());
   if (!quotes.length) return;
   const marks = document.createElement('div'),
@@ -1245,9 +1254,8 @@ function pdfMark(n) {
   pen.setAttribute('preserveAspectRatio', 'none');
   page.append(marks, pen); // what is covered lies over them
   let jump;
-  for (const q of quotes) {
+  for (const { q, found, path } of ready) {
     const want = pdfLetters(q.text),
-      found = passageOn(shape, q),
       { at, rects } = found,
       hot = reader.seek === n && !q.id && (reader.target ? q.asked === reader.target : hint ? want.includes(hint) || hint.includes(want) : !q.talk);
     if (q.id) reader.places.set(q.head, at);
@@ -1257,14 +1265,13 @@ function pdfMark(n) {
       if (reader.seek === n && q.id === reader.target) jump ||= drawn;
       continue;
     }
-    const drawn = q.shape === 'box' || q.shape === 'line';
-    if (drawn) pen.append(penPath(q, found));
-    if (q.comment?.trim() || q.question) page.append(drawn && besideText(q) ? besideNote(q) : noteSign(q, rects[0], page, shape));
+    if (path) pen.append(path);
+    if (q.comment?.trim() || q.question) page.append(besideText(q) ? besideNote(q) : noteSign(q, rects[0], page, shape));
     if (q.talk && q.talk !== reader.card && !q.pinned && !hot) continue;
-    for (const r of q.shape === 'box' ? found.covered().covers : rects) {
+    for (const r of q.shape === 'box' ? found.covered().covers : linesOf(rects)) {
       const m = document.createElement('i');
       if (hot) m.className = 'hot';
-      if (drawn) m.className = 'bare'; // only takes the click
+      if (path) m.className = 'bare'; // only takes the click
       if (q.id) {
         m.dataset.note = q.id;
         m.classList.toggle('on', q.id === reader.note);
@@ -1290,7 +1297,7 @@ function noteSign(n, r, page, base) {
     right = r.left > base.width * 0.48,
     side = right ? 'right' : 'left',
     taken = [...page.querySelectorAll('.noteSign')].filter((s) => s.style[side]).map((s) => parseFloat(s.style.top)),
-    step = 2000 / page.clientHeight; // 20 pixels
+    step = 2000 / base.height; // 20 pixels
   let top = (r.top / base.height) * 100;
   // Below the signs that are there. Beside them it would lie on the text.
   while (taken.some((t) => Math.abs(t - top) < step * 0.9)) top += step;

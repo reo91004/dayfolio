@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
  if os.name!='nt':
   (home/'bin').mkdir()
   (home/'bin/claude').write_text('#!'+sys.executable+'\n'+FAKE_CLAUDE)
-  (home/'bin/codex').write_text('#!/bin/sh\nexit 1\n')
+  (home/'bin/codex').write_text('#!/bin/sh\nexit 1\n');(home/'bin/agy').write_text('#!/bin/sh\nexit 1\n')
   for f in (home/'bin').iterdir():f.chmod(0o700)
   env['PATH']=str(home/'bin')+os.pathsep+env['PATH']
  binary=os.environ['DAYFOLIO_BIN']
@@ -321,6 +321,14 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    how.locator('[type=range]').focus();p.keyboard.press('ArrowRight');assert how.locator('[type=range]').get_attribute('aria-valuetext')=='medium';how.locator('.stops span',has_text='high').first.click()
    how.locator('[value=opus]').check();assert pill.inner_text()=='Claude Opus · high'
    how.locator('[value=codex]').check();assert pill.inner_text()=='Codex · high' and how.locator('[value=astra]').count()==1;how.locator('.switch').check();assert pill.inner_text()=='Codex · high · Daybreak'
+   # Gemini has fewer steps, and one of its models fewer still. The step that was chosen is kept for the others.
+   steps=how.locator('.stops span');how.locator('.stops span',has_text='max').click();how.locator('[value=gemini]').check();assert pill.inner_text()=='Gemini Neon · xhigh' and steps.count()==4 and how.locator('.switch').count()==0
+   how.locator('[value=carbon]').check();assert pill.inner_text()=='Gemini Carbon · high' and steps.count()==3 and p.evaluate("document.activeElement.value")=='carbon'
+   how.locator('[value=codex]').check();assert pill.inner_text()=='Codex · max · Daybreak';steps.nth(2).click()
+   # A change that is slow on its way, or whose answer is, does not undo the one that was made after it.
+   p.evaluate("()=>{const real=window.fetch,slow=()=>new Promise(r=>setTimeout(r,300));window.fetch=async(...a)=>{const wait=String(a[1]?.body).includes('hydrogen');if(wait)await slow();const r=await real(...a);if(wait)await slow();return r}}")
+   how.locator('[value=gemini]').check();how.locator('[value=hydrogen]').check();how.locator('[value=helium]').check();p.wait_for_timeout(900)
+   assert pill.inner_text()=='Gemini Helium · high' and p.evaluate("prefs.ai.ask.models.gemini")==json.loads((home/'data/settings.json').read_text())['ai']['ask']['models']['gemini']=='helium';how.locator('[value=codex]').check()
    # What it got more of stays in sight.
    card,under=how.bounding_box(),pill.bounding_box();assert 0<card['y'] and card['y']+card['height']<=under['y'],(card,under)
    if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/how.png')

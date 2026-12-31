@@ -11,12 +11,17 @@ const noteColors = new Map([['배경지식', '#4782ea'], ['핵심', '#e0a100'], 
 // A passage that is hidden, or stands there in own words (cuts.js), has one of these in place of a label.
 const cutColors = new Map([['가림', '#7c8b88'], ['내 말', '#0b5c50']]), // own words have the colour that they have on the page
   cutTitles = [...cutColors.keys()];
-// Boxes and lines are the pen of who reads. The end of the id says which it is, -box1 to -box4 or -line, and the title
-// says it to older versions, which show a mark with that label.
-const shapes = { box: '상자', line: '취소선' },
+// Boxes and lines are the pen of who reads, and an answer can be left beside the passage that it is about. The end of the
+// id says which it is, -box1 to -box4, -line or -answer, and the title says it to older versions, which show a mark with
+// that label.
+const savedAnswer = '답변',
+  shapes = { box: '상자', line: '취소선', answer: savedAnswer },
+  shaped = /-(box|line|answer)(\d?)$/,
+  // Where their comments stand: on the right what the paper says, on the left why words do not matter.
+  sides = { box: 'right', answer: 'right', line: 'left' },
   // The number of a box is its colour, which is another one than those before and after it, so that each is seen as one.
   boxColors = ['#cf3f4c', '#2b62c9', '#1b8055', '#8a4cc4'];
-const noteColor = (label) => cutColors.get(label) || { 상자: boxColors[1], 취소선: '#4b5654' }[label] || noteColors.get(label) || furtherColors[[...label].reduce((n, c) => (n * 31 + c.codePointAt()) % 9973, 7) % furtherColors.length];
+const noteColor = (label) => cutColors.get(label) || { 상자: boxColors[1], 취소선: '#4b5654', [savedAnswer]: '#0f7390' }[label] || noteColors.get(label) || furtherColors[[...label].reduce((n, c) => (n * 31 + c.codePointAt()) % 9973, 7) % furtherColors.length];
 const noteTag = (label, color = noteColor(label)) => tag({ name: label, color });
 
 // The quotes from papers in a text: the quoted lines above each link to a place. nth tells which of the same
@@ -38,13 +43,13 @@ function quotesIn(text) {
 // Only the first quote tells the place, so a comment can quote other papers.
 function readNote(day, p) {
   const cut = p.id.startsWith('cut-'),
-    [, pen, tone] = /-(box|line)(\d?)$/.exec(p.id) || [],
+    [, pen, tone] = shaped.exec(p.id) || [],
     shape = cut ? 'cut' : pen || 'pen',
     // The link to the place ends the quote, as the empty line below it can be lost when two changes are put together.
     [, head, comment] = /^((?:>.*\n)*?>.*\]\(#pdf-.*(?:\n|$)|(?:>.*(?:\n|$))*)([^]*)$/.exec(p.text),
     // A saved answer names its paper and no passage of it.
     place = quotesIn(head)[0] || { where: /\[([^\]]*)\]\(#pdf-/.exec(head)?.[1] || '', page: 0, nth: 1, text: '' };
-  return { ...place, id: p.id, day, sha: p.id.split('-')[1], cut, shape, tone: +tone, label: cut ? cutTitles[+!!comment.trim()] : shapes[shape] || p.title || '주석', head: head.trimEnd(), comment: comment.replace(/^\n+/, '') };
+  return { ...place, id: p.id, day, sha: p.id.split('-')[1], cut, shape, side: sides[shape], tone: +tone, label: cut ? cutTitles[+!!comment.trim()] : shapes[shape] || p.title || '주석', head: head.trimEnd(), comment: comment.replace(/^\n+/, '') };
 }
 const notesIn = (day, v) => (v?.parts || []).filter(onPaper).map((p) => readNote(day, p));
 // A passage that is only hidden or struck out is not wanted in the day or in reports either.
@@ -160,15 +165,14 @@ async function seekNotes(R) {
 }
 
 // The label that was used last, also before the app was started again. Saved answers (chats.js) have their own.
-const savedAnswer = '답변';
 let usedLabel = '';
-const labelsOf = (days) => days.flatMap(([, v]) => (v.parts || []).filter((p) => onPaper(p) && p.title && !/^cut-|-(box|line)\d?$/.test(p.id)).map((p) => p.title));
+const labelsOf = (days) => days.flatMap(([, v]) => (v.parts || []).filter((p) => onPaper(p) && p.title && !p.id.startsWith('cut-') && !shaped.test(p.id)).map((p) => p.title));
 const lastLabel = () => usedLabel || labelsOf(journalDays().sort(([a], [b]) => a.localeCompare(b))).findLast((l) => l !== savedAnswer) || '핵심';
 const noteLabels = () => [...new Set([...noteColors.keys(), ...labelsOf(journalDays()).sort((a, b) => a.localeCompare(b, 'ko'))])];
 
-// shape is the end of the id of a box or a line.
+// shape is the end of the id of a box, a line or an answer.
 function addNote(paper, title, text, shape = '') {
-  const id = `${shape === 'cut' ? 'cut' : 'note'}-${paper.sha}-${uid().replaceAll('-', '').slice(0, 12)}${/^(box|line)/.test(shape) ? '-' + shape : ''}`;
+  const id = `${shape === 'cut' ? 'cut' : 'note'}-${paper.sha}-${uid().replaceAll('-', '').slice(0, 12)}${shaped.test('-' + shape) ? '-' + shape : ''}`;
   Object.assign(addPart(draft, id), { title, text });
   mark();
   copyJob(keepPaper(selected, paper));
@@ -204,8 +208,8 @@ function newNote(write, shape = 'pen') {
   const id = same?.id || addNote(paper, shape === 'cut' ? cutTitles[0] : shapes[shape] || lastLabel(), head, shape === 'box' ? 'box' + nextTone(found.page, at()) : shape);
   pdfUnselect();
   openNote(write || same ? id : '');
+  if (write) R.el.querySelector('.noteCard md-text')?.focus(); // what is being written in is not drawn a second time
   notesChanged();
-  if (write) R.el.querySelector('.noteCard md-text')?.focus();
 }
 // The paper is attached to the day that has notes on it: so the day shows what was read, and the paper stays.
 async function keepPaper(d, paper) {
@@ -282,7 +286,7 @@ function noteCard(n) {
   if (n.shape !== 'pen')
     return `<section class="noteCard ofPen" data-note="${n.id}" data-day="${n.day}" style="--tone:${toneOf(n)}" aria-label="${n.label}">
    <div class="flex"><span class="xs muted grow truncate">${placeOf(n)}</span>${icon('trash-2', '', n.label + ' 지우기', '', 'small drop', 15)}${icon('x', '', '닫기', '', 'small shut', 15)}</div>
-   <md-text class="txt" aria-label="${n.label} 메모" placeholder="${n.shape === 'box' ? '이 문단을 한마디로' : '줄 그은 까닭'}" value="${esc(n.comment)}"></md-text></section>`;
+   <md-text class="txt" aria-label="${n.label} 메모" placeholder="${{ box: '이 문단을 한마디로', line: '줄 그은 까닭' }[n.shape] || '메모'}" value="${esc(n.comment)}"></md-text></section>`;
   return `<section class="noteCard" data-note="${n.id}" data-day="${n.day}" style="--tone:${noteColor(n.label)}" aria-label="주석">
    <div class="flex"><span class="xs muted grow">${placeOf(n)}</span>${n.text && `<button class="quiet toBox" title="여백에 메모가 보이는 상자로 바꿉니다">${ic('square', 13)}상자로</button>`}${icon('trash-2', '', '주석 삭제', '', 'small drop', 15)}${icon('x', '', '닫기', '', 'small shut', 15)}</div>
    ${n.text && `<p class="notePassage">${esc(n.text)}</p>`}
@@ -364,7 +368,7 @@ function showBeside(tab) {
 function noteEvents(R, on) {
   const { el } = R;
   on('.pdfSel .box', 'click', () => newNote(true, 'box'));
-  on('.pdfSel .line', 'click', () => newNote(false, 'line'));
+  on('.pdfSel .strike', 'click', () => newNote(false, 'line'));
   on('.pdfSel .mark', 'click', () => newNote(false));
   on('.pdfSel .hide', 'click', () => newNote(true, 'cut'));
   on('.noteToggle', 'click', () => ((R.sheet = !R.sheet), pdfPlace()));

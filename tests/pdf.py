@@ -191,6 +191,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       document.querySelector('.pdfScroll').focus();getSelection().removeAllRanges();getSelection().addRange(r);document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))}"""
     p.click('#learn .cm-content')
     p.evaluate(choose,[1,'A study','chine']);p.locator('.pdfSel').wait_for();assert p.evaluate('pdfSelected().text')=='A study of efficient machine learning';shot('select')
+    # Its buttons stand in one line. The style of another part of the app must not reach them by the name of a class.
+    row=p.evaluate("[...$$('.pdfSel button:not([hidden])')].map(b=>b.getBoundingClientRect()).map(r=>[r.top,r.height].join())");assert len(row)>7 and len(set(row))==1,row
+    # Such a rule makes the browser look at every word of the page after each change anywhere.
+    slow=p.evaluate("()=>{const out=[],walk=l=>{for(const r of l)r.selectorText?r.selectorText.includes(':has(')&&r.selectorText.split(/,(?![^(]*\\))/).some(s=>s.includes(':has(')&&/(^|[ >+~])span(:[\\w-]+)*$/.test(s.trim()))&&out.push(r.selectorText):r.cssRules&&walk(r.cssRules)};for(const s of document.styleSheets)walk(s.cssRules);return out}");assert not slow,slow
     p.locator('.pdfSel .quote').click();until('saved===version')
     sha=hashlib.sha256(paper).hexdigest()[:12]
     want=f'> A study of efficient machine learning\n> [paper.pdf 1쪽](#pdf-{sha}-1)\n';got=p.evaluate("$('#learn').value");assert got==want,(got,want,errors)
@@ -428,12 +432,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       assert not dialogs and answers.locator('img, [href^=javascript]').count()==0
       # The pages it names turn to them, and those that the paper has not do nothing.
       assert answers.locator('[data-turn]').all_inner_texts()==['p. 2','p. 3','p. 8','p. 1'];answers.get_by_text('p. 8',exact=True).click();until("$('.pdfPage').value==='8'");shot('askanswer')
-      # A part of an answer becomes a note without a passage, with the marks of a power that are not seen, and what is asked next brings it, also in another conversation.
+      # A part of an answer about a passage becomes a note beside it, with the marks of a power that are not seen, and what is asked next brings it, also in another conversation.
       assert answers.locator('.md sup').evaluate('e=>[...e.childNodes].map(n=>n.getClientRects?.()[0]?.width)')==[0,None,0]
-      p.evaluate("()=>{const b=$('.msg.reply .md b');getSelection().selectAllChildren(b)}");answers.locator('[data-ai=remember]').click()
-      kept=['답변',f'> [paper.pdf](#pdf-{sha}-1)\n\n연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다. 10^{{3}}'];assert written(today)==[kept],written(today)
+      p.evaluate("()=>{const b=$('.msg.reply .md b');getSelection().selectAllChildren(b)}");assert answers.locator('[data-ai=remember]').count()==0;answers.locator('[data-ai=leave]').click()
+      kept=['답변',f'> 연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.\n> [paper.pdf 2쪽](#pdf-{sha}-2)\n\n연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다. 10^{{3}}'];assert written(today)==[kept],written(today)
       p.evaluate('getSelection().removeAllRanges()');answers.locator('[data-ai=keep]').click();assert '도구: read_pages' in p.input_value('#addText');p.keyboard.press('Escape')
-      send('다음 질문');until("$$('.paperAsk .msg.reply').length===2&&!$('.paperAsk [data-ai=stop]')");assert '[답변] 연구 방법' in told()[1] and '비공개' not in told()[1] and 'You answer questions' not in told()[1],told()[1]
+      send('다음 질문');until("$$('.paperAsk .msg.reply').length===2&&!$('.paperAsk [data-ai=stop]')");assert '[답변] p. 2, on “연구 방법' in told()[1] and '비공개' not in told()[1] and 'You answer questions' not in told()[1],told()[1]
       send('또 질문');until("$$('.paperAsk .msg.reply').length===3&&!$('.paperAsk [data-ai=stop]')");assert '[답변]' not in told()[2]
       # What is asked on is about the pinned passage, which is named once in the log.
       assert 'about this passage on p. 2' in told()[2] and p.locator('.paperAsk .msg.you .aiPassage').count()==1 and p.locator('.page[data-page-number="2"] .noteSign[data-talk]').count()<2
@@ -452,11 +456,14 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       p.locator('.paperAsk .aiQuote').click();pinned.wait_for();field.fill('8');field.press('Enter')
       # What is selected in an answer stays selected while the conversation goes on.
       assert p.evaluate("()=>{const {messages}=talksOf(reader.paper.sha).open,s=getSelection();s.selectAllChildren($('.msg.reply .md b'));const was=s.toString();messages.push({role:'you',text:'x'});drawAsk();const now=s.toString();messages.pop();drawAsk();s.removeAllRanges();return was&&was===now&&$$('.paperAsk .msg').length===messages.length}")
-      p.locator('.besideTabs [data-beside=notes]').click();assert rows.count()==1 and '자리를 찾지' not in rows.inner_text() and p.locator('.noteList .hint').count()==0;rows.click();note.wait_for();assert note.locator('.notePassage').count()==0 and p.input_value('.pdfPage')=='8';p.keyboard.press('Escape')
+      p.locator('.besideTabs [data-beside=notes]').click();assert rows.count()==1 and '자리를 찾지' not in rows.inner_text() and p.locator('.noteList .hint').count()==0;rows.click();note.wait_for();assert p.input_value('.pdfPage')=='2';p.keyboard.press('Escape')
+      # That of a question about the whole paper has no passage and no page to turn to.
+      p.evaluate("rememberAnswer('논문 전체에 대한 답')");row=rows.filter(has_text='전체에 대한 답');row.click();note.wait_for();assert note.locator('.notePassage').count()==0 and p.input_value('.pdfPage')=='2'
+      note.locator('.drop').click();p.locator('.modal .btn.warn').click();row.wait_for(state='detached')
       # Several at once: one waits, another is answered, two more wait and are stopped, and a fourth is not taken. What was typed stays with its own.
       p.locator('.besideTabs [data-beside=ask]').click();p.locator('.paperAsk [data-ai=new]').click();send('기다려 하나');p.locator('#askAnswer',has_text='기다리는 중').wait_for();ask.fill('쓰던 말')
       p.locator('.paperAsk [data-ai=new]').click();assert ask.input_value()=='' and p.locator('.paperAsk .msg').count()==0 and pinned.count()==0;send('기억하나?');until("$$('.paperAsk .msg.reply').length===1&&!$('.paperAsk [data-ai=stop]')")
-      assert '[답변] 연구 방법' in told()[5] and '기다려' not in told()[5]
+      assert '[답변] p. 2, on “연구 방법' in told()[5] and '기다려' not in told()[5]
       for n in ('둘','셋'):p.locator('.paperAsk [data-ai=new]').click();send('기다려 '+n);p.locator('#askAnswer',has_text='기다리는 중').wait_for()
       p.locator('.paperAsk [data-ai=new]').click();send('넷');p.locator('.toast.err',has_text='한 번에 세 개까지').click();assert ask.input_value()=='넷' and p.locator('.paperAsk .msg').count()==0 and len(told())==8;ask.fill('')
       chats();assert talks.count()==5 and p.locator('.talkList .waiting').count()==3;shot('asklist');chats()
@@ -566,6 +573,15 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       asked.locator('[data-ai=keepTalk]').click();p.locator('#askAnswer',has_text='기다리는 중').wait_for();assert asked.count()==0 and '연구' in pinned.inner_text() and p.evaluate("document.activeElement===$('#askText')");until('!paperTalks.get(reader.paper.sha).open.moving');assert not cards()
       ask.fill('이어서 쓰던 말');(bin/'go').touch();until("talksOf(reader.paper.sha).chats.every(c=>!c.live&&!c.moving)");assert not cards() and ask.input_value()=='이어서 쓰던 말' and '기다리는 중 끝' in answers.last.inner_text()
       assert p.locator('.page[data-page-number="5"] .noteSign[data-talk]').get_attribute('title').startswith('채팅으로 열기')
+      # The answer of a card can stay beside the text. Its question then has no sign of its own, until that note is gone.
+      # A question that is no longer wanted goes at once.
+      field.fill('7');field.press('Enter');p.locator('.page[data-page-number="7"] .textLayer span').first.wait_for();p.evaluate(pick,[7,0,'page']);bar.locator('.korean').click();asked.locator('.msg.reply').wait_for();until("!$('.askCard [data-ai=stop]')")
+      seven='.page[data-page-number="7"] ';assert asked.locator('[data-ai=remember]').count()==0;asked.locator('[data-ai=leave]').click();asked.wait_for(state='detached');left=p.locator(seven+'.besideNote');left.filter(has_text='도구').wait_for();shot('left')
+      mark=p.locator(seven+'.pdfMarks i[data-note$="-answer"]').first.bounding_box();at=left.bounding_box();assert at['x']>=mark['x']+mark['width'] and abs(at['y']-mark['y'])<12 and p.locator(seven+'.noteSign').count()==0 and len(cards())==1,(mark,at)
+      until('saved===version');assert '-answer' in p.evaluate("draft.parts.at(-1).id") and p.evaluate("draft.parts.at(-1).title")=='답변'
+      # A comment of other words there is not that answer, and the question has its sign again.
+      left.click();note.locator('.cm-content').click();p.keyboard.press('ControlOrMeta+a');p.keyboard.type('다른 답');p.keyboard.press('Escape');p.locator(seven+'.noteSign[data-talk]').wait_for();assert left.inner_text()=='다른 답'
+      left.click();p.locator('.noteCard .drop').click();p.locator('.modal .btn.warn').click();p.locator(seven+'.noteSign[data-talk]').click();asked.wait_for();asked.locator('[data-ai=dropCard]').click();asked.wait_for(state='detached');until("!$('.page[data-page-number=\"7\"] .noteSign')");assert not cards() and left.count()==0
       # The translation that a card asked for is that of the pinned passage.
       field.fill('6');field.press('Enter');p.locator('.page[data-page-number="6"] .textLayer span').first.wait_for();p.evaluate(pick,[6,0,'page']);bar.locator('.korean').click();asked.locator('.msg.reply').wait_for();until("!$('.askCard [data-ai=stop]')");asked.locator('[data-ai=keepTalk]').click();pinned.filter(has_text='page 6').wait_for();had=len(told())
       pinned.locator('[data-v=ko]').click();pinned.locator('.pinKorean',has_text='도구').wait_for();p.wait_for_timeout(300);assert len(told())==had
@@ -589,7 +605,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       # The original of a term stands back, an index stands low, and a footnote is no italics. Citations and code stay.
       assert turned.locator('.term').all_inner_texts()==['[alignment]','[note]'] and turned.locator('sub').text_content()=='_{ℤ,x^{2}}' and turned.locator('sub sup').count()==1 and turned.locator('.aside').inner_text()=='¹ 각주[note]의 p값' and turned.locator('.md :not(.aside) > i').count()==0 and '[12]와 등[18]을' in turned.inner_text() and turned.locator('code').inner_text()=='a[b]'
       turned.locator('[data-turn]',has_text='다음 쪽').click();turned.filter(has_text='3쪽 번역하기').wait_for();field.fill('2');field.press('Enter');turned.filter(has_text='옮김').wait_for()
-      p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();turned.filter(has_text='옮김').wait_for();assert len(told())==had+1
+      until('prefs.pdfPages[reader.paper.sha]===2');p.wait_for_timeout(200);p.reload();p.locator('#work .cm-content').wait_for();line('paper.pdf').click();turned.filter(has_text='옮김').wait_for();assert len(told())==had+1
       turned.locator('[data-ai=translate]').click();until("!$('[data-ai=translateStop]')");assert len(told())==had+2
       # It is made with what was chosen when it was asked for. What cannot be stored, or was stopped, is still shown.
       kept=tmp/'data/assistant/papers'/sha/'translation-ko.json';kept.unlink();kept.mkdir();field.fill('3');field.press('Enter');turned.filter(has_text='3쪽 번역하기').wait_for()
@@ -667,12 +683,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     passage=lambda a,b:(p.wait_for_timeout(300),until("$('.page[data-page-number=\"3\"] .textLayer')?.getClientRects().length"),p.evaluate(pick,[3,0,a,3,b]),bar.wait_for())
     def penned(a,b,words,button='box'):
       passage(a,b);bar.locator('.'+button).click()
-      if button=='line':until('saved===version');p.evaluate("editNote([...document.querySelectorAll('.pdfPen .line')].at(-1).dataset.note)")
+      if button=='strike':until('saved===version');p.evaluate("editNote([...document.querySelectorAll('.pdfPen .line')].at(-1).dataset.note)")
       note.wait_for();p.keyboard.type(words);until('saved===version');p.keyboard.press('Escape');note.wait_for(state='detached')
     boxes=lambda:p.evaluate('''()=>{const page=$('.page[data-page-number="3"]'),r=(e)=>e.getBoundingClientRect(),words=(a)=>r([...page.querySelectorAll('.textLayer span')].find(s=>s.textContent.startsWith(a)));
       return {colours:[...page.querySelectorAll('.pdfPen .box')].map(e=>[r(e).top,getComputedStyle(e).stroke]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]),beside:[...page.querySelectorAll('.besideNote')].map(e=>[e.textContent,r(e).left>words('3.4 ').right,r(e).right<words('3.4 ').left,r(e).top-words('3.4 ').top]),fits:reader.box.scrollWidth<=reader.box.clientWidth+1}}''')
     p.set_viewport_size(dict(width=1000,height=860));p.wait_for_timeout(500);choose_scale('창 너비에 맞추기')
-    penned('3.4 ','3.5 ','첫째 문단');penned('3.8 ','3.9 ','셋째 문단');penned('3.6 ','3.6 ','둘째');penned('3.12 ','3.13 ','몰라도 됨','line');p.wait_for_timeout(300);got=boxes();shot('boxes')
+    penned('3.4 ','3.5 ','첫째 문단');penned('3.8 ','3.9 ','셋째 문단');penned('3.6 ','3.6 ','둘째');penned('3.12 ','3.13 ','몰라도 됨','strike');p.wait_for_timeout(300);got=boxes();shot('boxes')
     assert len(set(got['colours']))==3 and got['fits'] and sorted(x[:3] for x in got['beside'])==[['둘째',True,False],['몰라도 됨',False,True],['셋째 문단',True,False],['첫째 문단',True,False]],got
     tops=[x[3] for w in ('첫째 문단','둘째','셋째 문단') for x in got['beside'] if x[0]==w];assert tops==sorted(tops) and abs(tops[0])<12 and tops[1]-tops[0]>12,got
     was=got['colours'];p.locator('.besideNote',has_text='둘째').click();note.wait_for();note.locator('.drop').click();p.locator('.modal .btn.warn').click();p.locator('.modal').wait_for(state='detached');assert boxes()['colours']==[was[0],was[2]],(was,boxes())

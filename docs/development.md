@@ -99,7 +99,7 @@ cd packaging/pdf && npm ci --ignore-scripts && npm run build
 
 [notes.js](../app/web/notes.js)의 주석은 쓴 날의 `parts`에 들어가므로 저장, 합치기, 동기화, 백업이 다른 항목과 같습니다.
 
-- `id`는 `note-<파일 SHA-256의 앞 12자리>-<임의의 12자리>`, `title`은 라벨, `text`는 `> 문장`, `> [이름.pdf 3쪽](#pdf-<SHA>-3)`, 빈 줄, 메모입니다. 기억한 답변에는 `> 문장`이 없고 링크만 있습니다. 어느 파일의 주석인지는 `id`로 정합니다.
+- `id`는 `note-<파일 SHA-256의 앞 12자리>-<임의의 12자리>`, `title`은 라벨, `text`는 `> 문장`, `> [이름.pdf 3쪽](#pdf-<SHA>-3)`, 빈 줄, 메모입니다. 논문 전체에 대한 답변에는 `> 문장`이 없고 링크만 있습니다. 어느 파일의 주석인지는 `id`로 정합니다. 표시의 종류는 `id` 끝에 `-box2`(상자와 색 번호), `-line`(취소선), `-answer`(문장 옆에 남긴 답변)로 붙이며, 없으면 형광펜입니다. 상자와 답변의 메모는 오른쪽, 취소선의 메모는 왼쪽 여백에 섭니다.
 - 한 쪽에 같은 문장이 여러 번 나오면 링크 끝에 `-2`처럼 몇 번째인지 붙입니다. 좌표는 저장하지 않고 쪽의 글자에서 다시 찾습니다.
 - 항목이 아니므로 `sections.go`의 `layout()`과 `app.js`의 `dayLayout()`이 뺍니다. 항목을 읽는 새 코드는 두 함수를 거치세요. 주석까지 필요하면 `Entry.notes()`와 `notesIn()`을 씁니다.
 - 가린 부분은 `id`가 `cut-`으로 시작하고 나머지 형식은 같습니다. `title`은 ‘가림’ 또는 ‘내 말’이고, 메모 자리에 있는 글이 원문 대신 보입니다. `own-`도 같은 정규식이 항목에서 빼지만 쓰지 않습니다.
@@ -194,7 +194,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 2. 같은 번호의 태그를 올립니다.
 
    ```sh
-   git tag v1.21.0 && git push origin v1.21.0
+   git tag v1.22.0 && git push origin v1.22.0
    ```
 
 [release.yml](../.github/workflows/release.yml)이 태그와 `version`이 같은지 확인하고, 테스트한 뒤 모든 설치 파일을 만들어 릴리스로 게시합니다. 설치된 앱은 최신 릴리스를 확인하고, GitHub가 기록한 SHA-256과 맞는 파일만 설치합니다.
@@ -247,16 +247,18 @@ python3 packaging/preview.py dist/Dayfolio-Preview.html
 | [relocate.go](../app/relocate.go) | 일지 폴더 옮기기와 지금 폴더 찾기 |
 | [mcp.go](../app/mcp.go) | 로컬 MCP 서버 |
 | [folder.go](../app/folder.go) | 연구 폴더, 그 안의 목록·읽기·검색·Git 기록(로컬과 SSH) |
-| [assistant.go](../app/assistant.go) | 연구 도우미의 Claude Code·Codex 실행과 대화 |
+| [assistant.go](../app/assistant.go), [codex.go](../app/codex.go), [gemini.go](../app/gemini.go) | 연구 도우미의 Claude Code·Codex·Gemini(`agy`) 실행과 대화 |
 | [papers.go](../app/papers.go) | 논문에 대한 대화, 대화에 알려 줄 주석, 논문의 글자를 읽고 찾는 도구 |
 | [update.go](../app/update.go) | 새 버전 확인과 교체 |
 | [desktop_linux.go](../app/desktop_linux.go) | Linux 앱 목록 등록 |
 
 ### 연구 도우미
 
-메시지마다 사용자의 `claude`나 `codex`를 한 번 실행하고, 다음 메시지는 그 도구의 세션을 이어 씁니다. 메시지는 표준 입력으로만 넘깁니다. 도구의 내장 기능은 끄고(`--tools ""`, `--disable`에 해당하는 Codex 설정), `Dayfolio mcp --folder`만 MCP 서버로 줍니다. 명령줄에는 폴더의 ID만 있고 경로와 서버 이름은 설정에서 읽습니다. 폴더 도구는 정해진 명령만 실행하며, 모든 링크를 따라간 실제 경로가 폴더 안일 때만 엽니다. SSH에서는 서버에 설치하는 것 없이 `sh` 스크립트로 같은 확인을 하고, OpenSSH의 ControlMaster로 연결 하나를 나눠 씁니다. 새 도구를 더할 때는 쓰기, 임의 명령, 네트워크 접근이 없어야 합니다.
+메시지마다 사용자의 `claude`, `codex`, `agy` 가운데 하나를 한 번 실행하고, 다음 메시지는 그 도구의 세션을 이어 씁니다. 메시지는 표준 입력으로만 넘깁니다. 도구의 내장 기능은 끄고(`--tools ""`, `--disable`에 해당하는 Codex 설정), `Dayfolio mcp --folder`만 MCP 서버로 줍니다. 명령줄에는 폴더의 ID만 있고 경로와 서버 이름은 설정에서 읽습니다. 폴더 도구는 정해진 명령만 실행하며, 모든 링크를 따라간 실제 경로가 폴더 안일 때만 엽니다. SSH에서는 서버에 설치하는 것 없이 `sh` 스크립트로 같은 확인을 하고, OpenSSH의 ControlMaster로 연결 하나를 나눠 씁니다. 새 도구를 더할 때는 쓰기, 임의 명령, 네트워크 접근이 없어야 합니다.
 
-논문에 대한 대화도 같은 `ask`가 실행합니다. 대화의 열쇠는 연구 폴더의 ID이거나 `papers/<파일 SHA-256의 앞 12자리>/chat-<ID>`이고, 임시 질문은 `temp-<ID>`로 두었다가 7일이 지나면 지웁니다. 파일은 `assistant/<열쇠>.json`입니다. 논문의 글자는 첫 질문 때 화면이 pdf.js로 뽑아 `text.json`에 쪽별로 저장하며, 원본을 지울 때 함께 지웁니다. `told`에는 세션에 이미 알려 준 주석의 글이 있어, 다음 메시지에는 새로 쓰거나 고친 주석만 보냅니다. 도구는 MCP의 `read_chats`로 같은 논문의 다른 대화를 읽습니다. 쪽 번역은 도구 없이 한 번 실행하고 결과를 `translation-ko.json`에 쪽별로 저장합니다. 쪽에 비해 너무 짧은 답은 거절로 보고 저장하지 않습니다. 토큰을 아끼려고 Claude Code에는 짧은 시스템 프롬프트를 주지만, Codex는 기본 지시문을 바꾸면 보안 논문을 더 자주 거절해 그대로 둡니다. 보내는 내용이 늘면 동의 파일(`paperConsent`)의 이름을 바꿔 다시 묻습니다.
+논문에 대한 대화도 같은 `ask`가 실행합니다. 대화의 열쇠는 연구 폴더의 ID이거나 `papers/<파일 SHA-256의 앞 12자리>/chat-<ID>`이고, 임시 질문은 `temp-<ID>`로 두었다가 7일이 지나면 지웁니다. 파일은 `assistant/<열쇠>.json`입니다. 논문의 글자는 첫 질문 때 화면이 pdf.js로 뽑아 `text.json`에 쪽별로 저장하며, 원본을 지울 때 함께 지웁니다. `told`에는 세션에 이미 알려 준 주석의 글이 있어, 다음 메시지에는 새로 쓰거나 고친 주석만 보냅니다. 도구는 MCP의 `read_chats`로 같은 논문의 다른 대화를 읽습니다. 쪽 번역은 도구 없이 한 번 실행하고 결과를 `translation-ko.json`에 쪽별로 저장합니다. 쪽에 비해 너무 짧은 답은 거절로 보고 저장하지 않습니다. 토큰을 아끼려고 Claude Code에는 짧은 시스템 프롬프트를 주지만, Codex는 기본 지시문을 바꾸면 보안 논문을 더 자주 거절해 그대로 둡니다. 보내는 내용이 늘면 동의 파일(`paperConsent`)의 이름을 바꿔 다시 묻습니다. 받는 곳만 늘 때는 `agreed`처럼 그곳이 저절로 쓰일 때만 다시 묻습니다.
+
+`agy`에는 내장 기능을 끄는 옵션이 없습니다. 그래서 실행할 때마다 사용자 캐시 폴더의 `Dayfolio`에 설정 폴더를 만들어 주었다가 끝나면 지우고(`--gemini_dir`), 로그인과 대화는 `agy`의 폴더를 그대로 가리킵니다(`--app_data_dir`, 상대 경로만 받습니다). 두 옵션은 `agy --help`에 없습니다. 막는 방법은 세 겹입니다. `tools: []`인 에이전트에는 모델이 부를 내장 기능이 없고, `settings.json`의 `deny`가 파일, 명령, 주소를 거부하고, 스트림에 허락하지 않은 기능이 보이면 `geminiLine`이 프로그램을 끝냅니다. `deny`에는 웹 검색을 막는 규칙이 없습니다. 첫째가 막고, 그래도 시작되면 셋째가 멈추지만 이미 보낸 검색어는 되돌리지 못합니다. `agy`를 새 버전으로 확인할 때는 에이전트의 `tools`에 `write_file`, `run_command`, `read_file`을 넣어도 모두 거부되는지 실제로 돌려 보세요(1.6.7에서 확인).
 
 ### 공동 공간
 
