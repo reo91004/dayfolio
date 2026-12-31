@@ -316,9 +316,6 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             page.locator("#pdfReader .textLayer span").first.wait_for()
             page.evaluate("showBeside('ask')")
             page.locator(".paperAsk [data-a=lockBox]").click()
-        a.locator("[data-ai=consent]").click()
-        ask(a, "첫 질문")
-        until(a, said + " === '첫 질문,답: 첫 질문'", False)
         a.evaluate("""() => {
             const s = document.querySelector('#pdfReader .textLayer span').firstChild;
             document.querySelector('.pdfScroll').focus();
@@ -329,75 +326,81 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         a.locator(".pdfMarks > *").first.wait_for()
         until(a, "saved === version", False)
         exchange("a", "b")
-        until(b, said + " === '첫 질문,답: 첫 질문'")
-        b.locator(".pdfMarks > *").first.wait_for()
-        shot(b, "paper-synced")
-
-        # They arrive under what is being typed, and beside an answer that is on its way.
-        b.locator("[data-ai=consent]").click()
-        b.locator("#askText").click()
-        b.keyboard.type("쓰던 ")
-        ask(a, "둘째")
-        until(a, said + ".endsWith('답: 둘째')", False)
-        exchange("a", "b")
-        until(b, said + " === '첫 질문,답: 첫 질문,둘째,답: 둘째'")
-        b.keyboard.type("말")
-        assert b.input_value("#askText") == "쓰던 말"
-        # It stays about its own passage, or about none, when the last question from elsewhere is about another.
-        pinned = "pinnedIn(talksOf(reader.paper.sha).open)?.passage || ''"
-        b.evaluate("Object.assign(talksOf(reader.paper.sha).open, { pin: { passage: 'We align', page: 1, nth: 1 }, unpinned: false })")
-        a.evaluate("sendAsk('어디', Object.assign(talksOf(reader.paper.sha).open, { about: { passage: 'the traces', page: 1, nth: 1 } }))")
-        until(a, said + ".endsWith('답: 어디')", False)
-        exchange("a", "b")
-        until(b, said + ".endsWith('답: 어디')")
-        assert b.evaluate(pinned) == "We align" and b.input_value("#askText") == "쓰던 말"
-        for page in (a, b):
-            page.evaluate("Object.assign(talksOf(reader.paper.sha).open, { pin: null, unpinned: true })")
-        ask(b, "기다려")
-        for _ in range(80):
-            if any("기다려" in x.read_text("utf-8") for x in (tmp / "b/assistant").rglob("chat-*.json")):
-                break
-            b.wait_for_timeout(100)
-        ask(a, "셋째")
-        until(a, said + ".endsWith('답: 셋째')", False)
-        exchange("a", "b")
         b.evaluate("dispatchEvent(new Event('focus'))")
-        b.locator("#askText").fill("다음 말")
-        b.wait_for_timeout(300)
-        assert b.locator("[data-ai=stop]").count() and "셋째" not in b.evaluate(said)
-        (tmp / "bin/go").touch()
-        every = "기다려,답: 기다려"
-        until(b, said + " === '첫 질문,답: 첫 질문,둘째,답: 둘째,the traces,답: 어디," + every + ",셋째,답: 셋째'", False)
-        assert b.input_value("#askText") == "다음 말"
-        exchange("b", "a")
-        until(a, said + " === '첫 질문,답: 첫 질문,둘째,답: 둘째,the traces,답: 어디," + every + ",셋째,답: 셋째'")
-        a.evaluate("dropTalk(talksOf(reader.paper.sha).open.id)")
-        a.evaluate("showBeside('translation')")
-        a.locator("[data-ai=translate]").click()
-        a.locator("#pdfReader .paperTranslation", has_text="답: ").wait_for()
-        exchange("a", "b")
-        until(b, "!talksOf(reader.paper.sha).chats.some(c => c.messages.length)")
-        assert b.input_value("#askText") == "다음 말" and b.locator("#askLog > .aiEmpty").count()
-        b.evaluate("showBeside('translation')")
-        b.locator("#pdfReader .paperTranslation", has_text="답: ").wait_for()
-        # One that is deleted while the conversations are being read again does not come back on the screen.
-        b.evaluate("showBeside('ask')")
-        ask(b, "지울 것")
-        until(b, said + " === '지울 것,답: 지울 것'", False)
-        b.evaluate("""async () => {
-            const { sha } = reader.paper, P = talksOf(sha), real = api;
-            let go;
-            api = (name, v) => real(name, v).then((x) => (v.op ? x : new Promise((r) => (go = () => r(x)))));
-            P.heard = -1;
-            const heard = hearTalks(sha);
-            while (!go) await new Promise((r) => setTimeout(r, 10));
-            const late = go;
-            await dropTalk(P.open.id);
-            api = real;
-            late();
-            await heard;
-        }""")
-        assert b.evaluate("talksOf(reader.paper.sha).chats.every(c => !c.messages.length)")
+        b.locator(".pdfMarks > *").first.wait_for()
+        if os.name != "nt":  # the stand-in is a script with an interpreter of its own
+            a.locator("[data-ai=consent]").click()
+            ask(a, "첫 질문")
+            until(a, said + " === '첫 질문,답: 첫 질문'", False)
+            exchange("a", "b")
+            until(b, said + " === '첫 질문,답: 첫 질문'")
+            shot(b, "paper-synced")
+
+            # They arrive under what is being typed, and beside an answer that is on its way.
+            b.locator("[data-ai=consent]").click()
+            b.locator("#askText").click()
+            b.keyboard.type("쓰던 ")
+            ask(a, "둘째")
+            until(a, said + ".endsWith('답: 둘째')", False)
+            exchange("a", "b")
+            until(b, said + " === '첫 질문,답: 첫 질문,둘째,답: 둘째'")
+            b.keyboard.type("말")
+            assert b.input_value("#askText") == "쓰던 말"
+            # It stays about its own passage, or about none, when the last question from elsewhere is about another.
+            pinned = "pinnedIn(talksOf(reader.paper.sha).open)?.passage || ''"
+            b.evaluate("Object.assign(talksOf(reader.paper.sha).open, { pin: { passage: 'We align', page: 1, nth: 1 }, unpinned: false })")
+            a.evaluate("sendAsk('어디', Object.assign(talksOf(reader.paper.sha).open, { about: { passage: 'the traces', page: 1, nth: 1 } }))")
+            until(a, said + ".endsWith('답: 어디')", False)
+            exchange("a", "b")
+            until(b, said + ".endsWith('답: 어디')")
+            assert b.evaluate(pinned) == "We align" and b.input_value("#askText") == "쓰던 말"
+            for page in (a, b):
+                page.evaluate("Object.assign(talksOf(reader.paper.sha).open, { pin: null, unpinned: true })")
+            ask(b, "기다려")
+            for _ in range(80):
+                if any("기다려" in x.read_text("utf-8") for x in (tmp / "b/assistant").rglob("chat-*.json")):
+                    break
+                b.wait_for_timeout(100)
+            ask(a, "셋째")
+            until(a, said + ".endsWith('답: 셋째')", False)
+            exchange("a", "b")
+            b.evaluate("dispatchEvent(new Event('focus'))")
+            b.locator("#askText").fill("다음 말")
+            b.wait_for_timeout(300)
+            assert b.locator("[data-ai=stop]").count() and "셋째" not in b.evaluate(said)
+            (tmp / "bin/go").touch()
+            every = "기다려,답: 기다려"
+            until(b, said + " === '첫 질문,답: 첫 질문,둘째,답: 둘째,the traces,답: 어디," + every + ",셋째,답: 셋째'", False)
+            assert b.input_value("#askText") == "다음 말"
+            exchange("b", "a")
+            until(a, said + " === '첫 질문,답: 첫 질문,둘째,답: 둘째,the traces,답: 어디," + every + ",셋째,답: 셋째'")
+            a.evaluate("dropTalk(talksOf(reader.paper.sha).open.id)")
+            a.evaluate("showBeside('translation')")
+            a.locator("[data-ai=translate]").click()
+            a.locator("#pdfReader .paperTranslation", has_text="답: ").wait_for()
+            exchange("a", "b")
+            until(b, "!talksOf(reader.paper.sha).chats.some(c => c.messages.length)")
+            assert b.input_value("#askText") == "다음 말" and b.locator("#askLog > .aiEmpty").count()
+            b.evaluate("showBeside('translation')")
+            b.locator("#pdfReader .paperTranslation", has_text="답: ").wait_for()
+            # One that is deleted while the conversations are being read again does not come back on the screen.
+            b.evaluate("showBeside('ask')")
+            ask(b, "지울 것")
+            until(b, said + " === '지울 것,답: 지울 것'", False)
+            b.evaluate("""async () => {
+                const { sha } = reader.paper, P = talksOf(sha), real = api;
+                let go;
+                api = (name, v) => real(name, v).then((x) => (v.op ? x : new Promise((r) => (go = () => r(x)))));
+                P.heard = -1;
+                const heard = hearTalks(sha);
+                while (!go) await new Promise((r) => setTimeout(r, 10));
+                const late = go;
+                await dropTalk(P.open.id);
+                api = real;
+                late();
+                await heard;
+            }""")
+            assert b.evaluate("talksOf(reader.paper.sha).chats.every(c => !c.messages.length)")
         for page in (a, b):
             page.evaluate("closePdf()")
 
