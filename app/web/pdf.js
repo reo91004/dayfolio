@@ -641,14 +641,15 @@ function pdfPlace() {
   const R = reader;
   if (!R) return;
   const desk = $('#desk').getBoundingClientRect(),
-    split = view === 'home' && desk.width >= 900,
+    split = desk.width >= 900 && (view === 'home' || !R.paper.shared),
     notes = prefs.sizes?.notes
       ? between(prefs.sizes.notes, 320, desk.width - 380)
       : between(desk.width * 0.4, 380, 540);
   document.body.classList.toggle('pdfSplit', split);
   R.el.classList.toggle('cover', !split);
-  // The notes and the conversations stand in the place of the day, or below the paper.
-  const tab = split ? prefs.paperTab || '' : R.sheet ? prefs.paperTab || 'notes' : '';
+  // The notes and the conversations stand in the place of the day, or below the paper. Outside the journal, as when a
+  // project is studied, there is no day beside it.
+  const tab = split ? prefs.paperTab || (view === 'home' ? '' : 'notes') : R.sheet ? prefs.paperTab || 'notes' : '';
   R.el.classList.toggle('listed', !!tab);
   R.el.classList.toggle('asking', tab === 'ask');
   R.el.classList.toggle('translating', tab === 'translation');

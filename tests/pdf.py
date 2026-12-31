@@ -267,9 +267,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.set_viewport_size(dict(width=1280,height=860));assert '좁게' in p.evaluate("$('#work').value")
 
     # The archive uses the same reader over its page.
-    p.evaluate("goView('archive')");p.locator('#archive a.grow',has_text='paper.pdf').click();p.locator('#pdfReader.cover .textLayer span').first.wait_for();shot('archive')
+    p.evaluate("goView('archive')");p.locator('#archive a.grow',has_text='paper.pdf').click();p.locator('#pdfReader:not(.cover).listed .textLayer span').first.wait_for();assert p.locator('.noteCount').is_visible();shot('archive')
     reader.locator('.pdfMore').click();assert p.locator('.modal.menu [data-pdf]').count()==3;shot('more');p.keyboard.press('Escape');assert reader.count()==1
-    reader.locator('.pdfClose').click();p.evaluate("goView('home')")
+    # From there the paper goes along to the day.
+    p.locator('.besideTabs [data-beside=day]').click();p.locator('#pdfReader:not(.listed) .textLayer span').first.wait_for();assert p.evaluate('view')=='home' and not p.evaluate("$('#main').inert");reader.locator('.pdfClose').click()
 
     for name,words in (('broken.pdf','손상'),('hollow.pdf','손상'),('locked.pdf','암호')):
       line(name).click();p.locator('.pdfState.failed').wait_for();assert words in p.locator('.pdfState').inner_text(),p.locator('.pdfState').inner_text()

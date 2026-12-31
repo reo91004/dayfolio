@@ -206,7 +206,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.set_viewport_size(dict(width=1440,height=900))
 
     # The archive, and a file of a shared post, which stays out of the journal.
-    p.evaluate("goView('archive')");p.locator('#archive a.grow',has_text='report.docx').click();p.locator('#pdfReader.cover .docText').first.wait_for();shot('archive')
+    p.evaluate("goView('archive')");p.locator('#archive a.grow',has_text='report.docx').click();p.locator('#pdfReader:not(.cover).listed .docText').first.wait_for();shot('archive')
     reader.locator('.pdfMore').click();assert p.locator('.modal.menu [data-pdf]').all_inner_texts()==['다른 앱으로 열기','저장'];p.keyboard.press('Escape');close()
     p.route('**/api/peek',lambda r:r.fulfill(body=sample,content_type='application/octet-stream'))
     p.evaluate("""([sha,size])=>{app.demo=false;setTeam({me:'me',people:{me:{id:'me',nick:'나'}},edges:[],rooms:{r:{id:'r',name:'공간',mode:'group',owner:'me',people:['me'],posts:[

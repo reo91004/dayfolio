@@ -367,7 +367,15 @@ function noteEvents(R, on) {
   on('.besideTabs', 'click', (e) => {
     const tab = e.target.closest('[data-beside]')?.dataset.beside;
     if (!tab) return;
-    if (tab !== (R.tab || 'day')) showBeside(tab);
+    if (tab === 'day' && view !== 'home') {
+      // From the archive or a project to the open day, with the paper
+      const { paper } = R,
+        page = R.viewer?.currentPageNumber;
+      closePdf();
+      goView('home');
+      openPdf(paper, { page });
+    }
+    if (tab !== (reader.tab || 'day')) showBeside(tab);
   });
   el.addEventListener('click', (e) => {
     const at = (s) => e.target.closest(s),

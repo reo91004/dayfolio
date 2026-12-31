@@ -1660,7 +1660,7 @@ async function action(a, v, el) {
     case 'filter':
       // Statistics and reports are narrowed where they are.
       if (v && (view === 'stats' || view === 'reports')) filter = v === filter ? '' : v;
-      else if (!v || (v === filter && onProject())) {
+      else if (!v) {
         filter = '';
         if (view === 'project' || view === 'spaces' || settingsOpen()) view = 'home';
       } else {
