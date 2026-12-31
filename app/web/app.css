@@ -4366,6 +4366,13 @@ canvas.cut.on {
   --weight: var(--weight3);
   --style: var(--style3);
 }
+.outlineTools [data-level='4'],
+.outlineBox .out4 {
+  --color: var(--color4);
+  --size: var(--size4);
+  --weight: var(--weight4);
+  --style: var(--style4);
+}
 .outlineTools [data-level] {
   color: var(--color);
 }
@@ -4536,7 +4543,7 @@ canvas.cut.on {
 /* The words of a long line stand below each other, right of its number. */
 .outlineBox .outLine {
   color: var(--color);
-  font-size: var(--size);
+  font-size: calc(var(--size) * var(--scale, 1));
   font-weight: var(--weight);
   font-style: var(--style);
 }
@@ -4555,6 +4562,36 @@ canvas.cut.on {
 }
 .outlineBox .outLine.out3 {
   padding-left: calc(var(--first) + 1.75 * var(--indent));
+}
+/* A body begins below the words of its line, and so do a table and a formula in it. */
+.outlineBox .in1 {
+  margin-left: var(--first);
+}
+.outlineBox .in2 {
+  margin-left: calc(var(--first) + var(--indent));
+}
+.outlineBox .in3 {
+  margin-left: calc(var(--first) + 1.75 * var(--indent));
+}
+.out4:is(.mdH1, .mdH2, .mdH3) {
+  --scale: 1.09;
+  --weight: 680;
+}
+.out4.mdH2 {
+  --scale: 1.24;
+}
+.out4.mdH1 {
+  --scale: 1.42;
+}
+.out4.mdCode {
+  --scale: 0.88;
+}
+.out4:is(.mdDone, .mdFence) {
+  --color: var(--muted);
+}
+.outlineBox .cm-content > .md {
+  color: var(--color4);
+  font-size: var(--size4);
 }
 .outlineBox {
   --first: max(26px, calc(2px + var(--indent)));
@@ -4575,6 +4612,35 @@ canvas.cut.on {
   margin-top: 0;
   padding-top: 0;
   line-height: var(--row);
+}
+.outlineBox:is([data-paper='lines'], [data-paper='grid']) .cm-content {
+  --whole: var(--row);
+}
+.outlineBox:is([data-paper='lines'], [data-paper='grid']) .outLine .mdC {
+  padding-block: 0;
+  line-height: 1;
+}
+/* A high one lies over the rows beside it. */
+.outlineBox:is([data-paper='lines'], [data-paper='grid']) .outLine tex-math {
+  display: inline-block;
+  margin: -0.8em 0;
+}
+.outlineBox:is([data-paper='lines'], [data-paper='grid']) .mdTable {
+  padding: 0;
+}
+.outlineBox:is([data-paper='lines'], [data-paper='grid']) .mdTable tr {
+  height: var(--row);
+}
+.outlineBox:is([data-paper='lines'], [data-paper='grid']) .mdTable :is(td, th) {
+  padding-block: 0;
+  border-color: transparent; /* the paper has its own */
+  line-height: 1.2;
+}
+/* After a number it is one of the words of the line. */
+.outLine:not(.out4) tex-math.display {
+  display: inline-block;
+  overflow: visible;
+  padding: 0;
 }
 .outNumber {
   display: inline-block;
@@ -5048,6 +5114,33 @@ body.pdfSplit #main {
 }
 .marks {
   font-size: 0;
+}
+/* A formula. A wide one on a line of its own scrolls. */
+.katex {
+  font-size: 1.08em;
+}
+tex-math.display {
+  display: block;
+  overflow: auto hidden;
+  padding: 0.35em 0;
+}
+.texShown {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.texShown .katex-display {
+  margin: 0;
+}
+tex-math.display > .marks {
+  position: absolute;
+}
+.sources .marks {
+  position: static;
+  font-size: inherit;
+  white-space: pre;
+}
+.sources .texShown {
+  display: none;
 }
 /* Captions and footnotes */
 .md > .aside {
@@ -5661,6 +5754,9 @@ a[href^='#pdf-'] {
 }
 .outlineSheet .out3 {
   padding-left: 28px;
+}
+.outlineSheet .out4 {
+  padding-left: 38px;
 }
 .shelf button:hover .sheet {
   border-color: #b9c8c5;

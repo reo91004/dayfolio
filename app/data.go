@@ -553,7 +553,7 @@ func noteMD(d string, v Entry, s State, paths map[string]string) string {
 		if name := s.outlined(x); name != "" {
 			b.WriteString(" · " + name)
 		}
-		fmt.Fprintf(&b, "\n\n%s\n", x.Text)
+		fmt.Fprintf(&b, "\n\n%s\n", outlineMarkdown(x.Text))
 	}
 	return b.String()
 }

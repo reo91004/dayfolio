@@ -96,8 +96,8 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if key == "" {
 		key = "index.html"
 	}
-	// Only pdf.js and the readers of other documents have folders of their own.
-	if !fs.ValidPath(key) || strings.Contains(key, "/") && !strings.HasPrefix(key, "pdfjs/") && !strings.HasPrefix(key, "documents/") {
+	// Only pdf.js, KaTeX and the readers of other documents have folders of their own.
+	if !fs.ValidPath(key) || strings.Contains(key, "/") && !strings.HasPrefix(key, "pdfjs/") && !strings.HasPrefix(key, "documents/") && !strings.HasPrefix(key, "katex/") {
 		http.NotFound(w, r)
 		return
 	}

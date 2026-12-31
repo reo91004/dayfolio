@@ -345,8 +345,9 @@ function reportBody() {
  <md-text class="txt longtext" aria-label="보고서 초안" id="reportText" value="${esc(own?.text ?? reportMade)}"></md-text>
  <p class="hint">PDF에는 첨부파일 이름만 들어갑니다. 인쇄 창에서 ‘PDF로 저장’을 고르세요.</p></div>`;
 }
-function printReport(text) {
+async function printReport(text) {
   $('#printing').innerHTML = `<div class="letterhead">Dayfolio 연구 일지</div><div class="md">${md(text.trim())}</div>`;
+  await formulasDrawn($('#printing')).catch(() => {}); // their source is printed then
   let prev = document.title;
   document.title = 'Dayfolio_' + reportStart + '_' + reportEnd;
   window.print();
@@ -385,7 +386,7 @@ async function otherActions(a, v) {
       download('Dayfolio_' + reportStart + '_' + reportEnd + '.md', takeReport());
       break;
     case 'print':
-      printReport(takeReport());
+      await printReport(takeReport());
       break;
     default:
       return false;

@@ -469,6 +469,14 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', words = '', fr
   if (note) openNote(note, true);
   if (el.classList.contains('cover')) appear(el, { opacity: 0, transform: 'translateY(8px)' }, 260);
   R.box.focus({ preventScroll: true });
+  // The first formula in a comment beside the page takes a moment, and then the comment has another height.
+  R.box.addEventListener('drawn', (e) => {
+    const page = e.target.closest('.page'),
+      shape = page && pageShapes.get(page.querySelector('.textLayer, .docText'));
+    if (!shape) return;
+    shape.marked = '';
+    pdfMark(+page.dataset.pageNumber);
+  });
 
   const state = el.querySelector('.pdfState');
   const progress = (part) => (state.lastElementChild.textContent = `받는 중 ${Math.round(part * 100)}%`);

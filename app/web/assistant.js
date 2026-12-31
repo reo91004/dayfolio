@@ -42,7 +42,7 @@ const pageLinks = (html, pages) =>
 // unseen, as 10^{3} would be taken into the journal as 103.
 const readable = (html) =>
   html.replace(
-    /<(a|code)\b[^]*?<\/\1>|<p><i>((?:<i>[^<]*<\/i>|(?!<\/?[ip]>)[^])*)<\/i>\s*<\/p>|<[^>]*>|([가-힣])\[([A-Za-z][A-Za-z.-][^[\]<{_]*)\]|([_^])\{((?:[^{}<]|\{[^{}<]*\})*)\}/g,
+    /<(a|code|tex-math)\b[^]*?<\/\1>|<p><i>((?:<i>[^<]*<\/i>|(?!<\/?[ip]>)[^])*)<\/i>\s*<\/p>|<[^>]*>|([가-힣])\[([A-Za-z][A-Za-z.-][^[\]<{_]*)\]|([_^])\{((?:[^{}<]|\{[^{}<]*\})*)\}/g,
     (s, _, aside, letter, term, index, words) => {
       if (aside) return `<p class="aside">${readable(aside)}</p>`;
       if (term) return /, \d{4}|^\w+\d\d[a-z]?$/.test(term) ? s : `${letter}<wbr><span class="term">[${term}]</span>`;
