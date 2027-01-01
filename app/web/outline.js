@@ -20,6 +20,7 @@ const outlinesIn = (v) => (v?.parts || []).filter((p) => isOutline(p) && p.text?
 const outlineOf = (id) => /^outline-(.*?)(?:_[0-9a-f]{12})?$/.exec(id)[1];
 const outlineOwner = (id) => project(outlineOf(id));
 const outlineTitle = (p) => p?.title || outlineName;
+const outlineActionIcons = (attrs) => [['rename', 'pencil', '이름 바꾸기'], ['drop', 'trash-2', '삭제']].map(([act, icon, title]) => `<button class="quiet" ${attrs(act)} title="${title}" aria-label="목차표 ${title}">${ic(icon, 14)}</button>`).join('');
 // Those of a project, the oldest first. One without words is among them as long as it has a name. Two computers can have
 // begun the same one before they met: then the older counts, and the other can be opened from its day.
 function outlinesOf(of) {
@@ -42,15 +43,17 @@ const outlinesHere = () => (filter ? taggable().filter((p) => p.id === filter ||
 function outlineCard(p) {
   const lines = p.text.split('\n').filter((l) => outlineText(l) && plainText(outlineParts(l).words)).slice(0, 9);
   return `<div class="material"><button data-outline="${p.id}"><span class="sheet outlineSheet"><span>${lines.map((l) => `<span class="out${outlineParts(l).level ?? 0}">${esc(plainText(outlineParts(l).words))}</span>`).join('')}</span></span><span class="name strong">${esc(outlineTitle(p))}</span></button>
+ <div class="outlineActions">${outlineActionIcons((act) => `data-outline-action="${act}" data-id="${p.id}" data-day="${p.day}"`)}<button class="quiet" data-outline-action="window" data-id="${p.id}" data-day="${p.day}" title="새 창으로" aria-label="목차표 새 창으로">${ic('app-window', 14)}</button></div>
  <div class="row">${lastDay(p.day)}<span class="truncate grow">· ${outlineName}</span></div>${tree(filter).length ? `<span class="owners">${tag(outlineOwner(p.id))}</span>` : ''}</div>`;
 }
-function outlineNow() {
-  const { id } = outlineOn,
+const outlineNow = () => outlineEntry(outlineOn.id, outlineOn.day);
+function outlineEntry(id, date) {
+  const
     [day, v] = journalDays()
-      .filter(([d, v]) => partOf(v, id) && (!outlineOn.day || d === outlineOn.day))
+      .filter(([d, v]) => partOf(v, id) && (!date || d === date))
       .sort(([a], [b]) => a.localeCompare(b))[0] || [dayNow()],
     p = v && partOf(v, id);
-  return { id, day, text: p?.text || '', title: outlineTitle(p || outlineOn) };
+  return { id, day, text: p?.text || '', title: outlineTitle(p || (id === outlineOn.id ? outlineOn : null)) };
 }
 // Lines and pages without a word are nothing yet.
 const outlineText = (text) => (text.split('\n').some((l) => l !== '---' && (outlineParts(l).words.trim() || outlineParts(l).link)) ? text : '');
@@ -90,16 +93,27 @@ function newOutline(of) {
   while (names.includes(n > 1 ? `${outlineName} ${n}` : outlineName)) n++;
   turnOutline(names.length ? `outline-${of}_${uid().replace(/-/g, '').slice(0, 12)}` : 'outline-' + of, n > 1 ? `${outlineName} ${n}` : '');
 }
-function dropOutline(id) {
+function renameOutline(id, day, title) {
+  const v = dayDraft(day);
+  if (blank(v) && outlineOwner(id)) v.projects = [outlineOf(id)];
+  Object.assign(addPart(v, id), { title: title.trim() || outlineName });
+  mark();
+  drawDayNotes();
+  drawOutline();
+  if (view === 'project') drawArchive();
+}
+function dropOutline(id, date) {
+  const current = outlineNow(), active = current.id === id && (!date || current.day === date);
   for (const [day, v] of journalDays()) {
-    if (!partOf(v, id)) continue;
+    if ((date && day !== date) || !partOf(v, id)) continue;
     const d = dayDraft(day);
     d.parts = d.parts.filter((p) => p.id !== id);
   }
   mark();
   drawDayNotes();
-  outlineOn = { id: lastOutline(outlineOf(id)) };
+  if (active) outlineOn = { id: lastOutline(outlineOf(id)) };
   drawOutline();
+  if (view === 'project') drawArchive();
 }
 // While a longer task runs, the journal is read anew at its end, or the app starts again. So nothing can be written meanwhile.
 function lockOutline() {
@@ -118,7 +132,7 @@ function fillOutline(box) {
     sheets = own || !!box.closest('.inlineOutline'),
     tool = (act, icon, name, title) => `<button class="quiet" data-do="${act}" title="${title}">${ic(icon, 14)}<span>${name}</span></button>`;
   box.className = 'outlineBox';
-  box.innerHTML = `<div class="outlineHead"><button class="quiet outlinePick" data-do="pick" aria-expanded="false" title="다른 목차표 열기, 새로 만들기, 이름 바꾸기"></button><span class="grow"></span>
+  box.innerHTML = `<div class="outlineHead"><button class="quiet outlinePick" data-do="pick" aria-expanded="false" title="다른 목차표 열기, 새로 만들기, 이름 바꾸기"></button><span class="outlineTitleActions">${outlineActionIcons((act) => `data-do="${act}"`)}</span><span class="grow"></span>
   ${sheets ? `<span class="xs muted">단</span><div class="segment across" role="group" aria-label="단 수">${[1, 2, 3].map((n) => `<button data-across="${n}" title="${n}단"><span>${n}</span></button>`).join('')}</div>` : ''}
   ${tool('page', 'file-plus-2', '쪽 나누기', '다음 단이나 쪽으로 넘깁니다 (Ctrl+Enter)')}${tool('copy', 'copy', '복사', 'Markdown으로 복사합니다')}${own ? '' : tool('window', 'app-window', '새 창으로', '목차표를 새 창으로 옮기고 논문을 넓게 봅니다')}</div>
   <div class="outlineTools"><div class="segment" role="group" aria-label="단계">${outlineLevels.map(([t, title], i) => `<button class="out${i}" data-level="${i}" title="${title}"><span>${t}</span></button>`).join('')}</div>
@@ -209,7 +223,7 @@ function fillOutline(box) {
   });
   box.addEventListener('submit', (e) => {
     e.preventDefault();
-    writeOutline(outlineNow().text, e.target.elements[0].value.trim() || outlineName);
+    renameOutline(list.dataset.id, list.dataset.day, e.target.elements[0].value);
     open('');
     drawOutline();
     pageIn(box).focus();
@@ -285,12 +299,18 @@ function fillOutline(box) {
       else if (name) list.innerHTML = outlineList();
       return open(name);
     } else if (act === 'rename') {
+      const { id, day } = outlineNow();
+      Object.assign(list.dataset, { id, day });
+      open('rename');
       list.innerHTML = `<form class="flex"><input maxlength="40" aria-label="목차표 이름" value="${esc(outlineNow().title)}"><button class="btn primary">바꾸기</button></form>`;
       return list.querySelector('input').select();
     } else if (act === 'drop') {
+      const { id, day } = outlineNow();
+      Object.assign(list.dataset, { id, day });
+      open('drop');
       list.innerHTML = `<p>‘${esc(outlineNow().title)}’의 글을 모두 삭제합니다. 되돌릴 수 없습니다.</p><div class="flex"><span class="grow"></span><button class="btn" data-do="pick">취소</button><button class="btn warn" data-do="dropped">삭제</button></div>`;
       return;
-    } else if (act === 'dropped') dropOutline(outlineOn.id);
+    } else if (act === 'dropped') dropOutline(list.dataset.id, list.dataset.day);
     else if (act === 'new') newOutline(outlineOf(outlineOn.id));
     else if (to) turnOutline(to);
     else if (of) turnOutline(lastOutline(of));
@@ -666,8 +686,32 @@ function toOutline() {
   drawOutline(); // the tab that is not in front
   toast(`${p ? `‘${p.name}’ ` : ''}${title}에 넣었습니다.`);
 }
+// Card actions keep their own target while another editor can remain open.
+function outlineCardAction(button) {
+  const { id, day, outlineAction: action } = button.dataset, target = outlineEntry(id, day);
+  if (action === 'window') return openOutline(id, day);
+  if (action === 'rename') {
+    modal('목차표 이름 바꾸기', `<form class="outlineRename flex"><input maxlength="40" aria-label="목차표 이름" value="${esc(target.title)}"><button class="btn primary">바꾸기</button></form>`, '', 'compact');
+    const form = document.querySelector('.outlineRename');
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      renameOutline(id, day, form.elements[0].value);
+      closeModal();
+    });
+    form.elements[0].select();
+  } else {
+    modal('목차표 삭제', `<p>‘${esc(target.title)}’의 글을 모두 삭제합니다. 되돌릴 수 없습니다.</p>`, `<button class="btn" data-a="close">취소</button><button class="btn warn" data-outline-confirm>삭제</button>`, 'compact');
+    document.querySelector('[data-outline-confirm]').addEventListener('click', () => {
+      dropOutline(id, day);
+      closeModal();
+    });
+  }
+}
 // From the day on which it was begun, or from the files of its project
 document.addEventListener('click', (e) => {
-  const b = !locked && e.target.closest('[data-outline]');
+  if (locked) return;
+  const action = e.target.closest('[data-outline-action]');
+  if (action) return outlineCardAction(action);
+  const b = e.target.closest('[data-outline]');
   if (b) showOutline(b.dataset.outline, b.closest('#dayNotes') ? selected : '');
 });
