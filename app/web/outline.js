@@ -1,6 +1,6 @@
 'use strict';
-// A table of contents in own words, across the papers of a project. It is written beside them: in a window of its own
-// (outline.html) or in the tab beside a paper. The text is Markdown, whose marks packaging/editor/outline.js turns into
+// A table of contents in own words, across the papers of a project. It opens inside the app, in a window of its own
+// (outline.html), or in the tab beside a paper. The text is Markdown, whose marks packaging/editor/outline.js turns into
 // levels, and a part of the day on which it was begun, outline-<project> or outline-all. The window has no code of its
 // own: this page draws both and is the only one that saves.
 let outlineOn = { id: 'outline-all', day: '', title: '' }, // the one that is shown. A day is given only from the row on that day
@@ -69,7 +69,8 @@ function outlineHere() {
   return filterTag() || (v && ownersOf(v, v.files.find((x) => x.id === f.id) || {})[0]) || 'all';
 }
 const outlineShown = () => outlineWindow && !outlineWindow.closed && outlineWindow.document.querySelector('.outlineBox');
-const outlineBoxes = () => [outlineShown(), reader?.el.querySelector('.outlineBox')].filter(Boolean);
+const inlineOutline = () => document.querySelector('#overlay .inlineOutline .outlineBox');
+const outlineBoxes = () => [outlineShown(), inlineOutline(), reader?.el.querySelector('.outlineBox')].filter(Boolean);
 // As long as one is shown it stays, whatever paper is read beside it. Otherwise it is that of the page or paper.
 function outlineOfHere() {
   if (!outlineBoxes().length) outlineOn = { id: lastOutline(outlineHere()) };
@@ -114,10 +115,11 @@ const pageIn = (box) => box.querySelector('md-text');
 const outlineShapes = ['1.', '1)', '(1)', '①', '가.', '가)', 'A.', 'a)', 'Ⅰ.', '1.1', '–', '•', '없음'];
 function fillOutline(box) {
   const own = box.ownerDocument !== document,
+    sheets = own || !!box.closest('.inlineOutline'),
     tool = (act, icon, name, title) => `<button class="quiet" data-do="${act}" title="${title}">${ic(icon, 14)}<span>${name}</span></button>`;
   box.className = 'outlineBox';
   box.innerHTML = `<div class="outlineHead"><button class="quiet outlinePick" data-do="pick" aria-expanded="false" title="다른 목차표 열기, 새로 만들기, 이름 바꾸기"></button><span class="grow"></span>
-  ${own ? `<span class="xs muted">단</span><div class="segment across" role="group" aria-label="단 수">${[1, 2, 3].map((n) => `<button data-across="${n}" title="${n}단"><span>${n}</span></button>`).join('')}</div>` : ''}
+  ${sheets ? `<span class="xs muted">단</span><div class="segment across" role="group" aria-label="단 수">${[1, 2, 3].map((n) => `<button data-across="${n}" title="${n}단"><span>${n}</span></button>`).join('')}</div>` : ''}
   ${tool('page', 'file-plus-2', '쪽 나누기', '다음 단이나 쪽으로 넘깁니다 (Ctrl+Enter)')}${tool('copy', 'copy', '복사', 'Markdown으로 복사합니다')}${own ? '' : tool('window', 'app-window', '새 창으로', '목차표를 새 창으로 옮기고 논문을 넓게 봅니다')}</div>
   <div class="outlineTools"><div class="segment" role="group" aria-label="단계">${outlineLevels.map(([t, title], i) => `<button class="out${i}" data-level="${i}" title="${title}"><span>${t}</span></button>`).join('')}</div>
   <button class="quiet" data-do="number" title="번호 모양과 시작 번호">번호</button>${tool('looks', 'palette', '모양', '색, 글꼴, 들여쓰기, 줄 간격, 용지')}</div>
@@ -217,7 +219,7 @@ function fillOutline(box) {
     if (name === 'compact') {
       const { view } = el,
         { head } = view.state.selection.main,
-        scroll = own ? pages : view.scrollDOM,
+        scroll = sheets ? pages : view.scrollDOM,
         bounds = scroll.getBoundingClientRect(),
         before = view.coordsAtPos(head);
       setLook(name);
@@ -271,7 +273,10 @@ function fillOutline(box) {
       else box.ownerDocument.execCommand(act === 'cut' ? 'cut' : 'copy');
     } else if (act === 'window') {
       openOutline();
-      if (outlineShown()) detachOutline();
+      if (outlineShown()) {
+        if (inlineOutline()) detachInlineOutline();
+        else detachOutline();
+      }
     } else if (act === 'copy') copyOutline(at('[data-do]'));
     else if (act === 'looks' || act === 'pick' || act === 'number') {
       const name = list.dataset.shows === act && !list.hidden ? '' : act;
@@ -501,6 +506,50 @@ function drawLooks(box, level = +box.querySelector('.outlineMenu [data-look=leve
   <div class="flex"><span class="hint grow">모든 목차표에 적용합니다.</span><button class="quiet" data-look="plain">${ic('rotate-ccw', 14)}<span>처음으로</span></button></div></div>`;
   list.querySelectorAll('button, input')[at]?.focus();
 }
+// The project stays mounted beneath the editor, retaining its scroll and the button to return to.
+function showOutline(id, day = '') {
+  if (day) outlineOn = { id, day };
+  else if (id) turnOutline(id);
+  else outlineOfHere();
+  let box = inlineOutline();
+  if (!box) {
+    modal(outlineName, '<div class="outlineBox"></div>', '', 'inlineOutline');
+    box = inlineOutline();
+    fillOutline(box);
+    const veil = box.closest('.veil');
+    veil.addEventListener('click', (e) => {
+      if (e.target !== veil && !e.target.closest('[data-a=close]')) return;
+      e.stopImmediatePropagation();
+      closeInlineOutline();
+    }, true);
+    box.closest('.inlineOutline').addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.isComposing) return;
+      e.stopPropagation();
+      e.preventDefault();
+      closeInlineOutline();
+    });
+    document.fonts.ready.then(() => layoutSheets(box));
+  } else drawOutline();
+  const el = pageIn(box);
+  el.focus();
+  return el;
+}
+function closeInlineOutline() {
+  if (inlineOutline()) closeModal(true);
+}
+addEventListener('resize', () => {
+  const box = inlineOutline();
+  if (box) layoutSheets(box);
+});
+function detachInlineOutline() {
+  const box = inlineOutline();
+  if (!box || !outlineShown()) return;
+  const selection = pageIn(box).view.state.selection.main,
+    editor = pageIn(outlineShown());
+  editor.view.dispatch({ selection: { anchor: selection.anchor, head: selection.head }, scrollIntoView: true });
+  closeInlineOutline();
+  editor.focus();
+}
 // The window belongs to this page and goes with it.
 function openOutline(id, day = '') {
   if (day) outlineOn = { id, day };
@@ -530,7 +579,8 @@ function detachOutline() {
 function outlineReady(win) {
   outlineWindow = win;
   fillOutline(win.document.body.firstElementChild);
-  if (reader?.tab === 'outline') detachOutline();
+  if (inlineOutline()) detachInlineOutline();
+  else if (reader?.tab === 'outline') detachOutline();
   else pageIn(outlineShown()).focus();
   win.addEventListener('pagehide', () => {
     if (outlineWindow !== win || !outlineDetached) return;
@@ -595,6 +645,7 @@ function openSource(source) {
   raise(window);
   if (!paper) return toast('이 컴퓨터의 일지에 없는 문서입니다.', true);
   line.querySelectorAll('.outNumber, .outSource').forEach((x) => x.remove());
+  closeInlineOutline();
   openPdf(paper, { page: +page, words: line.textContent.trim() });
 }
 // The selected passage as a line of the outline, where its cursor is. Without one on the screen it goes to the end.
@@ -617,5 +668,5 @@ function toOutline() {
 // From the day on which it was begun, or from the files of its project
 document.addEventListener('click', (e) => {
   const b = !locked && e.target.closest('[data-outline]');
-  if (b) openOutline(b.dataset.outline, b.closest('#dayNotes') ? selected : '');
+  if (b) showOutline(b.dataset.outline, b.closest('#dayNotes') ? selected : '');
 });

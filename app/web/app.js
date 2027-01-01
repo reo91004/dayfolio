@@ -2195,7 +2195,7 @@ document.addEventListener('click', (e) => {
     $('#decks').click();
     return;
   }
-  if (a === 'outline') return openOutline(lastOutline(filterTag()));
+  if (a === 'outline') return showOutline(lastOutline(filterTag()));
   if (a === 'upload') {
     uploadKind = v;
     $('#files').click();
