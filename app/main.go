@@ -164,6 +164,7 @@ func (a *App) serveFile(w http.ResponseWriter, r *http.Request) {
 }
 
 type Request struct {
+	GoalItem, KnownGoal                                                *Goal
 	Op, Ask, Revision, Password, Account                               string
 	Days                                                               []string
 	Shared                                                             File
@@ -286,6 +287,11 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	switch key {
 	case "inbox":
 		return Obj{"items": inbox(a.root, a.s.Accepted), "rev": a.s.Rev, "sync": a.syncInfo(), "mirror": a.notionInfo(), "links": a.linkInfo(), "slack": a.slackInfo()}, nil
+	case "goals":
+		if e := a.saveGoal(v); e != nil {
+			return nil, e
+		}
+		return Obj{"state": a.s}, nil
 	case "status":
 		exe, _ := os.Executable()
 		return Obj{"version": version, "state": a.s, "sync": a.syncInfo(), "mirror": a.notionInfo(), "localOnly": personalLocked(a.root), "slack": a.slackInfo(), "links": a.linkInfo(), "settings": a.p, "root": a.root, "exe": exe, "home": otherHome(a.root), "os": runtime.GOOS, "hasToken": a.hasNotion(), "items": inbox(a.root, a.s.Accepted)}, nil

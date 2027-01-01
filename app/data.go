@@ -65,6 +65,7 @@ type Entry struct {
 	Updated  string    `json:"updated"`
 }
 type State struct {
+	Goals    []Goal           `json:"goals,omitempty"`
 	Version  int              `json:"version"`
 	Rev      string           `json:"rev"`
 	Projects []Project        `json:"projects"`
@@ -73,13 +74,15 @@ type State struct {
 	Accepted []string         `json:"accepted"`
 }
 type Prefs struct {
-	Backup string `json:"backup"`
-	Last   string `json:"last"`
-	Server string `json:"server"`
-	Remote string `json:"remote"`
-	Repo   string `json:"repo"`
-	Local  string `json:"local"`
-	Notion string `json:"notion"`
+	MeetingDay  *int   `json:"meetingDay,omitempty"`
+	GoalsFolded bool   `json:"goalsFolded,omitempty"`
+	Backup      string `json:"backup"`
+	Last        string `json:"last"`
+	Server      string `json:"server"`
+	Remote      string `json:"remote"`
+	Repo        string `json:"repo"`
+	Local       string `json:"local"`
+	Notion      string `json:"notion"`
 	// Folders are the research folders. Repo and Local are only read from settings of earlier versions.
 	Folders []Folder `json:"folders"`
 	// Off means the app never asks GitHub for a newer release by itself.
@@ -205,6 +208,9 @@ func validTitle(s string) bool {
 	return utf8.RuneCountInString(s) <= 40 && !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' })
 }
 func (s State) validate() error {
+	if e := validGoals(s.Goals); e != nil {
+		return e
+	}
 	if (s.Version != 1 && s.Version != 2) || s.Entries == nil || s.Projects == nil || !ident.MatchString(s.Rev) {
 		return errors.New("지원하지 않는 일지 형식입니다")
 	}
@@ -289,7 +295,7 @@ func openStore(root string) (*Store, error) {
 		if _, e = db.setPersonalLock(true); e != nil {
 			return nil, e
 		}
-		s := State{2, id(), slices.Clone(firstProjects), nil, map[string]Entry{}, []string{}}
+		s := State{Version: 2, Rev: id(), Projects: slices.Clone(firstProjects), Entries: map[string]Entry{}, Accepted: []string{}}
 		e = db.commit(s)
 	} else if e == nil {
 		e = json.Unmarshal(b, &db.s)
@@ -342,6 +348,9 @@ func validKeys(keys map[string]string) error {
 	return nil
 }
 func (db *Store) preferences(p Prefs) error {
+	if p.MeetingDay != nil && (*p.MeetingDay < -1 || *p.MeetingDay > 6) {
+		return errors.New("랩미팅 요일을 확인해 주세요")
+	}
 	b, e := json.MarshalIndent(p, "", "  ")
 	if e != nil {
 		return e

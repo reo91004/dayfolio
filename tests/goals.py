@@ -1,0 +1,49 @@
+"""Period checklists and meeting days in a fresh journal. Run after building the app."""
+from pathlib import Path
+import os,sys,tempfile,subprocess,json
+from playwright.sync_api import sync_playwright
+root=Path(__file__).resolve().parent.parent
+binary=Path(os.environ.get('DAYFOLIO_BIN',str(root/'Dayfolio'))).resolve()
+e=Path('shots/goals');e.mkdir(parents=True,exist_ok=True)
+engine='webkit' if os.environ.get('WEBKIT')=='1' else 'chromium'
+with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
+ proc=subprocess.Popen([str(binary),'--no-open'],env={**os.environ,'DAYFOLIO_HOME':tmp,'HTTPS_PROXY':'http://127.0.0.1:9','NO_PROXY':'localhost,127.0.0.1'},stdout=subprocess.PIPE)
+ try:
+  b=pw.webkit.launch() if engine=='webkit' else pw.chromium.launch(**({'executable_path':os.environ['CHROMIUM']} if os.environ.get('CHROMIUM') else {}))
+  p=b.new_page(viewport={'width':1200,'height':900},locale='ko-KR');p.set_default_timeout(5000);errors=[];p.on('pageerror',lambda err:errors.append(str(err)))
+  p.goto(proc.stdout.readline().decode().strip());p.locator('.goalAdd input').first.wait_for()
+  l=p.locator
+  assert l('.dow').all_text_contents()==list('일월화수목금토')
+  assert l('#meetingDay').input_value()=='4'
+  p.evaluate("()=>{selected='2027-01-01';month='2027-01';resetDraft();render()}")
+  l('.goalAdd input').first.fill('주간 연구 정리');l('.goalAdd input').first.press('Enter');l('.goalText',has_text='주간 연구 정리').wait_for()
+  l('.goalAdd input').nth(1).fill('월간 발표 준비');l('.goalAdd input').nth(1).press('Enter');l('.goalText',has_text='월간 발표 준비').wait_for()
+  l('.goalAdd input').nth(1).fill('작성 중인 월간 목표');
+  l('.goalRow input').first.check();p.wait_for_timeout(300)
+  assert l('.goalRow.done').count()==1
+  assert l('.goalAdd input').nth(1).input_value()=='작성 중인 월간 목표'
+  l('#meetingDay').select_option('2');p.wait_for_timeout(250)
+  assert l('#meetingDay').input_value()=='2'
+  assert l('.goalAdd input').nth(1).input_value()=='작성 중인 월간 목표'
+  p.reload();l('.goalAdd input').first.wait_for()
+  p.evaluate("()=>{selected='2027-01-01';month='2027-01';resetDraft();render()}")
+  l('.goalRow.done').wait_for();assert l('#meetingDay').input_value()=='2'
+  assert p.evaluate('Object.keys(state.entries).length')==0
+  p.evaluate("()=>{selected='2026-12-31';month='2026-12';resetDraft();render()}")
+  assert l('.goalText').all_text_contents()==['주간 연구 정리']
+  p.evaluate("()=>{selected='2027-01-04';month='2027-01';resetDraft();render()}")
+  assert l('.goalText').all_text_contents()==['월간 발표 준비']
+  l('.goalText').click();l('#goalEdit').fill('수정한 발표 준비');l('#goalSave').click();l('.goalText',has_text='수정한 발표 준비').wait_for()
+  l('[data-goal-delete]').click();l('#goalSave').click();l('.modal').wait_for(state='detached');assert l('.goalText').count()==0
+  # Save failure retains input.
+  p.route('**/api/goals*',lambda route:route.fulfill(status=500,content_type='application/json',body=json.dumps({'error':'임시 저장 실패'})))
+  l('.goalAdd input').first.fill('실패해도 남길 입력');l('.goalAdd input').first.press('Enter');l('.toast.err').wait_for();assert l('.goalAdd input').first.input_value()=='실패해도 남길 입력' and l('.goalAdd input').first.is_enabled()
+  p.unroute('**/api/goals*');l('.goalAdd input').first.press('Enter');l('.goalText',has_text='실패해도 남길 입력').wait_for()
+  p.locator('.toast').evaluate_all('xs=>xs.forEach(x=>x.remove())')
+  for w,h in [(1200,1078),(1440,900),(1920,1080),(375,812)]:
+   p.set_viewport_size({'width':w,'height':h});p.wait_for_timeout(150)
+   assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),(w,h)
+   p.screenshot(path=str(e/f'goals-{engine}-{w}.png'),full_page=True)
+  assert not errors,errors
+  print('PASS goals UI',engine);b.close()
+ finally:proc.terminate();proc.wait(timeout=8)

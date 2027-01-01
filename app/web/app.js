@@ -942,10 +942,11 @@ function refreshCalendar() {
   put(
     $('#board'),
     `${calendarTools(month, mode)}
- ${calendarGrid()}${timeline(daysIn().reverse())}
+ ${meetingLine()}${calendarGrid()}${goalsPanel()}${timeline(daysIn().reverse())}
  <section class="card activity"><div class="row"><div class="flex activityTitle">연구 활동</div><button data-a="view" data-v="stats" class="link">통계 보기</button></div><div id="miniGrass"></div></section>`,
   );
   miniGrass();
+  bindGoals();
 }
 function calendarGrid(shown = month, chosen = selected, shared = null) {
   const first = shown + '-01',
@@ -963,7 +964,7 @@ function calendarGrid(shown = month, chosen = selected, shared = null) {
       source = v && summarySource(v),
       outline = !shared && source?.outline,
       cell = outline ? 'div' : 'button';
-    grid += `<${cell} class="cell ${outline ? 'previewDay' : ''} ${j % 7 === 0 ? 'sun' : j % 7 === 6 ? 'sat' : ''} ${d.startsWith(shown) ? '' : 'other'} ${d === chosen ? 'chosen' : ''} ${d === dayNow() ? 'now' : ''}" ${outline ? '' : attrs(shared ? 'roomDay' : 'day', d)} ${outline ? '' : `aria-pressed="${d === chosen}"`} aria-label="${esc(short(d) + ' ' + weekday(d) + (v ? ', ' + summary(v).slice(0, 60) + (count ? ', 첨부 ' + count + '개' : '') : ''))}" title="${esc(v ? summary(v).slice(0, 120) : d)}">${outline ? previewDayButton(d) : ''}${d === chosen ? '<i class="ring"></i>' : ''}<span class="num">${Number(d.slice(8))}</span>${
+    grid += `<${cell} class="cell ${outline ? 'previewDay' : ''} ${j % 7 === 0 ? 'sun' : j % 7 === 6 ? 'sat' : ''} ${d.startsWith(shown) ? '' : 'other'} ${d === chosen ? 'chosen' : ''} ${d === dayNow() ? 'now' : ''} ${!shared && dt(d).getDay() === meetingDay() ? 'meetingDay' : ''}" ${outline ? '' : attrs(shared ? 'roomDay' : 'day', d)} ${outline ? '' : `aria-pressed="${d === chosen}"`} aria-label="${esc(short(d) + ' ' + weekday(d) + (!shared && dt(d).getDay() === meetingDay() ? ', 랩미팅' : '') + (v ? ', ' + summary(v).slice(0, 60) + (count ? ', 첨부 ' + count + '개' : '') : ''))}" title="${esc(v ? summary(v).slice(0, 120) : d)}">${outline ? previewDayButton(d) : ''}${d === chosen ? '<i class="ring"></i>' : ''}<span class="num">${Number(d.slice(8))}</span>${
       v
         ? ` ${outline ? previewText(source, d, 'snip', 60) : `<span class="snip">${esc(source.text.slice(0, 60))}</span>`}<span class="flex marks">${
             shared

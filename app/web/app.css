@@ -6440,3 +6440,36 @@ a[href^='#pdf-'] {
   margin-top: 8px;
   line-height: 1.8;
 }
+
+.meetingLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 20px;
+  margin: -3px 0 10px;
+  color: var(--muted);
+}
+.meetingLine .pop { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font: inherit; padding: 0 3px; min-height: 26px; }
+.meetingDot { width: 6px; height: 6px; border-radius: 50%; background: #ba690e; flex: none; }
+.cell.meetingDay::after { content: ''; position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; background: #ba690e; border-radius: 50%; pointer-events: none; }
+.periodGoals { margin-top: 12px; padding: 10px 12px; flex: none; }
+.periodGoals summary { display: flex; align-items: center; gap: 7px; font-size: 12px; cursor: pointer; list-style: none; }
+.periodGoals summary::-webkit-details-marker { display: none; }
+.periodGoals summary > :last-child { margin-left: auto; }
+.periodGoals[open] summary > :last-child { transform: rotate(180deg); }
+.goalPeriods { display: grid; gap: 12px; margin-top: 12px; }
+.goalPeriod { min-width: 0; }
+.goalPeriod > .row { flex-wrap: wrap; gap: 4px 8px; font-size: 12px; }
+.goalPeriod small { font-size: 11px; }
+.goalList { max-height: 144px; overflow: auto; margin: 4px 0; }
+.goalRow { display: flex; align-items: start; gap: 6px; padding: 3px 0; font-size: 12px; }
+.goalRow input { flex: none; margin-top: 4px; }
+.goalText { flex: 1; min-width: 0; text-align: left; line-height: 1.55; overflow-wrap: anywhere; }
+.goalRow.done .goalText { color: var(--muted); text-decoration: line-through; }
+.goalRow .icon { flex: none; width: 22px; height: 22px; color: var(--muted); }
+.goalAdd { display: flex; align-items: center; gap: 4px; }
+.goalAdd .txt { flex: 1; min-width: 0; font-size: 12px; padding: 5px 7px; }
+.goalAdd .icon { flex: none; }
+@container board (min-width: 420px) { .goalPeriods { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } }

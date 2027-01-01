@@ -134,7 +134,7 @@ func TestHubOnLoopback(t *testing.T) {
 }
 func TestV1UpgradeAndBackup(t *testing.T) {
 	root := t.TempDir()
-	s := State{1, id(), []Project{}, nil, map[string]Entry{}, nil}
+	s := State{Version: 1, Rev: id(), Projects: []Project{}, Entries: map[string]Entry{}}
 	var old bytes.Buffer
 	z := zip.NewWriter(&old)
 	dates := []string{sample, "2026-12-30"}
