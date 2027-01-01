@@ -458,7 +458,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       assert '“연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.”' in told()[0] and 'p. 2 of the paper' in told()[0] and '"paper.pdf" with 8 pages' in told()[0],told()
       assert not dialogs and answers.locator('img, [href^=javascript]').count()==0
       # The pages it names turn to them, and those that the paper has not do nothing.
-      assert answers.locator('[data-turn]').all_inner_texts()==['p. 2','p. 3','p. 8','p. 1'];answers.get_by_text('p. 8',exact=True).click();until("$('.pdfPage').value==='8'");shot('askanswer')
+      assert answers.locator('[data-turn]').all_inner_texts()==['p. 2','p. 3','p. 8'] and answers.locator('code').inner_text()=='(p. 1)';answers.get_by_text('p. 8',exact=True).click();until("$('.pdfPage').value==='8'");shot('askanswer')
       # A part of an answer about a passage becomes a note beside it, with the marks of a power that are not seen, and what is asked next brings it, also in another conversation.
       assert answers.locator('.md sup').evaluate('e=>[...e.childNodes].map(n=>n.getClientRects?.()[0]?.width)')==[0,None,0]
       p.evaluate("()=>{const b=$('.msg.reply .md b');getSelection().selectAllChildren(b)}");assert answers.locator('[data-ai=remember]').count()==0;answers.locator('[data-ai=leave]').click()
