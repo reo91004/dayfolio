@@ -315,14 +315,17 @@ func TestTalksEndOfAWeek(t *testing.T) {
 	withPaper(t, a)
 	say(t, a, "one", true, 100, "q1", "a1")
 	say(t, a, "two", true, 100, "q2", "a2")
-	talkRounds(t, a, b)
-	keepHere(t, b, "two")
-	for _, d := range list {
-		for _, c := range chatsOf(d.path("assistant", "papers", talkPaper)) {
-			c.Saved -= (tempDays*24*time.Hour + time.Minute).Milliseconds()
-			check(t, d.saveChat(talkKey(talkPaper, c.ID, c.Temp), c.chat))
-		}
+	// Age the original before it is sent so all copies have the same timestamp.
+	for _, c := range chatsOf(a.path("assistant", "papers", talkPaper)) {
+		c.Saved -= (24 * time.Hour).Milliseconds()
+		check(t, a.saveChat(talkKey(talkPaper, c.ID, c.Temp), c.chat))
 	}
+	talkRounds(t, a, b)
+	says(t, "one?: q1 a1\ntwo?: q2 a2\nmap[] map[]", a, b)
+	keepHere(t, b, "two")
+	was := tempLifetime
+	defer func() { tempLifetime = was }()
+	tempLifetime = time.Hour
 	(&App{Store: a}).dropOldTemps()
 	says(t, "\nmap[] map[]", a)
 	talkRounds(t, a, b)

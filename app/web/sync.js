@@ -59,6 +59,7 @@ function syncPanel() {
       (large ? line('올리지 않은 첨부 파일', '', `${bytes(s.limit)}가 넘는 파일 ${large}개는 처음 첨부한 컴퓨터에만 있습니다.`) : '') +
       line('보관된 사본', btn('사본 지우기', 'syncClear', '', 'tiny danger', s.where), '모든 내 컴퓨터에서 동기화가 꺼집니다.'),
     '글은 저장하고 몇 초 뒤에 올라갑니다. 다른 컴퓨터에서 쓴 글은 앱 창을 다시 볼 때 받습니다.' +
+      (google ? ' 개인 PDF를 열어 둔 동안에는 1분마다 새 주석과 대화도 확인합니다.' : '') +
       (s.where === 'icloud' ? ' 전달 속도는 iCloud에 달려 있습니다. 지운 첨부 파일도 사본을 지울 때까지 iCloud Drive에 남습니다.' : '') +
       (s.where ? '' : ' 비밀번호를 잊고 로그인된 컴퓨터도 없으면 서버에 있는 사본은 아무도 열 수 없습니다.') +
       (google && g.plain ? ' ' + plainNote(g) : ''),
@@ -108,11 +109,13 @@ function syncPassword() {
 async function syncStart(more = {}) {
   const r = await api('sync', { op: 'on', ...more });
   app.sync = r.sync;
+  for (const sha of paperTalks.keys()) hearTalks(sha);
   state = r.state;
   resetDraft();
   closeModal();
   render();
-  toast('동기화를 켰습니다.');
+  if (r.sync.error) toast(r.sync.error, true);
+  else toast('동기화를 켰습니다.');
 }
 async function syncActions(a, v) {
   switch (a) {
@@ -186,7 +189,8 @@ async function syncActions(a, v) {
       await api('sync', { op: 'now' });
       await reloadData();
       render();
-      toast('일지를 동기화했습니다.');
+      if (app.sync.error) toast(app.sync.error, true);
+      else toast('일지와 논문 대화를 동기화했습니다.');
       break;
     case 'syncOff':
       app.sync = (await api('sync', { op: 'off' })).sync;

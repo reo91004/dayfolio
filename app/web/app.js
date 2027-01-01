@@ -648,6 +648,7 @@ async function reloadData() {
   prefs = app.settings;
   if (!project(filter)) filter = '';
   resetDraft();
+  for (const sha of paperTalks.keys()) hearTalks(sha);
 }
 function queue(f) {
   const p = pending.then(f, f);
@@ -692,6 +693,7 @@ async function saveNow() {
       if (elsewhere) refresh();
       failed = '';
       keepList(refreshCalendar);
+      if (reader) notesChanged();
       drawSide();
       countTodos();
       if (view === 'project') drawOverview(), drawArchive(), showBacklinks($('#study .tools h2'), 'project:' + filter);
@@ -2603,7 +2605,7 @@ async function loadChanges() {
         locked ||
         saved !== version ||
         $('#overlay .modal') ||
-        inUse() ||
+        (inUse() && !document.activeElement?.matches('#askText, #cardText')) ||
         view === 'reports' ||
         settingsOpen();
       if (!busy()) {

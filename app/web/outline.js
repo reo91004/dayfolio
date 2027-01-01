@@ -535,7 +535,7 @@ function saveLooks() {
     .then(async () => {
       const sent = looksText;
       if (sent === null) return;
-      app.sync = (await api('looks', { text: sent })).sync;
+      applySync((await api('looks', { text: sent })).sync);
       if (looksText === sent) looksText = null;
     })
     .catch((e) => toast(e.message, true)));

@@ -411,6 +411,16 @@ func (d drive) pull(ctx context.Context, s JournalSync) (journalPage, error) {
 				again, c.Next = full, full
 				continue
 			}
+			// A writer may have appended the next day between the GET and the listing.
+			if slices.ContainsFunc(files, func(f driveFile) bool {
+				return f.ID == c.Next && changeNumber(f, "change", vault) == seq+1
+			}) {
+				if again == c.Next {
+					return page, errors.New("Google Drive의 최신 변경을 아직 읽지 못했습니다. 잠시 뒤 다시 동기화합니다")
+				}
+				again = c.Next
+				continue
+			}
 			for _, f := range files {
 				if name, ours := strings.CutPrefix(f.Name, vault+" "); ours {
 					page.Files[name], _ = strconv.ParseInt(f.Size, 10, 64)

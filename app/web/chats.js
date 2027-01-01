@@ -67,7 +67,7 @@ async function hearTalks(sha) {
   if (!P || P.heard === now || busy()) return;
   const was = here(),
     info = await api('assistant', { paper: sha }).catch(() => null); // a lost app is told elsewhere
-  if (!info || busy()) return;
+  if (!info || busy() || now !== app.sync.talked?.[sha]) return;
   if (here() !== was) return hearTalks(sha); // meanwhile one was deleted, or an answer came
   P.heard = now;
   P.info = { ...info, text: info.text || P.info.text, scanned: P.info.scanned };
@@ -111,8 +111,6 @@ function askNot() {
     note = (title, text, tools = '') => `<div class="aiEmpty">${empty(title, text)}${tools}</div>`;
   if (!isPdf(paper.name)) return note('PDF에만 질문할 수 있습니다', '한글과 Word 문서는 PDF로 저장해 첨부해 주세요.');
   if (!paperBySha(paper.sha)) return note('내 일지에 없는 논문입니다', '내 일지에 저장하면 질문할 수 있습니다.');
-  if (app.localOnly)
-    return note('외부 연동이 잠겨 있습니다', '질문하거나 번역하면 논문의 글자를 AI 서비스로 보냅니다.', btn('잠금 해제', 'lockBox', 'lock-open', 'soft'));
   const { info } = talksOf(paper.sha);
   if (!info) return note('불러오는 중…', '');
   if (info.scanned) return note('글자가 없는 PDF입니다', '스캔한 그림뿐이라 읽을 수 없습니다. 보낸 내용은 없습니다.');
@@ -125,7 +123,7 @@ function talkParts(name, c, info) {
     name,
     tools,
     pages: reader.doc?.numPages || Infinity,
-    consent: info.consent,
+    consent: !app.localOnly && info.consent,
     terms: paperTerms,
     pick: aiPill(name, 'ask', c.tool, c.live),
   };
@@ -231,7 +229,7 @@ function drawPin() {
 function showPin(P, p, pinShow) {
   const change = { pinShow, pinFolded: false };
   Object.assign(prefs, change);
-  if (pinShow && P.info.consent && toolsIn(P.info).length && !pinKorean(P, p) && !pinLive(P, p)) translatePage(p.page, p.passage);
+  if (pinShow && !app.localOnly && P.info.consent && toolsIn(P.info).length && !pinKorean(P, p) && !pinLive(P, p)) translatePage(p.page, p.passage);
   drawAsk();
   return savePrefs(change).catch((e) => toast(e.message, true));
 }
@@ -379,7 +377,7 @@ async function sendAsk(text, c, summary = false) {
     P = talksOf(paper.sha),
     { info } = P;
   text = text.trim();
-  if (!text || c.live || c.moving || !c.tool || !info?.consent) return;
+  if (app.localOnly || !text || c.live || c.moving || !c.tool || !info?.consent) return;
   // What is asked on is about the same passage, in a card as in the tab, until that is taken off.
   const { about: asked, pin } = c,
     p = pinnedIn(c),
@@ -440,7 +438,7 @@ async function sendAsk(text, c, summary = false) {
 // What a button asked for before the terms were agreed to or the conversations were there.
 function sendNext(c) {
   const text = c.next;
-  if (!text || !talksOf(reader.paper.sha).info?.consent) return;
+  if (app.localOnly || !text || !talksOf(reader.paper.sha).info?.consent) return;
   c.next = '';
   sendAsk(text, c);
 }
@@ -673,16 +671,17 @@ function drawTranslation() {
     live = P.turning[n],
     done = turnedPage(P, n),
     tools = toolsIn(info),
-    pill = aiPill('translation', 'translate', toolOf(info, 'translate')),
+    ready = !app.localOnly && info.consent && tools.length,
+    pill = ready ? aiPill('translation', 'translate', toolOf(info, 'translate')) : '',
     at = box.page === n ? box.querySelector('.aiLog')?.scrollTop : 0,
     act = (name, n, t) => `<button class="quiet" data-ai="${name}">${ic(n, 14)}${t}</button>`;
   box.page = n;
-  box.innerHTML = `<div class="aiHead"><b>${n}쪽 번역</b><span class="flex">${live ? act('translateStop', 'square', '중지') : done ? pill + act('translationCopy', 'copy', '복사') + act('translate', 'refresh-cw', '다시 번역') : ''}</span></div>${
+  box.innerHTML = `<div class="aiHead"><b>${n}쪽 번역</b><span class="flex">${live ? act('translateStop', 'square', '중지') : done ? pill + act('translationCopy', 'copy', '복사') + (ready ? act('translate', 'refresh-cw', '다시 번역') : '') : ''}</span></div>${
     live
       ? `<div class="aiLog" id="translationLog"><div id="translationAnswer">${aiLive(live)}</div></div>`
       : done
         ? `<div class="aiLog">${aiMessage(done)}<div class="row wrap">${act('original', 'search', '원문 확대')}${n < R.doc?.numPages ? turnTo(n + 1, '다음 쪽') : ''}</div></div>`
-        : !tools.length || !info.consent
+        : !ready
           ? `<div class="aiLog"></div>${aiBefore(tools, paperTerms)}`
           : `<div class="aiEmpty"><p class="hint">한 번 번역한 쪽은 저장해 두고 다시 보여 줍니다.</p>${pill}<button class="btn primary" data-ai="translate">${n}쪽 번역하기</button></div>`
   }`;
@@ -691,6 +690,7 @@ function drawTranslation() {
 }
 // One page, or a passage of it.
 async function translatePage(n, passage) {
+  if (app.localOnly || !talksOf(reader.paper.sha).info?.consent) return;
   const { paper } = reader,
     P = talksOf(paper.sha),
     { info } = P,
