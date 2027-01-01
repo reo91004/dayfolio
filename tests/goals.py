@@ -58,6 +58,25 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),(w,h)
    assert p.evaluate("()=>{const a=$('.cal');return a.clientHeight>=a.scrollHeight-1}"),(w,h)
    if e:p.screenshot(path=str(Path(e)/f'goals-{engine}-{w}.png'),full_page=True)
+  # Stress the low rows with multiple projects and a two-digit attachment count.
+  p.evaluate("""()=>{
+    selected='2027-01-01';month='2027-01';
+    const day={work:'관측 결과를 비교하고 다음 연구 계획을 검토했다.',projects:taggable().map(p=>p.id).slice(0,4),files:Array.from({length:12},(_,i)=>({id:'example'+i,name:'자료.pdf',kind:'paper',size:30}))};
+    state.entries={[selected]:normalize(day),'2026-12-31':normalize({work:'회의 기록'})};
+    resetDraft();render();
+  }""")
+  for w,h in [(1180,775),(1200,1078),(1440,870),(1800,1078),(900,780),(640,775),(375,800)]:
+   p.set_viewport_size({'width':w,'height':h})
+   p.evaluate("async()=>{await new Promise(requestAnimationFrame);await Promise.allSettled(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished))}")
+   metrics=p.evaluate("""()=>{
+     const c=$('.cal .chosen'),r=c.getBoundingClientRect(),marks=c.querySelector('.marks'),paper=c.querySelector('.paperCount'),
+       drawn=[...marks.querySelectorAll('.dot,.paperCount')].filter(x=>x.offsetWidth).map(x=>x.getBoundingClientRect());
+     const dotSpace=drawn.every(x=>x.bottom<=r.bottom-1&&x.left>=r.left&&x.right<=r.right);
+     const fits=paper.offsetWidth ? paper.getBoundingClientRect().bottom<=r.bottom-3.5&&marks.scrollHeight<=marks.clientHeight+1 :
+       !c.querySelector('.snip').offsetHeight && (c.querySelector('.ring').offsetWidth>31 || marks.getBoundingClientRect().top>=c.querySelector('.ring').getBoundingClientRect().bottom+1);
+     return [drawn.length>0,dotSpace,fits,$('.recentWork').offsetHeight>0,document.documentElement.scrollWidth<=innerWidth]
+   }""")
+   assert all(metrics),(w,h,metrics)
   assert not errors,errors
   print('PASS goals UI',engine);b.close()
  finally:proc.terminate();proc.wait(timeout=8)

@@ -938,10 +938,10 @@ kbd {
 .ring {
   position: absolute;
   pointer-events: none;
-  top: 1px;
-  left: calc(50% - 16px);
-  width: 32px;
-  height: 32px;
+  top: 2px;
+  left: calc(50% - 15px);
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   background: #e4f5ef;
   box-shadow: inset 0 0 0 1.5px var(--accent);
@@ -1116,6 +1116,13 @@ button.square:hover {
   padding: 11px 0;
   gap: 6px;
   container: projects / inline-size;
+}
+.projectLine [data-a='openproject'] {
+  min-width: 0;
+  max-width: 100%;
+}
+.projectLine [data-a='openproject']:first-child:nth-last-child(3) {
+  max-width: max(96px, 100% - 175px);
 }
 @container projects (max-width: 300px) {
   .addTag[data-a='sections'] .ic {
@@ -3082,12 +3089,17 @@ details[open] > summary {
     grid-template-rows: 24px repeat(var(--rows), clamp(35px, 15cqi, 42px));
   }
   #board .cell {
-    padding-top: 3px;
-    gap: 1px;
+    padding-top: 2px;
+    gap: 4px;
   }
+  #board .num { width: 22px; height: 22px; }
   #board .ring {
     top: 0;
+    left: calc(50% - 13px);
+    width: 26px;
+    height: 26px;
   }
+  #board .cell.meetingDay::after { top: 1px; right: 1px; }
   .monthbar h2 {
     font-size: 17px;
   }
@@ -3140,6 +3152,8 @@ details[open] > summary {
   .board .entryLine > .ic {
     display: none;
   }
+  #board .recentWork .miniDate > span { display: inline; }
+  #board .recentWork .entryLine .miniDate { text-align: left; }
 }
 /* A whole screen: a calendar with contents beside the day */
 @container desk (min-width: 900px) {
@@ -3246,18 +3260,26 @@ details[open] > summary {
     min-height: 0;
     margin-top: 14px;
   }
+  .board .cal.tight .cell {
+    padding: 4px 5px;
+    gap: 1px;
+  }
+  .board .cal.tight .num {
+    width: 22px;
+    height: 22px;
+    font-size: 13px;
+  }
   .board .cal.tight .snip {
     -webkit-line-clamp: 1;
+    line-height: 16px;
     word-break: break-all;
   }
   .board .cell .marks {
     margin-top: auto;
-    padding: 0 3px 1px;
-    /* What has no room goes to a second line, out of sight. */
-    flex-wrap: wrap;
-    gap: 15px 4px;
-    overflow: hidden;
-    height: 15px;
+    padding: 0 2px;
+    gap: 3px;
+    height: 14px;
+    line-height: 14px;
     flex: none;
   }
   .board .marks .dot {
@@ -3270,6 +3292,7 @@ details[open] > summary {
   .board .paperCount {
     display: flex;
     font-size: 12px;
+    white-space: nowrap;
     color: var(--muted);
     gap: 2px;
     margin-left: auto;
@@ -3295,6 +3318,13 @@ details[open] > summary {
   .friendGrid {
     grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr);
   }
+}
+@container board (max-width: 630px) {
+  .board .cell .marks { gap: 1px; padding: 0 1px; }
+  .board .cell { padding-inline: 5px; }
+  .board .marks .dot { width: 5px; height: 5px; }
+  .board .paperCount { gap: 1px; }
+  .board .paperCount, .board .roomCount { font-size: 11px; line-height: 14px; }
 }
 /* The calendar of a whole screen, dragged narrow: dots instead of texts */
 @container board (max-width: 440px) {
@@ -6551,8 +6581,11 @@ a[href^='#pdf-'] {
 .goalAdd { border-bottom: 1px solid var(--accent); }
 .goalAdd input { flex: 1; min-width: 0; border: none; padding: 0; outline: none; font: inherit; }
 @container goals (max-width: 355px) {
-  .goalHead { flex-wrap: wrap; }
   .goalHead [data-goal-tab] { font-size: 13px; gap: 3px; margin-right: 6px; }
+  .goalRange { margin-right: 0; }
+}
+@container goals (max-width: 310px) {
+  .goalHead { flex-wrap: wrap; }
   .goalRange { order: 1; width: 100%; margin: 3px 0; font-size: 11px; }
   .goalHead [data-goal-add] { margin-left: auto; }
 }
@@ -6575,8 +6608,14 @@ a[href^='#pdf-'] {
 .recentWork .entryLine .strong { flex: 1; text-align: left; }
 .recentWork .entryLine .xs { flex-wrap: nowrap; max-width: 35%; margin: 0; overflow: hidden; }
 .recentWork .entryLine .tag { min-width: 0; }
-@container desk (min-width: 600px) {
-  #board .recentWork { display: block; }
+#board .recentWork { display: block; }
+@container desk (max-width: 599.98px) {
+  /* In a single column the day stays directly below the calendar. */
+  .home:has(> #board) { row-gap: 0; grid-template-columns: minmax(0, 1fr); }
+  #board { display: contents; }
+  #board + .grip + #book { margin-top: 16px; }
+  #board .recentWork { order: 1; }
+  #board .cell.meetingDay::after { top: 2px; right: 3px; }
 }
 @container board (min-width: 760px) {
   #board .recentWork:has(section + section) {
