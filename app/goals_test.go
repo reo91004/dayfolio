@@ -62,6 +62,27 @@ func TestGoalsSaveAndBackup(t *testing.T) {
 	check(t, os.WriteFile(db.path("journal.json"), raw, 0600))
 }
 
+func TestConcurrentLongGoals(t *testing.T) {
+	db := fixture(t)
+	g := Goal{"month", "2027-01", "기존 목표", false}
+	l, r := g, g
+	l.Text, r.Text = strings.Repeat("가", 1100), strings.Repeat("나", 1100)
+	n := db.clone()
+	n.Goals = mergeGoals([]Goal{g}, []Goal{l}, []Goal{r})
+	check(t, db.commit(n))
+	old := n.Goals[0]
+	if !strings.Contains(old.Text, l.Text) || !strings.Contains(old.Text, r.Text) {
+		t.Fatal("one edit was lost")
+	}
+	done := old
+	done.Done = true
+	check(t, db.saveGoal(Request{Op: "save", GoalItem: &done, KnownGoal: &old}))
+	check(t, db.saveGoal(Request{Op: "delete", GoalItem: &done, KnownGoal: &done}))
+	if db.saveGoal(Request{Op: "save", GoalItem: &old}) == nil {
+		t.Fatal("accepted oversized new text")
+	}
+}
+
 func TestGoalsValidationAndMerge(t *testing.T) {
 	for _, p := range []string{"2027-01", "2026-12-28", "2027-01-04"} {
 		check(t, validGoals([]Goal{{ID: "a", Period: p, Text: "goal"}}))

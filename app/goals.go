@@ -28,8 +28,8 @@ func validGoals(goals []Goal) error {
 			d, e := time.Parse("2006-01-02", g.Period)
 			period = e == nil && d.Weekday() == time.Monday
 		}
-		if !period || !ident.MatchString(g.ID) || ids[g.ID] || strings.TrimSpace(g.Text) == "" || utf8.RuneCountInString(g.Text) > 2000 || strings.ContainsFunc(g.Text, unicode.IsControl) {
-			return errors.New("목표의 기간과 내용을 확인해 주세요. 한 항목은 2,000자까지 쓸 수 있습니다")
+		if !period || !ident.MatchString(g.ID) || ids[g.ID] || strings.TrimSpace(g.Text) == "" || strings.ContainsFunc(g.Text, unicode.IsControl) {
+			return errors.New("목표의 기간과 내용을 확인해 주세요")
 		}
 		ids[g.ID] = true
 	}
@@ -63,6 +63,10 @@ func (db *Store) saveGoal(v Request) error {
 		return errors.New("목표를 선택해 주세요")
 	}
 	g := *v.GoalItem
+	// A conflict can preserve two full edits. Checking or deleting the merged item must still work.
+	if v.Op == "save" && (v.KnownGoal == nil || g.Text != v.KnownGoal.Text) && utf8.RuneCountInString(g.Text) > 2000 {
+		return errors.New("한 목표는 2,000자까지 쓸 수 있습니다")
+	}
 	if e := validGoals([]Goal{g}); e != nil {
 		return e
 	}
