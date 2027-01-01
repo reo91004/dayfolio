@@ -632,7 +632,7 @@ function beginTodo({ state, dispatch }) {
   dispatch(state.update({ changes: { from: at, to: main.head, insert: '- [ ] ' }, selection: { anchor: at + 6 }, userEvent: 'input.type' }));
   return true;
 }
-const todo = (run) => EditorView.inputHandler.of((view, _from, _to, text) => text === ' ' && run(view));
+const todo = (run) => EditorView.inputHandler.of((view, _from, _to, text) => !view.composing && text === ' ' && run(view));
 
 // When a letter takes the place of words over several lines, browsers put the letters of a button or a formula that follows
 // them into the text, and CodeMirror mends that only when it all took less than 50 ms.
