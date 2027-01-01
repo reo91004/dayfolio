@@ -4490,6 +4490,87 @@ canvas.cut.on {
 .outlineLooks .slider {
   flex: 1;
 }
+/* Keep all three measurements on the same scale and value columns. */
+.outlineLooks .lookMeasure {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) 72px;
+  column-gap: 10px;
+  row-gap: 0;
+  padding-block: 4px;
+  border: 0;
+}
+.lookMeasures {
+  margin-top: 5px;
+}
+.outlineLooks .lookMeasure .slider {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  padding-bottom: 5px;
+}
+.lookTicks {
+  position: absolute;
+  inset: auto 9px 1px;
+  height: 4px;
+  pointer-events: none;
+}
+.lookTicks i {
+  position: absolute;
+  width: 1px;
+  height: 3px;
+  background: var(--edge);
+}
+.lookTicks .lookDefault {
+  width: 2px;
+  height: 5px;
+  top: -1px;
+  background: var(--accent);
+}
+.lookNumber {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  padding-right: 7px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.lookNumber > span {
+  flex: none;
+  white-space: nowrap;
+}
+.lookNumber:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.outlineLooks .lookNumber input[type='number'] {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 3px;
+  border: 0;
+  background: transparent;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+  outline: none;
+}
+.lookNumber input::-webkit-inner-spin-button,
+.lookNumber input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.outlineLooks .lookMeasure output {
+  grid-column: 2 / -1;
+  text-align: right;
+  color: var(--muted);
+  font-size: 11px;
+}
+.lookScaleHint {
+  display: block;
+  text-align: right;
+  font-size: 10px;
+  margin-top: 2px;
+}
 .swatches {
   display: flex;
   flex: 1;

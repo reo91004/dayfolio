@@ -226,6 +226,24 @@ function fillOutline(box) {
     drawOutline();
     pageIn(box).focus();
   });
+  function updateLookControl(input, value) {
+    const row = input.closest('.lookMeasure'), name = row.dataset.name,
+      range = row.querySelector('[type=range]'), number = row.querySelector('[type=number]'),
+      output = row.querySelector('output'), compact = looksNow().compact;
+    range.value = number.value = value;
+    range.style.setProperty('--at', value - range.min);
+    output.textContent = compact ? `적용 ${compactValue(name, value)}${name === 'spacing' ? '%' : 'px'}` : '';
+    output.hidden = !compact;
+  }
+  box.addEventListener('focusout', (e) => {
+    if (e.target.matches('.lookMeasure [type=number]')) updateLookControl(e.target, looksNow()[e.target.name]);
+  });
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.matches('.lookMeasure [type=number]')) {
+      e.preventDefault();
+      e.target.blur();
+    }
+  });
   box.addEventListener('input', (e) => {
     const { name, value } = e.target;
     if (name === 'compact') {
@@ -245,10 +263,16 @@ function fillOutline(box) {
       el.restart(+value);
       list.querySelector('output').textContent = el.numbering.current;
     }
-    if (!e.target.matches('[type=range]')) return;
-    e.target.closest('label').querySelector('output').textContent = lookValue(name, +value, box.dataset.compact === 'true');
-    e.target.style.setProperty('--at', value - e.target.min);
+    if (!e.target.matches('.lookMeasure input') || !value || !e.target.validity.valid) return;
     setLook(name, +value);
+    const row = e.target.closest('.lookMeasure');
+    if (e.target.type === 'range') updateLookControl(e.target, +value);
+    else {
+      const range = row.querySelector('[type=range]');
+      range.value = value;
+      range.style.setProperty('--at', value - range.min);
+      row.querySelector('output').textContent = looksNow().compact ? `적용 ${compactValue(name, +value)}${name === 'spacing' ? '%' : 'px'}` : '';
+    }
   });
   box.addEventListener('click', (e) => {
     const at = (s) => e.target.closest(s),
@@ -514,14 +538,14 @@ function drawLooks(box, level = +box.querySelector('.outlineMenu [data-look=leve
   const l = looksNow(),
     group = (name, label, list) => `<div class="line"><b>${label}</b><div class="segment" role="group" aria-label="${label}">${list.map(([v, t]) => `<button data-look="${name}" data-v="${v}" class="${v === (name === 'level' ? level : l[name]) ? 'current' : ''}" aria-pressed="${v === (name === 'level' ? level : l[name])}"><span>${t}</span></button>`).join('')}</div></div>`,
     toggle = (name, t) => `<button class="look-${name} ${l[name + level] ? 'current' : ''}" data-look="${name + level}" aria-pressed="${l[name + level]}"><span>${t}</span></button>`,
-    slide = (name, label, min, max, step) => `<label class="line"><b>${label}</b><span class="slider" style="--last:${max - min}"><input type="range" name="${name}" min="${min}" max="${max}" step="${step}" value="${l[name]}" style="--at:${l[name] - min}"></span><output>${lookValue(name, l[name], l.compact)}</output></label>`,
+    slide = (name, label, min, max, step, ticks) => `<div class="line lookMeasure" data-name="${name}"><b>${label}</b><span class="slider" style="--last:${max - min}"><input type="range" name="${name}" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${l[name]}" style="--at:${l[name] - min}"><span class="lookTicks" aria-hidden="true">${ticks.map((v) => `<i style="left:${(v - min) / (max - min) * 100}%"></i>`).join('')}<i class="lookDefault" style="left:${(plainLooks[name] - min) / (max - min) * 100}%" title="기본 ${plainLooks[name]}${name === 'spacing' ? '%' : 'px'}"></i></span></span><label class="lookNumber"><input type="number" name="${name}" aria-label="${label} 설정값" min="${min}" max="${max}" step="${step}" value="${l[name]}"><span>${name === 'spacing' ? '%' : 'px'}</span></label><output ${l.compact ? '' : 'hidden'}>${l.compact ? `적용 ${compactValue(name, l[name])}${name === 'spacing' ? '%' : 'px'}` : ''}</output></div>`,
     list = box.querySelector('.outlineMenu'),
     at = [...list.querySelectorAll('button, input')].indexOf(box.ownerDocument.activeElement);
-  list.innerHTML = `<div class="outlineLooks"><label class="line density"><span class="grow"><b>촘촘하게 보기</b><small class="hint">${l.compact ? '설정값 → 적용값 · 끄면 원래대로' : '글자와 간격을 함께 줄입니다'}</small></span><input class="switch" type="checkbox" name="compact" ${l.compact ? 'checked' : ''}></label>
+  list.innerHTML = `<div class="outlineLooks"><label class="line density"><span class="grow"><b>촘촘하게 보기</b><small class="hint">${l.compact ? '설정값 입력 · 아래는 적용값' : '글자와 간격을 함께 줄입니다'}</small></span><input class="switch" type="checkbox" name="compact" ${l.compact ? 'checked' : ''}></label>
   <hr>${group('level', '단계', outlineLevels.map(([t], i) => [i, t]))}
   <div class="line"><b>색</b><div class="swatches" role="group" aria-label="색">${inkButtons(level, l['color' + level])}</div></div>
-  <div class="line"><b>글자</b><div class="segment toggles">${toggle('bold', '굵게')}${toggle('italic', '기울임')}</div></div>${slide('size' + level, '크기', 11, 30, 0.5)}
-  <hr>${slide('indent', '들여쓰기', 0, 60, 2)}${slide('spacing', '줄 간격', 120, 240, 5)}${group('font', '글꼴', [['', '고딕'], ['serif', '명조'], ['mono', '고정폭']])}${group('paper', '용지', [['', '무지'], ['lines', '줄'], ['grid', '모눈']])}
+  <div class="line"><b>글자</b><div class="segment toggles">${toggle('bold', '굵게')}${toggle('italic', '기울임')}</div></div>
+  <div class="lookMeasures">${slide('size' + level, '크기', 11, 30, 0.5, [12, 16, 20, 24, 28])}${slide('indent', '들여쓰기', 0, 60, 1, [0, 12, 24, 36, 48, 60])}${slide('spacing', '줄 간격', 120, 240, 5, [120, 150, 180, 210, 240])}<span class="lookScaleHint hint">굵은 눈금은 기본값</span></div><hr>${group('font', '글꼴', [['', '고딕'], ['serif', '명조'], ['mono', '고정폭']])}${group('paper', '용지', [['', '무지'], ['lines', '줄'], ['grid', '모눈']])}
   <div class="flex"><span class="hint grow">모든 목차표에 적용합니다.</span><button class="quiet" data-look="plain">${ic('rotate-ccw', 14)}<span>처음으로</span></button></div></div>`;
   list.querySelectorAll('button, input')[at]?.focus();
 }
