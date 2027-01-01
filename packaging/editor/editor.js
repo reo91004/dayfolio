@@ -1,13 +1,15 @@
 // The journal's text boxes: Markdown that looks finished while it is written. The text itself stays plain
 // Markdown, letter for letter. `npm ci --ignore-scripts && npm run build` writes app/web/editor.js.
-import { deleteCharBackward, standardKeymap, history, historyKeymap, indentLess, indentMore, insertNewlineAndIndent } from '@codemirror/commands';
+import { undo, redo, deleteCharBackward, standardKeymap, history, historyKeymap, indentLess, indentMore, insertNewlineAndIndent } from '@codemirror/commands';
 import { insertNewlineContinueMarkupCommand, markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree, indentUnit, syntaxTree } from '@codemirror/language';
-import { EditorSelection, EditorState, Facet, StateEffect, StateField, Transaction } from '@codemirror/state';
+import { EditorSelection, EditorState, findClusterBreak, Facet, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, keymap, placeholder } from '@codemirror/view';
 import { InlineContext } from '@lezer/markdown';
+import { colors, format } from './format.js';
 import { canDraw, loadKatex, maths } from './math.js';
-import { addLine, bare, bodyAround, countLines, drawOutline, levelOf, lineParts, lineText, number, numbering, ofHeading, outline, outlineKeys, relevel, strong } from './outline.js';
+import { Sheets } from './sheets.js';
+import { addLine, bare, bodyAround, move, numberInfo, restart, split, drawOutline, levelOf, lineParts, lineText, number, numbering, ofHeading, outline, outlineKeys, relevel } from './outline.js';
 
 // Every line is a block of its own, as in Notion, so lines never run together. What would surprise people
 // who only write plain text is left out: underlined titles, indented code, tags and link definitions.
@@ -45,7 +47,7 @@ const language = (oneLine) =>
     base: markdownLanguage,
     addKeymap: false,
     completeHTMLTags: false,
-    extensions: [base, maths, oneLine ? { remove: blocks } : []],
+    extensions: [base, maths, colors, oneLine ? { remove: blocks } : []],
   });
 const journal = language(),
   { parser } = journal.language;
@@ -99,7 +101,8 @@ function inside(node, text, from = node.from, to = node.to) {
 function shown(node, text) {
   const source = text.slice(node.from, node.to),
     name = node.name;
-  if (silent.test(name)) return '';
+  if (silent.test(name) || name === 'FontMark') return '';
+  if (name === 'Font') return `<span style="color:${/^<font color="(#[0-9a-f]{6})">/i.exec(source)[1]}">${inside(node, text)}</span>`;
   if (name === 'TableCell' && node.parent.name === 'TableHeader') return `<th>${inside(node, text)}</th>`;
   if (plainTags[name]) return `<${plainTags[name]}>${inside(node, text)}</${plainTags[name]}>`;
   if (name.startsWith('ATXHeading')) {
@@ -384,10 +387,14 @@ function decorate(state, active) {
           }
       } else if (name === 'HorizontalRule') {
         add(touched(from, to) ? syntax : Decoration.replace({ widget: new Rule() }), from, to);
+      } else if (name === 'Font') {
+        const color = /^<font color="(#[0-9a-f]{6})">/i.exec(text.slice(from, to))[1];
+        add(Decoration.mark({ attributes: { style: `color:${color}` } }), from, to);
+        for (const m of node.getChildren('FontMark')) add(texts ? hidden : seen(from, to), m.from, m.to);
       } else if (inlineMarks[name]) {
         add(inlineMarks[name], from, to);
         for (const kind of ['EmphasisMark', 'StrikethroughMark', 'CodeMark'])
-          for (const m of node.getChildren(kind)) add(seen(from, to), m.from, m.to);
+          for (const m of node.getChildren(kind)) add(texts && kind === 'EmphasisMark' && !state.selection.main.empty ? hidden : seen(from, to), m.from, m.to);
       } else if (name === 'Escape') {
         add(seen(from, to), from, from + 1);
       } else if (name === 'Link') {
@@ -571,10 +578,36 @@ const inBody = (command) => (view) => {
   return true;
 };
 const lineHere = ({ state }) => state.doc.lineAt(state.selection.main.head).text;
+// At either edge of a styled word delete a visible character. Remove matching hidden marks with the last character.
+const eraseStyled = (back) => (view) => {
+  const { state } = view, { main } = state.selection;
+  if (!main.empty) return false;
+  const line = state.doc.lineAt(main.head), at = main.head - line.from;
+  if (back ? !/[*_>]$/.test(line.text.slice(0, at)) : !/^[*_<]/.test(line.text.slice(at))) return false;
+  const opens = new Map(), closes = new Map();
+  state.field(look).shown.between(line.from, line.to, (a, b, deco) => {
+    if (deco !== hidden || !/^(?:[*_]{1,2}|<font color="#[0-9a-f]{6}">|<\/font>)$/i.test(state.sliceDoc(a, b))) return;
+    opens.set(a - line.from, b - line.from);
+    closes.set(b - line.from, a - line.from);
+  });
+  let edge = at;
+  const skip = back ? closes : opens;
+  while (skip.has(edge)) edge = skip.get(edge);
+  if (edge === at) return false;
+  let a = back ? findClusterBreak(line.text, edge, false) : edge,
+    b = back ? edge : findClusterBreak(line.text, edge);
+  while (closes.has(a) && opens.has(b)) {
+    const start = closes.get(a), end = opens.get(b), left = line.text.slice(start, a);
+    if ((left.startsWith('<') ? '</font>' : left) !== line.text.slice(b, end)) break;
+    a = start;
+    b = end;
+  }
+  view.dispatch({ changes: { from: line.from + a, to: line.from + b }, userEvent: back ? 'delete.backward' : 'delete.forward', scrollIntoView: true });
+  return true;
+};
 const bodyKeys = [
   // On an empty line Enter leads out of the body, but not out of code.
   { key: 'Enter', run: inBody((v) => (lineHere(v).trim() || inCode(v.state, v.state.selection.main.head)) && (openCode(v) || goOn(v) || insertNewlineAndIndent(v))) },
-  { key: 'Mod-Enter', run: inBody(check) },
   // At the beginning of a line outline.js knows what to do.
   { key: 'Backspace', run: inBody((v) => plain(v) || (/[^\n]$/.test(v.state.sliceDoc(0, v.state.selection.main.from)) && v.state.selection.main.empty && deleteCharBackward(v))) },
   { key: 'ArrowLeft', run: inBody(left) },
@@ -621,7 +654,7 @@ class MarkdownText extends HTMLElement {
     this.addEventListener('keydown', (e) => this.imeKey(e), true);
   }
   connectedCallback() {
-    this.view = new EditorView({ parent: this, state: this.view?.state || this.fresh(this.defaultValue) });
+    this.view = new (this.closest('.outlineBody') ? Sheets : EditorView)({ parent: this, state: this.view?.state || this.fresh(this.defaultValue) });
   }
   // The editor listens to the window, which would keep every box that the page once showed.
   disconnectedCallback() {
@@ -655,7 +688,13 @@ class MarkdownText extends HTMLElement {
         EditorView.contentAttributes.of({ 'aria-label': this.getAttribute('aria-label') || '', spellcheck: 'true' }),
         EditorView.focusChangeEffect.of((_, on) => focused.of(on)),
         keymap.of([
-          ...(outlined ? [...bodyKeys, ...outlineKeys] : []),
+          ...(outlined ? [
+            { key: 'Mod-b', run: (view) => (format(view, 'strong', parser, true), true) },
+            { key: 'Mod-i', run: (view) => format(view, 'italic', parser, true) },
+            { key: 'Backspace', run: eraseStyled(true) },
+            { key: 'Delete', run: eraseStyled(false) },
+            ...bodyKeys, ...outlineKeys,
+          ] : []),
           { key: 'Mod-b', run: wrap('**') },
           { key: 'Mod-i', run: wrap('*') },
           ...(oneLine || outlined
@@ -691,6 +730,7 @@ class MarkdownText extends HTMLElement {
           },
         }),
         EditorView.updateListener.of((u) => {
+          if (u.view instanceof Sheets && (u.docChanged || u.geometryChanged || u.viewportChanged || u.selectionSet)) u.view.place();
           if (u.docChanged) this.dispatchEvent(new Event('input', { bubbles: true }));
           if (outlined && (u.docChanged || u.selectionSet)) this.dispatchEvent(new Event('level', { bubbles: true }));
         }),
@@ -722,9 +762,23 @@ class MarkdownText extends HTMLElement {
   set level(n) {
     relevel(this.view, () => n);
   }
-  // How many lines of each level stand on the pages before this one
-  set counts(counts) {
-    number(this.view, counts);
+  set shapes(shapes) {
+    number(this.view, shapes);
+  }
+  get numbering() {
+    return numberInfo(this.view.state);
+  }
+  restart(n) {
+    restart(this.view, n);
+  }
+  move(way) {
+    move(way)(this.view);
+  }
+  split() {
+    split(this.view);
+  }
+  history(back) {
+    (back ? undo : redo)(this.view);
   }
   enter(at) {
     this.view.focus();
@@ -733,8 +787,8 @@ class MarkdownText extends HTMLElement {
   addLine(words, link) {
     addLine(this.view, words, link);
   }
-  strong() {
-    strong(this.view) || wrap('**')(this.view);
+  format(kind) {
+    return format(this.view, kind, parser, this.hasAttribute('outline'));
   }
   // What was written in another place. Only the difference is changed, so that the cursor stays by its words.
   follow(text) {
@@ -747,5 +801,5 @@ class MarkdownText extends HTMLElement {
     this.view.dispatch({ changes: { from, to: old.length - end, insert: text.slice(from, text.length - end) } });
   }
 }
-Object.assign(window, { outlineParts: lineParts, outlineLine: lineText, outlineCount: countLines, headingOf: ofHeading });
+Object.assign(window, { outlineParts: lineParts, outlineLine: lineText, headingOf: ofHeading });
 customElements.define('md-text', MarkdownText);

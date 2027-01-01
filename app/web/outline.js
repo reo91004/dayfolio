@@ -38,10 +38,9 @@ function lastOutline(of) {
 const outlinesHere = () => (filter ? taggable().filter((p) => p.id === filter || tree(filter).some((x) => x.id === p.id)) : []).flatMap((p) => outlinesOf(p.id));
 // One among the files of its project, with its first lines
 function outlineCard(p) {
-  const pages = outlinePages(p.text),
-    lines = p.text.split('\n').filter((l) => outlineText(l) && plainText(outlineParts(l).words)).slice(0, 9);
+  const lines = p.text.split('\n').filter((l) => outlineText(l) && plainText(outlineParts(l).words)).slice(0, 9);
   return `<div class="material"><button data-outline="${p.id}"><span class="sheet outlineSheet"><span>${lines.map((l) => `<span class="out${outlineParts(l).level ?? 0}">${esc(plainText(outlineParts(l).words))}</span>`).join('')}</span></span><span class="name strong">${esc(outlineTitle(p))}</span></button>
- <div class="row">${lastDay(p.day)}<span class="truncate grow">· ${outlineName}${pages.length > 1 ? ` ${pages.length}쪽` : ''}</span></div>${tree(filter).length ? `<span class="owners">${tag(outlineOwner(p.id))}</span>` : ''}</div>`;
+ <div class="row">${lastDay(p.day)}<span class="truncate grow">· ${outlineName}</span></div>${tree(filter).length ? `<span class="owners">${tag(outlineOwner(p.id))}</span>` : ''}</div>`;
 }
 function outlineNow() {
   const { id } = outlineOn,
@@ -51,13 +50,6 @@ function outlineNow() {
     p = v && partOf(v, id);
   return { id, day, text: p?.text || '', title: outlineTitle(p || outlineOn) };
 }
-// A line of three dashes ends a page.
-function outlinePages(text) {
-  const pages = [[]];
-  for (const l of text.split('\n')) l === '---' ? pages.push([]) : pages.at(-1).push(l);
-  return pages.map((p) => p.join('\n'));
-}
-const joinPages = (pages) => pages.join('\n---\n');
 // Lines and pages without a word are nothing yet.
 const outlineText = (text) => (text.split('\n').some((l) => l !== '---' && (outlineParts(l).words.trim() || outlineParts(l).link)) ? text : '');
 function writeOutline(text, name) {
@@ -116,42 +108,74 @@ function lockOutline() {
   if (!locked) box.back?.focus();
 }
 
-const textsIn = (box) => [...box.querySelectorAll('md-text')];
-// The page with the cursor. It stays that while a button or the paper is used.
-const pageIn = (box) => (box.page?.isConnected ? box.page : textsIn(box).at(-1));
-const outlineIn = (box) => joinPages(textsIn(box).map((el) => el.value));
+const pageIn = (box) => box.querySelector('md-text');
+const outlineShapes = ['1.', '1)', '(1)', '①', '가.', '가)', 'A.', 'a)', 'Ⅰ.', '1.1', '–', '•', '없음'];
 function fillOutline(box) {
   const own = box.ownerDocument !== document,
     tool = (act, icon, name, title) => `<button class="quiet" data-do="${act}" title="${title}">${ic(icon, 14)}<span>${name}</span></button>`;
   box.className = 'outlineBox';
-  box.innerHTML = `<div class="outlineHead"><button class="quiet outlinePick" data-do="pick" aria-expanded="false" title="다른 목차표 열기, 새로 만들기, 이름 바꾸기"></button><span class="grow"></span>${tool('looks', 'palette', '모양', '색, 글꼴, 들여쓰기, 용지')}${tool('copy', 'copy', '복사', 'Markdown으로 복사합니다')}${own ? '' : tool('window', 'app-window', '새 창', '논문 옆이나 다른 화면에 따로 띄웁니다')}</div>
-  <div class="outlineTools"><div class="segment" role="group" aria-label="단계">${outlineLevels.map(([t, title], i) => `<button class="out${i}" data-level="${i}" title="${title}"><span>${t}</span></button>`).join('')}</div>${tool('strong', 'highlighter', '강조', `고른 글이나 줄 전체를 돋보이게 합니다 (${app.os === 'darwin' ? '⌘' : 'Ctrl+'}B)`)}${tool('page', 'file-plus-2', '새 쪽', '커서 아래의 줄을 새 쪽으로 옮깁니다. 끝에서 누르면 빈 쪽이 생깁니다')}<div class="segment across" role="group" aria-label="나란히 보는 쪽">${[1, 2, 3].map((n) => `<button data-across="${n}" title="${n}쪽씩 보기"><span>${n}</span></button>`).join('')}</div></div>
+  box.innerHTML = `<div class="outlineHead"><button class="quiet outlinePick" data-do="pick" aria-expanded="false" title="다른 목차표 열기, 새로 만들기, 이름 바꾸기"></button><span class="grow"></span>
+  ${own ? `<span class="xs muted">단</span><div class="segment across" role="group" aria-label="단 수">${[1, 2, 3].map((n) => `<button data-across="${n}" title="${n}단"><span>${n}</span></button>`).join('')}</div>` : ''}
+  ${tool('page', 'file-plus-2', '쪽 나누기', '다음 단이나 쪽으로 넘깁니다 (Ctrl+Enter)')}${tool('copy', 'copy', '복사', 'Markdown으로 복사합니다')}${own ? '' : tool('window', 'app-window', '새 창', '논문 옆이나 다른 화면에 따로 띄웁니다')}</div>
+  <div class="outlineTools"><div class="segment" role="group" aria-label="단계">${outlineLevels.map(([t, title], i) => `<button class="out${i}" data-level="${i}" title="${title}"><span>${t}</span></button>`).join('')}</div>
+  <button class="quiet" data-do="number" title="번호 모양과 시작 번호">번호</button>${tool('looks', 'palette', '모양', '색, 글꼴, 들여쓰기, 줄 간격, 용지')}</div>
   <div class="outlineMenu" tabindex="-1" hidden></div>
-  <div class="outlinePages"></div>`;
+  <div class="outFormat" role="group" aria-label="선택한 글 꾸미기" hidden>
+  <button class="quiet" data-format="strong">강조</button><button class="quiet" data-format="italic">기울임</button>
+  ${lookColors.map(([c, name]) => `<button data-format="${c}" style="--tone:${c}" aria-label="${name}" title="글자색 · ${name}"></button>`).join('')}
+  <button class="quiet" data-format="clear">기본</button></div>
+  <div class="outNarrow xs muted" hidden></div>
+  <div class="outlinePages"><md-text outline aria-label="목차표" placeholder="연구 주제&#10;1. 비교할 내용&#10;    1) 핵심 근거"></md-text></div>`;
   const pages = box.querySelector('.outlinePages'),
-    list = box.querySelector('.outlineMenu');
-  pages.addEventListener('focusin', (e) => (box.page = e.target.closest('md-text')));
+    el = pageIn(box),
+    list = box.querySelector('.outlineMenu'),
+    bar = box.querySelector('.outFormat'),
+    open = (name) => openMenu(box, name);
   pages.addEventListener('input', () => {
     if (box.filling) return;
-    const text = outlineIn(box);
+    const text = el.value;
     if (outlineText(text) !== outlineNow().text) writeOutline(text);
     drawOutline();
   });
-  pages.addEventListener('level', () => showLevel(box));
-  // The keys lead from page to page, and Backspace at the beginning of one joins it with that before it.
-  pages.addEventListener('turn', (e) => {
-    const texts = textsIn(box),
-      i = texts.indexOf(e.target),
-      { way, join } = e.detail;
-    if (!texts[i + way]) return;
-    e.preventDefault();
-    if (join) joinPage(box, i);
-    else texts[i + way].enter(way < 0 ? Infinity : 0);
+  let frame;
+  function selectionBar() {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      bar.hidden = true;
+      if (!box.isConnected || !list.hidden || !el.view.hasFocus) return;
+      const { main } = el.view.state.selection;
+      if (main.empty) return;
+      const r = el.view.coordsAtPos(main.head), b = box.getBoundingClientRect(), top = pages.getBoundingClientRect().top;
+      if (!r || r.bottom < top || r.top > b.bottom) return;
+      bar.hidden = false;
+      bar.style.left = Math.max(4, Math.min(b.width - bar.offsetWidth - 4, r.left - b.left - bar.offsetWidth / 2)) + 'px';
+      bar.style.top = (r.top - bar.offsetHeight - 6 < top ? r.bottom + 6 : r.top - bar.offsetHeight - 6) - b.top + 'px';
+    });
+  }
+  pages.addEventListener('level', () => {
+    showLevel(box);
+    selectionBar();
   });
-  const open = (name) => openMenu(box, name);
-  box.addEventListener('mousedown', (e) => e.target.closest('.outlineTools') && e.preventDefault()); // the cursor stays
+  pages.addEventListener('scroll', selectionBar, true);
+  pages.addEventListener('focusin', selectionBar);
+  pages.addEventListener('focusout', selectionBar);
+  pages.addEventListener('contextmenu', (e) => {
+    if (e.shiftKey) return;
+    e.preventDefault();
+    list.innerHTML = `<button class="menuitem" data-do="undo">실행 취소</button><button class="menuitem" data-do="redo">다시 실행</button><hr><button class="menuitem" data-do="cut">잘라내기</button><button class="menuitem" data-do="copyText">복사</button><button class="menuitem" data-do="paste">붙여넣기</button>`;
+    open('history');
+    const r = box.getBoundingClientRect();
+    list.style.left = Math.max(4, Math.min(e.clientX - r.left, r.width - list.offsetWidth - 4)) + 'px';
+    list.style.top = Math.max(4, Math.min(e.clientY - r.top, r.height - list.offsetHeight - 4)) + 'px';
+  });
+  box.addEventListener('mousedown', (e) => {
+    if (e.target.closest('.outlineTools, .outFormat, .outNumber')) e.preventDefault();
+    if (e.target.closest('.outlinePages')) open('');
+  }, true);
   box.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || list.hidden) return;
+    if (e.key !== 'Escape' || (list.hidden && bar.hidden)) return;
+    bar.hidden = true;
     e.stopPropagation();
     open('');
     pageIn(box).focus();
@@ -165,7 +189,12 @@ function fillOutline(box) {
   });
   box.addEventListener('input', (e) => {
     const { name, value } = e.target;
+    if (name === 'start' && e.target.validity.valid && value) {
+      el.restart(+value);
+      list.querySelector('output').textContent = el.numbering.current;
+    }
     if (!e.target.matches('[type=range]')) return;
+    e.target.closest('label').querySelector('output').textContent = value + (name === 'spacing' ? '%' : 'px');
     e.target.style.setProperty('--at', value - e.target.min);
     setLook(name, +value);
   });
@@ -175,17 +204,38 @@ function fillOutline(box) {
       { level, across, to, of, look, v } = at('[data-level], [data-across], [data-to], [data-of], [data-look]')?.dataset || {},
       source = at('.outSource');
     if (source) return openSource(source);
-    if (level) pageIn(box).level = +level;
-    else if (across) (prefs.sizes ||= {}).outlineAcross = +across, saveSize('outlineAcross'), drawOutline();
-    else if (look) return look === 'level' ? drawLooks(box, +v) : (setLook(look, v), drawLooks(box));
-    else if (act === 'strong') pageIn(box).strong();
-    else if (act === 'page') return newPage(box);
-    else if (act === 'join') return joinPage(box, textsIn(box).indexOf(at('.outlinePage').querySelector('md-text')));
+    const format = at('[data-format]')?.dataset.format,
+      mark = at('.outNumber');
+    if (mark) {
+      el.enter(el.view.posAtDOM(mark.closest('.cm-line')));
+      drawNumbers(box);
+      return open('number');
+    }
+    if (format) el.format(format);
+    else if (level) el.level = +level;
+    else if (across) setLook('columns', +across);
+    else if (look === 'level') return drawLooks(box, +v);
+    else if (look) {
+      setLook(look, v);
+      return list.dataset.shows === 'number' ? drawNumbers(box) : drawLooks(box);
+    } else if (act === 'page') el.split();
+    else if (act === 'restart' || act === 'continue') {
+      el.restart(act === 'restart' ? 1 : 0);
+      drawNumbers(box);
+      return list.querySelector('input')?.select();
+    } else if (act === 'up' || act === 'down') el.move(act === 'up' ? -1 : 1);
+    else if (act === 'undo' || act === 'redo') el.history(act === 'undo');
+    else if (act === 'cut' || act === 'copyText' || act === 'paste') {
+      el.focus();
+      if (act === 'paste') pasteWords(el);
+      else box.ownerDocument.execCommand(act === 'cut' ? 'cut' : 'copy');
+    }
     else if (act === 'window') openOutline();
     else if (act === 'copy') copyOutline(at('[data-do]'));
-    else if (act === 'looks' || act === 'pick') {
+    else if (act === 'looks' || act === 'pick' || act === 'number') {
       const name = list.dataset.shows === act && !list.hidden ? '' : act;
       if (name === 'looks') drawLooks(box, pageIn(box).level);
+      else if (name === 'number') drawNumbers(box);
       else if (name) list.innerHTML = outlineList();
       return open(name);
     } else if (act === 'rename') {
@@ -203,14 +253,31 @@ function fillOutline(box) {
     if (act !== 'copy' && act !== 'window') pageIn(box).focus();
   });
   drawOutline();
+  if (own) {
+    const win = box.ownerDocument.defaultView;
+    win.addEventListener('resize', () => layoutSheets(box));
+    win.document.fonts.ready.then(() => layoutSheets(box));
+  }
 }
-// The list of outlines (pick) or their looks (looks), or neither
+async function pasteWords(el) {
+  const win = el.ownerDocument.defaultView;
+  try {
+    const text = await win.navigator.clipboard.readText();
+    if (!el.view.hasFocus || !text) return;
+    const data = new win.DataTransfer();
+    data.setData('text/plain', text);
+    el.view.contentDOM.dispatchEvent(new win.ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  } catch {
+    toast('붙여넣기 단축키를 사용하세요.', true);
+  }
+}
 function openMenu(box, name) {
   const list = box.querySelector('.outlineMenu');
+  list.style.left = list.style.top = '';
   list.dataset.shows = name;
   list.hidden = !name;
   if (name) list.focus(); // Safari gives a button no focus, and Escape has to come from here
-  for (const act of ['pick', 'looks']) box.querySelector(`[data-do=${act}]`).setAttribute('aria-expanded', act === name);
+  for (const act of ['pick', 'looks', 'number']) box.querySelector(`[data-do=${act}]`).setAttribute('aria-expanded', act === name);
 }
 // The outlines of the project, what can be done with the one that is shown, and the other projects
 function outlineList() {
@@ -226,72 +293,29 @@ function outlineList() {
 }
 function showLevel(box) {
   const { level } = pageIn(box);
+  box.querySelector('[data-do=number]').disabled = level === 4;
   box.querySelectorAll('.outlineTools [data-level]').forEach((b) => {
     b.classList.toggle('current', +b.dataset.level === level);
     b.setAttribute('aria-pressed', +b.dataset.level === level);
   });
 }
-// Puts the text into the boxes of a page each. Undoing leads back within one outline and its pages, and into no other.
-function fillPages(box, text, anew) {
-  const holder = box.querySelector('.outlinePages'),
-    pages = outlinePages(text);
-  anew ||= pages.length !== holder.children.length;
-  box.filling = true;
-  while (holder.children.length > pages.length) holder.lastChild.remove();
-  while (holder.children.length < pages.length)
-    holder.insertAdjacentHTML(
-      'beforeend',
-      `<section class="outlinePage"><div class="row"><span>${holder.children.length + 1}쪽</span><button class="quiet" data-do="join">${ic('corner-left-up', 13)}<span>앞쪽과 합치기</span></button></div><md-text outline aria-label="${outlineName} ${holder.children.length + 1}쪽" ${holder.children.length ? '' : `placeholder="주제를 쓰고 Enter를 누르세요. Tab은 한 단계 안으로, Shift+Tab은 밖으로 갑니다. 논문에서 고른 글은 ‘${outlineName}’ 단추로 넣습니다."`}></md-text></section>`,
-    );
-  textsIn(box).forEach((el, i) => (anew ? el.turnTo(pages[i]) : el.follow(pages[i])));
-  box.filling = false;
-}
-// Another computer can have begun or joined pages. The cursor stays by its words, wherever they are now.
-function followPages(box, text) {
-  const line = '\n---\n'.length,
-    old = outlineIn(box),
-    was = textsIn(box),
-    el = pageIn(box),
-    writes = el.contains(box.ownerDocument.activeElement),
-    own = was.slice(0, was.indexOf(el)).reduce((n, x) => n + x.value.length + line, el.view.state.selection.main.head);
-  fillPages(box, text);
-  if (textsIn(box).length === was.length) return;
-  let same = 0;
-  while (same < own && old[same] === text[same]) same++;
-  let at = same === own ? own : Math.max(same, text.length - old.length + own);
-  for (const x of textsIn(box)) {
-    if (at <= x.value.length) {
-      box.page = x;
-      at = Math.max(at, 0);
-      if (writes) return x.enter(at);
-      return x.view.dispatch({ selection: { anchor: at } });
-    }
-    at -= x.value.length + line;
-  }
-}
-function setPages(box, pages, i, at) {
-  const text = joinPages(pages);
-  fillPages(box, text, true);
-  writeOutline(text);
-  drawOutline();
-  textsIn(box)[i].enter(at);
-}
-// The lines below the cursor begin a new page. From the beginning of a page nothing can be taken, so an empty one follows.
-function newPage(box) {
-  const el = pageIn(box),
-    pages = outlinePages(outlineIn(box)),
-    i = textsIn(box).indexOf(el),
-    { doc, selection } = el.view.state,
-    line = doc.lineAt(selection.main.head),
-    begins = selection.main.head <= line.from + outlineParts(line.text).from,
-    cut = begins ? (line.number > 1 ? line.from : doc.length + 1) : line.to + 1;
-  pages.splice(i, 1, pages[i].slice(0, cut).replace(/\n$/, ''), pages[i].slice(cut));
-  setPages(box, pages, i + 1, 0);
-}
-function joinPage(box, i) {
-  const pages = outlinePages(outlineIn(box)),
-    two = pages.slice(i - 1, i + 1).filter(outlineText);
-  setPages(box, pages.toSpliced(i - 1, 2, two.join('\n')), i - 1, two.length > 1 ? two[0].length + 1 : outlineText(pages[i]) ? 0 : Infinity);
+function layoutSheets(box) {
+  const el = pageIn(box);
+  if (!el?.view.flow || !box.isConnected) return;
+  const width = el.parentElement.clientWidth;
+  if (!width) return;
+  const chosen = looksNow().columns,
+    columns = Math.max(1, Math.min(chosen, Math.floor(width / 200))),
+    paper = Math.min(794, width - 20),
+    pad = Math.round(paper * 0.04),
+    gap = 18,
+    wide = (paper - 2 * pad - gap * (columns - 1)) / columns,
+    note = box.querySelector('.outNarrow');
+  note.hidden = chosen === columns;
+  if (!note.hidden) note.textContent = `현재 ${columns}단 표시 · 창이 좁습니다`;
+  box.querySelector('[data-do=page] span').textContent = columns > 1 ? '단 나누기' : '쪽 나누기';
+  el.style.width = paper + 'px';
+  el.view.flow({ wide, columns, gap, pad, high: Math.round(paper * Math.SQRT2) - 2 * pad, apart: 14 });
 }
 // The outline as it is now, wherever it is shown
 function drawOutline() {
@@ -301,37 +325,29 @@ function drawOutline() {
     p = outlineOwner(id),
     name = p?.name || (outlineOf(id) === 'all' ? '프로젝트 없음' : '');
   for (const box of boxes) {
-    wear(box);
     put(box.querySelector('.outlinePick'), `${dot(p)}<span class="truncate"><b>${esc(title)}</b> <span class="muted">${esc(name)}</span></span>${ic('chevron-down', 13)}`);
-    const shows = `${id} ${day}`,
-      turned = box.shows !== shows;
-    if (turned) {
+    const shows = `${id} ${day}`, el = pageIn(box);
+    if (box.shows !== shows) {
       box.shows = shows;
-      if (box.querySelector('.outlineMenu').dataset.shows === 'pick') openMenu(box, ''); // it can ask whether to delete the former one
-      fillPages(box, text, true);
-      const last = (box.page = textsIn(box).at(-1));
-      last.view.dispatch({ selection: { anchor: last.value.length } }); // where one goes on
-    } else if (outlineText(outlineIn(box)) !== text) followPages(box, text);
-    let counts = [0, 0, 0, 0];
-    const texts = textsIn(box);
-    for (const el of texts) {
-      el.counts = counts;
-      counts = outlineCount(el.value, counts);
+      openMenu(box, '');
+      el.turnTo(text);
+      el.view.dispatch({ selection: { anchor: text.length } });
+      box.wears = null;
+    } else if (outlineText(el.value) !== text) {
+      box.filling = true;
+      try {
+        el.follow(text);
+      } finally {
+        box.filling = false;
+      }
     }
-    const across = box.ownerDocument === document ? 1 : prefs.sizes?.outlineAcross || 1; // beside a paper there is only room for one
-    box.classList.toggle('several', texts.length > 1);
-    box.classList.toggle('spread', texts.length > 1 && across > 1);
-    box.style.setProperty('--across', Math.min(across, texts.length));
-    box.querySelectorAll('[data-across]').forEach((b) => {
-      b.classList.toggle('current', +b.dataset.across === across);
-      b.setAttribute('aria-pressed', +b.dataset.across === across);
-    });
+    wear(box);
     showLevel(box);
   }
   if (outlineShown()) outlineWindow.document.title = [title, p?.name].filter(Boolean).join(' · ');
 }
 // How the levels look, for all outlines and on every computer. What was not changed is not kept.
-const plainLooks = { color0: '#c2311f', color1: '#1d5bc4', color2: '#1c2f2c', color3: '#5a696e', color4: '#1c2f2c', size0: 19, size1: 16, size2: 14.5, size3: 13.5, size4: 13.5, bold0: true, bold1: true, bold2: false, bold3: false, bold4: false, italic0: false, italic1: false, italic2: false, italic3: false, italic4: false, indent: 24, font: '', paper: '' },
+const plainLooks = { color0: '#c2311f', color1: '#1d5bc4', color2: '#1c2f2c', color3: '#5a696e', color4: '#1c2f2c', size0: 19, size1: 16, size2: 14.5, size3: 13.5, size4: 13.5, bold0: true, bold1: true, bold2: false, bold3: false, bold4: false, italic0: false, italic1: false, italic2: false, italic3: false, italic4: false, indent: 24, spacing: 150, columns: 1, shape0: '없음', shape1: '1.', shape2: '1)', shape3: '–', font: '', paper: '' },
   lookColors = [
     ['#1c2f2c', '검정'],
     ['#5a696e', '회색'],
@@ -382,23 +398,44 @@ function wear(box) {
     say('style', l['italic' + i] ? 'italic' : 'normal');
   }
   box.style.setProperty('--indent', l.indent + 'px');
+  box.style.setProperty('--spacing', l.spacing / 100);
+  box.querySelectorAll('[data-across]').forEach((b) => {
+    b.classList.toggle('current', +b.dataset.across === l.columns);
+    b.setAttribute('aria-pressed', +b.dataset.across === l.columns);
+  });
+  pageIn(box).shapes = [l.shape0, l.shape1, l.shape2, l.shape3];
   // On ruled paper all rows are as high as the largest words need.
-  box.style.setProperty('--row', Math.ceil(Math.max(...outlineLevels.map((_, i) => l['size' + i])) * 0.8) * 2 + 'px');
+  box.style.setProperty('--row', Math.ceil(Math.max(...outlineLevels.map((_, i) => l['size' + i])) * (l.spacing + 10) / 200) * 2 + 'px');
   Object.assign(box.dataset, { font: l.font, paper: l.paper });
   box.querySelectorAll('tex-math').forEach((x) => x.fit());
+  layoutSheets(box);
+}
+function drawNumbers(box) {
+  const el = pageIn(box), { level } = el, { start, current } = el.numbering,
+    shape = looksNow()['shape' + level],
+    list = box.querySelector('.outlineMenu');
+  list.innerHTML = `<div class="outlineLooks">
+  ${level && !['–', '•', '없음'].includes(shape) ? `<h3 class="xs muted">이 줄의 번호</h3>
+  <div class="line"><div class="segment"><button data-do="continue" class="${!start ? 'current' : ''}">이어서</button><button data-do="restart" class="${start ? 'current' : ''}">새로 시작</button></div>
+  ${start ? `<input type="number" name="start" min="1" max="9999" aria-label="시작 번호" value="${start}">` : ''}</div>
+  <p class="hint">이 줄에 표시할 번호 <output>${esc(current)}</output></p><hr>` : ''}
+  <h3 class="xs muted">이 단계의 모양 · 모든 목차표</h3>
+  <div class="numberShapes">${outlineShapes.map((v) => `<button class="quiet" data-look="shape${level}" data-v="${v}" aria-pressed="${v === shape}">${v}</button>`).join('')}</div>
+  <hr><div class="line"><b>줄 이동</b><button class="quiet" data-do="up">↑ 위로</button><button class="quiet" data-do="down">↓ 아래로</button></div></div>`;
+  list.focus();
 }
 // What the looks are changed with: buttons and sliders, first for a level and then for all.
 function drawLooks(box, level = +box.querySelector('.outlineMenu [data-look=level].current').dataset.v) {
   const l = looksNow(),
     group = (name, label, list) => `<div class="line"><b>${label}</b><div class="segment" role="group" aria-label="${label}">${list.map(([v, t]) => `<button data-look="${name}" data-v="${v}" class="${v === (name === 'level' ? level : l[name]) ? 'current' : ''}" aria-pressed="${v === (name === 'level' ? level : l[name])}"><span>${t}</span></button>`).join('')}</div></div>`,
     toggle = (name, t) => `<button class="look-${name} ${l[name + level] ? 'current' : ''}" data-look="${name + level}" aria-pressed="${l[name + level]}"><span>${t}</span></button>`,
-    slide = (name, label, min, max, step) => `<label class="line"><b>${label}</b><span class="slider" style="--last:${max - min}"><input type="range" name="${name}" min="${min}" max="${max}" step="${step}" value="${l[name]}" style="--at:${l[name] - min}"></span></label>`,
+    slide = (name, label, min, max, step) => `<label class="line"><b>${label}</b><span class="slider" style="--last:${max - min}"><input type="range" name="${name}" min="${min}" max="${max}" step="${step}" value="${l[name]}" style="--at:${l[name] - min}"></span><output>${l[name]}${name === 'spacing' ? '%' : 'px'}</output></label>`,
     list = box.querySelector('.outlineMenu'),
     at = [...list.querySelectorAll('button, input')].indexOf(box.ownerDocument.activeElement);
   list.innerHTML = `<div class="outlineLooks">${group('level', '단계', outlineLevels.map(([t], i) => [i, t]))}
   <div class="line"><b>색</b><div class="swatches" role="group" aria-label="색">${lookColors.map(([c, name]) => `<button data-look="color${level}" data-v="${c}" style="--tone:${c}" title="${name}" aria-label="${name}" aria-pressed="${c === l['color' + level]}"></button>`).join('')}</div></div>
   <div class="line"><b>글자</b><div class="segment toggles">${toggle('bold', '굵게')}${toggle('italic', '기울임')}</div></div>${slide('size' + level, '크기', 11, 30, 0.5)}
-  <hr>${slide('indent', '들여쓰기', 0, 60, 2)}${group('font', '글꼴', [['', '고딕'], ['serif', '명조'], ['mono', '고정폭']])}${group('paper', '용지', [['', '무지'], ['lines', '줄'], ['grid', '모눈']])}
+  <hr>${slide('indent', '들여쓰기', 0, 60, 2)}${slide('spacing', '줄 간격', 120, 240, 5)}${group('font', '글꼴', [['', '고딕'], ['serif', '명조'], ['mono', '고정폭']])}${group('paper', '용지', [['', '무지'], ['lines', '줄'], ['grid', '모눈']])}
   <div class="flex"><span class="hint grow">모든 목차표에 적용합니다.</span><button class="quiet" data-look="plain">${ic('rotate-ccw', 14)}<span>처음으로</span></button></div></div>`;
   list.querySelectorAll('button, input')[at]?.focus();
 }
@@ -454,7 +491,7 @@ function outlineMarkdown(text) {
       inBody = level === 4;
       if (inBody) return (first ? '\n' : '') + room + words + page;
       room = level ? ' '.repeat(from) : '';
-      return outlineLine(level ?? 0, words) + page;
+      return (level === null ? outlineLine(0, words) : l.slice(0, from) + words) + page;
     })
     .join('\n');
 }

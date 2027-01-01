@@ -3,8 +3,9 @@
 // dashes. These marks are never shown and no cursor comes into them. After its words a line can have a link to the page of a
 // paper that they are from. Below any line there can be a body, whose lines begin with nine spaces: Markdown as in the
 // journal, each run of such lines a text of its own.
-import { EditorSelection, EditorState, StateEffect, StateField, findClusterBreak } from '@codemirror/state';
+import { EditorSelection, EditorState, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
+import { isolateHistory } from '@codemirror/commands';
 
 const lowest = 3,
   body = 4,
@@ -15,14 +16,16 @@ const marked = /^(?:#{1,6}|([ \t]*)(?:\d+[.)]|[-*+]))(?: |$)/,
   linked = / ?\[[^[\]]*\]\(#pdf-[0-9a-f]{12}-\d+\)$/;
 // The parts of a line. One from elsewhere can be indented otherwise or have no mark, and then no level.
 export function lineParts(text) {
+  if (text === '---') return { level: null, from: 0, to: 0, words: '', link: '', cut: true, start: 0 };
   const inBody = text.startsWith(bodyMark),
     m = !inBody && marked.exec(text),
     from = inBody ? bodyMark.length : m?.[0].length || 0,
     link = linked.exec(text.slice(from))?.[0] || '',
     to = text.length - link.length;
-  return { level: inBody ? body : !m ? null : m[1] === undefined ? 0 : Math.min(lowest, 1 + Math.round(m[1].replace(/\t/g, '   ').length / 3)), from, to, words: text.slice(from, to), link: link.trim() };
+  const start = !inBody && m && /^\s*(\d{1,9})\)/.exec(text);
+  return { start: start ? +start[1] : 0, level: inBody ? body : !m ? null : m[1] === undefined ? 0 : Math.min(lowest, 1 + Math.round(m[1].replace(/\t/g, '   ').length / 3)), from, to, words: text.slice(from, to), link: link.trim() };
 }
-export const lineText = (level, words, link = '') => mark(level) + words + (link && ' ' + link);
+export const lineText = (level, words, link = '', start = 0) => (start && level > 0 && level < body ? '   '.repeat(level - 1) + start + ') ' : mark(level)) + words + (link && ' ' + link);
 // A heading of a paper says its level by its number, which the outline has no use for.
 const numbered = /^((?:\d{1,2}|[A-Z](?=\.\d))(?:\.\d{1,2}){0,3})[.)]?\s+(?=\p{Lu}|[\uac00-\ud7a3])/u;
 export function ofHeading(text) {
@@ -66,20 +69,21 @@ export const bare = (text) => text.replaceAll('\n' + bodyMark, '\n');
 const act = (view, spec, userEvent = 'input') => (view.dispatch({ ...spec, userEvent, scrollIntoView: true }), true);
 
 class Number extends WidgetType {
-  constructor(text) {
+  constructor(text, circled = false) {
     super();
     this.text = text;
+    this.circled = circled;
   }
   eq(other) {
-    return other.text === this.text;
+    return other.text === this.text && other.circled === this.circled;
   }
   toDOM() {
     const el = document.createElement('span');
-    el.className = 'outNumber';
+    el.className = 'outNumber' + (this.circled ? ' circled' : '');
     el.textContent = this.text;
     return el;
   }
-  // A click on it goes to the words.
+  // The outline opens its number menu at this line.
   ignoreEvent() {
     return false;
   }
@@ -104,50 +108,90 @@ class Source extends WidgetType {
     return true;
   }
 }
-// The numbers of a page go on from those of the pages before it: how many lines of each level there were.
-const none = [0, 0, 0, 0];
+// Number shapes are common to all outlines; a closing parenthesis stores a local restart.
+const none = [0, 0, 0, 0], defaults = ['없음', '1.', '1)', '–'];
 export const numbering = StateEffect.define();
 const before = StateField.define({
-  create: () => none,
-  update: (counts, tr) => tr.effects.reduce((was, e) => (e.is(numbering) ? e.value : was), counts),
+  create: () => defaults,
+  update: (shapes, tr) => tr.effects.reduce((was, e) => (e.is(numbering) ? e.value : was), shapes),
 });
-function count(counts, level) {
-  if (level === body) return;
-  counts[level]++;
+function count(counts, level, start = 0) {
+  if (level === body || level === null) return;
+  counts[level] = start || counts[level] + 1;
   counts.fill(0, level + 1);
 }
-export function countLines(text, from = none) {
-  const counts = [...from];
-  if (!text.split('\n').some((l) => lineParts(l).words.trim())) return counts; // an empty page is no new topic
-  for (const l of text.split('\n')) count(counts, lineParts(l).level ?? 0);
-  return counts;
+export function number(view, shapes) {
+  if (view.state.field(before).join() !== shapes.join()) view.dispatch({ effects: numbering.of(shapes) });
 }
-export function number(view, counts) {
-  if (view.state.field(before).join() !== counts.join()) view.dispatch({ effects: numbering.of(counts) });
+function alphabet(n, letters) {
+  let out = '';
+  for (; n > 0; n = Math.floor((n - 1) / letters.length)) out = letters[(n - 1) % letters.length] + out;
+  return out;
 }
-// What a line gets beside the looks of its words, and what is to be read as Markdown: all levels together, and each body.
-// A range of nothing at the beginning makes the parser count from there.
+function roman(n) {
+  let out = '';
+  for (const [value, letters] of [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]) {
+    out += letters.repeat(Math.floor(n / value));
+    n %= value;
+  }
+  return out;
+}
+function label(shape, n, ancestors) {
+  if (shape === '없음') return '';
+  if (shape === '–' || shape === '•') return shape;
+  if (shape === '1.1') return [...ancestors, n].join('.');
+  if (shape === '①') return String(n);
+  if (shape === '(1)') return `(${n})`;
+  if (shape.startsWith('Ⅰ') && n > 9999) return n + '.';
+  const value = shape.startsWith('가') ? alphabet(n, '가나다라마바사아자차카타파하') : shape.startsWith('A') ? alphabet(n, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') : shape.startsWith('a') ? alphabet(n, 'abcdefghijklmnopqrstuvwxyz') : shape.startsWith('Ⅰ') ? roman(n) : n;
+  return value + (shape.endsWith(')') ? ')' : '.');
+}
+function rows(state) {
+  const counts = [...none], parents = [], result = [], shapes = state.field(before);
+  let owner = 0;
+  for (let i = 1; i <= state.doc.lines; i++) {
+    const line = state.doc.line(i), p = lineParts(line.text), own = p.level ?? 0;
+    if (p.cut) { result.push({ line, ...p }); continue; }
+    if (own !== body) {
+      while (parents.length && parents.at(-1).level >= own) parents.pop();
+      count(counts, own, p.start);
+      owner = own;
+    }
+    const ancestors = parents.filter((p) => !['없음', '–', '•'].includes(shapes[p.level])).map((p) => p.n),
+      depth = parents.length,
+      text = own === body ? '' : label(shapes[own], counts[own], ancestors);
+    result.push({ line, ...p, own, owner, depth, text, circled: shapes[own] === '①' });
+    if (own !== body) parents.push({ level: own, n: counts[own] });
+  }
+  return result;
+}
+export function numberInfo(state) {
+  const n = state.doc.lineAt(state.selection.main.head).number,
+    row = rows(state)[n - 1];
+  return { start: row.start || 0, current: row.text || '' };
+}
+export function restart(view, n) {
+  const { line, level, from } = lineOf(view.state);
+  if (level === null || level === 0 || level === body) return false;
+  return act(view, { changes: { from: line.from, to: line.from + from, insert: lineText(level, '', '', n) } });
+}
+// Bodies are parsed separately; breaks are structural rows with no Markdown content.
 export function drawOutline(state) {
-  const { doc } = state,
-    found = [],
-    levels = [{ from: 0, to: 0 }],
-    texts = [{ ranges: levels }],
-    counts = [...state.field(before)];
-  let owner = 0, // the level that a body belongs to
-    inBody = false;
-  for (let i = 1; i <= doc.lines; i++) {
-    const line = doc.line(i),
-      { level, from, to, link } = lineParts(line.text),
-      own = level ?? 0;
-    count(counts, own);
-    if (own !== body) owner = own;
-    else if (!inBody) texts.push({ ranges: [{ from: 0, to: 0 }], owner, lead: from });
+  const { doc } = state, found = [], levels = [{ from: 0, to: 0 }], texts = [{ ranges: levels }];
+  let inBody = false;
+  for (const { line, from, to, link, cut, own, owner, depth, text, circled } of rows(state)) {
+    if (cut) {
+      found.push(Decoration.line({ class: 'outCut', attributes: { 'aria-label': '나누기' } }).range(line.from));
+      found.push(Decoration.replace({}).range(line.from, line.to));
+      inBody = false;
+      continue;
+    }
+    if (own === body && !inBody) texts.push({ ranges: [{ from: 0, to: 0 }], owner, lead: from });
     inBody = own === body;
     const range = { from: line.from + (inBody ? from : 0), to: Math.min(line.to + 1, doc.length) };
     if (range.from < range.to) (inBody ? texts.at(-1).ranges : levels).push(range);
-    const number = ['', counts[1] + '.', counts[2] + ')', '–'][own];
-    found.push(Decoration.line({ class: `outLine out${own}${inBody ? ' in' + owner : ''}` }).range(line.from));
-    if (from) found.push(Decoration.replace(number ? { widget: new Number(number) } : {}).range(line.from, line.from + from));
+    found.push(Decoration.line({ class: `outLine out${own}${inBody ? ' in' + owner : ''}`, attributes: { style: `--out-depth:${depth};--number-space:${text ? `max(1.5em, ${0.65 * text.length + 0.5}em)` : '0px'}` } }).range(line.from));
+    if (from) found.push(Decoration.replace(text ? { widget: new Number(text, circled) } : {}).range(line.from, line.from + from));
     if (link) found.push(Decoration.replace({ widget: new Source(link) }).range(line.from + to, line.to));
   }
   return { found, texts };
@@ -171,7 +215,7 @@ const whole = EditorState.transactionFilter.of((tr) => {
     if ((deleted || tr.isUserEvent('input')) && linkToo(tr.startState, from, to, deleted)) fixes.set(end, { from: end, to: end + next.to - to });
     for (let n = doc.lineAt(begin).number; n <= doc.lineAt(end).number; n++) {
       const line = doc.line(n);
-      if (lineParts(line.text).level === null) fixes.set(line.from, { from: line.from, to: line.from + /^\s*/.exec(line.text)[0].length, insert: mark(n > 1 ? levelAt(doc, n - 1) : 0) });
+      if (!lineParts(line.text).cut && lineParts(line.text).level === null) fixes.set(line.from, { from: line.from, to: line.from + /^\s*/.exec(line.text)[0].length, insert: mark(n > 1 ? levelAt(doc, n - 1) : 0) });
     }
   });
   return fixes.size ? [tr, { changes: [...fixes.values()], sequential: true }] : tr;
@@ -180,7 +224,17 @@ const inWords = EditorState.transactionFilter.of((tr) => {
   if (!tr.docChanged && !tr.selection) return tr;
   const line = (pos) => {
       const at = tr.newDoc.lineAt(pos),
-        { from, to } = lineParts(at.text);
+        { from, to, cut } = lineParts(at.text);
+      if (cut) {
+        let n = at.number;
+        while (n < tr.newDoc.lines && lineParts(tr.newDoc.line(n).text).cut) n++;
+        if (lineParts(tr.newDoc.line(n).text).cut) {
+          n = at.number;
+          while (n > 1 && lineParts(tr.newDoc.line(n).text).cut) n--;
+        }
+        const next = tr.newDoc.line(n), p = lineParts(next.text);
+        return next.from + (n > at.number ? p.from : p.to);
+      }
       return between(pos, at.from + from, at.from + to);
     },
     was = tr.newSelection,
@@ -204,64 +258,14 @@ export function relevel(view, next) {
   for (let n = first; to !== was && n <= last; n++) {
     const line = doc.line(n),
       own = levelAt(doc, n),
-      { from, words } = lineParts(line.text);
+      { from, words, cut, start } = lineParts(line.text);
+    if (cut) continue;
     if (own === body && was !== body) continue;
     const level = between(own + to - was, 0, to === body && n <= chosen ? body : lowest),
       signs = own === body && level !== body ? /^\s*(?:(?:[-*+]|\d+[.)]|#+)\s+)?/.exec(words)[0].length : 0;
-    changes.push({ from: line.from, to: line.from + from + signs, insert: mark(level) });
+    changes.push({ from: line.from, to: line.from + from + signs, insert: lineText(level, '', '', start) });
   }
   return act(view, { changes });
-}
-const insideMarks = (state, begin, pos) => (state.sliceDoc(begin, pos).split('**').length - 1) % 2;
-const lettersBefore = (state, pos) => {
-  const { begin } = lineOf(state, pos);
-  return pos > begin ? state.sliceDoc(begin, pos).replaceAll('**', '').length : 0;
-};
-// Makes the chosen words stand out, or those of the whole line when none are chosen, and takes that away again.
-export function strong(view) {
-  const { state } = view,
-    { main } = state.selection,
-    rows = [];
-  if (levelOf(state) === body) return false; // there it is written as in the journal
-  for (let n = state.doc.lineAt(main.from).number; n <= state.doc.lineAt(main.to).number; n++) {
-    const { begin, end, words } = lineOf(state, state.doc.line(n).from),
-      letters = [];
-    let on = false;
-    for (let i = 0; i < words.length; i++) {
-      if (words.startsWith('**', i)) (on = !on), i++;
-      else letters.push({ letter: words[i], on, chosen: main.empty || (begin + i >= main.from && begin + i < main.to) });
-    }
-    // Stars can be letters, as in x**2 or in code. Such a line stays as it is.
-    if (!on && !/`[^`]*\*\*[^`]*`/.test(words)) rows.push({ from: begin, to: end, letters });
-  }
-  const chosen = rows.flatMap((r) => r.letters.filter((l) => l.chosen && l.letter.trim())),
-    on = !chosen.every((l) => l.on);
-  const changes = rows.map(({ from, to, letters }) => {
-    let was = false,
-      insert = '';
-    for (const l of letters) {
-      const now = l.chosen ? on : l.on;
-      if (now !== was) insert += '**';
-      insert += l.letter;
-      was = now;
-    }
-    // Between stars and words there can be no space.
-    insert = (insert + (was ? '**' : '')).replace(/\*\*(\s*)(.*?)(\s*)\*\*/g, (_, a, b, c) => a + (b && `**${b}**`) + c);
-    return { from, to, insert };
-  });
-  // The same letters stay chosen, with their marks.
-  const moved = state.update({ changes }).newDoc,
-    place = (pos, last) => {
-      const line = moved.line(state.doc.lineAt(pos).number),
-        { from, to } = lineParts(line.text);
-      let i = from;
-      for (let left = lettersBefore(state, pos); i < to && (left || (last && line.text.startsWith('**', i))); ) {
-        if (line.text.startsWith('**', i)) i += 2;
-        else i++, left--;
-      }
-      return line.from + i;
-    };
-  return act(view, { changes, selection: { anchor: place(main.from, main.empty), head: place(main.to, true) } });
 }
 // The level of the line that a body is below
 function ownerOf(doc, n) {
@@ -289,55 +293,42 @@ function enter(view) {
     selection: { anchor: b.line.to - (b.end - main.from) + next.length },
   });
 }
-// Beside the cursor there can be the marks of words that stand out. They are not seen from outside, so the letter behind
-// them goes, and they with the last one.
-const letter = (way) => (view) => {
-  const { state } = view,
-    { main } = state.selection,
-    { begin, line, level } = lineOf(state),
-    at = way < 0 ? main.head - 2 : main.head,
-    text = line.text,
-    out = at - line.from;
-  if (!main.empty || level === body || at < begin || !text.startsWith('**', out) || insideMarks(state, begin, main.head)) return false;
-  let a = way < 0 ? findClusterBreak(text, out, false) : out + 2,
-    b = way < 0 ? out : findClusterBreak(text, out + 2, true);
-  if (text.startsWith('**', a - 2) && text.startsWith('**', b)) (a -= 2), (b += 2);
-  return act(view, { changes: { from: line.from + a, to: line.from + b } }, 'delete.backward');
-};
 function back(view) {
   const { state } = view,
     { main } = state.selection,
     { line, words, link, level, begin } = lineOf(state);
-  if (!main.empty || main.head !== begin) return letter(-1)(view);
-  // A line of a body joins the one above it, and the first leaves the body.
-  if (words && level && !(level === body && line.number > 1 && levelAt(state.doc, line.number - 1) === body)) return relevel(view, (l) => l - 1);
-  if (line.number === 1) return words || state.doc.lines === 1 ? turn(view, -1, true) || true : act(view, { changes: { from: 0, to: line.to + 1 } }, 'delete.backward');
-  const above = lineOf(state, line.from - 1),
-    kept = above.link || (words && link);
+  if (!main.empty || main.head !== begin) return false;
+  // The first Backspace takes the number, the next joins the lines.
+  if (level !== body && level !== null) return act(view, { changes: { from: line.from, to: begin, insert: bodyMark } }, 'delete.backward');
+  if (line.number === 1) return words || state.doc.lines === 1 ? true : act(view, { changes: { from: 0, to: line.to + 1 } }, 'delete.backward');
+  const above = lineOf(state, line.from - 1);
+  if (above.cut) return act(view, { changes: { from: above.line.from, to: line.from } }, 'delete.backward');
+  const kept = above.link || (words && link);
   return act(view, { changes: { from: above.end, to: line.to, insert: words + (kept && ' ' + kept) }, selection: { anchor: above.end } }, 'input.delete');
 }
-// Asks the page to go on in the text before or after this one, or to join this one with that before it.
-const turn = (view, way, join = false) => !view.dom.parentElement.dispatchEvent(new CustomEvent('turn', { detail: { way, join }, bubbles: true, cancelable: true }));
-// From the first or the last row on the screen
-const beyond = (way) => (view) => {
-  const { main } = view.state.selection,
-    row = (pos) => view.coordsAtPos(pos)?.top ?? NaN,
-    { begin, end, line } = lineOf(view.state);
-  if (!main.empty || line.number !== (way < 0 ? 1 : view.state.doc.lines) || Math.abs(row(main.head) - row(way < 0 ? begin : end)) > 4) return false;
-  return turn(view, way);
-};
+function forward(view) {
+  const { state } = view, { line, end } = lineOf(state);
+  if (state.selection.main.empty && state.selection.main.head === end && line.number < state.doc.lines) {
+    const next = state.doc.line(line.number + 1);
+    if (lineParts(next.text).cut) return act(view, { changes: { from: line.to, to: next.to } }, 'delete.forward');
+  }
+  return false;
+}
 // Between the last letter of a line and the first of the next one there are marks.
 const across = (way, extend) => (view) => {
   const { state } = view,
     { main } = state.selection,
     { line, begin, end } = lineOf(state);
   if ((!extend && !main.empty) || main.head !== (way < 0 ? begin : end)) return false;
-  if (line.number === (way < 0 ? 1 : state.doc.lines)) return !extend && turn(view, way);
-  const to = way < 0 ? lineOf(state, line.from - 1).end : lineOf(state, line.to + 1).begin;
+  if (line.number === (way < 0 ? 1 : state.doc.lines)) return false;
+  let n = line.number + way;
+  while (n > 0 && n <= state.doc.lines && lineParts(state.doc.line(n).text).cut) n += way;
+  if (n < 1 || n > state.doc.lines) return true;
+  const other = lineOf(state, state.doc.line(n).from), to = way < 0 ? other.end : other.begin;
   return act(view, { selection: { anchor: extend ? main.anchor : to, head: to } }, 'select');
 };
 // Changes places with the item above or below, together with all that is in either.
-const move = (way) => (view) => {
+export const move = (way) => (view) => {
   const { doc, selection } = view.state,
     first = doc.lineAt(selection.main.from).number,
     last = family(doc, doc.lineAt(selection.main.to).number),
@@ -363,7 +354,10 @@ const copy = EditorView.clipboardOutputFilter.of((text, state) => {
     chosen = !state.selection.main.empty, // or else it is the whole line, with its mark
     plain = chosen ? bare(text) : bare('\n' + text).slice(1),
     first = inside && chosen && /\n|^ {9}/.test(text) ? bodyMark : '';
-  copied = { given: inside ? plain : text, plain, text: first + text };
+  const at = lineOf(state, state.selection.main.from),
+    prefix = chosen && !inside && state.selection.main.from === at.begin ? at.line.text.slice(0, at.from) : '',
+    stored = prefix + first + text;
+  copied = { given: inside ? plain : prefix + text, plain, text: stored };
   return copied.given;
 });
 const paste = EditorView.domEventHandlers({
@@ -383,11 +377,11 @@ const paste = EditorView.domEventHandlers({
     const here = lineOf(state, main.from),
       last = lineOf(state, main.to),
       read = (row) => {
-        const { level, words, link } = lineParts(row);
-        return { level, words, link, ...(level === null && ofHeading(words.trim())) };
+        const { level, words, link, cut, start } = lineParts(row);
+        return { level, words, link, cut, start, ...(!cut && level === null && ofHeading(words.trim())) };
       },
       [first, ...more] = rows.map(read),
-      whole = main.empty && !here.words && first.level !== null; // into an empty line they come with their own levels
+      whole = main.empty && !here.words && (first.level !== null || first.cut); // into an empty line they come with their own levels
     if (!more.length && !whole) {
       act(view, state.replaceSelection(here.words ? rows[0] : first.words), 'input.paste');
       return true;
@@ -396,10 +390,15 @@ const paste = EditorView.domEventHandlers({
     const all = main.from === here.begin && main.to === last.end && first.link,
       link = all || (linkToo(state, main.from, main.to) ? '' : last.link) || first.link,
       rest = state.sliceDoc(main.to, last.end),
-      lines = [{ level: whole ? first.level : here.level, words: state.sliceDoc(here.begin, main.from) + first.words, link }, ...more],
-      row = ({ level, words, link }) => lineText(level ?? here.level ?? 0, words, link),
+      lines = [{ cut: whole && first.cut, start: whole ? first.start : here.start, level: whole ? first.level : here.level, words: state.sliceDoc(here.begin, main.from) + first.words, link }, ...more],
+      row = ({ level, words, link, cut, start }) => cut ? '---' : lineText(level ?? here.level ?? 0, words, link, start),
       begin = lines.slice(0, -1).map((l) => row(l) + '\n').join(''),
       end = lines.at(-1);
+    if (end.cut) {
+      const insert = lines.map(row).join('\n') + '\n' + lineText(here.level ?? 0, rest, last.link);
+      act(view, { changes: { from: here.line.from, to: last.line.to, insert }, selection: { anchor: here.line.from + insert.length - rest.length - (last.link ? last.link.length + 1 : 0) } }, 'input.paste');
+      return true;
+    }
     act(
       view,
       {
@@ -420,18 +419,54 @@ export function addLine(view, text, link) {
   act(view, { changes: { from, to: line.to, insert: (words ? '\n' : '') + row }, selection: { anchor: from + (words ? 1 : 0) + row.length } });
 }
 
+const typed = EditorView.inputHandler.of((view, from, to, text, insert) => {
+  if (view.composing || text !== ' ' || from !== to) return false;
+  const { state } = view, here = lineOf(state, from);
+  if (here.cut || here.level === body || from < here.begin || /\s/.test(state.sliceDoc(here.begin, from))) return false;
+  const token = state.sliceDoc(here.begin, from), shapes = state.field(before);
+  let level = token === '1.' ? 1 : token === '1)' ? 2 : token === '-' ? 3 : token === '#' ? 0 : null;
+  if (level === null) {
+    const matches = shapes.flatMap((shape, i) => {
+      const first = shape === '①' ? '①' : label(shape, 1, []);
+      return first && token === first ? [i] : [];
+    });
+    level = matches.length === 1 ? matches[0] : matches.includes(here.level) ? here.level : null;
+  }
+  if (level === null) return false;
+  view.dispatch(insert());
+  view.dispatch({ changes: { from: here.line.from, to: from + 1, insert: mark(level) }, annotations: isolateHistory.of('full'), userEvent: 'input.outline' });
+  return true;
+});
+
+export function split(view) {
+  const { state } = view, { head } = state.selection.main,
+    { line, level, begin, end } = lineOf(state);
+  // CodeMirror otherwise infers the redo cursor from the change and can put it inside the hidden break.
+  const cut = (spec) => {
+    act(view, spec, 'input.split');
+    view.dispatch({ selection: view.state.selection });
+    return true;
+  };
+  // At a line boundary keep the entire line, including its start number and source.
+  if (head === begin) return cut({ changes: { from: line.from, insert: '---\n' }, selection: { anchor: head + 4 } });
+  if (head === end && line.to < state.doc.length)
+    return cut({ changes: { from: line.to, insert: '\n---' }, selection: { anchor: line.to + 5 } });
+  const prefix = '\n---\n' + mark(head === end ? 0 : level),
+    insert = state.sliceDoc(end, line.to) + prefix + state.sliceDoc(head, end);
+  return cut({ changes: { from: head, to: line.to, insert }, selection: { anchor: head + line.to - end + prefix.length } });
+}
+
 export const outlineKeys = [
-  { key: 'Mod-b', run: strong },
+  { key: 'Mod-Enter', run: split },
+  { key: 'Ctrl-Enter', run: split },
   { key: 'Enter', run: enter, shift: enter },
   { key: 'Backspace', run: back },
-  { key: 'Delete', run: letter(1) },
+  { key: 'Delete', run: forward },
   { key: 'Tab', run: (view) => relevel(view, (l) => l + 1), shift: (view) => relevel(view, (l) => l - 1) },
   { key: 'ArrowLeft', run: across(-1), shift: across(-1, true) },
   { key: 'ArrowRight', run: across(1), shift: across(1, true) },
-  { key: 'ArrowUp', run: beyond(-1) },
-  { key: 'ArrowDown', run: beyond(1) },
   { key: 'Alt-ArrowUp', run: move(-1) },
   { key: 'Alt-ArrowDown', run: move(1) },
 ];
-export const outline = [before, inWords, whole, copy, paste];
+export const outline = [before, inWords, whole, copy, paste, typed];
 export const levelOf = (state) => lineOf(state, state.selection.main.from).level ?? 0;

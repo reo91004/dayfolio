@@ -43,13 +43,13 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     start('');k.type('주제');keys('Enter');k.type('하나');keys('Enter');k.type('둘');keys('Enter','Tab');k.type('안');keys('Enter','Tab');k.type('더');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더')
     keys('Tab','Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n'+' '*9+'더');keys('Shift+Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더');keys('Enter','Enter','Enter','Enter');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더\n# ')
     assert p.evaluate("$$('#out .outNumber').map(e=>e.innerText)")==['1.','2.','1)','–'],p.evaluate("$$('#out .outNumber').map(e=>e.innerText)")
-    # Before the words Backspace makes it one level higher and a topic a part of the line above, and undo brings all back.
-    start('# 주제\n1. 하나\n   1. 안',7);keys('Home');k.type('X');keys('Home','Backspace');text('# 주제\n# X하나\n1. 안');keys('Backspace');text('# 주제X하나\n1. 안');keys('ControlOrMeta+z','ControlOrMeta+z');text('# 주제\n1. X하나\n   1. 안')
+    # Backspace takes the number first, leaves children intact, then joins the lines.
+    start('# 주제\n1. 하나\n   1. 안',7);keys('Home');k.type('X');keys('Home','Backspace');text('# 주제\n         X하나\n   1. 안');keys('Backspace');text('# 주제X하나\n   1. 안');keys('ControlOrMeta+z','ControlOrMeta+z');text('# 주제\n1. X하나\n   1. 안')
     # The page of a line stays at its end, whatever is written or split before it.
     start('# 주제\n1. 하나 '+link);keys('End');k.type('!');keys('Enter');k.type('새');text('# 주제\n1. 하나! '+link+'\n1. 새')
     keys('ArrowUp','Home','ArrowRight','Enter');text('# 주제\n1. 하 '+link+'\n1. 나!\n1. 새');keys('ArrowLeft');k.type('Z');keys('ArrowRight');k.type('Q');text('# 주제\n1. 하Z '+link+'\n1. Q나!\n1. 새')
     # It goes with all of its words, and not when only other words are put there.
-    start('# 주제\n1. 하나 '+link+'\n1. 둘 '+link);keys('Shift+Home');k.type('새');text('# 주제\n1. 하나 '+link+'\n1. 새 '+link);keys('Backspace','Backspace');text('# 주제\n1. 하나 '+link);keys('Shift+Home','Backspace');text('# 주제\n1. ');keys('ControlOrMeta+z');text('# 주제\n1. 하나 '+link)
+    start('# 주제\n1. 하나 '+link+'\n1. 둘 '+link);keys('Shift+Home');k.type('새');text('# 주제\n1. 하나 '+link+'\n1. 새 '+link);keys('Backspace','Backspace','Backspace');text('# 주제\n1. 하나 '+link);keys('Shift+Home','Backspace');text('# 주제\n1. ');keys('ControlOrMeta+z');text('# 주제\n1. 하나 '+link)
     keys('ControlOrMeta+a');k.type('다');text('# 다');start('# 주제\n1. 하나 '+link);keys('ControlOrMeta+a');paste('# 가\n1. 나');text('# 가\n1. 나')
     # A line is moved with all that is below it. What is chosen across lines goes without leaving a mark behind.
     start('# 가\n1. 나\n   1. 다\n1. 라',5);keys('Alt+ArrowDown');text('# 가\n1. 라\n1. 나\n   1. 다')
@@ -58,6 +58,9 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # Emphasis: what is chosen, or the whole line, and off again. Its marks are never half deleted.
     start('# 가\n1. 하나 둘');keys('Shift+ArrowLeft','ControlOrMeta+b');text('# 가\n1. 하나 **둘**');keys('ControlOrMeta+b');text('# 가\n1. 하나 둘');keys('ArrowLeft','ControlOrMeta+b');text('# 가\n1. **하나 둘**')
     start('가 **나다**');keys('Backspace');text('# 가 **나**');keys('Backspace');text('# 가 ')
+    for left,right in [('*','*'),('<font color="#c2311f">','</font>'),('**<font color="#c2311f">','</font>**')]:
+      start('1. '+left+'가나'+right);keys('Backspace');text('1. '+left+'가'+right);keys('Backspace');text('1. ')
+      start('1. '+left+'가나'+right,3);keys('Delete');text('1. '+left+'나'+right);keys('Delete');text('1. ')
     # Pasted lines keep their levels, and the numbers they were copied with give way to the own ones.
     start('# 가\n1. 하나 둘');paste(' 셋');text('# 가\n1. 하나 둘 셋');paste('넷\n- 다섯\n2.1 Related Work');text('# 가\n1. 하나 둘 셋넷\n1. 다섯\n1. Related Work')
     start('# 가\n1. ');paste('# 나\n1. 다 '+link+'\n   1. 라');text('# 가\n# 나\n1. 다 '+link+'\n   1. 라')
@@ -78,8 +81,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     start('# 가\n'+b);k.type('```py');keys('Enter');k.type('if x:');keys('Enter');k.type('  y = x**2');keys('Enter','Enter');k.type('z');text(f'# 가\n{b}```py\n{b}if x:\n{b}  y = x**2\n{b}\n{b}  z\n{b}```');keys('Backspace','Backspace','Backspace');text(f'# 가\n{b}```py\n{b}if x:\n{b}  y = x**2\n{b}\n{b}```')
     # Code of a body that has no end changes nothing in the lines after it, and a body does not count.
     start(f'1. 가\n{b}```\n1. 나 **다**\n{b}1. 라\n1. 마');assert p.locator('#out .mdB').count()==1 and signs()==['1.','2.','3.'],signs()
-    # Backspace takes the dot, joins the lines and leaves the body at its first one. A body stays below its line whatever level that gets.
-    start(f'1. 가\n{b}나\n{b}- 다');keys('Home','Backspace');text(f'1. 가\n{b}나\n{b}다');keys('Backspace');text(f'1. 가\n{b}나다');keys('Home','Backspace');text('1. 가\n      - 나다')
+    # Backspace takes the dot, joins the lines and joins a body with the preceding line. A body stays below its line whatever level that gets.
+    start(f'1. 가\n{b}나\n{b}- 다');keys('Home','Backspace');text(f'1. 가\n{b}나\n{b}다');keys('Backspace');text(f'1. 가\n{b}나다');keys('Home','Backspace');text('1. 가나다')
     start(f'1. 가\n{b}나');keys('ArrowUp','Tab');text(f'   1. 가\n{b}나');keys('End','Enter');text(f'   1. 가\n{b}\n{b}나')
     # Bold is written as in the journal there. Pasted lines are all of the body, with their own room, and lines copied from one are a body again.
     start(f'# 가\n{b}나');keys('Shift+Home','ControlOrMeta+b');text(f'# 가\n{b}**나**');keys('ControlOrMeta+z');keys('End','Enter');paste('- 다\n  - 라\n\n끝\n');text(f'# 가\n{b}나\n{b}- 다\n{b}  - 라\n{b}\n{b}끝');start('# ');paste(f'# 가\n{b}  나\n1. 다');text(f'# 가\n{b}  나\n1. 다')
@@ -125,12 +128,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     pick(0);shot(p,'outlinebar');p.locator('.pdfSel .outline').click();pick(1);p.keyboard.press('o')
     first='# 공개키 암호\n1. 보안 모델\n1. Learning with Errors '+page;whole=first+'\n1. Given many noisy equations, recover the secret. '+page;assert saved()==[whole],saved();shot(o,'outline')
     # The tab beside the paper is the same outline. Either follows the other.
-    p.locator('[data-beside=outline]').click();side=p.locator('.paperOutline');side.locator('.cm-content').click();p.keyboard.press('ControlOrMeta+End');p.keyboard.type('!');assert o.evaluate("document.querySelector('md-text').value")==whole.replace('secret. ','secret.! ');shot(p,'outlinetab')
+    p.locator('[data-beside=outline]').click();side=p.locator('.paperOutline');side.locator('.cm-line').first.click(position={'x':10,'y':10});p.keyboard.press('ControlOrMeta+End');p.keyboard.type('!');assert o.evaluate("document.querySelector('md-text').value")==whole.replace('secret. ','secret.! ');shot(p,'outlinetab')
     o.locator('md-text .cm-content').click();w.press('ControlOrMeta+End');w.press('Backspace');assert side.locator('md-text').evaluate('e=>e.value')==whole==saved()[0]
     # The page at the end of a line opens the paper there and marks the words.
     p.locator('.pdfPage').fill('2');p.locator('.pdfPage').press('Enter');o.locator('.outSource').first.click();until("$('.pdfPage').value==='1'");p.locator('.page[data-page-number="1"] .pdfMarks .hot').first.wait_for()
     # Undoing goes on after another tab was looked at, and stays within the day that has the outline.
-    p.locator('[data-beside=notes]').click();p.locator('[data-beside=outline]').click();side.locator('.cm-content').click();p.keyboard.press('ControlOrMeta+End');p.keyboard.type('?');p.keyboard.press('ControlOrMeta+z');assert saved()==[whole],saved()
+    p.locator('[data-beside=notes]').click();p.locator('[data-beside=outline]').click();side.locator('.cm-line').first.click(position={'x':10,'y':10});p.keyboard.press('ControlOrMeta+End');p.keyboard.type('?');p.keyboard.press('ControlOrMeta+z');assert saved()==[whole],saved()
     p.evaluate("of=>{const day=normalize({parts:[{id:'outline-'+of,title:'목차표',text:'# 먼저 쓴 목차'}]});others.set('2020-01-01',{now:day,base:day});drawOutline()}",of);o.locator('md-text .cm-content').click();w.press('ControlOrMeta+z')
     assert o.evaluate("document.querySelector('md-text').value")=='# 먼저 쓴 목차' and saved()==[whole,'# 먼저 쓴 목차'];p.evaluate("others.delete('2020-01-01');drawOutline()")
     # Nothing is written while the app has a longer task, and the cursor is there again after it.
@@ -142,28 +145,58 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     o.close();until('outlineWindow.closed');p.locator('[data-beside=notes]').click();pick(0);p.keyboard.press('o');p.locator('.toast',has_text='목차표에 넣었습니다').wait_for();assert saved()==[whole+'\n1. Learning with Errors '+page] and side.locator('md-text').evaluate('e=>e.value')==saved()[0]
     o=window(lambda:(p.locator('[data-beside=outline]').click(),side.locator('[data-do=window]').click()));w=o.keyboard;assert o.locator('.outSource').count()==3
 
-    # --- pages. What is below the cursor begins a new one, the numbers go on, and the keys lead across.
-    texts=lambda:o.evaluate("[...document.querySelectorAll('md-text')].map(e=>e.value)");numbers=lambda:o.evaluate("[...document.querySelectorAll('.outNumber')].map(e=>e.innerText)")
-    start=saved()[0];page1='# 가\n1. 나\n1. 다';page2='1. 라\n   1. 마'
-    p.evaluate("t=>{writeOutline(t);drawOutline()}",page1+'\n'+page2);o.locator('.cm-line').nth(2).click();w.press('End');o.locator('[data-do=page]').click()
-    assert texts()==[page1,page2] and numbers()==['1.','2.','3.','1)'] and saved()==[page1+'\n---\n'+page2],(texts(),numbers(),saved());shot(o,'outlinepages')
-    assert side.locator('md-text').count()==2 and side.locator('.across').is_hidden()
-    k=o.keyboard;k.press('ArrowUp');k.type('!');k.press('ArrowRight');k.type('?');assert texts()==[page1+'!','1. ?라\n   1. 마'],texts()
-    k.press('Home');k.press('Backspace');assert texts()[1].startswith('# ?라');k.press('Home');k.press('Backspace');assert texts()==[page1+'!\n# ?라\n1. 마'],texts()
-    k.type('|');assert texts()[0].split('\n')[3]=='# |?라',texts()
-    # At the end it is an empty page, and taking that away leaves nothing behind.
-    k.press('ControlOrMeta+End');o.locator('[data-do=page]').click();assert len(texts())==2;k.type('새 쪽');assert saved()[0].endswith('\n1. 마\n---\n# 새 쪽');k.press('ControlOrMeta+a');k.press('Backspace');k.press('Backspace');k.press('Backspace');assert len(texts())==1 and '---' not in saved()[0],(texts(),saved())
-    # An empty page is no new topic: the numbers go on behind it. One with an empty page before it is joined at its beginning.
-    p.evaluate("()=>{writeOutline('# 가\\n1. 나\\n---\\n1. 다');drawOutline()}");o.locator('.cm-line').nth(1).click();k.press('End');o.locator('[data-do=page]').click();assert len(texts())==3 and numbers()==['1.','2.'],(texts(),numbers())
-    p.evaluate("()=>{writeOutline('# \\n---\\n# 나');drawOutline()}");o.locator('.cm-line').nth(1).click();k.press('Home');k.press('Backspace');k.type('가');assert texts()==['# 가나'],texts()
-    # Another computer begins a page before the one that is written on. The cursor stays by its words.
-    p.evaluate("()=>{writeOutline('# 가\\n# 나\\n---\\n# 다라');drawOutline()}");o.locator('.cm-line').nth(2).click();k.press('End');k.press('ArrowLeft')
-    p.evaluate("()=>{writeOutline('# 가\\n---\\n# 나\\n---\\n# 다라');drawOutline()}");k.type('|');assert texts()==['# 가','# 나','# 다|라'],texts()
-    p.evaluate("()=>{writeOutline('# 가\\n# 나\\n# 다|라');drawOutline()}");k.type('!');assert texts()==['# 가\n# 나\n# 다|!라'],texts()
-    # A page more from elsewhere, and how many stand side by side
-    p.evaluate("()=>{writeOutline('# 가\\n---\\n# 나\\n---\\n# 다');drawOutline()}");assert texts()==['# 가','# 나','# 다'];o.set_viewport_size(dict(width=1000,height=700));o.locator('[data-across="3"]').click()
-    tops=o.evaluate("[...document.querySelectorAll('.outlinePage')].map(e=>e.getBoundingClientRect().top)");assert len(set(tops))==1,tops
-    o.locator('.outlinePage').nth(1).locator('[data-do=join]').click();assert texts()==['# 가\n# 나','# 다']
+    # One editor and undo history across manual and automatic breaks, also beside the paper.
+    def value():return o.locator('md-text').evaluate('e=>e.value')
+    def numbers():return o.locator('.outNumber').all_inner_texts()
+    def show(t):p.evaluate("t=>{writeOutline(t);drawOutline()}",t)
+    def lines():return o.evaluate("[...document.querySelectorAll('.outLine')].map(e=>[e.offsetLeft,e.offsetTop,e.offsetHeight])")
+    start=saved()[0];page1='# 가\n1. 나\n1. 다';page2='1. 라\n   1. 마';split=page1+'\n---\n'+page2
+    show(page1+'\n'+page2);o.locator('.outLine').nth(2).click();w.press('End');o.locator('[data-do=page]').click()
+    assert value()==split==saved()[0] and numbers()==['1.','2.','3.','1)'],(value(),numbers(),saved());shot(o,'outlinepages')
+    assert side.locator('md-text').count()==1 and side.locator('.across').count()==0 and side.locator('.outCut').count()==1
+    w.press('ControlOrMeta+z');assert value()==page1+'\n'+page2,value()
+    w.press('ControlOrMeta+Shift+z' if sys.platform=='darwin' else 'Control+y');assert value()==split,value()
+    w.press('Control+Enter');assert value()==split.replace('---','---\n---') and numbers()==['1.','2.','3.','1)'],value()
+    w.press('ControlOrMeta+z');assert value()==split
+    w.press('ArrowLeft');w.type('!');w.press('ArrowRight');w.type('?');assert value()==page1+'!\n---\n1. ?라\n   1. 마',value()
+    w.press('Home');w.press('Backspace');w.press('Backspace');assert value()==page1+'!\n'+b+'?라\n   1. 마',value()
+    # Another computer begins a page before the one being written on. The cursor stays by its words.
+    show('# 가\n# 나\n---\n# 다라');o.locator('.outLine').nth(2).click();w.press('End');w.press('ArrowLeft')
+    show('# 가\n---\n# 나\n---\n# 다라');w.type('|');assert value()=='# 가\n---\n# 나\n---\n# 다|라',value()
+    show('# 가\n# 나\n# 다|라');w.type('!');assert value()=='# 가\n# 나\n# 다|!라',value()
+    show('# 가\n---\n# 나\n---\n# 다');o.set_viewport_size(dict(width=1000,height=700));o.locator('[data-across="3"]').click()
+    until("document.querySelectorAll('.sheets > div').length===1",o)
+    pos=lines();assert pos[0][0]<pos[1][0]<pos[2][0] and len(set(x[1] for x in pos))==1,pos
+    o.set_viewport_size(dict(width=480,height=720));until("document.querySelector('.outNarrow').innerText.includes('2단')",o)
+    assert o.locator('[data-across="3"]').get_attribute('aria-pressed')=='true'
+    long='# 제목\n'+'\n'.join('1. 내용 '+str(i) for i in range(80));show(long)
+    until("document.querySelectorAll('.sheets > div').length>=2",o)
+    pos=lines();cut=next(i for i,r in enumerate(pos) if r[0]>pos[0][0])
+    assert abs(pos[cut][1]-pos[0][1])<2 and value()==long,(cut,pos[:cut+1]);shot(o,'outlineflow')
+    o.locator('.outLine').nth(cut-1).click();w.press('ArrowDown');w.press('End');w.type('!')
+    assert value().split('\n')[cut].endswith('!'),value()
+    o.set_viewport_size(dict(width=380,height=720));until("document.querySelector('[data-do=page]').innerText.includes('쪽 나누기')",o)
+    assert len(set(r[0] for r in lines()))==1
+    o.set_viewport_size(dict(width=480,height=720));o.locator('[data-across="1"]').click()
+    # Number clicks affect one start. The shape belongs to every outline, including the tab.
+    show('# 제목\n1. 처음\n1. 둘\n1. 셋');o.locator('.outNumber').nth(1).click();o.locator('[data-do=restart]').click()
+    o.locator('[name=start]').fill('5');assert numbers()==['1.','5.','6.'] and '5) 둘' in saved()[0],(numbers(),value())
+    o.locator('[data-look=shape1][data-v="가."]').click();assert numbers()==['가.','마.','바.'] and side.locator('.outNumber').all_inner_texts()==numbers()
+    shot(o,'outlinenumber');o.locator('[data-do=continue]').click();assert numbers()==['가.','나.','다.']
+    o.locator('[data-look=shape1][data-v="1."]').click();w.press('Escape')
+    # A typed shortcut is one undo step, separate from the characters typed.
+    show('# ' + '새');o.locator('.outLine').first.click();w.press('End');w.press('Enter');w.type('1) ')
+    assert value()=='# 새\n   1. ',value()
+    w.press('ControlOrMeta+z');assert value()=='# 새\n1. 1) ',value()
+    # A multiline selection keeps the body, the link and the selection through colour changes.
+    original='# 제목\n1. 하나 '+page+'\n'+b+'본문';show(original)
+    o.locator('md-text').evaluate("e=>{e.focus();e.view.dispatch({selection:{anchor:8,head:e.value.length}})}")
+    o.locator('[data-format="#c2311f"]').click();assert value().count('<font')==2 and '</font> '+page in value(),value()
+    o.locator('[data-format="#7440b8"]').click();assert value().count('<font')==2 and '#c2311f' not in value(),value()
+    o.locator('[data-format=clear]').click();assert value()==original,value()
+    w.press('End');w.press('Shift+Home');o.locator('[data-format=italic]').click();assert value().endswith(b+'*본문*'),value()
+    o.locator('.outLine').first.click(button='right');o.locator('[data-do=undo]').click();assert value()==original,value()
+    show('# 가\n---\n# 나\n---\n# 다')
 
     # --- the looks: at once in every place, and only what was changed is kept
     look=lambda prop,i=0:o.evaluate("([p,i])=>getComputedStyle(document.querySelectorAll('.outLine')[i])[p]",[prop,i])
@@ -186,7 +219,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # Whether to delete one is asked for that one only. The question goes when another one is opened in the tab.
     p.locator('[data-beside=outline]').click();o.locator('.outlinePick').click();o.locator('[data-do=drop]').click();side.locator('.outlinePick').click();side.locator('.outlineMenu [data-to]').first.click();assert o.locator('.outlineMenu').is_hidden() and o.title().startswith('목차표 · ')
     side.locator('.outlinePick').click();side.locator('.outlineMenu [data-to]').nth(1).click();p.locator('[data-beside=notes]').click()
-    o.locator('.outlinePick').click();shot(o,'outlinetwo');o.locator('[data-do=drop]').click();o.locator('[data-do=dropped]').click();assert ids()==[['목차표',both]] and texts()==both.split('\n---\n')
+    o.locator('.outlinePick').click();shot(o,'outlinetwo');o.locator('[data-do=drop]').click();o.locator('[data-do=dropped]').click();assert ids()==[['목차표',both]] and value()==both
     p.evaluate("t=>{writeOutline(t);drawOutline()}",start);until('saved===version');p.locator('[data-beside=outline]').click()
 
     # --- the day on which it was begun names it, and is no day of the journal by it once it is empty. It goes with its page.
