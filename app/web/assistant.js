@@ -192,7 +192,9 @@ function showPills() {
 }
 // What stands in the place of the box for typing until a question can be sent.
 const aiBefore = (tools, terms) =>
-  tools.length
+  app.localOnly
+    ? `<div class="aiConsent"><b>외부 연동이 잠겨 있습니다</b><p>저장된 내용은 볼 수 있습니다. 새 질문과 번역은 잠금을 풀면 사용할 수 있습니다.</p>${btn('잠금 해제', 'lockBox', 'lock-open', 'soft')}</div>`
+    : tools.length
     ? `<div class="aiConsent"><b>시작하기 전에</b><p>${terms}</p><button class="btn primary" data-ai="consent">시작하기</button></div>`
     : '<p class="aiNote">Claude Code, Codex, Gemini(agy) 가운데 하나를 설치하고 터미널에서 로그인한 뒤 앱을 다시 여세요.</p>';
 const atEnd = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 40;

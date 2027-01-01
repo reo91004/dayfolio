@@ -292,7 +292,6 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         def exchange(*names):
             for name in names:
                 sync_now(name)
-                a.wait_for_timeout(150)  # conversations follow the text
 
         def until(page, js, look=True):
             if look:
@@ -315,7 +314,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             page.evaluate("openPdf(paperBySha(materialID(allFiles().find(x => x.f.name === 'paper.pdf').f).slice(0, 12)))")
             page.locator("#pdfReader .textLayer span").first.wait_for()
             page.evaluate("showBeside('ask')")
-            page.locator(".paperAsk [data-a=lockBox]").click()
+            page.locator(".paperAsk [data-a=lockBox]").wait_for()
+        a.locator(".paperAsk [data-a=lockBox]").click()
         a.evaluate("""() => {
             const s = document.querySelector('#pdfReader .textLayer span').firstChild;
             document.querySelector('.pdfScroll').focus();
@@ -334,12 +334,37 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             until(a, said + " === '첫 질문,답: 첫 질문'", False)
             exchange("a", "b")
             until(b, said + " === '첫 질문,답: 첫 질문'")
+            assert b.evaluate("app.localOnly") and not b.locator("#askText, [data-ai=consent]").count()
+            # Manual refresh can replace app.sync before its change notification arrives.
+            b.evaluate("""async () => {
+                const P = talksOf(reader.paper.sha);
+                P.open.messages.pop();
+                P.heard = -1;
+                await reloadData();
+            }""")
+            until(b, said + " === '첫 질문,답: 첫 질문'", False)
+            b.locator(".paperAsk [data-a=lockBox]").click()
             shot(b, "paper-synced")
 
             # They arrive under what is being typed, and beside an answer that is on its way.
             b.locator("[data-ai=consent]").click()
             b.locator("#askText").click()
             b.keyboard.type("쓰던 ")
+            # A synced box and its comment appear even when the reader keeps the question field focused.
+            a.evaluate("""() => {
+                const s = document.querySelector('#pdfReader .textLayer span').firstChild;
+                document.querySelector('.pdfScroll').focus();
+                getSelection().setBaseAndExtent(s, 0, s, s.length);
+                document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+            }""")
+            a.locator(".pdfSel .box").click()
+            a.locator(".noteCard .cm-content").fill("상자에 남긴 메모")
+            a.locator(".noteCard .cm-content").blur()
+            until(a, "saved === version", False)
+            exchange("a", "b")
+            b.locator(".pdfPen path").first.wait_for()
+            until(b, "paperMarks().notes.some(n=>n.shape==='box' && n.comment==='상자에 남긴 메모')", False)
+            assert b.evaluate("document.activeElement.id==='askText'") and b.input_value("#askText")=="쓰던 "
             ask(a, "둘째")
             until(a, said + ".endsWith('답: 둘째')", False)
             exchange("a", "b")
@@ -417,6 +442,14 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         click(e, "view", "home")
         assert e.locator("#work").evaluate("e=>e.value") == both
         shot(e, "sync-home")
+        if os.name != "nt":
+            until(e, "!app.sync.missing.length", False)
+            e.evaluate("openPdf(paperBySha(materialID(allFiles().find(x=>x.f.name==='paper.pdf').f).slice(0,12)))")
+            e.locator(".pdfPen path").first.wait_for()
+            e.evaluate("showBeside('translation')")
+            e.locator(".paperTranslation .md", has_text="답: ").wait_for()
+            assert e.evaluate("app.localOnly") and not e.locator(".paperTranslation [data-ai=translate]").count()
+            e.evaluate("closePdf()")
         for path in (tmp / "server/hub").rglob("*"):
             assert not path.is_file() or "연구실에서".encode() not in path.read_bytes(), path
 

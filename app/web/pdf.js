@@ -474,6 +474,11 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', words = '', fr
     pinched = e.scale;
   });
   const signal = R.stop.signal;
+  if (!paper.shared && isPdf(paper.name) && app.sync?.on && app.sync.where === 'google') {
+    lookAgain();
+    const check = setInterval(lookAgain, 60000);
+    signal.addEventListener('abort', () => clearInterval(check), { once: true });
+  }
   document.addEventListener('keydown', pdfKeys, { capture: true, signal });
   const chosen = () => ((R.dragging = false), setTimeout(pdfSelection));
   document.addEventListener(

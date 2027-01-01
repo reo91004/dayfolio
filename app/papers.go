@@ -33,7 +33,6 @@ const (
 	paperConsent    = "consent-papers-2"
 	translationFile = "translation-ko.json" // by page
 	passageFile     = "passages-ko.json"    // by passageKey
-	tempDays        = 7                     // that a question by its passage is kept, unless it becomes a conversation
 )
 
 func talkKey(paper, id string, temp bool) string {

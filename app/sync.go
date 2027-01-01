@@ -176,8 +176,9 @@ func (k journalKey) fileName(sha string) string { return k.name("file " + sha) }
 // syncing is what the running program knows. Everything but the locks is guarded by the journal lock.
 type syncing struct {
 	text    sync.Mutex // one exchange at a time
-	files   sync.Mutex // one round of conversations and attachments at a time
+	files   sync.Mutex // one round of attachments at a time
 	timer   *time.Timer
+	due     time.Time
 	own     bool // the exchange itself is changing the journal
 	tried   time.Time
 	last    time.Time
@@ -210,12 +211,21 @@ func (db *Store) saveSync(s JournalSync) error {
 	return nil
 }
 
-// syncSoon collects the changes of the next seconds into one exchange. Nothing runs without a change.
+// A new edit or a foreground check can bring a delayed retry forward.
 // The caller holds the journal lock.
 func (db *Store) syncSoon(d time.Duration) {
-	if db.journal.On && !db.sync.own && db.sync.timer == nil {
-		db.sync.timer = time.AfterFunc(d, func() { _ = db.syncNow(context.Background()) })
+	if !db.journal.On || db.sync.own {
+		return
 	}
+	due := time.Now().Add(d)
+	if db.sync.timer == nil {
+		db.sync.timer = time.AfterFunc(d, func() { _ = db.syncNow(context.Background()) })
+	} else if due.Before(db.sync.due) {
+		db.sync.timer.Reset(d)
+	} else {
+		return
+	}
+	db.sync.due = due
 }
 
 // syncInfo is what the window shows. "key" says that the lab server needs no password. The caller holds the journal lock.
@@ -565,7 +575,7 @@ func (db *Store) setHubKey(key journalKey) error {
 	return db.saveSync(JournalSync{Key: key, Parked: db.journal.at("").Parked})
 }
 
-// syncNow exchanges the text at once and leaves the attachments to the background.
+// Exchange paper history with the journal before reporting success. Large attachments can follow.
 func (db *Store) syncNow(ctx context.Context) error {
 	db.sync.text.Lock()
 	defer db.sync.text.Unlock()
@@ -581,6 +591,9 @@ func (db *Store) syncNow(ctx context.Context) error {
 	db.sync.tried = time.Now()
 	db.Unlock()
 	e := db.exchange(ctx)
+	if e == nil {
+		db.syncTalks(ctx)
+	}
 	db.Lock()
 	old := db.sync.err
 	switch {
@@ -589,7 +602,7 @@ func (db *Store) syncNow(ctx context.Context) error {
 		db.sync.err, db.sync.last = "", time.Now()
 	default:
 		db.sync.err = e.Error()
-		if len(db.unsent()) > 0 {
+		if db.journal.Where == "google" || db.sync.talksDue || len(db.unsent()) > 0 {
 			db.syncSoon(syncRetry)
 		}
 	}
@@ -861,7 +874,6 @@ func (db *Store) syncFiles() {
 	tried := map[string]bool{}
 	var trouble error
 	for {
-		db.syncTalks()
 		db.Lock()
 		now := db.journal
 		on, key, vault := now.On, now.Key, now.Vault
@@ -1001,8 +1013,14 @@ func (db *Store) finishSync(limit time.Duration) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if text && db.syncNow(ctx) != nil {
-			return
+		if text {
+			if db.syncNow(ctx) != nil {
+				return
+			}
+		} else {
+			// An exchange already underway may still be sending paper history.
+			db.sync.text.Lock()
+			db.sync.text.Unlock()
 		}
 		db.syncFiles()
 		db.sync.files.Lock() // a round that was already running

@@ -67,9 +67,11 @@ func (a chat) join(b chat) chat {
 	return out
 }
 
+var tempLifetime = 7 * 24 * time.Hour
+
 // over tells that the week of a temporary question has ended. Nothing has to say so to the other computers.
 func (a chat) over() bool {
-	return a.Temp && time.Since(time.UnixMilli(a.Saved)) > tempDays*24*time.Hour
+	return a.Temp && time.Since(time.UnixMilli(a.Saved)) > tempLifetime
 }
 
 func (a talks) join(b talks) talks {
@@ -314,14 +316,12 @@ func (db *Store) dropTranslations(sha string) {
 	os.Remove(filepath.Join(dir, passageFile))
 }
 
-// talksLater has the changes of a conversation or a translation sent. The caller can hold any lock.
+// Record pending work before the answer returns, including when the user closes the app straight away.
 func (db *Store) talksLater() {
-	go func() {
-		db.Lock()
-		defer db.Unlock()
-		db.sync.talksDue = db.journal.On
-		db.syncSoon(syncDelay)
-	}()
+	db.Lock()
+	defer db.Unlock()
+	db.sync.talksDue = db.journal.On
+	db.syncSoon(syncDelay)
 }
 
 // The name of a file tells its paper to nobody without the key: that of the paper, and one of its own.
@@ -342,7 +342,7 @@ func talksListed(names []string) map[string]bool {
 }
 
 // syncTalks exchanges what was said about papers, after the text of the journal. Only one runs at a time.
-func (db *Store) syncTalks() {
+func (db *Store) syncTalks(ctx context.Context) {
 	db.Lock()
 	s, listed := db.journal, db.sync.talks
 	if !s.On || listed == nil || s.Vault == "" {
@@ -370,7 +370,11 @@ func (db *Store) syncTalks() {
 	var trouble error
 	for _, sha := range slices.Sorted(maps.Keys(here)) {
 		item := s.Key.name("paper " + sha)
-		if e := db.syncTalk(db.remoteFor(s), s, sha, item, files[item]); e == errStopped {
+		if ctx.Err() != nil {
+			trouble = ctx.Err()
+			break
+		}
+		if e := db.syncTalk(ctx, db.remoteFor(s), s, sha, item, files[item]); e == errStopped {
 			return
 		} else if e != nil {
 			trouble = e
@@ -381,8 +385,15 @@ func (db *Store) syncTalks() {
 		text = trouble.Error()
 	}
 	db.Lock()
+	if !db.still(s.Key) {
+		db.Unlock()
+		return
+	}
 	news := text != db.sync.talkErr
 	db.sync.talkErr = text
+	if trouble != nil {
+		db.sync.talksDue = true
+	}
 	if db.sync.talksDue {
 		db.syncSoon(syncRetry)
 	}
@@ -393,28 +404,28 @@ func (db *Store) syncTalks() {
 }
 
 // syncTalk exchanges what was said about one paper. names are its files at the place.
-func (db *Store) syncTalk(at journalPlace, s JournalSync, sha, item string, names []string) error {
+func (db *Store) syncTalk(ctx context.Context, at journalPlace, s JournalSync, sha, item string, names []string) error {
 	dir := db.path("assistant", "papers", sha)
 	db.talks.Lock()
 	k, stamp := knownTalks(dir), talksStamp(dir)
 	if k.Place != s.Vault {
 		k = talksKnown{Place: s.Vault}
 	}
+	// A missing or rolled-back local file is not a deletion. Reconcile against the
+	// published copy before replacing it. Explicit deletions have their own markers.
+	reconcile := k.Sent != "" && stamp != k.Sent
 	fresh := func(name string) bool { return !slices.Contains(k.Read, name) }
-	if !slices.ContainsFunc(names, fresh) && (stamp == "" || stamp == k.Sent && len(names) > 0) {
+	if !reconcile && !slices.ContainsFunc(names, fresh) && (stamp == "" || stamp == k.Sent && len(names) > 0) {
 		db.talks.Unlock()
 		return nil
-	}
-	if _, whole := talksOf(dir); !whole {
-		k.Read = nil // the place can have what is damaged here
 	}
 	db.talks.Unlock()
 
 	var trouble error
 	got, read := []talks{}, []string{}
 	for _, name := range names {
-		if fresh(name) {
-			v, e := getTalks(at, s, name)
+		if reconcile || fresh(name) {
+			v, e := getTalks(ctx, at, s, name)
 			if e != nil {
 				trouble = e // it stays, and is read another time
 				continue
@@ -433,7 +444,7 @@ func (db *Store) syncTalk(at journalPlace, s JournalSync, sha, item string, name
 	db.talks.Lock()
 	mine, _ := talksOf(dir)
 	stamp = talksStamp(dir)
-	sent, all := stamp == k.Sent && len(read) > 0, mine
+	sent, all := stamp == k.Sent && slices.ContainsFunc(read, func(name string) bool { return !fresh(name) }), mine
 	for _, v := range got {
 		all = all.join(v)
 	}
@@ -472,7 +483,7 @@ func (db *Store) syncTalk(at journalPlace, s JournalSync, sha, item string, name
 
 	name := item + "-" + id()
 	b := s.Key.seal(name, all.pack())
-	ctx, cancel := context.WithTimeout(context.Background(), transferTime(int64(len(b))))
+	ctx, cancel := context.WithTimeout(ctx, transferTime(int64(len(b))))
 	defer cancel()
 	e = at.putFile(ctx, s.Vault, name, int64(len(b)), bytes.NewReader(b))
 	if e == nil {
@@ -496,8 +507,8 @@ func (db *Store) syncTalk(at journalPlace, s JournalSync, sha, item string, name
 	return trouble
 }
 
-func getTalks(at journalPlace, s JournalSync, name string) (talks, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), transferTime(1<<20))
+func getTalks(ctx context.Context, at journalPlace, s JournalSync, name string) (talks, error) {
+	ctx, cancel := context.WithTimeout(ctx, transferTime(1<<20))
 	defer cancel()
 	r, e := at.getFile(ctx, s.Vault, name)
 	if e != nil {
