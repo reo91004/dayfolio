@@ -39,6 +39,24 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     def keys(*ks):
       for x in ks:k.press(x)
     def paste(s):p.evaluate("s=>{const d=new DataTransfer();d.setData('text/plain',s);document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))}",s)
+    # Tab updates the visible indent before the next character, even without parent rows.
+    p.evaluate("()=>{const e=$('#out');e.classList.add('outlineBox');e.style.setProperty('--indent','24px')}")
+    for words in ('', '한글'):
+      start('# '+words)
+      previous=None
+      for level, prefix in enumerate(('# ', '1. ', '   1. ', '      - ')):
+        if level:keys('Tab')
+        text(prefix+words)
+        assert p.evaluate("$('#out .outLine').style.getPropertyValue('--out-depth')")==str(level)
+        assert p.evaluate("$('#out').view.state.selection.main.head")==len(prefix+words)
+        left=p.evaluate("()=>{const v=$('#out').view;return v.coordsAtPos(v.state.selection.main.head).left}")
+        if previous is not None:assert left>previous+12,(level,previous,left)
+        previous=left
+      k.type('X');text('      - '+words+'X')
+      keys('Tab');text(' '*9+words+'X')
+      k.type('Y');text(' '*9+words+'XY')
+      keys('Tab');k.type('Z');text(' '*11+words+'XYZ')
+    p.evaluate("$('#out').classList.remove('outlineBox')")
     # Enter goes on at the same level, below a topic one further in, and in an empty line one level out. Tab moves a line.
     start('');p.evaluate("new Promise(resolve=>requestAnimationFrame(()=>resolve()))");k.type('주제');keys('Enter');k.type('하나');keys('Enter');k.type('둘');keys('Enter','Tab');k.type('안');keys('Enter','Tab');k.type('더');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더')
     keys('Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n'+' '*9+'더');keys('Shift+Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더');keys('Enter','Enter','Enter','Enter');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더\n# ')
