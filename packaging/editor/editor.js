@@ -87,7 +87,9 @@ const linkParts = (node, text) => {
 const formula = (node, text) => {
   let source = text.slice(node.from, node.to);
   for (let up = node.parent; up; up = up.parent) if (up.name === 'Blockquote') source = source.replace(/\n[ \t]*>/g, '\n');
-  return node.name === 'Math' || /\S\s*\$\$\s*$/.test(source.slice(2)) ? source.trim() : '';
+  source = source.trim();
+  if (node.name === 'Math') return source;
+  return source.endsWith(source.startsWith('\\[') ? '\\]' : '$$') && source.slice(2, -2).trim() ? source : '';
 };
 
 // Reading: Markdown as HTML.
@@ -428,7 +430,7 @@ function decorate(state, active) {
           near = active && state.selection.ranges.some((r) => r.from <= to && r.to >= from),
           source = !near && canDraw() && bare(formula(node, text));
         if (!canDraw()) shownLater();
-        if (source && (name === 'MathBlock' || (source.startsWith('$$') && to === start.to && !text.slice(start.from, from).trim()))) instead(new Formula(source, place), from, to);
+        if (source && (name === 'MathBlock' || (/^(?:\$\$|\\\[)/.test(source) && to === start.to && !text.slice(start.from, from).trim()))) instead(new Formula(source, place), from, to);
         else if (name === 'Math') add(source ? Decoration.replace({ widget: new Formula(source) }) : inlineMarks.InlineCode, from, to);
         else
           for (let line = start; line.from <= to; line = lineAt(line.to + 1)) {

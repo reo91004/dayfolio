@@ -62,7 +62,7 @@ function aiMessage(m, i, pages, about) {
         : steps.length && `<p class="aiSteps">${ic('book-open', 14)}${steps[0]}</p>`;
   return `<div class="msg reply">${read || ''}<div class="md">${pages ? pageLinks(text, pages) : text}</div>
  ${m.note ? `<p class="aiNote">${esc(m.note)}</p>` : ''}${(m.drafts || []).map(aiDraft).join('')}
- ${m.text && i !== undefined ? `<div class="aiActs">${act('copy', 'copy', '복사')}${pages ? (about ? act('leave', 'sticky-note', '옆에 남기기') : act('remember', 'bookmark-plus', '주석에 저장')) : ''}${act('keep', 'notebook-pen', '일지에 넣기')}</div>` : ''}</div>`;
+ ${m.text && i !== undefined ? `<div class="aiActs">${act('copy', 'copy', '복사')}${pages ? (about ? act('leave', 'sticky-note', '옆에 남기기') : act('remember', 'bookmark-plus', '주석에 저장')) : ''}${act('keep', 'notebook-pen', '일지에 넣기')}${pages && (text.includes('<tex-math>') || text.includes('수식은 원문 확인')) ? act('original', 'search', '원문 확대') : ''}</div>` : ''}</div>`;
 }
 function aiLive({ message: m }, pages) {
   const last = m.steps.length > 1 ? esc(stepWords(m.steps.at(-1))) + ' · ' : '';

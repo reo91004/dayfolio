@@ -681,7 +681,7 @@ function drawTranslation() {
     live
       ? `<div class="aiLog" id="translationLog"><div id="translationAnswer">${aiLive(live)}</div></div>`
       : done
-        ? `<div class="aiLog">${aiMessage(done)}${n < R.doc?.numPages ? turnTo(n + 1, '다음 쪽') : ''}</div>`
+        ? `<div class="aiLog">${aiMessage(done)}<div class="row wrap">${act('original', 'search', '원문 확대')}${n < R.doc?.numPages ? turnTo(n + 1, '다음 쪽') : ''}</div></div>`
         : !tools.length || !info.consent
           ? `<div class="aiLog"></div>${aiBefore(tools, paperTerms)}`
           : `<div class="aiEmpty"><p class="hint">한 번 번역한 쪽은 저장해 두고 다시 보여 줍니다.</p>${pill}<button class="btn primary" data-ai="translate">${n}쪽 번역하기</button></div>`
@@ -722,6 +722,33 @@ async function translatePage(n, passage) {
     if (passage && !info.passages[key]) P.unkept[key] = true;
     if (passage || shown() || info.scanned) draw();
     hearTalks(paper.sha);
+  }
+}
+// PDF text may lose superscripts or fraction bars. Compare with the actual page
+// without changing the reader's zoom, scroll position or current translation.
+async function comparePage(n) {
+  const doc = reader.doc;
+  modal(n + '쪽 원문', '<p class="hint" role="status">원문을 불러오는 중…</p>', '', 'originalPage');
+  const body = $('#overlay .originalPage .modalBody');
+  try {
+    const page = await doc.getPage(n);
+    if (!body.isConnected) return;
+    const size = page.getViewport({ scale: 1 }),
+      scale = Math.min(3, 4000 / Math.max(size.width, size.height), Math.sqrt(10000000 / (size.width * size.height))),
+      viewport = page.getViewport({ scale }),
+      canvas = document.createElement('canvas');
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    await page.render({ canvas, viewport }).promise;
+    const zoom = document.createElement('button');
+    zoom.title = '원문 확대 또는 너비 맞춤';
+    zoom.setAttribute('aria-label', zoom.title);
+    zoom.setAttribute('aria-pressed', 'false');
+    zoom.append(canvas);
+    zoom.onclick = () => zoom.setAttribute('aria-pressed', zoom.getAttribute('aria-pressed') !== 'true');
+    body.replaceChildren(zoom);
+  } catch (e) {
+    body.textContent = pdfProblem(e);
   }
 }
 async function askAction(b, v) {
@@ -801,6 +828,8 @@ async function askAction(b, v) {
       return leaveAnswer(c.messages[v - 1], aiChosen(b, c.messages[v].text), card);
     case 'translate':
       return translatePage(page);
+    case 'original':
+      return comparePage(b.closest('.paperTranslation')?.page || c.messages[v - 1]?.page || page);
     case 'translateStop':
       return P.turning[page]?.abort.abort();
     case 'translationCopy':

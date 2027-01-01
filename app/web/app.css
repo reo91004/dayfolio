@@ -5358,6 +5358,28 @@ tex-math.display {
   -webkit-user-select: none;
   user-select: none;
 }
+.modal.originalPage {
+  width: min(1080px, 100%);
+}
+.originalPage .modalBody button {
+  display: block;
+  width: 100%;
+  cursor: zoom-in;
+}
+.originalPage button[aria-pressed='true'] {
+  width: max(1400px, 155%);
+  cursor: zoom-out;
+}
+.originalPage canvas {
+  display: block;
+  width: 100%;
+}
+.msg .md tex-math:not(.display):has(.texShown) {
+  display: inline-block;
+  max-width: 100%;
+  overflow: auto hidden;
+  vertical-align: middle;
+}
 .texShown .katex-display {
   margin: 0;
 }

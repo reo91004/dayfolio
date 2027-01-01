@@ -641,6 +641,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       field.fill('2');field.press('Enter');p.locator('.page[data-page-number="2"] .textLayer span').first.wait_for()
       turned=p.locator('.paperTranslation');p.locator('.besideTabs [data-beside=translation]').click();turned.filter(has_text='2쪽 번역하기').wait_for();shot('translate');had=len(told());turned.locator('[data-ai=translate]').click()
       turned.locator('.md b',has_text='옮김').wait_for();until("!$('[data-ai=translateStop]')");assert '연구 방법' in turned.inner_text() and len(told())==had+1 and '3 쪽의 실험 결과' in told()[-1].split('--- after the page')[1] and 'You answer questions' not in told()[-1];shot('translated')
+      assert 'LaTeX inside $...$' in told()[-1]
+      turned.locator('[data-ai=original]').click();original=p.locator('#overlay .originalPage canvas');original.wait_for()
+      width=original.bounding_box()['width'];original.click();assert original.bounding_box()['width']>width
+      p.keyboard.press('Escape');assert field.input_value()=='2' and turned.is_visible() and len(told())==had+1
       # Another window can change who translates, one thing at a time, and the button names it. It fits in half a window.
       p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for()
       if not turned.is_visible():reader.locator('.noteToggle').click()

@@ -32,6 +32,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       assert formula(s)==want,(s,formula(s))
     for js,want in (("md('$$\\nx\\n**y**')",'<p>$$<br>x<br>**y**</p>'),("md('$<b>$')",'<p><tex-math>$&lt;b&gt;$</tex-math></p>'),("plainText('값 $x^2$')",'값 $x^2$')):
       got=p.evaluate(js);assert got==want,(got,want)
+    pair=r'\(\frac{x_i^2}{n}\)'
+    matrix=r'\['+'\n'+r'\begin{pmatrix}a & b \\ c & d\end{pmatrix}'+'\n'+r'\]'
+    assert formula('평균 '+pair+'와 '+r'\[x^2\]')==[pair,r'\[x^2\]']
+    assert formula(matrix)==[matrix] and not formula(matrix[:-2])
+    assert not formula(chr(96)+pair+chr(96)+'\n\n~~~\n'+matrix+'\n~~~')
     assert not any('katex' in u for u in asked),'KaTeX loads with the first formula only'
 
     # Writing. The source shows while the cursor is at it, and the keys and a click lead into it. After a Hangul syllable, which may not be done, it waits for the next key.
@@ -58,6 +63,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       assert '오차는 $e_{i} \\sim \\chi$이고' in chosen and '$$\n\\mathbf{b} = \\mathbf{A}' in chosen and chosen.strip().endswith('따라서 $\\frac{a}{b}$이다.'),chosen
       until("!$('.sources')")
     p.evaluate("()=>{getSelection().removeAllRanges();$('#answer').remove()}")
+    p.evaluate("s=>{const d=document.createElement('div');d.id='latex';d.innerHTML=aiMessage({role:'reply',text:s},0,9);document.body.append(d)}",pair+'\n\n'+matrix)
+    until("document.querySelectorAll('#latex .katex').length===2")
+    assert p.locator('#latex .katex-display').count()==1 and p.locator('#latex tex-math > .marks').all_text_contents()==[pair,matrix]
+    p.evaluate("$('#latex').remove()")
     # A formula of others cannot reach out of its place or call for anything.
     p.evaluate("()=>{const d=document.createElement('div');d.id='bad';d.innerHTML=md('$\\\\rule{9999em}{9999em}$ $\\\\href{javascript:alert(1)}{x}$ $\\\\includegraphics{https://a.test/x.png}$');document.body.append(d)}")
     assert p.evaluate("[$('#bad').querySelectorAll('a,img').length,$('#bad .texShown').getBoundingClientRect().height<900]")==[0,True] and not any('a.test' in u for u in asked);p.evaluate("$('#bad').remove()")
