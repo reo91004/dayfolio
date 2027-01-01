@@ -120,6 +120,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     def window(click):
       with c.expect_page() as w:click()
       o=w.value;o.set_default_timeout(16000);o.set_viewport_size(dict(width=460,height=720));o.locator('md-text .cm-content').wait_for();return o
+    o=window(lambda:p.locator('[data-a=outline]').click());o.close();until("outlineWindow.closed")
+    p.evaluate("goView('general')");shot(p,'general')
+    assert p.locator('[data-outline-opening=window]').get_attribute('aria-pressed')=='true'
+    p.locator('[data-outline-opening=inline]').click();until("prefs.outlineInline && !document.querySelector('[data-outline-opening=inline]').disabled")
+    p.locator('[data-a=leaveSettings]').first.click()
     p.locator('[data-a=outline]').click();inside=p.locator('.inlineOutline')
     inside.locator('md-text .cm-content').wait_for();assert len(c.pages)==1
     p.keyboard.press('Escape');inside.wait_for(state='detached')
@@ -270,14 +275,14 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
 
     # --- another one of the same project, with a name. The key and the tab stay with the one that was open last.
     ids=lambda:p.evaluate("of=>outlinesOf(of).map(x=>[outlineTitle(x),x.text])",of);both=saved()[0]
-    o.locator('.outlinePick').click();o.locator('[data-do=new]').click();o.keyboard.type('기법');o.locator('.outlinePick').click();o.locator('[data-do=rename]').click();o.locator('.outlineMenu input').fill('증명 기법');o.keyboard.press('Enter')
+    o.locator('.outlinePick').click();o.locator('[data-do=new]').click();o.keyboard.type('기법');o.locator('.outlinePick').click();o.locator('.outlineTitleActions [data-do=rename]').click();o.locator('.outlineMenu input').fill('증명 기법');o.keyboard.press('Enter')
     assert ids()==[['목차표',both],['증명 기법','# 기법']] and o.title().startswith('증명 기법 · '),(ids(),o.title())
     until('saved===version');assert p.evaluate("of=>[prefs.outlines[of],outlineNow().id]",of)[0]==p.evaluate("outlineNow().id")
     p.locator('[data-beside=notes]').click();pick(0);p.keyboard.press('o');assert ids()[1][1].endswith('Learning with Errors '+page)
     # Whether to delete one is asked for that one only. The question goes when another one is opened in the tab.
-    p.locator('[data-beside=outline]').click();o.locator('.outlinePick').click();o.locator('[data-do=drop]').click();side.locator('.outlinePick').click();side.locator('.outlineMenu [data-to]').first.click();assert o.locator('.outlineMenu').is_hidden() and o.title().startswith('목차표 · ')
+    p.locator('[data-beside=outline]').click();o.locator('.outlinePick').click();o.locator('.outlineMenu [data-do=drop]').click();side.locator('.outlinePick').click();side.locator('.outlineMenu [data-to]').first.click();assert o.locator('.outlineMenu').is_hidden() and o.title().startswith('목차표 · ')
     side.locator('.outlinePick').click();side.locator('.outlineMenu [data-to]').nth(1).click();p.locator('[data-beside=notes]').click()
-    o.locator('.outlinePick').click();shot(o,'outlinetwo');o.locator('[data-do=drop]').click();o.locator('[data-do=dropped]').click();assert ids()==[['목차표',both]] and value()==both
+    o.locator('.outlinePick').click();shot(o,'outlinetwo');o.locator('.outlineMenu [data-do=drop]').click();o.locator('[data-do=dropped]').click();assert ids()==[['목차표',both]] and value()==both
     p.evaluate("t=>{writeOutline(t);drawOutline()}",start);until('saved===version');p.locator('[data-beside=outline]').click()
 
     # --- the day on which it was begun names it, and is no day of the journal by it once it is empty. It goes with its page.
@@ -294,6 +299,41 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     assert o.is_closed() and len(saved()[0].split('\n'))==5;p.locator('.dayFiles summary').click();row.first.click();o=window(lambda:inside.locator('[data-do=window]').click());assert o.locator('.cm-line').count()>0
     # Emptied, it is nothing that the calendar has to know.
     o.locator('md-text .cm-content').click();o.keyboard.press('ControlOrMeta+a');o.keyboard.press('Backspace');until('saved===version');assert saved()==[''];p.reload();p.locator('#work .cm-content').wait_for();assert not errors,errors
+    # User links work in the journal and in either outline host. Code examples are not references.
+    assert p.evaluate("wikiRefs('`[[기초 공부]]`').length")==0
+    p.locator('#work .cm-content').click();p.keyboard.type('[[기초');p.locator('#wikiOptions [role=option]').first.wait_for()
+    shot(p,'wikisearch');p.keyboard.press('Enter');journal=p.locator('#work .wikiLink')
+    assert journal.inner_text()=='기초 공부'
+    journal.click();p.locator('#study .backLinks').click();p.locator('.refRow').first.click()
+    until("view==='home' && $('#work').view.hasFocus")
+    assert p.locator('#work').evaluate('e=>e.value').startswith('[[project:')
+    p.locator('#side .projnav').nth(1).click();assert p.evaluate('prefs.outlineInline')
+    p.locator('[data-a=outline]').click();inside.locator('.cm-content').wait_for()
+    p.keyboard.press('ControlOrMeta+End');p.keyboard.press('Enter');p.keyboard.type('[[격자')
+    p.locator('.wikiOptions button',has_text='격자 입문.pdf').click()
+    inside.locator('.wikiLink').first.click();p.locator('#pdfReader .backLinks').wait_for()
+    p.locator('#pdfReader .backLinks').click();p.locator('.refRow',has_text='격자 입문').first.click()
+    inside.locator('.wikiLink').first.wait_for();shot(p,'wikiback')
+    assert inside.locator('md-text').evaluate("e=>e.value.slice(e.view.state.selection.main.head).startsWith('[[paper:')")
+    p.keyboard.press('Escape');inside.wait_for(state='detached');until('saved===version')
+    # The card actions leave the project open and only change the selected outline.
+    card=p.locator('#archive .material').filter(has=p.locator('[data-outline]')).first
+    card.locator('[data-outline-action=rename]').click();p.locator('.outlineRename input').fill('참고 목차');p.keyboard.press('Enter')
+    until("document.querySelector('#archive [data-outline] .name').textContent==='참고 목차'")
+    card.locator('[data-outline-action=drop]').click();assert '참고 목차' in p.locator('#overlay .modal').inner_text()
+    p.keyboard.press('Escape');assert card.is_visible()
+    o=window(lambda:card.locator('[data-outline-action=window]').click());o.keyboard.press('ControlOrMeta+End');o.keyboard.type(' [[기초')
+    o.locator('#wikiOptions button').first.click();assert o.locator('.wikiLink').count()>=2
+    o.close();until('outlineWindow.closed && saved===version')
+    card.locator('[data-outline-action=drop]').click();p.locator('[data-outline-confirm]').click();until("!document.querySelector('#archive [data-outline]')")
+    p.evaluate("goView('home')");until("saved===version")
+    # When only an outline provides a day's preview, its words and its date lead to distinct destinations.
+    p.evaluate("""()=>{filter='';draft=normalize({parts:[{id:'outline-all',title:'일지 연결',text:'# 오늘의 목차표'}]});mark();drawBook()}""")
+    until("saved===version");p.set_viewport_size(dict(width=1120,height=1090))
+    p.locator('.cal .now .outlinePreview').click();assert inside.locator('md-text').evaluate('e=>e.value')=='# 오늘의 목차표'
+    p.keyboard.press('Escape');p.locator('.cal .now .previewDayTarget').click(position={'x':6,'y':6});assert not inside.is_visible()
+    p.locator('.timeline .outlinePreview').first.click();inside.wait_for();p.keyboard.press('Escape')
+    assert not errors,errors
     # On another day than today a new one begins today, which has nothing yet. It is that of the project at hand.
     p.evaluate("()=>{state.entries={};others.clear();selected='2020-01-02';draft=normalize({});draftBase=normalize({});outlineOn={id:'outline-all'};filter=taggable()[2].id}");o=window(lambda:p.evaluate("openOutline()"));o.keyboard.type('처음 쓰는 목차',delay=15)
     assert p.evaluate("[outlineNow().id==='outline-'+taggable()[2].id,outlineNow().day===dayNow(),outlineNow().text]")==[True,True,'# 처음 쓰는 목차']

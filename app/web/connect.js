@@ -62,11 +62,11 @@ const lockGroup = () =>
 function generalView() {
   const title = (icon, text) => `${ic(icon, 17)}<span>${text}</span>`;
   settingsPage(`<div class="generalSettings">
-    <header class="generalIntro"><span class="generalIcon">${ic('settings', 23)}</span><div><h2>일반</h2><p class="hint">작업 화면과 이 컴퓨터의 앱 설정</p></div></header>` +
+    <header class="generalIntro"><span class="generalIcon">${ic('settings', 23)}</span><div><h2>일반</h2><p class="hint">목차표와 화면, 저장 위치, 업데이트</p></div></header>` +
     group(title('list-tree', '목차표'), '',
-      line('기본으로 열 위치', `<div class="segment outlineOpening" role="group" aria-label="목차표 기본 열기">${[['window', '새 창'], ['inline', '현재 창']].map(([value, label]) => `<button type="button" data-outline-opening="${value}" aria-pressed="${!!prefs.outlineInline === (value === 'inline')}" class="${!!prefs.outlineInline === (value === 'inline') ? 'current' : ''}">${label}</button>`).join('')}</div>`, '프로젝트의 목차표 버튼과 카드를 열 때 적용합니다.') +
+      line('목차표 열기', `<div class="segment outlineOpening" role="group" aria-label="목차표 기본 열기">${[['window', '새 창'], ['inline', '현재 창']].map(([value, label]) => `<button type="button" data-outline-opening="${value}">${ic(value === 'window' ? 'app-window' : 'panel-left', 14)}${label}</button>`).join('')}</div>`, '프로젝트와 일지에서 목차표를 열 때 적용합니다.') +
       lineSwitch('outlineCompact', '촘촘하게 보기', looksNow().compact, '목차표의 글자와 간격을 줄입니다. 끄면 원래 설정으로 돌아갑니다.'),
-      '편집 중에도 ‘새 창으로’ 버튼으로 따로 열 수 있습니다.') +
+      '일지나 목차표에서 <kbd>[[</kbd>를 입력해 프로젝트와 논문을 연결하세요.') +
     (scaleWindow ? group(title('monitor', '화면'), '', line('화면 크기', zoomer(), '이 창의 글자와 버튼 크기를 조절합니다.')) : '') +
     group(title('folder', '일지 저장'), '이 컴퓨터',
       `<div class="line"><div class="grow"><b>일지 폴더</b><small class="path">${esc(app.root)}</small></div><div class="generalButtons">${btn(showFolder[app.os] || '폴더 열기', 'showroot', '', 'tiny')}${app.demo ? '' : btn('옮기기', 'moveroot', '', 'tiny')}</div></div>`,
@@ -83,6 +83,7 @@ function generalView() {
     button.classList.toggle('current', on);
     button.setAttribute('aria-pressed', on);
   });
+  show();
   for (const button of choices) button.onclick = async () => {
     const before = !!prefs.outlineInline;
     prefs.outlineInline = button.dataset.outlineOpening === 'inline';

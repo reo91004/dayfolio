@@ -2,10 +2,11 @@
 // A table of contents in own words, across the papers of a project. It opens inside the app, in a window of its own
 // (outline.html), or in the tab beside a paper. The text is Markdown, whose marks packaging/editor/outline.js turns into
 // levels, and a part of the day on which it was begun, outline-<project> or outline-all. The window has no code of its
-// own: this page draws both and is the only one that saves.
-let outlineOn = { id: 'outline-all', day: '', title: '' }, // the one that is shown. A day is given only from the row on that day
+// own: this page draws all editors and is the only one that saves.
+let outlineOn = { id: 'outline-all', day: '', title: '' }, // a specific day disambiguates copies of the same outline
   outlineWindow = null,
   outlineDetached = false,
+  outlineJump,
   lastInk = '#c2311f';
 const outlineName = '목차표',
   outlineLevels = [
@@ -43,13 +44,11 @@ const outlinesHere = () => (filter ? taggable().filter((p) => p.id === filter ||
 function outlineCard(p) {
   const lines = p.text.split('\n').filter((l) => outlineText(l) && plainText(outlineParts(l).words)).slice(0, 9);
   return `<div class="material"><button data-outline="${p.id}"><span class="sheet outlineSheet"><span>${lines.map((l) => `<span class="out${outlineParts(l).level ?? 0}">${esc(plainText(outlineParts(l).words))}</span>`).join('')}</span></span><span class="name strong">${esc(outlineTitle(p))}</span></button>
- <div class="outlineActions">${outlineActionIcons((act) => `data-outline-action="${act}" data-id="${p.id}" data-day="${p.day}"`)}<button class="quiet" data-outline-action="window" data-id="${p.id}" data-day="${p.day}" title="새 창으로" aria-label="목차표 새 창으로">${ic('app-window', 14)}</button></div>
- <div class="row">${lastDay(p.day)}<span class="truncate grow">· ${outlineName}</span></div>${tree(filter).length ? `<span class="owners">${tag(outlineOwner(p.id))}</span>` : ''}</div>`;
+ <div class="row">${lastDay(p.day)}<span class="truncate grow">· ${outlineName}</span><div class="outlineActions">${outlineActionIcons((act) => `data-outline-action="${act}" data-id="${p.id}" data-day="${p.day}"`)}<button class="quiet" data-outline-action="window" data-id="${p.id}" data-day="${p.day}" title="${prefs.outlineInline ? '새 창으로' : '현재 창에서 열기'}" aria-label="목차표 ${prefs.outlineInline ? '새 창으로' : '현재 창에서 열기'}">${ic(prefs.outlineInline ? 'app-window' : 'panel-left', 14)}</button></div></div>${tree(filter).length ? `<span class="owners">${tag(outlineOwner(p.id))}</span>` : ''}</div>`;
 }
 const outlineNow = () => outlineEntry(outlineOn.id, outlineOn.day);
 function outlineEntry(id, date) {
-  const
-    [day, v] = journalDays()
+  const [day, v] = journalDays()
       .filter(([d, v]) => partOf(v, id) && (!date || d === date))
       .sort(([a], [b]) => a.localeCompare(b))[0] || [dayNow()],
     p = v && partOf(v, id);
@@ -437,6 +436,7 @@ function setLook(name, v) {
   if (name === 'plain') looksText = '{}';
   else looksText = JSON.stringify(Object.fromEntries(Object.entries(all).filter(([k, x]) => k in plainLooks && x !== plainLooks[k])));
   outlineBoxes().forEach(wear);
+  if ($('#outlineCompact')) $('#outlineCompact').checked = looksNow().compact;
   clearTimeout(looksTimer);
   looksTimer = setTimeout(saveLooks, 400);
 }
@@ -527,7 +527,11 @@ function drawLooks(box, level = +box.querySelector('.outlineMenu [data-look=leve
   list.querySelectorAll('button, input')[at]?.focus();
 }
 // The project stays mounted beneath the editor, retaining its scroll and the button to return to.
-function showOutline(id, day = '') {
+function showOutline(id, day = '', at, inline = prefs.outlineInline) {
+  if (!inline) {
+    openOutline(id, day, at);
+    if (outlineWindow && !outlineWindow.closed) return;
+  }
   if (day) outlineOn = { id, day };
   else if (id) turnOutline(id);
   else outlineOfHere();
@@ -551,7 +555,8 @@ function showOutline(id, day = '') {
     document.fonts.ready.then(() => layoutSheets(box));
   } else drawOutline();
   const el = pageIn(box);
-  el.focus();
+  if (at !== undefined) el.enter(at);
+  else el.focus();
   return el;
 }
 function closeInlineOutline() {
@@ -571,16 +576,18 @@ function detachInlineOutline() {
   editor.focus();
 }
 // The window belongs to this page and goes with it.
-function openOutline(id, day = '') {
+function openOutline(id, day = '', at) {
+  outlineJump = at;
   if (day) outlineOn = { id, day };
   else if (id) turnOutline(id);
   else outlineOfHere();
   if (outlineWindow && !outlineWindow.closed) {
     drawOutline();
+    if (outlineShown() && at !== undefined) pageIn(outlineShown()).enter(at);
     return raise(outlineWindow);
   }
   outlineWindow = window.open('outline.html', 'dayfolioOutline', 'popup,width=480,height=720');
-  if (!outlineWindow) toast('브라우저가 새 창을 막았습니다. 이 주소의 팝업을 허용해 주세요.', true);
+  if (!outlineWindow) toast('새 창이 차단되었습니다. 새 창을 사용하려면 팝업을 허용해 주세요.', true);
 }
 // Fold the reader only once the popup is ready. Keep the saved reading width for when it closes.
 function detachOutline() {
@@ -603,6 +610,8 @@ function outlineReady(win) {
   if (inlineOutline()) detachInlineOutline();
   else if (reader?.tab === 'outline') detachOutline();
   else pageIn(outlineShown()).focus();
+  if (outlineJump !== undefined) pageIn(outlineShown()).enter(outlineJump);
+  outlineJump = undefined;
   win.addEventListener('pagehide', () => {
     if (outlineWindow !== win || !outlineDetached) return;
     outlineDetached = false;
@@ -689,7 +698,7 @@ function toOutline() {
 // Card actions keep their own target while another editor can remain open.
 function outlineCardAction(button) {
   const { id, day, outlineAction: action } = button.dataset, target = outlineEntry(id, day);
-  if (action === 'window') return openOutline(id, day);
+  if (action === 'window') return showOutline(id, day, undefined, !prefs.outlineInline);
   if (action === 'rename') {
     modal('목차표 이름 바꾸기', `<form class="outlineRename flex"><input maxlength="40" aria-label="목차표 이름" value="${esc(target.title)}"><button class="btn primary">바꾸기</button></form>`, '', 'compact');
     const form = document.querySelector('.outlineRename');

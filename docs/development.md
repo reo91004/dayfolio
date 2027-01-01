@@ -87,6 +87,8 @@ cd packaging/editor && npm ci --ignore-scripts && npm run build
 
 `<md-text>` 요소 하나와 함수 두 개를 만듭니다. `md(글)`은 Markdown을 HTML로, `plainText(글)`은 앞부분을 기호 없이 돌려줍니다. `outline` 속성이 있으면 목차표의 글 상자가 되며, 단계와 번호는 [outline.js](../packaging/editor/outline.js)가 맡습니다. 한글을 치는 동안에는 주변의 모양을 바꾸지 않습니다. macOS는 조합 이벤트 없이 기억한 위치의 글자를 바꿔 넣으므로, 그 사이 기호가 숨으면 다른 글자를 지웁니다. WebKitGTK에서는 조합을 끝낸 바로 뒤의 Enter를 CodeMirror가 버리므로 그 표시를 지웁니다.
 
+[links.js](../app/web/links.js)는 일지와 목차표의 `[[이름]]` 입력을 처리합니다. 목록에서 선택한 대상은 `[[project:ID|이름]]` 또는 `[[paper:문서ID|파일명]]`으로 저장합니다. 백링크는 Markdown 파서가 찾은 링크를 현재 일지와 편집 중인 글에서 읽습니다. 코드 안의 예시는 제외합니다.
+
 목차표의 본문은 공백 아홉 칸으로 시작하는 줄입니다. 이어진 본문 줄은 따로 떼어 Markdown으로 읽으므로, 닫지 않은 코드가 있어도 아래 단계에 영향을 주지 않습니다. 본문 안에서는 일지의 키를 그 글에 적용한 다음 결과를 목차표에 옮깁니다(`inBody`). 다른 앱으로 복사하거나 백업의 Markdown을 만들 때는 위 줄의 글자가 시작하는 칸에 맞춥니다(`outlineMarkdown`).
 
 수식은 [math.js](../packaging/editor/math.js)가 찾고 [KaTeX](https://katex.org)가 그립니다. [app/web/katex](../app/web/katex)는 [packaging/math](../packaging/math)에서 묶은 것이며, 라이선스 파일 [katex.txt](../app/licenses/katex.txt)도 같은 명령이 만듭니다. 첫 수식이 나올 때 불러옵니다.
@@ -111,7 +113,7 @@ cd packaging/pdf && npm ci --ignore-scripts && npm run build
 
 - `id`는 `note-<파일 SHA-256의 앞 12자리>-<임의의 12자리>`, `title`은 라벨, `text`는 `> 문장`, `> [이름.pdf 3쪽](#pdf-<SHA>-3)`, 빈 줄, 메모입니다. 논문 전체에 대한 답변에는 `> 문장`이 없고 링크만 있습니다. 어느 파일의 주석인지는 `id`로 정합니다. 표시의 종류는 `id` 끝에 `-box2`(상자와 색 번호), `-line`(취소선), `-answer`(문장 옆에 남긴 답변)로 붙이며, 없으면 형광펜입니다. 상자와 답변의 메모는 오른쪽, 취소선의 메모는 왼쪽 여백에 섭니다.
 - 한 쪽에 같은 문장이 여러 번 나오면 링크 끝에 `-2`처럼 몇 번째인지 붙입니다. 좌표는 저장하지 않고 쪽의 글자에서 다시 찾습니다.
-- 목차표도 `parts`에 있습니다. `id`는 `outline-<프로젝트>`이고 프로젝트가 없으면 `outline-all`입니다. 같은 프로젝트의 다른 목차표는 끝에 `_<임의의 12자리>`가 붙습니다. `title`은 이름, `text`는 Markdown이며 줄 끝에 `[p.3](#pdf-<SHA>-3)`이 붙고 `---` 한 줄이 다음 단(한 단이면 다음 쪽)을 시작합니다. 한 목차표는 `<md-text>` 하나로 편집합니다. [sheets.js](../packaging/editor/sheets.js)는 창에서만 문단 높이를 재서 단과 쪽에 배치합니다. 자동으로 넘어간 위치는 저장하지 않습니다. `1. `은 앞 번호에서 이어지고 `5) `은 5부터 시작합니다. [format.js](../packaging/editor/format.js)는 선택한 글의 서식을 바꾸며 글자색은 `<font color="#c2311f">글</font>`로 저장합니다. 모양은 바꾼 값만 JSON으로 적고, 논문의 번역처럼 `assistant/papers/000000000000/`에 두어 같은 길로 다른 컴퓨터에 보냅니다(`papersync.go`의 `looks`). 창(`outline.html`)에는 코드가 거의 없고, 창을 연 화면이 그리고 저장합니다. 화면을 다시 불러오면 창도 닫힙니다.
+- 목차표도 `parts`에 있습니다. `id`는 `outline-<프로젝트>`이고 프로젝트가 없으면 `outline-all`입니다. 같은 프로젝트의 다른 목차표는 끝에 `_<임의의 12자리>`가 붙습니다. `title`은 이름, `text`는 Markdown이며 줄 끝에 `[p.3](#pdf-<SHA>-3)`이 붙고 `---` 한 줄이 다음 단(한 단이면 다음 쪽)을 시작합니다. 한 목차표는 `<md-text>` 하나로 편집합니다. [sheets.js](../packaging/editor/sheets.js)는 앱 안의 목차표와 별도 창에서 문단 높이를 재서 단과 쪽에 배치합니다. 자동으로 넘어간 위치는 저장하지 않습니다. `1. `은 앞 번호에서 이어지고 `5) `은 5부터 시작합니다. [format.js](../packaging/editor/format.js)는 선택한 글의 서식을 바꾸며 글자색은 `<font color="#c2311f">글</font>`로 저장합니다. 모양은 바꾼 값만 JSON으로 적고, 논문의 번역처럼 `assistant/papers/000000000000/`에 두어 같은 길로 다른 컴퓨터에 보냅니다(`papersync.go`의 `looks`). 창(`outline.html`)에는 코드가 거의 없고, 창을 연 화면이 그리고 저장합니다. 화면을 다시 불러오면 창도 닫힙니다.
 - 주석과 목차표는 항목이 아니므로 `sections.go`의 `layout()`과 `app.js`의 `dayLayout()`이 뺍니다. 항목을 읽는 새 코드는 두 함수를 거치세요. 이것들까지 필요하면 `Entry.notes()`, `Entry.outlines()`와 `notesIn()`, `outlinesIn()`을 씁니다.
 - 가린 부분은 `id`가 `cut-`으로 시작하고 나머지 형식은 같습니다. `title`은 ‘가림’ 또는 ‘내 말’이고, 메모 자리에 있는 글이 원문 대신 보입니다. `own-`도 같은 정규식이 항목에서 빼지만 쓰지 않습니다.
 - 단축키는 [app.js](../app/web/app.js)의 `shortcutGroups` 한 표에 있습니다. 키는 `mod alt shift K` 꼴로 적고(`e.code` 기준), 바꾼 것만 설정의 `keys`에 동작별로 저장합니다(빈 문자열은 키 없음). 저장할 때는 바뀐 목록 전체를 보냅니다. ⌘·Ctrl 없는 키와 논문에서만 듣는 키는 페이지가 처리합니다. macOS 메뉴에 있는 동작은 `tellMenu`가 창에 알려 `keyEquivalent`를 바꾸고, 새 키를 받는 동안에는 모두 비웁니다.

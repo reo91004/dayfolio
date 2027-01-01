@@ -86,7 +86,7 @@ function setupRefLinks(doc) {
     choose = (i) => {
       const target = items[i];
       hide();
-      if (!target || !el.isConnected || view.state.doc !== state.doc) return;
+      if (!target || !el.isConnected || view.state.doc !== state.doc || !view.state.selection.main.empty || view.state.selection.main.head !== head) return;
       const name = target.name.replace(/[\n[\]|]/g, ' ').trim(),
         insert = `[[${target.key}|${name}]]`;
       view.dispatch({ changes: { from, to: head, insert }, selection: { anchor: from + insert.length }, userEvent: 'input.link', scrollIntoView: true });
@@ -117,7 +117,7 @@ function setupRefLinks(doc) {
     else if (items.length && (e.key === 'Enter' || e.key === 'Tab')) choose(index);
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') highlight(index + (e.key === 'ArrowDown' ? 1 : -1));
     else {
-      if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Tab', 'Enter'].includes(e.key) || e.metaKey || e.ctrlKey) hide();
+      if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Tab', 'Enter'].includes(e.key) || e.metaKey || e.ctrlKey) hide();
       return;
     }
     e.preventDefault();
@@ -141,7 +141,7 @@ function refsTo(key) {
   for (const [day, v] of journalDays()) {
     const sources = [...dayTexts(v), ...outlinesIn(v).map((p) => ({ outline: p.id, title: outlineTitle(p), text: p.text }))];
     for (const source of sources) {
-      const ref = wikiRefs(source.text).find((r) => r.key === key || resolveRef(targets, r.key)?.key === key);
+      const ref = wikiRefs(source.text).find((r) => r.key === key || (!/^(project|paper):/.test(r.key) && resolveRef(targets, r.key)?.key === key));
       if (!ref) continue;
       const start = source.text.lastIndexOf('\n', ref.from) + 1;
       rows.push({ ...source, day, at: ref.from, excerpt: plainText(source.text.slice(start).split('\n')[0]) });
@@ -151,11 +151,16 @@ function refsTo(key) {
 }
 function showBacklinks(after, key) {
   const rows = refsTo(key);
+  const previous = after.parentElement.querySelector('.backLinks');
+  if (previous && previous.dataset.count === String(rows.length)) return;
+  previous?.remove();
   if (!rows.length) return;
   const button = document.createElement('button');
   button.className = 'quiet backLinks';
+  button.dataset.count = rows.length;
   button.innerHTML = `${ic('corner-left-up', 14)}<span>연결된 글</span> ${rows.length}`;
   button.title = `연결된 글 ${rows.length}개`;
+  button.setAttribute('aria-label', button.title);
   after.after(button);
   button.onclick = () => run(() => {
     const now = refsTo(key);
@@ -165,7 +170,7 @@ function showBacklinks(after, key) {
       if (!r || locked) return;
       closeModal(true);
       closePdf();
-      if (r.outline) showOutline(r.outline, r.day).enter(r.at);
+      if (r.outline) showOutline(r.outline, r.day, r.at);
       else {
         goDate(r.day);
         boxOf(r.key)?.enter(r.at);

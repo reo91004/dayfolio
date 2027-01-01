@@ -694,7 +694,8 @@ async function saveNow() {
       keepList(refreshCalendar);
       drawSide();
       countTodos();
-      if (view === 'project') drawOverview(), drawArchive();
+      if (view === 'project') drawOverview(), drawArchive(), showBacklinks($('#study .tools h2'), 'project:' + filter);
+      if (reader && !reader.paper.shared) showBacklinks(reader.el.querySelector('.pdfName'), 'paper:' + reader.paper.sha);
     } catch (e) {
       failed = e.message;
       throw e;
@@ -1762,9 +1763,6 @@ async function action(a, v, el) {
       moveDay(render, '#book');
       break;
     }
-    case 'previewOutline':
-      await showOutline(v, el.dataset.day);
-      break;
     case 'day':
       goDate(v, el?.closest('#board, #study'));
       break;
@@ -2210,6 +2208,7 @@ document.addEventListener('click', (e) => {
     $('#decks').click();
     return;
   }
+  if (a === 'previewOutline') return showOutline(v, b.dataset.day);
   if (a === 'outline') return showOutline(lastOutline(filterTag()));
   if (a === 'upload') {
     uploadKind = v;
