@@ -715,6 +715,16 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   press('Shift+ArrowLeft',"()=>view==='project'");blur()
   p.locator('#side [data-fold]').first.click()
   p.evaluate("()=>{filter='';goView('home')}")
+  # Pane keys preserve explicit settings and editor emphasis; macOS dispatch stays in the page.
+  assert p.evaluate("[keyFor('sidebar'),keyFor('readerSide'),inMenu('sidebar'),inMenu('readerSide')]")==['mod B','L',False,False]
+  blur();side=p.evaluate("document.body.classList.contains('noSide')")
+  p.keyboard.press('Control+b');now("v=>document.body.classList.contains('noSide')===v",not side)
+  p.keyboard.press('Control+b');now("v=>document.body.classList.contains('noSide')===v",side)
+  p.locator('#work .cm-content').click();p.keyboard.press('Control+b');p.wait_for_timeout(100)
+  assert p.evaluate("document.body.classList.contains('noSide')")==side
+  assert p.evaluate("()=>{const old=prefs.keys;prefs.keys={sidebar:'mod L'};const id=keyed({code:'KeyL',ctrlKey:true});prefs.keys=old;return id}")=='sidebar'
+  assert p.evaluate("()=>{const old=prefs.keys;prefs.keys={readerSide:''};const id=keyed({code:'KeyL',ctrlKey:true});prefs.keys=old;return id||''}")==''
+  blur()
   print('Keys without modifiers OK')
   # The page of the keys: recording, a key that is taken, one that is refused, none, and back to the usual one.
   p.keyboard.press('Control+/');p.locator('#keyList').wait_for();assert p.evaluate('view')=='keys' and p.locator('.keyBtn').count()==p.evaluate('shortcuts.length')

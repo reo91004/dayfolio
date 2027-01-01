@@ -1990,7 +1990,8 @@ const shortcutGroups = [
       ['view:stats', '연구 통계', 'mod 4'],
       ['view:reports', '보고서', 'mod 5'],
       ['view:spaces', '공동 공간', 'mod 6'],
-      ['sidebar', '사이드바 접고 펼치기', 'mod L'],
+      ['sidebar', '사이드바 접고 펼치기', 'mod B'],
+      ['readerSide', '리더 패널 접고 펼치기', 'L'],
       ['zoomIn', '화면 크게', 'mod +'],
       ['zoomOut', '화면 작게', 'mod -'],
       ['zoomReset', '원래 크기', 'mod 0'],
@@ -2023,8 +2024,8 @@ const shortcutGroups = [
 ];
 const shortcuts = shortcutGroups.flatMap(([, list]) => list);
 const keyFor = (id) => prefs.keys?.[id] ?? shortcuts.find((s) => s[0] === id)[2];
-// The menu bar of the macOS window has these, see Dayfolio.swift. The page does the others by itself.
-const inMenu = (id) => !/^(sel:|prev$|next$|tab|project(Up|Down)$|search$|save$)/.test(id);
+// Pane keys stay in the page so editor emphasis can keep its key. Other commands use the macOS menu bar.
+const inMenu = (id) => !/^(sel:|prev$|next$|tab|project(Up|Down)$|search$|save$|sidebar$|readerSide$)/.test(id);
 const codeKeys = { BracketLeft: '[', BracketRight: ']', Slash: '/', Comma: ',', Period: '.', Semicolon: ';', Quote: "'", Backslash: '\\', Backquote: '`', Minus: '-', Equal: '=', NumpadAdd: '+', NumpadSubtract: '-' };
 function keyOf(e) {
   const mod = e.metaKey || e.ctrlKey;
@@ -2039,7 +2040,8 @@ function keyOf(e) {
 // The action of a key press. A key that was chosen wins over a usual one.
 function keyed(e) {
   const key = keyOf(e);
-  return (shortcuts.find(([id]) => prefs.keys?.[id] === key) || shortcuts.find(([id]) => keyFor(id) === key))?.[0];
+  return (shortcuts.find(([id]) => prefs.keys?.[id] === key) || shortcuts.find(([id]) => keyFor(id) === key))?.[0]
+    || (key === 'mod L' && keyFor('readerSide') === 'L' ? 'readerSide' : undefined);
 }
 // A key without ⌘ or Ctrl belongs to what is typed into or moved by arrows, to what lies over the page, and with
 // Shift and an arrow to a selection.
@@ -2077,6 +2079,10 @@ function runKey(id, e) {
   const mod = e.metaKey || e.ctrlKey,
     step = /Left|Up|prev/.test(id) ? -1 : 1;
   if (id.startsWith('sel:') || (!mod && !freeKey(e)) || (mod && native && app.os === 'darwin' && inMenu(id))) return;
+  if (e.defaultPrevented && (id === 'sidebar' || id === 'readerSide')) return;
+  // Emphasis belongs to the editor even when the sidebar uses the same key.
+  if (id === 'sidebar' && keyOf(e) === 'mod B' && e.target.closest?.('input, textarea, select, md-text, [contenteditable]')) return;
+  if (id === 'readerSide' && !$('#pdfReader')) return;
   if (id in zoomSteps && !scaleWindow) return;
   if (id === 'search') search();
   else if (id === 'save') {
@@ -2164,6 +2170,7 @@ window.menuAction = (a) => {
   if (locked || $('#overlay .modal')) return;
   // Typing goes on when the sidebar beside the page comes or goes.
   if (a === 'sidebar') toggleSide();
+  else if (a === 'readerSide') { if ($('#pdfReader')) toggleReaderSide(); }
   else if (a === 'search') search();
   else {
     const [name, v = ''] = a.split(':');
