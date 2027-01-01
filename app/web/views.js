@@ -88,6 +88,7 @@ function projectView() {
     `<div id="study"><div class="overview"></div><div class="row wrap tools"><h2>자료 <span class="muted"></span></h2>${choices.length > 1 ? kindTabs(choices) : ''}${filterTag() ? `<span class="grow"></span>${app.demo ? '' : `<button class="btn" data-a="outline" title="여러 자료를 넘나들며 내 말로 쓰는 목차">${ic('list-tree', 16)}목차표</button>`}<button class="btn" data-a="upload">${ic('plus', 16)}자료 추가</button>` : ''}</div><section class="shelf" id="archive"></section></div>`;
   drawOverview();
   drawArchive();
+  showBacklinks($('#study .tools h2'), 'project:' + filter);
 }
 function drawOverview() {
   const box = $('#study .overview'),
@@ -103,7 +104,10 @@ function drawOverview() {
  <section class="recent"><h2>최근 기록</h2>${
    written
      .slice(0, 6)
-     .map((d) => `<button ${attrs('day', d)} title="${long(d)} 일지 보기"><span class="muted">${short(d)}</span><span class="truncate">${esc(summary(entry(d)) || '제목 없는 기록')}</span></button>`)
+     .map((d) => {
+       const source = summarySource(entry(d)), row = source.outline ? 'div' : 'button';
+       return `<${row} ${source.outline ? 'class="previewDay"' : attrs('day', d)} title="${long(d)} 일지 보기">${source.outline ? previewDayButton(d) : ''}<span class="muted">${short(d)}</span>${previewText(source, d, 'truncate')}</${row}>`;
+     })
      .join('') || `<p class="hint">아직 기록이 없습니다.</p>${filterTag() ? btn('오늘 기록 쓰기', 'today', 'notebook-pen') : ''}`
  }</section>`,
   );

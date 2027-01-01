@@ -190,7 +190,7 @@ export function drawOutline(state) {
     inBody = own === body;
     const range = { from: line.from + (inBody ? from : 0), to: Math.min(line.to + 1, doc.length) };
     if (range.from < range.to) (inBody ? texts.at(-1).ranges : levels).push(range);
-    found.push(Decoration.line({ class: `outLine out${own}${inBody ? ' in' + owner : ''}`, attributes: { style: `--out-depth:${depth};--number-space:${text ? `max(1.5em, ${0.65 * text.length + 0.5}em)` : '0px'}` } }).range(line.from));
+    found.push(Decoration.line({ class: `outLine out${own}${inBody ? ' in' + owner : ''}`, attributes: { style: `--out-depth:${depth};--number-space:${text ? `max(min(var(--indent, 24px), 24px), ${0.62 * text.length + 0.35}em)` : '0px'}` } }).range(line.from));
     if (from) found.push(Decoration.replace(text ? { widget: new Number(text, circled) } : {}).range(line.from, line.from + from));
     if (link) found.push(Decoration.replace({ widget: new Source(link) }).range(line.from + to, line.to));
   }
@@ -360,6 +360,20 @@ const copy = EditorView.clipboardOutputFilter.of((text, state) => {
   copied = { given: inside ? plain : prefix + text, plain, text: stored };
   return copied.given;
 });
+// Block Markdown uses the same body parser as the journal; ordinary list markers remain outline levels.
+const markdownBlock = (text) => /^\s*(?:#{2,6}(?:\s|$)|>(?:\s|$)|(?:[-*+]\s+)?\[(?: |x|X)?\](?:\s|$)|`{3,}|~{3,}|\|)/.test(text) || /^[^`$\n]*\s\|(?:\s|$)/.test(text) || /^\s*:?-{3,}:?\s*\|/.test(text);
+function markdownRows(raw) {
+  const table = raw.some((row) => /^\s*\|?\s*:?-{3,}:?\s*\|/.test(row));
+  let fence = null;
+  return raw.map((row) => {
+    const edge = /^\s*(`{3,}|~{3,})/.exec(row), inFence = !!fence;
+    if (edge) {
+      if (!fence) fence = edge[1];
+      else if (edge[1][0] === fence[0] && edge[1].length >= fence.length) fence = null;
+    }
+    return inFence || edge || markdownBlock(row) || (table && row.includes('|')) || !row.trim() ? bodyMark + row : row;
+  });
+}
 const paste = EditorView.domEventHandlers({
   paste(e, view) {
     const { state } = view,
@@ -367,10 +381,10 @@ const paste = EditorView.domEventHandlers({
       inside = bodyAround(state),
       given = e.clipboardData.getData('text/plain'),
       raw = (given !== copied.given ? given : inside ? copied.plain : copied.text).split(/\r?\n/),
-      rows = raw.filter((r) => r.trim() || r.startsWith(bodyMark));
+      rows = given !== copied.given && raw.some(markdownBlock) ? markdownRows(raw) : raw.filter((r) => r.trim() || r.startsWith(bodyMark));
     if (!rows.length) return true;
     if (inside) {
-      while (raw.length && !raw.at(-1).trim()) raw.pop();
+      if (!given.trim()) return true;
       act(view, state.replaceSelection(raw.join('\n' + bodyMark)), 'input.paste');
       return true;
     }
@@ -420,9 +434,21 @@ export function addLine(view, text, link) {
 }
 
 const typed = EditorView.inputHandler.of((view, from, to, text, insert) => {
-  if (view.composing || text !== ' ' || from !== to) return false;
+  if (view.composing || from !== to) return false;
   const { state } = view, here = lineOf(state, from);
-  if (here.cut || here.level === body || from < here.begin || /\s/.test(state.sliceDoc(here.begin, from))) return false;
+  if (here.cut || here.level === body || from < here.begin) return false;
+  // A lone # or - is itself a valid mark. Keep it in the words until the following space identifies the command.
+  if (!here.line.length && (text === '#' || text === '-'))
+    return act(view, { changes: { from, insert: mark(0) + text }, selection: { anchor: from + 3 } }, 'input.type');
+  const written = state.sliceDoc(here.begin, from) + text;
+  if (markdownBlock(written) && (/\s$/.test(written) || (/^\s*(?:`{3,}|~{3,}|\|)/.test(written) || /\|$/.test(written)))) {
+    view.dispatch(insert());
+    const now = lineOf(view.state), task = /^(?:[-*+]\s+)?\[(?: |x|X)?\]\s$/.test(written);
+    const prefix = task ? '- [' + (/\[[xX]\]/.test(written) ? 'x' : ' ') + '] ' : '';
+    view.dispatch({ changes: { from: now.line.from, to: now.begin + (task ? written.length : 0), insert: bodyMark + prefix }, annotations: isolateHistory.of('full'), userEvent: 'input.outline' });
+    return true;
+  }
+  if (text !== ' ' || /\s/.test(state.sliceDoc(here.begin, from))) return false;
   const token = state.sliceDoc(here.begin, from), shapes = state.field(before);
   let level = token === '1.' ? 1 : token === '1)' ? 2 : token === '-' ? 3 : token === '#' ? 0 : null;
   if (level === null) {
@@ -456,13 +482,17 @@ export function split(view) {
   return cut({ changes: { from: head, to: line.to, insert }, selection: { anchor: head + line.to - end + prefix.length } });
 }
 
+const deeper = (view) => relevel(view, (l) => l + 1);
+const shallower = (view) => relevel(view, (l) => l - 1);
 export const outlineKeys = [
   { key: 'Mod-Enter', run: split },
   { key: 'Ctrl-Enter', run: split },
   { key: 'Enter', run: enter, shift: enter },
   { key: 'Backspace', run: back },
   { key: 'Delete', run: forward },
-  { key: 'Tab', run: (view) => relevel(view, (l) => l + 1), shift: (view) => relevel(view, (l) => l - 1) },
+  { key: 'Tab', run: deeper, shift: shallower },
+  { key: 'Mod-]', run: deeper },
+  { key: 'Mod-[', run: shallower },
   { key: 'ArrowLeft', run: across(-1), shift: across(-1, true) },
   { key: 'ArrowRight', run: across(1), shift: across(1, true) },
   { key: 'Alt-ArrowUp', run: move(-1) },

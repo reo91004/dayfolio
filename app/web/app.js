@@ -600,16 +600,25 @@ function daysIn(m = month) {
   return days().filter((d) => d.startsWith(m));
 }
 const firstWords = new Map(); // by the text, as each save asks for those of every day
-function summary(v) {
-  const texts = [...dayTexts(v).map((t) => t.text), ...(v.lectures || []).map((l) => l.title), ...(v.tasks || []).map((t) => t.text), ...outlinesIn(v).map((p) => p.text)];
+const summary = (v) => summarySource(v).text;
+function summarySource(v) {
+  const texts = [...dayTexts(v).map((t) => t.text), ...(v.lectures || []).map((l) => l.title), ...(v.tasks || []).map((t) => t.text)].map((text) => ({ text }));
+  texts.push(...outlinesIn(v).map((p) => ({ text: p.text, outline: p.id })));
   if (firstWords.size > 5000) firstWords.clear();
-  for (const s of texts) {
-    const words = firstWords.get(s) ?? plainText(s || '');
-    firstWords.set(s, words);
-    if (words) return words;
+  for (const source of texts) {
+    const words = firstWords.get(source.text) ?? plainText(source.text || '');
+    firstWords.set(source.text, words);
+    if (words) return { ...source, text: words };
   }
-  return v.files?.[0]?.name || '';
+  return { text: v.files?.[0]?.name || '' };
 }
+function previewText(source, d, cls, limit) {
+  const text = esc((source.text || '제목 없는 기록').slice(0, limit));
+  return source.outline
+    ? `<button class="${cls} outlinePreview" ${attrs('previewOutline', source.outline)} data-day="${d}" aria-label="목차 열기: ${text}">${text}</button>`
+    : `<span class="${cls}">${text}</span>`;
+}
+const previewDayButton = (d) => `<button class="previewDayTarget" ${attrs('day', d)} aria-label="${long(d)} 일지 보기"></button>`;
 function fileURL(d, f, open = false) {
   return `file?date=${d}&id=${f.id}${open ? '&view=1' : ''}`;
 }
@@ -685,7 +694,8 @@ async function saveNow() {
       keepList(refreshCalendar);
       drawSide();
       countTodos();
-      if (view === 'project') drawOverview(), drawArchive();
+      if (view === 'project') drawOverview(), drawArchive(), showBacklinks($('#study .tools h2'), 'project:' + filter);
+      if (reader && !reader.paper.shared) showBacklinks(reader.el.querySelector('.pdfName'), 'paper:' + reader.paper.sha);
     } catch (e) {
       failed = e.message;
       throw e;
@@ -949,10 +959,13 @@ function calendarGrid(shown = month, chosen = selected, shared = null) {
   for (let j = 0; j < n * 7; j++) {
     let d = offset(start, j),
       v = shared ? shared.get(d) : active.has(d) ? entry(d) : null,
-      count = v?.files?.length || 0;
-    grid += `<button class="cell ${j % 7 === 0 ? 'sun' : j % 7 === 6 ? 'sat' : ''} ${d.startsWith(shown) ? '' : 'other'} ${d === chosen ? 'chosen' : ''} ${d === dayNow() ? 'now' : ''}" ${attrs(shared ? 'roomDay' : 'day', d)} aria-pressed="${d === chosen}" aria-label="${esc(short(d) + ' ' + weekday(d) + (v ? ', ' + summary(v).slice(0, 60) + (count ? ', 첨부 ' + count + '개' : '') : ''))}" title="${esc(v ? summary(v).slice(0, 120) : d)}">${d === chosen ? '<i class="ring"></i>' : ''}<span class="num">${Number(d.slice(8))}</span>${
+      count = v?.files?.length || 0,
+      source = v && summarySource(v),
+      outline = !shared && source?.outline,
+      cell = outline ? 'div' : 'button';
+    grid += `<${cell} class="cell ${outline ? 'previewDay' : ''} ${j % 7 === 0 ? 'sun' : j % 7 === 6 ? 'sat' : ''} ${d.startsWith(shown) ? '' : 'other'} ${d === chosen ? 'chosen' : ''} ${d === dayNow() ? 'now' : ''}" ${outline ? '' : attrs(shared ? 'roomDay' : 'day', d)} ${outline ? '' : `aria-pressed="${d === chosen}"`} aria-label="${esc(short(d) + ' ' + weekday(d) + (v ? ', ' + summary(v).slice(0, 60) + (count ? ', 첨부 ' + count + '개' : '') : ''))}" title="${esc(v ? summary(v).slice(0, 120) : d)}">${outline ? previewDayButton(d) : ''}${d === chosen ? '<i class="ring"></i>' : ''}<span class="num">${Number(d.slice(8))}</span>${
       v
-        ? `<span class="snip">${esc(summary(v).slice(0, 60))}</span><span class="flex marks">${
+        ? ` ${outline ? previewText(source, d, 'snip', 60) : `<span class="snip">${esc(source.text.slice(0, 60))}</span>`}<span class="flex marks">${
             shared
               ? roomMarks(v)
               : v.projects?.length
@@ -963,7 +976,7 @@ function calendarGrid(shown = month, chosen = selected, shared = null) {
                 : '<i class="dot"></i>'
           }${count ? `<span class="flex paperCount">${ic('paperclip', 11)}${count}</span>` : ''}</span>`
         : ''
-    }</button>`;
+    }</${cell}>`;
   }
   return grid + '</div>';
 }
@@ -1348,8 +1361,8 @@ function timeline(ds) {
   return `<div class="card timeline">${ds.length ? ds.map((d) => entryLine(d)).join('') : empty('이달의 기록이 없습니다', '달력에서 날짜를 고르고 기록하세요.')}</div>`;
 }
 function entryLine(d, file) {
-  let v = normalize(entry(d));
-  return `<button class="menuitem entryLine ${d === selected ? 'on' : ''}" ${attrs('day', d)}>${listDate(d)}<span class="grow"><span class="truncate strong">${esc(summary(v) || '제목 없는 기록')}</span><span class="flex wrap xs muted">${v.projects.map((k) => tag(project(k))).join('')}${v.files.length ? ic('paperclip', 13) + (file ? `<span class="truncate">${esc(file)}</span>` : v.files.length) : ''}</span></span>${ic('chevron-right', 15)}</button>`;
+  let v = normalize(entry(d)), source = summarySource(v), row = source.outline ? 'div' : 'button';
+  return `<${row} class="menuitem entryLine ${source.outline ? 'previewDay' : ''} ${d === selected ? 'on' : ''}" ${source.outline ? '' : attrs('day', d)}>${source.outline ? previewDayButton(d) : ''}${listDate(d)}<span class="grow">${previewText(source, d, 'truncate strong')}<span class="flex wrap xs muted">${v.projects.map((k) => tag(project(k))).join('')}${v.files.length ? ic('paperclip', 13) + (file ? `<span class="truncate">${esc(file)}</span>` : v.files.length) : ''}</span></span>${ic('chevron-right', 15)}</${row}>`;
 }
 
 function addTask() {
@@ -1900,20 +1913,10 @@ async function action(a, v, el) {
       closeModal();
       break;
     case 'rmfile':
-      confirmBox(
-        '첨부를 해제할까요?',
-        removeHint(draft.files.find((x) => x.id === v)),
-        'unbind',
-        '첨부 해제',
-        v,
-      );
+      confirmUnbind(v);
       break;
     case 'unbind':
-      draft.files = draft.files.filter((x) => x.id !== v);
-      version++;
-      await saveNow();
-      closeModal();
-      drawBook();
+      await unbindFile(v);
       break;
     default:
       if (
@@ -2205,7 +2208,8 @@ document.addEventListener('click', (e) => {
     $('#decks').click();
     return;
   }
-  if (a === 'outline') return openOutline(lastOutline(filterTag()));
+  if (a === 'previewOutline') return showOutline(v, b.dataset.day);
+  if (a === 'outline') return showOutline(lastOutline(filterTag()));
   if (a === 'upload') {
     uploadKind = v;
     $('#files').click();

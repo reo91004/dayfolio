@@ -60,24 +60,46 @@ const lockGroup = () =>
     '모두 선택 사항입니다. 공동 공간과 내 기기끼리 동기화는 잠가도 계속됩니다.',
   );
 function generalView() {
-  settingsPage(
-    group(
-      '일지가 있는 곳',
-      '이 컴퓨터',
-      `<div class="line"><div class="grow"><b>일지 폴더</b><small class="path">${esc(app.root)}</small></div>${btn(showFolder[app.os] || '폴더 열기', 'showroot', '', 'tiny')}${app.demo ? '' : btn('옮기기', 'moveroot', '', 'tiny')}</div>`,
-      '글과 첨부 파일이 모두 이 폴더에 있습니다. 어느 날짜에도 첨부되지 않은 파일은 여기에서 지웁니다.',
-    ) +
-      (scaleWindow ? group('화면', '', line('화면 크기', zoomer())) : '') +
-      group(
-        '업데이트',
-        '버전 ' + esc(app.version),
-        app.demo
-          ? line('데스크톱 앱에서 확인')
-          : lineSwitch('updateCheck', '새 버전이 나오면 알리기', !prefs.noUpdateCheck, '앱을 열 때와 하루에 한 번 GitHub에서 확인합니다.') +
-              (newer ? line(`${esc(newer.latest)} 버전이 나왔습니다`, updateButtons()) : line('새 버전 확인', btn('지금 확인', 'checkUpdate', '', 'tiny'))),
-        `일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다. 오픈소스 라이선스: ${[['Pretendard.txt', 'Pretendard'], ['Lucide.txt', 'Lucide'], ['CodeMirror.txt', 'CodeMirror'], ['pdfjs.txt', 'PDF.js'], ['documents.txt', 'docx-preview·rhwp'], ['katex.txt', 'KaTeX'], ['go-webview2.txt', 'go-webview2'], ['golang.org-x-sys.txt', 'golang.org/x/sys']].map(([f, n]) => `<a href="${f}" target="_blank">${n}</a>`).join(', ')}`,
-      ),
-  );
+  const title = (icon, text) => `${ic(icon, 17)}<span>${text}</span>`;
+  settingsPage(`<div class="generalSettings">
+    <header class="generalIntro"><span class="generalIcon">${ic('settings', 23)}</span><div><h2>일반</h2><p class="hint">목차표와 화면, 저장 위치, 업데이트</p></div></header>` +
+    group(title('list-tree', '목차표'), '',
+      line('목차표 열기', `<div class="segment outlineOpening" role="group" aria-label="목차표 기본 열기">${[['window', '새 창'], ['inline', '현재 창']].map(([value, label]) => `<button type="button" data-outline-opening="${value}">${ic(value === 'window' ? 'app-window' : 'panel-left', 14)}${label}</button>`).join('')}</div>`, '프로젝트와 일지에서 목차표를 열 때 적용합니다.') +
+      lineSwitch('outlineCompact', '촘촘하게 보기', looksNow().compact, '목차표의 글자와 간격을 줄입니다. 끄면 원래 설정으로 돌아갑니다.'),
+      '일지나 목차표에서 <kbd>[[</kbd>를 입력해 프로젝트와 논문을 연결하세요.') +
+    (scaleWindow ? group(title('monitor', '화면'), '', line('화면 크기', zoomer(), '이 창의 글자와 버튼 크기를 조절합니다.')) : '') +
+    group(title('folder', '일지 저장'), '이 컴퓨터',
+      `<div class="line"><div class="grow"><b>일지 폴더</b><small class="path">${esc(app.root)}</small></div><div class="generalButtons">${btn(showFolder[app.os] || '폴더 열기', 'showroot', '', 'tiny')}${app.demo ? '' : btn('옮기기', 'moveroot', '', 'tiny')}</div></div>`,
+      '글과 첨부 파일을 함께 보관합니다. 어느 날짜에도 첨부되지 않은 파일은 이 폴더에서 지울 수 있습니다.') +
+    group(title('refresh-cw', '업데이트'), '버전 ' + esc(app.version),
+      app.demo ? line('데스크톱 앱에서 확인') :
+        lineSwitch('updateCheck', '새 버전이 나오면 알리기', !prefs.noUpdateCheck, '앱을 열 때와 하루에 한 번 GitHub에서 확인합니다.') +
+        (newer ? line(`${esc(newer.latest)} 버전이 나왔습니다`, updateButtons()) : line('새 버전 확인', btn('지금 확인', 'checkUpdate', '', 'tiny'))),
+      '일지나 계정 정보는 보내지 않습니다. 설치는 직접 눌러야 시작합니다.') +
+    `<details class="generalLicenses"><summary>오픈소스 라이선스</summary><p>${[['Pretendard.txt', 'Pretendard'], ['Lucide.txt', 'Lucide'], ['CodeMirror.txt', 'CodeMirror'], ['pdfjs.txt', 'PDF.js'], ['documents.txt', 'docx-preview·rhwp'], ['katex.txt', 'KaTeX'], ['go-webview2.txt', 'go-webview2'], ['golang.org-x-sys.txt', 'golang.org/x/sys']].map(([f, n]) => `<a href="${f}" target="_blank">${n}</a>`).join(' · ')}</p></details></div>`);
+  const choices = [...document.querySelectorAll('[data-outline-opening]')];
+  const show = () => choices.forEach((button) => {
+    const on = !!prefs.outlineInline === (button.dataset.outlineOpening === 'inline');
+    button.classList.toggle('current', on);
+    button.setAttribute('aria-pressed', on);
+  });
+  show();
+  for (const button of choices) button.onclick = async () => {
+    const before = !!prefs.outlineInline;
+    prefs.outlineInline = button.dataset.outlineOpening === 'inline';
+    choices.forEach((choice) => choice.disabled = true);
+    show();
+    try {
+      await savePrefs({ outlineInline: prefs.outlineInline });
+    } catch (e) {
+      prefs.outlineInline = before;
+      toast(e.message, true);
+    } finally {
+      choices.forEach((choice) => choice.disabled = false);
+      show();
+    }
+  };
+  $('#outlineCompact').onchange = () => setLook('compact');
 }
 function modelsView() {
   const all = Object.keys(toolLabel),

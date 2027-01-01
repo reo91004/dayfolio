@@ -3181,7 +3181,7 @@ details[open] > summary {
     overflow: visible;
     z-index: 1;
   }
-  .board .cell > :not(.ring) {
+  .board .cell > :not(.ring, .previewDayTarget) {
     position: relative;
   }
   .board .ring {
@@ -4294,7 +4294,7 @@ canvas.cut.on {
   gap: 4px;
   padding: 0 10px 0 8px;
 }
-.outlineBody .outlineHead {
+:is(.outlineBody, .inlineOutline) .outlineHead {
   padding-top: 8px;
 }
 .outlinePick {
@@ -4469,13 +4469,30 @@ canvas.cut.on {
   flex: 1;
   justify-content: space-between;
 }
-.swatches button {
+.swatches :is(button, .ownInk) {
   width: 20px;
   height: 20px;
   border-radius: 50%;
   background: var(--tone);
 }
-.swatches [aria-pressed='true'] {
+.swatches .ownInk {
+  position: relative;
+  background: var(--tone, conic-gradient(#e5575a, #e8b93a, #55b85a, #35a3cc, #7a6ad8, #d65fa8, #e5575a));
+}
+.ownInk input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.ownInk:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.swatches [aria-pressed='true'], .swatches .ownInk[style*='--tone'] {
   box-shadow:
     0 0 0 2px white,
     0 0 0 4px var(--tone);
@@ -4486,7 +4503,11 @@ canvas.cut.on {
   border: 1px solid var(--edge);
   border-radius: 6px;
 }
+.outlineLooks .density small {
+  display: block;
+}
 .outlineLooks output {
+  white-space: nowrap;
   min-width: 43px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -4521,16 +4542,37 @@ canvas.cut.on {
   background: white;
   box-shadow: var(--lift);
 }
-.outFormat [style] {
-  width: 17px;
-  height: 17px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--tone);
+.outFormat .swatches {
+  gap: 5px;
+  margin-inline: 4px;
 }
-.outFormat [style]:hover {
+.outFormat .swatches > * {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.swatches button:hover {
   outline: 1px solid var(--tone);
   outline-offset: 1px;
+}
+@container outline (max-width: 410px) {
+  .outFormat {
+    flex-wrap: wrap;
+    justify-content: space-around;
+    width: 270px;
+    padding-block: 4px 9px;
+    row-gap: 7px;
+  }
+  .outFormat .swatches {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+@container outline (max-width: 360px) {
+  .outlineLooks .swatches > * {
+    width: 16px;
+    height: 16px;
+  }
 }
 .outFormat [data-format='strong'] {
   background: #fff0c4;
@@ -4558,11 +4600,11 @@ canvas.cut.on {
   flex: 1;
   min-height: 0;
 }
-.outlineBody .outlinePages {
+:is(.outlineBody, .inlineOutline) .outlinePages {
   background: var(--grey);
   padding-block: 10px;
 }
-.outlineBody md-text {
+:is(.outlineBody, .inlineOutline) md-text {
   display: block;
   margin: auto;
   min-height: 0;
@@ -4571,17 +4613,17 @@ canvas.cut.on {
 .paperOutline :is(.cm-editor, .cm-scroller, .cm-content) {
   height: 100%;
 }
-.outlineBody md-text .cm-editor {
+:is(.outlineBody, .inlineOutline) md-text .cm-editor {
   overflow: clip;
   overflow-clip-margin: 5px;
 }
-.outlineBody .cm-editor .cm-content {
+:is(.outlineBody, .inlineOutline) .cm-editor .cm-content {
   min-height: 100%;
 }
-.outlineBody .cm-editor .cm-scroller {
+:is(.outlineBody, .inlineOutline) .cm-editor .cm-scroller {
   overflow: visible;
 }
-.outlineBody .cm-content > * {
+:is(.outlineBody, .inlineOutline) .cm-content > * {
   position: relative;
   width: var(--wide);
 }
@@ -4609,6 +4651,8 @@ canvas.cut.on {
   font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Ubuntu Mono', monospace, Pret;
 }
 .outlineBox .cm-placeholder {
+  position: absolute;
+  pointer-events: none;
   color: var(--muted);
   font-size: 13.5px;
   font-weight: 400;
@@ -4631,10 +4675,16 @@ canvas.cut.on {
 .outlineBox .outLine.out1 {
   padding-top: 3px;
 }
+.outlineBox[data-compact='true'] .outLine.out0:not(:first-child) {
+  padding-top: 8px;
+}
+.outlineBox[data-compact='true'] .outLine.out1 {
+  padding-top: 2px;
+}
 .outlineBox .out4 {
   margin-left: min(35%, var(--out-depth) * var(--indent));
 }
-.outlineBody .cm-content > .out4 {
+:is(.outlineBody, .inlineOutline) .cm-content > .out4 {
   --body-indent: min(calc(var(--wide) * 0.35), calc(var(--out-depth) * var(--indent)));
   margin-left: var(--body-indent);
   width: calc(var(--wide) - var(--body-indent));
@@ -5730,12 +5780,12 @@ a[href^='#pdf-'] {
   padding: 0;
 }
 .overview .todo button,
-.overview .recent button:not(.btn) {
+.overview .recent > :is(button:not(.btn), .previewDay) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.overview .recent button:not(.btn) {
+.overview .recent > :is(button:not(.btn), .previewDay) {
   display: flex;
   gap: 12px;
   width: 100%;
@@ -5746,7 +5796,7 @@ a[href^='#pdf-'] {
   line-height: 20px;
   text-align: left;
 }
-.overview .recent button:not(.btn):hover {
+.overview .recent > :is(button:not(.btn), .previewDay):hover {
   background: var(--press);
 }
 .overview .recent .btn {
@@ -5966,4 +6016,175 @@ a[href^='#pdf-'] {
 }
 #dayNotes:not(:empty) {
   margin-top: 8px;
+}
+
+/* The project remains underneath this editor so closing it returns to the same place. */
+.modal.inlineOutline {
+  width: min(1100px, 100%);
+  height: calc(100vh - 40px);
+  max-height: none;
+}
+.inlineOutline .modalHead {
+  padding: 12px 16px 6px 22px;
+}
+.inlineOutline .modalBody {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.inlineOutline .outlineHead {
+  flex-wrap: wrap;
+  padding-inline: 14px;
+}
+.inlineOutline .outlinePages {
+  padding-block: 20px;
+}
+
+.wikiLink {
+  display: inline;
+  font: inherit;
+  text-align: left;
+}
+.modal.menu.wikiOptions {
+  position: fixed;
+  z-index: 225;
+  display: block;
+  visibility: hidden;
+  width: min(350px, calc(100vw - 16px));
+  max-height: min(265px, 42vh);
+}
+.wikiOptions .menuitem[aria-selected='true'] {
+  background: var(--press);
+  color: var(--accent);
+}
+.wikiOptions small {
+  max-width: 42%;
+}
+.wikiOptions .hint {
+  padding: 8px;
+}
+.refRow {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 3px;
+}
+.refRow span {
+  max-width: 100%;
+}
+@container pdfbar (max-width: 700px) {
+  .backLinks span {
+    display: none;
+  }
+}
+/* Separate diary and outline targets without nesting interactive controls. */
+.previewDay { position: relative; }
+.previewDay > :not(.previewDayTarget) { pointer-events: none; }
+.previewDay > .previewDayTarget { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; }
+.previewDay .outlinePreview { position: relative; pointer-events: auto; text-align: inherit; }
+.outlinePreview:hover { text-decoration: underline; }
+.outlineActions, .outlineTitleActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.outlineActions {
+  flex: none;
+  margin-left: auto;
+}
+.outlineActions .quiet:hover, .outlineTitleActions .quiet:hover {
+  color: var(--accent);
+}
+.outlineActions [data-outline-action='drop']:hover, .outlineTitleActions [data-do='drop']:hover {
+  color: #c44b45;
+}
+.outlineActions .quiet, .outlineTitleActions .quiet {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 5px;
+}
+.outlineRename input {
+  flex: 1;
+  min-width: 0;
+}
+@container outline (max-width: 410px) {
+  .outlineHead {
+    flex-wrap: wrap;
+  }
+  .outlineHead .outlinePick {
+    flex: 1;
+    min-width: 150px;
+  }
+  .outlineHead .outlineTitleActions .ic {
+    display: block;
+  }
+  .outlineHead > .grow {
+    flex-basis: 100%;
+  }
+}
+
+/* General settings share the app's controls, grouped into a compact reading column. */
+.generalSettings {
+  display: grid;
+  gap: 20px;
+  width: 100%;
+  margin: 0 auto;
+}
+.generalIntro {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 4px 4px;
+}
+.generalIntro h2 {
+  font-size: 21px;
+  margin-bottom: 3px;
+}
+.generalIcon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  color: var(--accent);
+  background: var(--grey);
+  border: 1px solid var(--line);
+}
+.generalSettings .groupHead h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.generalSettings .groupHead .ic {
+  color: var(--muted);
+}
+.generalSettings .rows {
+  background: white;
+}
+.generalSettings .line > .grow {
+  min-width: 0;
+  flex-basis: 200px;
+}
+.generalSettings .path {
+  overflow-wrap: anywhere;
+}
+.generalButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.generalSettings .outlineOpening {
+  flex-shrink: 0;
+}
+.generalLicenses {
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.generalLicenses summary {
+  cursor: pointer;
+}
+.generalLicenses p {
+  margin-top: 8px;
+  line-height: 1.8;
 }

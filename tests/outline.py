@@ -40,9 +40,15 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       for x in ks:k.press(x)
     def paste(s):p.evaluate("s=>{const d=new DataTransfer();d.setData('text/plain',s);document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))}",s)
     # Enter goes on at the same level, below a topic one further in, and in an empty line one level out. Tab moves a line.
-    start('');k.type('주제');keys('Enter');k.type('하나');keys('Enter');k.type('둘');keys('Enter','Tab');k.type('안');keys('Enter','Tab');k.type('더');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더')
-    keys('Tab','Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n'+' '*9+'더');keys('Shift+Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더');keys('Enter','Enter','Enter','Enter');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더\n# ')
+    start('');p.evaluate("new Promise(resolve=>requestAnimationFrame(()=>resolve()))");k.type('주제');keys('Enter');k.type('하나');keys('Enter');k.type('둘');keys('Enter','Tab');k.type('안');keys('Enter','Tab');k.type('더');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더')
+    keys('Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n'+' '*9+'더');keys('Shift+Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더');keys('Enter','Enter','Enter','Enter');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더\n# ')
     assert p.evaluate("$$('#out .outNumber').map(e=>e.innerText)")==['1.','2.','1)','–'],p.evaluate("$$('#out .outNumber').map(e=>e.innerText)")
+    # Plain body lines use the same two spaces as lists, without changing the nine-space body prefix.
+    b=' '*9
+    start(f'# 제목\n{b}가\n{b}나');keys('Shift+ArrowUp','Shift+Home','Tab');text(f'# 제목\n{b}  가\n{b}  나')
+    keys('Shift+Tab');text(f'# 제목\n{b}가\n{b}나')
+    start('# 제목\n1. 줄\n   1. 자식',8);keys('ControlOrMeta+]');text('# 제목\n   1. 줄\n      - 자식')
+    keys('ControlOrMeta+[');text('# 제목\n1. 줄\n   1. 자식')
     # Backspace takes the number first, leaves children intact, then joins the lines.
     start('# 주제\n1. 하나\n   1. 안',7);keys('Home');k.type('X');keys('Home','Backspace');text('# 주제\n         X하나\n   1. 안');keys('Backspace');text('# 주제X하나\n   1. 안');keys('ControlOrMeta+z','ControlOrMeta+z');text('# 주제\n1. X하나\n   1. 안')
     # The page of a line stays at its end, whatever is written or split before it.
@@ -85,7 +91,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     start(f'1. 가\n{b}나\n{b}- 다');keys('Home','Backspace');text(f'1. 가\n{b}나\n{b}다');keys('Backspace');text(f'1. 가\n{b}나다');keys('Home','Backspace');text('1. 가나다')
     start(f'1. 가\n{b}나');keys('ArrowUp','Tab');text(f'   1. 가\n{b}나');keys('End','Enter');text(f'   1. 가\n{b}\n{b}나')
     # Bold is written as in the journal there. Pasted lines are all of the body, with their own room, and lines copied from one are a body again.
-    start(f'# 가\n{b}나');keys('Shift+Home','ControlOrMeta+b');text(f'# 가\n{b}**나**');keys('ControlOrMeta+z');keys('End','Enter');paste('- 다\n  - 라\n\n끝\n');text(f'# 가\n{b}나\n{b}- 다\n{b}  - 라\n{b}\n{b}끝');start('# ');paste(f'# 가\n{b}  나\n1. 다');text(f'# 가\n{b}  나\n1. 다')
+    start(f'# 가\n{b}나');keys('Shift+Home','ControlOrMeta+b');text(f'# 가\n{b}**나**');keys('ControlOrMeta+z');keys('End','Enter');paste('- 다\n  - 라\n\n끝\n');text(f'# 가\n{b}나\n{b}- 다\n{b}  - 라\n{b}\n{b}끝\n{b}');start('# ');paste(f'# 가\n{b}  나\n1. 다');text(f'# 가\n{b}  나\n1. 다')
+    # Markdown block syntax enters a body without a separate mode change.
+    for token,raw in [('## ','## '),('> ','> '),('[] ','- [ ] '),('```','```')]:
+      start('');k.type(token);text(b+raw)
+    start('');paste('```py\n  f()\n\n```');text(b+'```py\n'+b+'  f()\n'+b+'\n'+b+'```')
     # Pasted code keeps all of its room, others get a copied body without its marks, and in an outline it is one again.
     start(f'# 가\n{b}');paste('f(a,\n            b)');text(f'# 가\n{b}f(a,\n{b}            b)');start(f'# 가\n{b}');paste(b);text(f'# 가\n{b}')
     copy="()=>{const d=new DataTransfer();document.activeElement.dispatchEvent(new ClipboardEvent('copy',{clipboardData:d,bubbles:true,cancelable:true}));return d.getData('text/plain')}"
@@ -110,7 +120,15 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     def window(click):
       with c.expect_page() as w:click()
       o=w.value;o.set_default_timeout(16000);o.set_viewport_size(dict(width=460,height=720));o.locator('md-text .cm-content').wait_for();return o
-    o=window(lambda:p.locator('[data-a=outline]').click());until("document.activeElement.classList.contains('cm-content')",o);assert saved()==[] and o.title().startswith('목차표 · ')
+    o=window(lambda:p.locator('[data-a=outline]').click());o.close();until("outlineWindow.closed")
+    p.evaluate("goView('general')");shot(p,'general')
+    assert p.locator('[data-outline-opening=window]').get_attribute('aria-pressed')=='true'
+    p.locator('[data-outline-opening=inline]').click();until("prefs.outlineInline && !document.querySelector('[data-outline-opening=inline]').disabled")
+    p.locator('[data-a=leaveSettings]').first.click()
+    p.locator('[data-a=outline]').click();inside=p.locator('.inlineOutline')
+    inside.locator('md-text .cm-content').wait_for();assert len(c.pages)==1
+    p.keyboard.press('Escape');inside.wait_for(state='detached')
+    p.locator('[data-a=outline]').click();o=window(lambda:inside.locator('[data-do=window]').click());until("document.activeElement.classList.contains('cm-content')",o);assert saved()==[] and o.title().startswith('목차표 · ')
     # A level can be chosen before there is a word. Until then nothing is kept.
     w=o.keyboard;o.locator('[data-level="1"]').click();until("document.querySelector('[data-level=\"1\"]').matches('.current')",o);assert saved()==[];o.locator('[data-level="0"]').click();w.type('공개키 암호');w.press('Enter');w.type('보안 모델')
     if not webkit:
@@ -143,7 +161,28 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     o.locator('.outlinePick').click();o.locator(f'.outlineMenu [data-of="{of}"]').click();assert o.evaluate("document.querySelector('md-text').value")==whole
     # Closed, its lines go to the end, which is said.
     o.close();until('outlineWindow.closed');p.locator('[data-beside=notes]').click();pick(0);p.keyboard.press('o');p.locator('.toast',has_text='목차표에 넣었습니다').wait_for();assert saved()==[whole+'\n1. Learning with Errors '+page] and side.locator('md-text').evaluate('e=>e.value')==saved()[0]
-    o=window(lambda:(p.locator('[data-beside=outline]').click(),side.locator('[data-do=window]').click()));w=o.keyboard;assert o.locator('.outSource').count()==3
+    # The outline moves to its own window without changing the saved reading width or losing the cursor.
+    p.locator('[data-beside=outline]').click()
+    side.locator('.outLine').nth(1).click();p.keyboard.press('End');p.keyboard.press('ArrowLeft')
+    pos=side.locator('md-text').evaluate('e=>e.view.state.selection.main.head')
+    width=p.locator('#pdfReader').bounding_box()['width']
+    p.evaluate("()=>{window.realOpen=window.open;window.open=()=>null}")
+    side.locator('[data-do=window]').click();assert side.is_visible() and p.evaluate("reader.tab==='outline'")
+    p.evaluate("()=>{window.open=window.realOpen}")
+    o=window(lambda:side.locator('[data-do=window]').click());w=o.keyboard;assert o.locator('.outSource').count()==3
+    until("reader.tab==='' && !prefs.paperWide")
+    assert side.is_hidden() and p.locator('#pdfReader').bounding_box()['width']>width
+    assert o.locator('md-text').evaluate('e=>e.view.state.selection.main.head')==pos
+    shot(p,'outlinedetached')
+    o.close();until("reader.tab==='outline'");assert side.is_visible()
+    p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for()
+    p.locator('.noteToggle').click();side.wait_for()
+    o=window(lambda:side.locator('[data-do=window]').click());until("reader.tab===''");assert side.is_hidden()
+    o.close();until("reader.tab==='outline'");assert side.is_visible()
+    p.set_viewport_size(dict(width=1360,height=860));p.locator('#pdfReader:not(.cover)').wait_for()
+    o=window(lambda:side.locator('[data-do=window]').click());w=o.keyboard
+    until("reader.tab===''");p.locator('.pdfWide').click();until("reader.tab==='outline'")
+    assert not o.is_closed() and side.is_visible()
 
     # One editor and undo history across manual and automatic breaks, also beside the paper.
     def value():return o.locator('md-text').evaluate('e=>e.value')
@@ -178,6 +217,13 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     o.set_viewport_size(dict(width=380,height=720));until("document.querySelector('[data-do=page]').innerText.includes('쪽 나누기')",o)
     assert len(set(r[0] for r in lines()))==1
     o.set_viewport_size(dict(width=480,height=720));o.locator('[data-across="1"]').click()
+    # Density reflows the document without scrolling away from the active paragraph.
+    o.locator('md-text').evaluate("e=>e.enter(e.value.indexOf('내용 49'))")
+    caret="()=>{const v=document.querySelector('md-text').view;return v.coordsAtPos(v.state.selection.main.head).top}"
+    until("("+caret+")()>75 && ("+caret+")()<innerHeight",o)
+    o.locator('[data-do=looks]').click();top=o.evaluate(caret)
+    o.locator('[name=compact]').check();assert abs(o.evaluate(caret)-top)<3,(top,o.evaluate(caret))
+    o.locator('[name=compact]').uncheck();w.press('Escape')
     # Number clicks affect one start. The shape belongs to every outline, including the tab.
     show('# 제목\n1. 처음\n1. 둘\n1. 셋');o.locator('.outNumber').nth(1).click();o.locator('[data-do=restart]').click()
     o.locator('[name=start]').fill('5');assert numbers()==['1.','5.','6.'] and '5) 둘' in saved()[0],(numbers(),value())
@@ -195,35 +241,53 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     o.locator('[data-format="#7440b8"]').click();assert value().count('<font')==2 and '#c2311f' not in value(),value()
     o.locator('[data-format=clear]').click();assert value()==original,value()
     w.press('End');w.press('Shift+Home');o.locator('[data-format=italic]').click();assert value().endswith(b+'*본문*'),value()
+    o.locator('[data-format="#7440b8"]').click()
+    o.locator('[data-format="#7440b8"][aria-pressed=true]').wait_for();shot(o,'outlineink')
+    w.press('ControlOrMeta+Shift+h');assert value().endswith(b+'*본문*'),value()
+    o.locator('.outFormat input[type=color]').fill('#a12c3f')
+    until("document.querySelector('md-text').value.includes('#a12c3f')",o)
+    assert value().endswith(b+'*<font color="#a12c3f">본문</font>*'),value()
+    w.press('ControlOrMeta+z');w.press('ControlOrMeta+z');w.press('ControlOrMeta+z')
     o.locator('.outLine').first.click(button='right');o.locator('[data-do=undo]').click();assert value()==original,value()
     show('# 가\n---\n# 나\n---\n# 다')
 
     # --- the looks: at once in every place, and only what was changed is kept
     look=lambda prop,i=0:o.evaluate("([p,i])=>getComputedStyle(document.querySelectorAll('.outLine')[i])[p]",[prop,i])
-    o.locator('[data-do=looks]').click();o.locator('.outlineMenu [data-look=level][data-v="0"]').click();o.locator('[title="보라"]').click();o.locator('[data-look=italic0]').click();o.locator('[data-look=bold0]').click();size=o.locator('[name=size0]');size.focus();o.keyboard.press('ArrowRight');o.locator('[data-look=paper][data-v=lines]').click();shot(o,'outlinelooks')
+    o.locator('[data-do=looks]').click();o.locator('.outlineMenu [data-look=level][data-v="0"]').click()
+    o.locator('.outlineMenu input[type=color]').fill('#127856');assert look('color')=='rgb(18, 120, 86)'
+    o.locator('[title="보라"]').click();o.locator('[data-look=italic0]').click();o.locator('[data-look=bold0]').click();size=o.locator('[name=size0]');size.focus();o.keyboard.press('ArrowRight');o.locator('[data-look=paper][data-v=lines]').click();shot(o,'outlinelooks')
     assert [look(x) for x in ('color','fontStyle','fontWeight','fontSize')]==['rgb(116, 64, 184)','italic','400','19.5px'],[look(x) for x in ('color','fontStyle','fontWeight','fontSize')]
     rows=o.evaluate("[...document.querySelectorAll('.outLine')].map(e=>e.offsetHeight)");assert len(set(rows))==1,rows
     assert side.locator('.outLine').first.evaluate('e=>getComputedStyle(e).color')=='rgb(116, 64, 184)'
     until("looksText===null");assert p.evaluate("JSON.parse(app.sync.looks)")=={'color0':'#7440b8','italic0':True,'bold0':False,'size0':19.5,'paper':'lines'},p.evaluate("app.sync.looks")
-    o.locator('[data-look=plain]').click();o.keyboard.press('Escape');assert o.locator('.outlineMenu').is_hidden() and look('color')=='rgb(194, 49, 31)';until("looksText===null&&app.sync.looks==='{}'")
+    # Compact view keeps the custom sizes and changes the ruled row in both places.
+    compact=o.locator('[name=compact]');compact.check()
+    assert look('fontSize')=='17px' and look('lineHeight')=='26px', [look('fontSize'),look('lineHeight')]
+    assert side.locator('.outLine').first.evaluate('e=>getComputedStyle(e).fontSize')=='17px'
+    assert '19.5 → 17px' in o.locator('.outlineLooks').inner_text()
+    until("looksText===null");assert p.evaluate("JSON.parse(app.sync.looks).size0===19.5 && JSON.parse(app.sync.looks).compact")
+    compact.uncheck();assert look('fontSize')=='19.5px' and look('lineHeight')=='32px'
+    compact.check();shot(o,'outlinecompact')
+    o.locator('[data-look=plain]').click();assert not compact.is_checked();o.keyboard.press('Escape');assert o.locator('.outlineMenu').is_hidden() and look('color')=='rgb(194, 49, 31)';until("looksText===null&&app.sync.looks==='{}'")
     # What was chosen just before the window closes is kept, too, and what comes from elsewhere is seen without more ado.
     assert p.evaluate("async()=>{setLook('indent',40);const free=await readyToClose();return [free,looksText,app.sync.looks]}")==[True,None,'{"indent":40}'];p.evaluate("()=>{app.sync={...app.sync,looks:'{\"color0\":\"#1d5bc4\"}'};render()}");assert look('color')=='rgb(29, 91, 196)'
     p.evaluate("async()=>{setLook('plain');await saveLooks()}")
 
     # --- another one of the same project, with a name. The key and the tab stay with the one that was open last.
     ids=lambda:p.evaluate("of=>outlinesOf(of).map(x=>[outlineTitle(x),x.text])",of);both=saved()[0]
-    o.locator('.outlinePick').click();o.locator('[data-do=new]').click();o.keyboard.type('기법');o.locator('.outlinePick').click();o.locator('[data-do=rename]').click();o.locator('.outlineMenu input').fill('증명 기법');o.keyboard.press('Enter')
+    o.locator('.outlinePick').click();o.locator('[data-do=new]').click();o.keyboard.type('기법');o.locator('.outlinePick').click();o.locator('.outlineTitleActions [data-do=rename]').click();o.locator('.outlineMenu input').fill('증명 기법');o.keyboard.press('Enter')
     assert ids()==[['목차표',both],['증명 기법','# 기법']] and o.title().startswith('증명 기법 · '),(ids(),o.title())
     until('saved===version');assert p.evaluate("of=>[prefs.outlines[of],outlineNow().id]",of)[0]==p.evaluate("outlineNow().id")
     p.locator('[data-beside=notes]').click();pick(0);p.keyboard.press('o');assert ids()[1][1].endswith('Learning with Errors '+page)
     # Whether to delete one is asked for that one only. The question goes when another one is opened in the tab.
-    p.locator('[data-beside=outline]').click();o.locator('.outlinePick').click();o.locator('[data-do=drop]').click();side.locator('.outlinePick').click();side.locator('.outlineMenu [data-to]').first.click();assert o.locator('.outlineMenu').is_hidden() and o.title().startswith('목차표 · ')
+    p.locator('[data-beside=outline]').click();o.locator('.outlinePick').click();o.locator('.outlineMenu [data-do=drop]').click();side.locator('.outlinePick').click();side.locator('.outlineMenu [data-to]').first.click();assert o.locator('.outlineMenu').is_hidden() and o.title().startswith('목차표 · ')
     side.locator('.outlinePick').click();side.locator('.outlineMenu [data-to]').nth(1).click();p.locator('[data-beside=notes]').click()
-    o.locator('.outlinePick').click();shot(o,'outlinetwo');o.locator('[data-do=drop]').click();o.locator('[data-do=dropped]').click();assert ids()==[['목차표',both]] and value()==both
+    o.locator('.outlinePick').click();shot(o,'outlinetwo');o.locator('.outlineMenu [data-do=drop]').click();o.locator('[data-do=dropped]').click();assert ids()==[['목차표',both]] and value()==both
     p.evaluate("t=>{writeOutline(t);drawOutline()}",start);until('saved===version');p.locator('[data-beside=outline]').click()
 
     # --- the day on which it was begun names it, and is no day of the journal by it once it is empty. It goes with its page.
-    p.locator('.pdfClose').click();card=p.locator('#archive [data-outline]');assert card.count()==1 and '공개키 암호' in card.inner_text();shot(p,'outlinecard');card.click();assert o.evaluate("document.querySelector('md-text').value")==start
+    p.locator('.pdfClose').click();card=p.locator('#archive [data-outline]');assert card.count()==1 and '공개키 암호' in card.inner_text();shot(p,'outlinecard');card.click();assert inside.locator('md-text').evaluate('e=>e.value')==start;shot(p,'inlineoutline')
+    inside.locator('[data-a=close]').click();inside.wait_for(state='detached')
     # The journal keeps an outline with a name and no words without a field for these.
     p.evaluate("()=>{state.entries['2020-01-03']={parts:[{id:'outline-'+filter+'_0123456789ab',title:'빈 것'}]};render()}");assert card.count()==2 and '빈 것' in card.first.inner_text();p.evaluate("()=>{delete state.entries['2020-01-03'];render()}")
     p.evaluate("goView('home')");row=p.locator('#dayNotes [data-outline]');assert row.count()==2 and '목차표' in p.locator('.dayFiles').inner_text();shot(p,'outlineday')
@@ -232,9 +296,44 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     for _ in range(50):
       if o.is_closed():break
       p.wait_for_timeout(100)
-    assert o.is_closed() and len(saved()[0].split('\n'))==5;p.locator('.dayFiles summary').click();o=window(lambda:row.first.click());assert o.locator('.cm-line').count()>0
+    assert o.is_closed() and len(saved()[0].split('\n'))==5;p.locator('.dayFiles summary').click();row.first.click();o=window(lambda:inside.locator('[data-do=window]').click());assert o.locator('.cm-line').count()>0
     # Emptied, it is nothing that the calendar has to know.
     o.locator('md-text .cm-content').click();o.keyboard.press('ControlOrMeta+a');o.keyboard.press('Backspace');until('saved===version');assert saved()==[''];p.reload();p.locator('#work .cm-content').wait_for();assert not errors,errors
+    # User links work in the journal and in either outline host. Code examples are not references.
+    assert p.evaluate("wikiRefs('`[[기초 공부]]`').length")==0
+    p.locator('#work .cm-content').click();p.keyboard.type('[[기초');p.locator('#wikiOptions [role=option]').first.wait_for()
+    shot(p,'wikisearch');p.keyboard.press('Enter');journal=p.locator('#work .wikiLink')
+    assert journal.inner_text()=='기초 공부'
+    journal.click();p.locator('#study .backLinks').click();p.locator('.refRow').first.click()
+    until("view==='home' && $('#work').view.hasFocus")
+    assert p.locator('#work').evaluate('e=>e.value').startswith('[[project:')
+    p.locator('#side .projnav').nth(1).click();assert p.evaluate('prefs.outlineInline')
+    p.locator('[data-a=outline]').click();inside.locator('.cm-content').wait_for()
+    p.keyboard.press('ControlOrMeta+End');p.keyboard.press('Enter');p.keyboard.type('[[격자')
+    p.locator('.wikiOptions button',has_text='격자 입문.pdf').click()
+    inside.locator('.wikiLink').first.click();p.locator('#pdfReader .backLinks').wait_for()
+    p.locator('#pdfReader .backLinks').click();p.locator('.refRow',has_text='격자 입문').first.click()
+    inside.locator('.wikiLink').first.wait_for();shot(p,'wikiback')
+    assert inside.locator('md-text').evaluate("e=>e.value.slice(e.view.state.selection.main.head).startsWith('[[paper:')")
+    p.keyboard.press('Escape');inside.wait_for(state='detached');until('saved===version')
+    # The card actions leave the project open and only change the selected outline.
+    card=p.locator('#archive .material').filter(has=p.locator('[data-outline]')).first
+    card.locator('[data-outline-action=rename]').click();p.locator('.outlineRename input').fill('참고 목차');p.keyboard.press('Enter')
+    until("document.querySelector('#archive [data-outline] .name').textContent==='참고 목차'")
+    card.locator('[data-outline-action=drop]').click();assert '참고 목차' in p.locator('#overlay .modal').inner_text()
+    p.keyboard.press('Escape');assert card.is_visible()
+    o=window(lambda:card.locator('[data-outline-action=window]').click());o.keyboard.press('ControlOrMeta+End');o.keyboard.type(' [[기초')
+    o.locator('#wikiOptions button').first.click();assert o.locator('.wikiLink').count()>=2
+    o.close();until('outlineWindow.closed && saved===version')
+    card.locator('[data-outline-action=drop]').click();p.locator('[data-outline-confirm]').click();until("!document.querySelector('#archive [data-outline]')")
+    p.evaluate("goView('home')");until("saved===version")
+    # When only an outline provides a day's preview, its words and its date lead to distinct destinations.
+    p.evaluate("""()=>{filter='';draft=normalize({parts:[{id:'outline-all',title:'일지 연결',text:'# 오늘의 목차표'}]});mark();drawBook()}""")
+    until("saved===version");p.set_viewport_size(dict(width=1320,height=1400))
+    p.locator('.cal .now .outlinePreview').click();assert inside.locator('md-text').evaluate('e=>e.value')=='# 오늘의 목차표'
+    p.keyboard.press('Escape');p.locator('.cal .now .previewDayTarget').click(position={'x':6,'y':6});assert not inside.is_visible()
+    p.locator('.timeline .outlinePreview').first.click();inside.wait_for();p.keyboard.press('Escape')
+    assert not errors,errors
     # On another day than today a new one begins today, which has nothing yet. It is that of the project at hand.
     p.evaluate("()=>{state.entries={};others.clear();selected='2020-01-02';draft=normalize({});draftBase=normalize({});outlineOn={id:'outline-all'};filter=taggable()[2].id}");o=window(lambda:p.evaluate("openOutline()"));o.keyboard.type('처음 쓰는 목차',delay=15)
     assert p.evaluate("[outlineNow().id==='outline-'+taggable()[2].id,outlineNow().day===dayNow(),outlineNow().text]")==[True,True,'# 처음 쓰는 목차']

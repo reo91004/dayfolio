@@ -42,7 +42,7 @@ function letters(source, parser, offset, selection) {
   function visit(node, style) {
     const name = node.name;
     if (/^(EmphasisMark|FontMark)$/.test(name)) return;
-    if (/^(LinkMark|URL|InlineCode|Image|Math|Escape|CodeMark|ListMark|HeaderMark|QuoteMark|TaskMarker|TableDelimiter|HorizontalRule|FencedCode)$/.test(name)) {
+    if (/^(WikiLink|LinkMark|URL|InlineCode|Image|Math|Escape|CodeMark|ListMark|HeaderMark|QuoteMark|TaskMarker|TableDelimiter|HorizontalRule|FencedCode)$/.test(name)) {
       emit(node.from, node.to, style, true, /^(InlineCode|Image|Math|Escape)$/.test(name));
       return;
     }
@@ -86,7 +86,8 @@ export function format(view, kind, parser, outlined = false) {
   }
   const chosen = rows.flatMap((row) => row.letters.filter((letter) => letter.chosen && letter.text.trim()));
   if (!chosen.length) return false;
-  const enabled = !chosen.every((letter) => letter.style[kind]);
+  const color = kind.startsWith('#') && kind.toLowerCase(),
+    enabled = !chosen.every((letter) => color ? letter.style.color === color : letter.style[kind]);
   const changes = [];
   let delta = 0;
   const positions = [];
@@ -95,7 +96,7 @@ export function format(view, kind, parser, outlined = false) {
     for (const letter of row.letters) {
       let style = letter.style;
       if (letter.chosen) {
-        style = kind === 'clear' ? {} : { ...style, ...(/^#/.test(kind) ? { color: kind.toLowerCase() } : { [kind]: enabled }) };
+        style = kind === 'clear' ? {} : { ...style, ...(color ? { color: enabled ? color : null } : { [kind]: enabled }) };
       }
       letter.nextStyle = style;
     }

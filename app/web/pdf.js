@@ -366,6 +366,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', words = '', fr
   back.innerHTML = ic('file-text', 16) + (isPdf(paper.name) ? '논문으로' : '문서로');
   pdfOwn(el);
   document.body.append(el, back);
+  if (!paper.shared) showBacklinks(el.querySelector('.pdfName'), 'paper:' + paper.sha);
   const R = (reader = { el, back, paper, from, view, project: filter, quoted, sought, target: sought, places: new Map(), columns: new Map(), stop: new AbortController(), box: el.querySelector('.pdfScroll') });
   askNot(); // reads what was asked about the paper, for the signs in its margins
   R.zoom = pdfFits[prefs.paperFit] ? prefs.paperFit : 'page-width';
@@ -374,7 +375,8 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', words = '', fr
   noteEvents(R, on);
   on('.pdfClose', 'click', closePdf);
   on('.pdfWide', 'click', () => {
-    prefs.paperWide = !prefs.paperWide;
+    prefs.paperWide = !R.el.classList.contains('cover');
+    outlineDetached = false;
     R.sheet = false;
     pdfPlace();
     savePrefs({ paperWide: prefs.paperWide }).catch((x) => toast(x.message, true));
@@ -463,7 +465,8 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', words = '', fr
   // Another view or project ends the reading. The same one was drawn anew, as after a change elsewhere.
   R.views = new MutationObserver(() => (view !== R.view || (view === 'project' && filter !== R.project) ? closePdf() : notesChanged()));
   R.views.observe($('#main'), { childList: true });
-  R.sizes = new ResizeObserver(pdfPlace);
+  // Folding the column changes the desk's height. Lay it out after resize delivery.
+  R.sizes = new ResizeObserver(() => requestAnimationFrame(() => reader === R && pdfPlace()));
   R.sizes.observe($('#desk'));
   pdfPlace();
   if (note) openNote(note, true);
@@ -735,7 +738,7 @@ function pdfPlace() {
   if (!R) return;
   const desk = $('#desk').getBoundingClientRect(),
     able = desk.width >= 900 && (view === 'home' || !R.paper.shared),
-    split = able && !prefs.paperWide,
+    split = able && !prefs.paperWide && !(outlineDetached && prefs.paperTab === 'outline'),
     fold = R.el.querySelector('.pdfWide'),
     notes = prefs.sizes?.notes
       ? between(prefs.sizes.notes, 320, desk.width - 380)
