@@ -353,6 +353,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # The journal keeps an outline with a name and no words without a field for these.
     p.evaluate("()=>{state.entries['2020-01-03']={parts:[{id:'outline-'+filter+'_0123456789ab',title:'빈 것'}]};render()}");assert card.count()==2 and '빈 것' in card.first.inner_text();p.evaluate("()=>{delete state.entries['2020-01-03'];render()}")
     p.evaluate("goView('home')");row=p.locator('#dayNotes [data-outline]');assert row.count()==2 and '목차표' in p.locator('.dayFiles').inner_text();shot(p,'outlineday')
+    assert '목차표 2개' in p.locator('.dayFiles summary').inner_text()
+    assert p.evaluate("""()=>{const el=$('.dayFiles'),det=el.querySelector('details'),was=det.open,pr=$$('#dayNotes [data-outline]').map(b=>outlineOwner(b.dataset.outline)).find(Boolean),name=pr.name;
+      det.open=true;el.style.width='301px';pr.name='긴 프로젝트 이름 '.repeat(9);drawDayNotes();
+      const ok=el.scrollWidth<=el.clientWidth && $$('#dayNotes [data-outline] .strong').every(n=>n.clientWidth>180);
+      pr.name=name;el.style.width='';det.open=was;drawDayNotes();return ok}""")
     o.locator('md-text .cm-content').click();w.press('ControlOrMeta+a');w.press('Backspace');until("$$('#dayNotes [data-outline]').length===1");assert saved()==[''];w.press('ControlOrMeta+z');until("$$('#dayNotes [data-outline]').length===2");until('saved===version')
     p.reload();p.locator('#work .cm-content').wait_for()
     for _ in range(50):

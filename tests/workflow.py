@@ -524,7 +524,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    click('addsection',None,'#book ');p.fill('#newSection',name)
    if every:p.check('#titleAll')
    p.press('#newSection','Enter');settle()
-  def titles():return [t.split(' · ')[0] for t in p.locator('#book [data-a=title] span').all_inner_texts()]
+  def titles():return [t.split(' · ')[0] for t in p.locator('#book [data-a=title]').evaluate_all("xs=>xs.map(x=>x.dataset.v==='files'?x.closest('.dayFiles').querySelector('.fileSum').dataset.name:x.innerText)")]
   def go(d):p.evaluate("d=>run(()=>goDate(d))",d);p.locator('.lock').wait_for(state='detached')
   def day(d):return state()['entries'].get(d,{})
   def parts(d):return {x['id']:x for x in day(d).get('parts',[])}
