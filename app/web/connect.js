@@ -64,7 +64,7 @@ function generalView() {
   settingsPage(`<div class="generalSettings">
     <header class="generalIntro"><span class="generalIcon">${ic('settings', 23)}</span><div><h2>일반</h2><p class="hint">목차표와 화면, 저장 위치, 업데이트</p></div></header>` +
     group(title('list-tree', '목차표'), '',
-      line('목차표 열기', `<div class="segment outlineOpening" role="group" aria-label="목차표 기본 열기">${[['window', '새 창'], ['inline', '현재 창']].map(([value, label]) => `<button type="button" data-outline-opening="${value}">${ic(value === 'window' ? 'app-window' : 'panel-left', 14)}${label}</button>`).join('')}</div>`, '프로젝트와 일지에서 목차표를 열 때 적용합니다.') +
+      line('목차표 열기', `<div class="segment outlineOpening" role="group" aria-label="목차표 기본 열기">${[['window', '새 창'], ['inline', '현재 창']].map(([value, label]) => `<button type="button" data-outline-opening="${value}">${ic(value === 'window' ? 'app-window' : 'panel-left', 14)}${label}</button>`).join('')}</div>`, '‘현재 창’을 고르면 논문에서는 옆 패널에 열립니다.') +
       lineSwitch('outlineCompact', '촘촘하게 보기', looksNow().compact, '목차표의 글자와 간격을 줄입니다. 끄면 원래 설정으로 돌아갑니다.'),
       '일지나 목차표에서 <kbd>[[</kbd>를 입력해 프로젝트와 논문을 연결하세요.') +
     (scaleWindow ? group(title('monitor', '화면'), '', line('화면 크기', zoomer(), '이 창의 글자와 버튼 크기를 조절합니다.')) : '') +
@@ -671,6 +671,7 @@ function keyRefused(keys, id) {
   if (/^F\d+$/.test(key)) return '시스템이 쓰는 기능 키예요.';
   if (!/^(.|Arrow\w+)$/.test(key)) return '단축키로 쓸 수 없는 키예요.';
   if (/^mod ([ACVXZYQWHM]|shift [ZVQ345]|alt [HM])$/.test(keys)) return '편집이나 시스템이 쓰는 키예요.';
+  if (keys === 'mod B' && id === 'sidebar') return;
   if (/^mod ([BI[\]F]|P)$/.test(keys)) return '글쓰기, 찾기, 가져오기, 인쇄에 쓰는 키예요.';
   if (key.startsWith('Arrow') && (mod ? !all.includes('alt') : !all.includes('shift'))) return '커서와 화면을 옮기는 키예요.';
   if (key.startsWith('Arrow') && !mod && id.startsWith('sel:')) return '고른 범위를 넓히는 키예요.';

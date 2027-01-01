@@ -3953,6 +3953,32 @@ body:has(#pdfReader.away) #main {
   min-width: 0;
   padding: 0 4px;
 }
+.readerOutline {
+  display: flex;
+  align-items: center;
+  background: var(--grey);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.readerOutline .openOutline {
+  font-size: 12.5px;
+  height: 26px;
+  padding-inline: 7px;
+}
+.readerOutline .openOutline[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--pale);
+}
+.readerOutline .outlineWhere {
+  width: 23px;
+  height: 26px;
+  border-radius: 0 7px 7px 0;
+  justify-content: center;
+  color: var(--muted);
+}
+.readerOutline .outlineWhere:hover {
+  background: var(--press);
+}
 .pdfPages {
   gap: 5px;
   margin: 0 6px 0 auto;
@@ -5535,6 +5561,11 @@ tex-math.display > .marks {
 a[href^='#pdf-'] {
   text-decoration: underline;
 }
+@container pdfbar (max-width: 610px) {
+  .readerOutline .openOutline span, .pdfBar .noteToggle span {
+    display: none;
+  }
+}
 @container pdfbar (max-width: 520px) {
   .barBtn span {
     display: none;
@@ -5550,9 +5581,20 @@ a[href^='#pdf-'] {
     min-width: 40px;
   }
 }
-@container pdfbar (max-width: 400px) {
+@container pdfbar (max-width: 458px) {
+  .pdfBar .barBtn {
+    padding-inline: 4px;
+  }
   .pdfZoom .icon {
     display: none;
+  }
+}
+@container pdfbar (max-width: 398px) {
+  .pdfBar .pdfName {
+    display: none;
+  }
+  .pdfBar .pdfPages, .pdfZoom {
+    margin: 0;
   }
 }
 @media (max-width: 700px) {

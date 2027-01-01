@@ -1990,8 +1990,8 @@ const shortcutGroups = [
       ['view:stats', '연구 통계', 'mod 4'],
       ['view:reports', '보고서', 'mod 5'],
       ['view:spaces', '공동 공간', 'mod 6'],
-      ['sidebar', '사이드바 접고 펼치기', 'mod B'],
-      ['readerSide', '리더 패널 접고 펼치기', 'L'],
+      ['sidebar', '왼쪽 사이드바 접고 펼치기', 'mod B'],
+      ['readerSide', '논문 오른쪽 패널 접고 펼치기', 'L'],
       ['zoomIn', '화면 크게', 'mod +'],
       ['zoomOut', '화면 작게', 'mod -'],
       ['zoomReset', '원래 크기', 'mod 0'],
@@ -2170,7 +2170,7 @@ window.menuAction = (a) => {
   if (locked || $('#overlay .modal')) return;
   // Typing goes on when the sidebar beside the page comes or goes.
   if (a === 'sidebar') toggleSide();
-  else if (a === 'readerSide') { if ($('#pdfReader')) toggleReaderSide(); }
+  else if (a === 'readerSide') toggleReaderSide();
   else if (a === 'search') search();
   else {
     const [name, v = ''] = a.split(':');

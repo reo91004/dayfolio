@@ -163,13 +163,19 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     def pick(n):p.evaluate("n=>{const s=$$('.page .textLayer span')[n].firstChild,r=document.createRange();r.selectNodeContents(s);$('.pdfScroll').focus();getSelection().removeAllRanges();getSelection().addRange(r);document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))}",n);p.locator('.pdfSel').wait_for()
     pick(0);shot(p,'outlinebar');p.locator('.pdfSel .outline').click();pick(1);p.keyboard.press('o')
     first='# 공개키 암호\n1. 보안 모델\n1. Learning with Errors '+page;whole=first+'\n1. Given many noisy equations, recover the secret. '+page;assert saved()==[whole],saved();shot(o,'outline')
+    # A separate outline button leaves the four reading tabs available.
+    assert p.locator('.besideTabs button').all_inner_texts()==['일지','주석','질문','번역']
+    p.locator('.pdfScroll').focus();p.keyboard.press('l');until("reader.el.classList.contains('cover')")
+    p.keyboard.press('l');until("!reader.el.classList.contains('cover')")
+    p.locator('.outlineWhere').click();p.locator('[data-place=window]').click()
+    assert p.evaluate("reader.tab==='notes' && prefs.outlineInline")
     # The tab beside the paper is the same outline. Either follows the other.
-    p.locator('[data-beside=outline]').click();side=p.locator('.paperOutline');side.locator('.cm-line').first.click(position={'x':10,'y':10});p.keyboard.press('ControlOrMeta+End');p.keyboard.type('!');assert o.evaluate("document.querySelector('md-text').value")==whole.replace('secret. ','secret.! ');shot(p,'outlinetab')
+    p.locator('.openOutline').click();side=p.locator('.paperOutline');side.locator('.cm-line').first.click(position={'x':10,'y':10});p.keyboard.press('ControlOrMeta+End');p.keyboard.type('!');assert o.evaluate("document.querySelector('md-text').value")==whole.replace('secret. ','secret.! ');shot(p,'outlinetab')
     o.locator('md-text .cm-content').click();w.press('ControlOrMeta+End');w.press('Backspace');assert side.locator('md-text').evaluate('e=>e.value')==whole==saved()[0]
     # The page at the end of a line opens the paper there and marks the words.
     p.locator('.pdfPage').fill('2');p.locator('.pdfPage').press('Enter');o.locator('.outSource').first.click();until("$('.pdfPage').value==='1'");p.locator('.page[data-page-number="1"] .pdfMarks .hot').first.wait_for()
     # Undoing goes on after another tab was looked at, and stays within the day that has the outline.
-    p.locator('[data-beside=notes]').click();p.locator('[data-beside=outline]').click();side.locator('.cm-line').first.click(position={'x':10,'y':10});p.keyboard.press('ControlOrMeta+End');p.keyboard.type('?');p.keyboard.press('ControlOrMeta+z');assert saved()==[whole],saved()
+    p.locator('[data-beside=notes]').click();p.locator('.openOutline').click();side.locator('.cm-line').first.click(position={'x':10,'y':10});p.keyboard.press('ControlOrMeta+End');p.keyboard.type('?');p.keyboard.press('ControlOrMeta+z');assert saved()==[whole],saved()
     p.evaluate("of=>{const day=normalize({parts:[{id:'outline-'+of,title:'목차표',text:'# 먼저 쓴 목차'}]});others.set('2020-01-01',{now:day,base:day});drawOutline()}",of);o.locator('md-text .cm-content').click();w.press('ControlOrMeta+z')
     assert o.evaluate("document.querySelector('md-text').value")=='# 먼저 쓴 목차' and saved()==[whole,'# 먼저 쓴 목차'];p.evaluate("others.delete('2020-01-01');drawOutline()")
     # Nothing is written while the app has a longer task, and the cursor is there again after it.
@@ -180,7 +186,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # Closed, its lines go to the end, which is said.
     o.close();until('outlineWindow.closed');p.locator('[data-beside=notes]').click();pick(0);p.keyboard.press('o');p.locator('.toast',has_text='목차표에 넣었습니다').wait_for();assert saved()==[whole+'\n1. Learning with Errors '+page] and side.locator('md-text').evaluate('e=>e.value')==saved()[0]
     # The outline moves to its own window without changing the saved reading width or losing the cursor.
-    p.locator('[data-beside=outline]').click()
+    p.locator('.openOutline').click()
     side.locator('.outLine').nth(1).click();p.keyboard.press('End');p.keyboard.press('ArrowLeft')
     pos=side.locator('md-text').evaluate('e=>e.view.state.selection.main.head')
     width=p.locator('#pdfReader').bounding_box()['width']
@@ -188,18 +194,22 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     side.locator('[data-do=window]').click();assert side.is_visible() and p.evaluate("reader.tab==='outline'")
     p.evaluate("()=>{window.open=window.realOpen}")
     o=window(lambda:side.locator('[data-do=window]').click());w=o.keyboard;assert o.locator('.outSource').count()==3
-    until("reader.tab==='' && !prefs.paperWide")
-    assert side.is_hidden() and p.locator('#pdfReader').bounding_box()['width']>width
+    until("reader.tab==='notes' && !prefs.paperWide")
+    assert side.is_hidden() and p.locator('#pdfReader').bounding_box()['width']==width
     assert o.locator('md-text').evaluate('e=>e.view.state.selection.main.head')==pos
     shot(p,'outlinedetached')
-    o.close();until("reader.tab==='outline'");assert side.is_visible()
+    o.close();until("outlineWindow.closed");assert side.is_hidden()
     p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for()
-    p.locator('.noteToggle').click();side.wait_for()
+    p.locator('.outlineWhere').click();p.locator('[data-place=side]').click();side.wait_for()
+    p.keyboard.type('l');assert side.is_visible() and 'l' in saved()[0];p.keyboard.press('Backspace')
+    p.locator('.pdfScroll').focus();p.keyboard.press('l');until("reader.tab===''")
+    p.keyboard.press('l');until("reader.tab==='outline'")
     o=window(lambda:side.locator('[data-do=window]').click());until("reader.tab===''");assert side.is_hidden()
-    o.close();until("reader.tab==='outline'");assert side.is_visible()
+    o.close();until("outlineWindow.closed")
     p.set_viewport_size(dict(width=1360,height=860));p.locator('#pdfReader:not(.cover)').wait_for()
-    o=window(lambda:side.locator('[data-do=window]').click());w=o.keyboard
-    until("reader.tab===''");p.locator('.pdfWide').click();until("reader.tab==='outline'")
+    p.locator('.outlineWhere').click();shot(p,'outlinewhere')
+    o=window(lambda:p.locator('[data-place=window]').click());w=o.keyboard
+    until("reader.tab==='notes'");p.locator('.openOutline').click();until("reader.tab==='outline'")
     assert not o.is_closed() and side.is_visible()
 
     # One editor and undo history across manual and automatic breaks, also beside the paper.
@@ -298,10 +308,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     until('saved===version');assert p.evaluate("of=>[prefs.outlines[of],outlineNow().id]",of)[0]==p.evaluate("outlineNow().id")
     p.locator('[data-beside=notes]').click();pick(0);p.keyboard.press('o');assert ids()[1][1].endswith('Learning with Errors '+page)
     # Whether to delete one is asked for that one only. The question goes when another one is opened in the tab.
-    p.locator('[data-beside=outline]').click();o.locator('.outlinePick').click();o.locator('.outlineMenu [data-do=drop]').click();side.locator('.outlinePick').click();side.locator('.outlineMenu [data-to]').first.click();assert o.locator('.outlineMenu').is_hidden() and o.title().startswith('목차표 · ')
+    p.locator('.openOutline').click();o.locator('.outlinePick').click();o.locator('.outlineMenu [data-do=drop]').click();side.locator('.outlinePick').click();side.locator('.outlineMenu [data-to]').first.click();assert o.locator('.outlineMenu').is_hidden() and o.title().startswith('목차표 · ')
     side.locator('.outlinePick').click();side.locator('.outlineMenu [data-to]').nth(1).click();p.locator('[data-beside=notes]').click()
     o.locator('.outlinePick').click();shot(o,'outlinetwo');o.locator('.outlineMenu [data-do=drop]').click();o.locator('[data-do=dropped]').click();assert ids()==[['목차표',both]] and value()==both
-    p.evaluate("t=>{writeOutline(t);drawOutline()}",start);until('saved===version');p.locator('[data-beside=outline]').click()
+    p.evaluate("t=>{writeOutline(t);drawOutline()}",start);until('saved===version');p.locator('.openOutline').click()
 
     # --- the day on which it was begun names it, and is no day of the journal by it once it is empty. It goes with its page.
     p.locator('.pdfClose').click();card=p.locator('#archive [data-outline]');assert card.count()==1 and '공개키 암호' in card.inner_text();shot(p,'outlinecard');card.click();assert inside.locator('md-text').evaluate('e=>e.value')==start;shot(p,'inlineoutline')

@@ -18,7 +18,7 @@ import (
 )
 
 // version is the only place to bump. release.py and the release workflow read it.
-var version = "1.28.1"
+var version = "1.28.2"
 
 // Variables so a test build can point at a local server with -ldflags -X.
 var updateAPI = "https://api.github.com/repos/reo91004/dayfolio/releases/latest"

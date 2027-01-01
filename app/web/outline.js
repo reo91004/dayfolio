@@ -5,7 +5,6 @@
 // own: this page draws all editors and is the only one that saves.
 let outlineOn = { id: 'outline-all', day: '', title: '' }, // a specific day disambiguates copies of the same outline
   outlineWindow = null,
-  outlineDetached = false,
   outlineJump,
   lastInk = '#c2311f';
 const outlineName = '목차표',
@@ -133,7 +132,7 @@ function fillOutline(box) {
   box.className = 'outlineBox';
   box.innerHTML = `<div class="outlineHead"><button class="quiet outlinePick" data-do="pick" aria-expanded="false" title="다른 목차표 열기, 새로 만들기, 이름 바꾸기"></button><span class="outlineTitleActions">${outlineActionIcons((act) => `data-do="${act}"`)}</span><span class="grow"></span>
   ${sheets ? `<span class="xs muted">단</span><div class="segment across" role="group" aria-label="단 수">${[1, 2, 3].map((n) => `<button data-across="${n}" title="${n}단"><span>${n}</span></button>`).join('')}</div>` : ''}
-  ${tool('page', 'file-plus-2', '쪽 나누기', '다음 단이나 쪽으로 넘깁니다 (Ctrl+Enter)')}${tool('copy', 'copy', '복사', 'Markdown으로 복사합니다')}${own ? '' : tool('window', 'app-window', '새 창으로', '목차표를 새 창으로 옮기고 논문을 넓게 봅니다')}</div>
+  ${tool('page', 'file-plus-2', '쪽 나누기', '다음 단이나 쪽으로 넘깁니다 (Ctrl+Enter)')}${tool('copy', 'copy', '복사', 'Markdown으로 복사합니다')}${own ? '' : tool('window', 'app-window', '새 창으로', '목차표를 별도 창에서 엽니다')}</div>
   <div class="outlineTools"><div class="segment" role="group" aria-label="단계">${outlineLevels.map(([t, title], i) => `<button class="out${i}" data-level="${i}" title="${title}"><span>${t}</span></button>`).join('')}</div>
   <button class="quiet" data-do="number" title="번호 모양과 시작 번호">번호</button>${tool('looks', 'palette', '모양', '색, 글꼴, 들여쓰기, 줄 간격, 용지')}</div>
   <div class="outlineMenu" tabindex="-1" hidden></div>
@@ -589,15 +588,14 @@ function openOutline(id, day = '', at) {
   outlineWindow = window.open('outline.html', 'dayfolioOutline', 'popup,width=480,height=720');
   if (!outlineWindow) toast('새 창이 차단되었습니다. 새 창을 사용하려면 팝업을 허용해 주세요.', true);
 }
-// Fold the reader only once the popup is ready. Keep the saved reading width for when it closes.
+// Return to the previous tab only once the popup has opened.
 function detachOutline() {
   const side = reader?.tab === 'outline' && reader.el.querySelector('.paperOutline md-text');
   if (!side) return;
   const { anchor, head } = side.view.state.selection.main,
     editor = pageIn(outlineShown());
   editor.view.dispatch({ selection: { anchor, head }, scrollIntoView: true });
-  outlineDetached = true;
-  reader.restoreOutlineSheet = reader.el.classList.contains('cover') && reader.sheet;
+  reader.outlineSide = false;
   reader.sheet = false;
   pdfPlace();
   editor.focus();
@@ -612,12 +610,6 @@ function outlineReady(win) {
   else pageIn(outlineShown()).focus();
   if (outlineJump !== undefined) pageIn(outlineShown()).enter(outlineJump);
   outlineJump = undefined;
-  win.addEventListener('pagehide', () => {
-    if (outlineWindow !== win || !outlineDetached) return;
-    outlineDetached = false;
-    if (reader?.restoreOutlineSheet && prefs.paperTab === 'outline') reader.sheet = true;
-    pdfPlace();
-  });
   // The keys of the app work here, too. What they open is in its own window. WebView2 sizes this one by itself.
   win.addEventListener('keydown', (e) => {
     const act = !e.defaultPrevented && !e.isComposing && !locked && (e.metaKey || e.ctrlKey) && keyed(e),
