@@ -201,7 +201,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     o.close();until("outlineWindow.closed");assert side.is_hidden()
     p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for()
     p.locator('.outlineWhere').click();p.locator('[data-place=side]').click();side.wait_for()
-    p.keyboard.type('l');assert side.is_visible() and 'l' in saved()[0];p.keyboard.press('Backspace')
+    old=saved()[0];p.keyboard.type('l');assert side.is_visible() and saved()[0]!=old;p.keyboard.press('Backspace');assert saved()[0]==old
     p.locator('.pdfScroll').focus();p.keyboard.press('l');until("reader.tab===''")
     p.keyboard.press('l');until("reader.tab==='outline'")
     o=window(lambda:side.locator('[data-do=window]').click());until("reader.tab===''");assert side.is_hidden()
@@ -283,7 +283,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     look=lambda prop,i=0:o.evaluate("([p,i])=>getComputedStyle(document.querySelectorAll('.outLine')[i])[p]",[prop,i])
     o.locator('[data-do=looks]').click();o.locator('.outlineMenu [data-look=level][data-v="0"]').click()
     o.locator('.outlineMenu input[type=color]').fill('#127856');assert look('color')=='rgb(18, 120, 86)'
-    o.locator('[title="보라"]').click();o.locator('[data-look=italic0]').click();o.locator('[data-look=bold0]').click();size=o.locator('[name=size0]');size.focus();o.keyboard.press('ArrowRight');o.locator('[data-look=paper][data-v=lines]').click();shot(o,'outlinelooks')
+    o.locator('[title="보라"]').click();o.locator('[data-look=italic0]').click();o.locator('[data-look=bold0]').click();size=o.locator('[type=range][name=size0]');size.focus();o.keyboard.press('ArrowRight');o.locator('[data-look=paper][data-v=lines]').click();shot(o,'outlinelooks')
     assert [look(x) for x in ('color','fontStyle','fontWeight','fontSize')]==['rgb(116, 64, 184)','italic','400','19.5px'],[look(x) for x in ('color','fontStyle','fontWeight','fontSize')]
     rows=o.evaluate("[...document.querySelectorAll('.outLine')].map(e=>e.offsetHeight)");assert len(set(rows))==1,rows
     assert side.locator('.outLine').first.evaluate('e=>getComputedStyle(e).color')=='rgb(116, 64, 184)'
@@ -292,7 +292,16 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     compact=o.locator('[name=compact]');compact.check()
     assert look('fontSize')=='17px' and look('lineHeight')=='26px', [look('fontSize'),look('lineHeight')]
     assert side.locator('.outLine').first.evaluate('e=>getComputedStyle(e).fontSize')=='17px'
-    assert '19.5 → 17px' in o.locator('.outlineLooks').inner_text()
+    assert o.locator('.lookMeasure[data-name=size0] output').inner_text()=='적용 17px'
+    assert o.locator('.lookDefault').count()==3
+    for key,val,base in [('size0','18.5','19.5'),('indent','17','24'),('spacing','133','150')]:
+      field=o.locator(f'[type=number][name={key}]');slider=o.locator(f'[type=range][name={key}]')
+      assert field.input_value()==base
+      field.fill(val);field.press('Enter')
+      assert slider.input_value()==val and p.evaluate("k=>looksNow()[k]",key)==float(val)
+      field.fill('');field.press('Tab');assert field.input_value()==val
+      field.fill('999');field.press('Enter');assert field.input_value()==val
+      field.fill(base);field.press('Enter');assert slider.input_value()==base
     until("looksText===null");assert p.evaluate("JSON.parse(app.sync.looks).size0===19.5 && JSON.parse(app.sync.looks).compact")
     compact.uncheck();assert look('fontSize')=='19.5px' and look('lineHeight')=='32px'
     compact.check();shot(o,'outlinecompact')

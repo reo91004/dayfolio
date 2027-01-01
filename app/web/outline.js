@@ -226,24 +226,28 @@ function fillOutline(box) {
     drawOutline();
     pageIn(box).focus();
   });
-  function updateLookControl(input, value) {
-    const row = input.closest('.lookMeasure'), name = row.dataset.name,
-      range = row.querySelector('[type=range]'), number = row.querySelector('[type=number]'),
-      output = row.querySelector('output'), compact = looksNow().compact;
-    range.value = number.value = value;
-    range.style.setProperty('--at', value - range.min);
-    output.textContent = compact ? `적용 ${compactValue(name, value)}${name === 'spacing' ? '%' : 'px'}` : '';
-    output.hidden = !compact;
-  }
-  box.addEventListener('focusout', (e) => {
-    if (e.target.matches('.lookMeasure [type=number]')) updateLookControl(e.target, looksNow()[e.target.name]);
+  box.addEventListener('change', (e) => {
+    const field = e.target;
+    if (!field.matches('.lookMeasure [type=number]')) return;
+    if (field.value && field.validity.valid) setLook(field.name, field.valueAsNumber);
+    else field.value = looksNow()[field.name];
+    updateMeasure(field);
   });
   box.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target.matches('.lookMeasure [type=number]')) {
+    if (e.key === 'Enter' && !e.isComposing && e.target.matches('.lookMeasure [type=number]')) {
       e.preventDefault();
-      e.target.blur();
+      list.focus();
     }
   });
+  function updateMeasure(field) {
+    const row = field.closest('.lookMeasure'),
+      range = row.querySelector('[type=range]'),
+      value = field.valueAsNumber;
+    if (field === range) row.querySelector('[type=number]').value = value;
+    else range.value = value;
+    range.style.setProperty('--at', value - range.min);
+    if (box.dataset.compact === 'true') row.querySelector('output').textContent = appliedValue(field.name, value);
+  }
   box.addEventListener('input', (e) => {
     const { name, value } = e.target;
     if (name === 'compact') {
@@ -264,15 +268,8 @@ function fillOutline(box) {
       list.querySelector('output').textContent = el.numbering.current;
     }
     if (!e.target.matches('.lookMeasure input') || !value || !e.target.validity.valid) return;
-    setLook(name, +value);
-    const row = e.target.closest('.lookMeasure');
-    if (e.target.type === 'range') updateLookControl(e.target, +value);
-    else {
-      const range = row.querySelector('[type=range]');
-      range.value = value;
-      range.style.setProperty('--at', value - range.min);
-      row.querySelector('output').textContent = looksNow().compact ? `적용 ${compactValue(name, +value)}${name === 'spacing' ? '%' : 'px'}` : '';
-    }
+    if (e.target.type === 'range') setLook(name, +value);
+    updateMeasure(e.target);
   });
   box.addEventListener('click', (e) => {
     const at = (s) => e.target.closest(s),
@@ -481,10 +478,7 @@ function compactValue(name, value) {
   if (name === 'spacing') return Math.max(120, Math.round(value * 0.9));
   return Math.min(value, Math.max(12.5, Math.round(value * 0.88 * 2) / 2));
 }
-function lookValue(name, value, compact) {
-  const shown = compact ? compactValue(name, value) : value;
-  return (shown === value ? value : `${value} → ${shown}`) + (name === 'spacing' ? '%' : 'px');
-}
+const appliedValue = (name, value) => `적용 ${compactValue(name, value)}${name === 'spacing' ? '%' : 'px'}`;
 function wear(box) {
   if (box.wears === looksKept()) return;
   box.wears = looksKept();
@@ -538,14 +532,14 @@ function drawLooks(box, level = +box.querySelector('.outlineMenu [data-look=leve
   const l = looksNow(),
     group = (name, label, list) => `<div class="line"><b>${label}</b><div class="segment" role="group" aria-label="${label}">${list.map(([v, t]) => `<button data-look="${name}" data-v="${v}" class="${v === (name === 'level' ? level : l[name]) ? 'current' : ''}" aria-pressed="${v === (name === 'level' ? level : l[name])}"><span>${t}</span></button>`).join('')}</div></div>`,
     toggle = (name, t) => `<button class="look-${name} ${l[name + level] ? 'current' : ''}" data-look="${name + level}" aria-pressed="${l[name + level]}"><span>${t}</span></button>`,
-    slide = (name, label, min, max, step, ticks) => `<div class="line lookMeasure" data-name="${name}"><b>${label}</b><span class="slider" style="--last:${max - min}"><input type="range" name="${name}" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${l[name]}" style="--at:${l[name] - min}"><span class="lookTicks" aria-hidden="true">${ticks.map((v) => `<i style="left:${(v - min) / (max - min) * 100}%"></i>`).join('')}<i class="lookDefault" style="left:${(plainLooks[name] - min) / (max - min) * 100}%" title="기본 ${plainLooks[name]}${name === 'spacing' ? '%' : 'px'}"></i></span></span><label class="lookNumber"><input type="number" name="${name}" aria-label="${label} 설정값" min="${min}" max="${max}" step="${step}" value="${l[name]}"><span>${name === 'spacing' ? '%' : 'px'}</span></label><output ${l.compact ? '' : 'hidden'}>${l.compact ? `적용 ${compactValue(name, l[name])}${name === 'spacing' ? '%' : 'px'}` : ''}</output></div>`,
+    slide = (name, label, min, max, step, ticks) => `<div class="line lookMeasure" data-name="${name}"><b>${label}</b><span class="slider" style="--last:${max - min}"><input type="range" name="${name}" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${l[name]}" style="--at:${l[name] - min}"><span class="lookTicks" aria-hidden="true">${ticks.map((v) => `<i style="left:${(v - min) / (max - min) * 100}%"></i>`).join('')}<i class="lookDefault" style="left:${(plainLooks[name] - min) / (max - min) * 100}%" title="기본 ${plainLooks[name]}${name === 'spacing' ? '%' : 'px'}"></i></span></span><label class="lookNumber"><input type="number" name="${name}" aria-label="${label} 설정값" min="${min}" max="${max}" step="${step}" value="${l[name]}"><span>${name === 'spacing' ? '%' : 'px'}</span></label><output ${l.compact ? '' : 'hidden'}>${l.compact ? appliedValue(name, l[name]) : ''}</output></div>`,
     list = box.querySelector('.outlineMenu'),
     at = [...list.querySelectorAll('button, input')].indexOf(box.ownerDocument.activeElement);
   list.innerHTML = `<div class="outlineLooks"><label class="line density"><span class="grow"><b>촘촘하게 보기</b><small class="hint">${l.compact ? '설정값 입력 · 아래는 적용값' : '글자와 간격을 함께 줄입니다'}</small></span><input class="switch" type="checkbox" name="compact" ${l.compact ? 'checked' : ''}></label>
   <hr>${group('level', '단계', outlineLevels.map(([t], i) => [i, t]))}
   <div class="line"><b>색</b><div class="swatches" role="group" aria-label="색">${inkButtons(level, l['color' + level])}</div></div>
   <div class="line"><b>글자</b><div class="segment toggles">${toggle('bold', '굵게')}${toggle('italic', '기울임')}</div></div>
-  <div class="lookMeasures">${slide('size' + level, '크기', 11, 30, 0.5, [12, 16, 20, 24, 28])}${slide('indent', '들여쓰기', 0, 60, 1, [0, 12, 24, 36, 48, 60])}${slide('spacing', '줄 간격', 120, 240, 5, [120, 150, 180, 210, 240])}<span class="lookScaleHint hint">굵은 눈금은 기본값</span></div><hr>${group('font', '글꼴', [['', '고딕'], ['serif', '명조'], ['mono', '고정폭']])}${group('paper', '용지', [['', '무지'], ['lines', '줄'], ['grid', '모눈']])}
+  <div class="lookMeasures">${slide('size' + level, '크기', 11, 30, 0.5, [12, 16, 20, 24, 28])}${slide('indent', '들여쓰기', 0, 60, 1, [0, 12, 24, 36, 48, 60])}${slide('spacing', '줄 간격', 120, 240, 1, [120, 150, 180, 210, 240])}<span class="lookScaleHint hint">굵은 눈금은 기본값</span></div><hr>${group('font', '글꼴', [['', '고딕'], ['serif', '명조'], ['mono', '고정폭']])}${group('paper', '용지', [['', '무지'], ['lines', '줄'], ['grid', '모눈']])}
   <div class="flex"><span class="hint grow">모든 목차표에 적용합니다.</span><button class="quiet" data-look="plain">${ic('rotate-ccw', 14)}<span>처음으로</span></button></div></div>`;
   list.querySelectorAll('button, input')[at]?.focus();
 }

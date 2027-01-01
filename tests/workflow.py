@@ -182,7 +182,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   p.mouse.move(x,400);p.mouse.down();p.mouse.move(x-90,400,steps=5);p.mouse.up();assert abs(width()-usual-90)<3
   p.reload();p.locator('#work').wait_for();assert abs(width()-usual-90)<3
   p.locator('.home > .grip').dblclick();assert width()==usual
-  for keys,want in [('l',"document.body.matches('.noSide')"),('l',"!document.body.matches('.noSide')"),('3',"view==='archive'"),('1',"view==='home'"),('Alt+ArrowLeft',"selected<dayNow()"),('t',"selected===dayNow()"),('/',"!!$('.keyList')")]:
+  for keys,want in [('b',"document.body.matches('.noSide')"),('b',"!document.body.matches('.noSide')"),('3',"view==='archive'"),('1',"view==='home'"),('Alt+ArrowLeft',"selected<dayNow()"),('t',"selected===dayNow()"),('/',"!!$('.keyList')")]:
    p.keyboard.press('Control+'+keys);p.locator('.lock').wait_for(state='detached');assert p.evaluate(want),keys
   p.keyboard.press('Escape')
   click('view','archive')
@@ -718,9 +718,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   # Pane keys preserve explicit settings and editor emphasis; macOS dispatch stays in the page.
   assert p.evaluate("[keyFor('sidebar'),keyFor('readerSide'),inMenu('sidebar'),inMenu('readerSide')]")==['mod B','L',False,False]
   blur();side=p.evaluate("document.body.classList.contains('noSide')")
-  p.keyboard.press('Control+b');now("v=>document.body.classList.contains('noSide')===v",not side)
-  p.keyboard.press('Control+b');now("v=>document.body.classList.contains('noSide')===v",side)
-  p.locator('#work .cm-content').click();p.keyboard.press('Control+b');p.wait_for_timeout(100)
+  p.locator('#work .cm-content').click();p.keyboard.press('ControlOrMeta+b')
   assert p.evaluate("document.body.classList.contains('noSide')")==side
   assert p.evaluate("()=>{const old=prefs.keys;prefs.keys={sidebar:'mod L'};const id=keyed({code:'KeyL',ctrlKey:true});prefs.keys=old;return id}")=='sidebar'
   assert p.evaluate("()=>{const old=prefs.keys;prefs.keys={readerSide:''};const id=keyed({code:'KeyL',ctrlKey:true});prefs.keys=old;return id||''}")==''

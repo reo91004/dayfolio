@@ -5643,7 +5643,7 @@ a[href^='#pdf-'] {
   text-decoration: underline;
 }
 @container pdfbar (max-width: 610px) {
-  .readerOutline .openOutline span, .pdfBar .noteToggle span {
+  .pdfBar .noteToggle span {
     display: none;
   }
 }
