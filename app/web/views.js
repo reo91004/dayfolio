@@ -88,6 +88,7 @@ function projectView() {
     `<div id="study"><div class="overview"></div><div class="row wrap tools"><h2>자료 <span class="muted"></span></h2>${choices.length > 1 ? kindTabs(choices) : ''}${filterTag() ? `<span class="grow"></span>${app.demo ? '' : `<button class="btn" data-a="outline" title="여러 자료를 넘나들며 내 말로 쓰는 목차">${ic('list-tree', 16)}목차표</button>`}<button class="btn" data-a="upload">${ic('plus', 16)}자료 추가</button>` : ''}</div><section class="shelf" id="archive"></section></div>`;
   drawOverview();
   drawArchive();
+  showBacklinks($('#study .tools h2'), 'project:' + filter);
 }
 function drawOverview() {
   const box = $('#study .overview'),

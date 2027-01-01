@@ -366,6 +366,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', words = '', fr
   back.innerHTML = ic('file-text', 16) + (isPdf(paper.name) ? '논문으로' : '문서로');
   pdfOwn(el);
   document.body.append(el, back);
+  if (!paper.shared) showBacklinks(el.querySelector('.pdfName'), 'paper:' + paper.sha);
   const R = (reader = { el, back, paper, from, view, project: filter, quoted, sought, target: sought, places: new Map(), columns: new Map(), stop: new AbortController(), box: el.querySelector('.pdfScroll') });
   askNot(); // reads what was asked about the paper, for the signs in its margins
   R.zoom = pdfFits[prefs.paperFit] ? prefs.paperFit : 'page-width';

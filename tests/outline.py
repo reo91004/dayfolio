@@ -91,7 +91,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     start(f'1. 가\n{b}나\n{b}- 다');keys('Home','Backspace');text(f'1. 가\n{b}나\n{b}다');keys('Backspace');text(f'1. 가\n{b}나다');keys('Home','Backspace');text('1. 가나다')
     start(f'1. 가\n{b}나');keys('ArrowUp','Tab');text(f'   1. 가\n{b}나');keys('End','Enter');text(f'   1. 가\n{b}\n{b}나')
     # Bold is written as in the journal there. Pasted lines are all of the body, with their own room, and lines copied from one are a body again.
-    start(f'# 가\n{b}나');keys('Shift+Home','ControlOrMeta+b');text(f'# 가\n{b}**나**');keys('ControlOrMeta+z');keys('End','Enter');paste('- 다\n  - 라\n\n끝\n');text(f'# 가\n{b}나\n{b}- 다\n{b}  - 라\n{b}\n{b}끝');start('# ');paste(f'# 가\n{b}  나\n1. 다');text(f'# 가\n{b}  나\n1. 다')
+    start(f'# 가\n{b}나');keys('Shift+Home','ControlOrMeta+b');text(f'# 가\n{b}**나**');keys('ControlOrMeta+z');keys('End','Enter');paste('- 다\n  - 라\n\n끝\n');text(f'# 가\n{b}나\n{b}- 다\n{b}  - 라\n{b}\n{b}끝\n{b}');start('# ');paste(f'# 가\n{b}  나\n1. 다');text(f'# 가\n{b}  나\n1. 다')
+    # Markdown block syntax enters a body without a separate mode change.
+    for token,raw in [('## ','## '),('> ','> '),('[] ','- [ ] '),('```','```')]:
+      start('');k.type(token);text(b+raw)
+    start('');paste('```py\n  f()\n\n```');text(b+'```py\n'+b+'  f()\n'+b+'\n'+b+'```')
     # Pasted code keeps all of its room, others get a copied body without its marks, and in an outline it is one again.
     start(f'# 가\n{b}');paste('f(a,\n            b)');text(f'# 가\n{b}f(a,\n{b}            b)');start(f'# 가\n{b}');paste(b);text(f'# 가\n{b}')
     copy="()=>{const d=new DataTransfer();document.activeElement.dispatchEvent(new ClipboardEvent('copy',{clipboardData:d,bubbles:true,cancelable:true}));return d.getData('text/plain')}"
@@ -116,7 +120,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     def window(click):
       with c.expect_page() as w:click()
       o=w.value;o.set_default_timeout(16000);o.set_viewport_size(dict(width=460,height=720));o.locator('md-text .cm-content').wait_for();return o
-    o=window(lambda:p.locator('[data-a=outline]').click());until("document.activeElement.classList.contains('cm-content')",o);assert saved()==[] and o.title().startswith('목차표 · ')
+    p.locator('[data-a=outline]').click();inside=p.locator('.inlineOutline')
+    inside.locator('md-text .cm-content').wait_for();assert len(c.pages)==1
+    p.keyboard.press('Escape');inside.wait_for(state='detached')
+    p.locator('[data-a=outline]').click();o=window(lambda:inside.locator('[data-do=window]').click());until("document.activeElement.classList.contains('cm-content')",o);assert saved()==[] and o.title().startswith('목차표 · ')
     # A level can be chosen before there is a word. Until then nothing is kept.
     w=o.keyboard;o.locator('[data-level="1"]').click();until("document.querySelector('[data-level=\"1\"]').matches('.current')",o);assert saved()==[];o.locator('[data-level="0"]').click();w.type('공개키 암호');w.press('Enter');w.type('보안 모델')
     if not webkit:
@@ -274,7 +281,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.evaluate("t=>{writeOutline(t);drawOutline()}",start);until('saved===version');p.locator('[data-beside=outline]').click()
 
     # --- the day on which it was begun names it, and is no day of the journal by it once it is empty. It goes with its page.
-    p.locator('.pdfClose').click();card=p.locator('#archive [data-outline]');assert card.count()==1 and '공개키 암호' in card.inner_text();shot(p,'outlinecard');card.click();assert o.evaluate("document.querySelector('md-text').value")==start
+    p.locator('.pdfClose').click();card=p.locator('#archive [data-outline]');assert card.count()==1 and '공개키 암호' in card.inner_text();shot(p,'outlinecard');card.click();assert inside.locator('md-text').evaluate('e=>e.value')==start;shot(p,'inlineoutline')
+    inside.locator('[data-a=close]').click();inside.wait_for(state='detached')
     # The journal keeps an outline with a name and no words without a field for these.
     p.evaluate("()=>{state.entries['2020-01-03']={parts:[{id:'outline-'+filter+'_0123456789ab',title:'빈 것'}]};render()}");assert card.count()==2 and '빈 것' in card.first.inner_text();p.evaluate("()=>{delete state.entries['2020-01-03'];render()}")
     p.evaluate("goView('home')");row=p.locator('#dayNotes [data-outline]');assert row.count()==2 and '목차표' in p.locator('.dayFiles').inner_text();shot(p,'outlineday')
@@ -283,7 +291,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     for _ in range(50):
       if o.is_closed():break
       p.wait_for_timeout(100)
-    assert o.is_closed() and len(saved()[0].split('\n'))==5;p.locator('.dayFiles summary').click();o=window(lambda:row.first.click());assert o.locator('.cm-line').count()>0
+    assert o.is_closed() and len(saved()[0].split('\n'))==5;p.locator('.dayFiles summary').click();row.first.click();o=window(lambda:inside.locator('[data-do=window]').click());assert o.locator('.cm-line').count()>0
     # Emptied, it is nothing that the calendar has to know.
     o.locator('md-text .cm-content').click();o.keyboard.press('ControlOrMeta+a');o.keyboard.press('Backspace');until('saved===version');assert saved()==[''];p.reload();p.locator('#work .cm-content').wait_for();assert not errors,errors
     # On another day than today a new one begins today, which has nothing yet. It is that of the project at hand.

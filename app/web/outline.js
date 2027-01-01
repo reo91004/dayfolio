@@ -578,6 +578,7 @@ function detachOutline() {
 // Called by outline.html. A project without its outline yet begins with the cursor in it.
 function outlineReady(win) {
   outlineWindow = win;
+  setupRefLinks(win.document);
   fillOutline(win.document.body.firstElementChild);
   if (inlineOutline()) detachInlineOutline();
   else if (reader?.tab === 'outline') detachOutline();

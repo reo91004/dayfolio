@@ -14,6 +14,22 @@ import { addLine, bare, bodyAround, move, numberInfo, restart, split, drawOutlin
 // Every line is a block of its own, as in Notion, so lines never run together. What would surprise people
 // who only write plain text is left out: underlined titles, indented code, tags and link definitions.
 const letter = /[A-Za-z0-9]/;
+const wiki = {
+  defineNodes: ['WikiLink'],
+  parseInline: [{
+    name: 'WikiLink',
+    before: 'Link',
+    parse(cx, next, at) {
+      if (next !== 91 || cx.char(at + 1) !== 91) return -1;
+      const m = /^\[\[([^\n[\]]+)\]\]/.exec(cx.slice(at, cx.end));
+      return m && m[1].trim() ? cx.addElement(cx.elt('WikiLink', at, at + m[0].length)) : -1;
+    },
+  }],
+};
+const wikiParts = (source) => {
+  const [key, label] = source.slice(2, -2).split('|');
+  return { key: key.trim(), label: label?.trim() || key.trim() };
+};
 const base = {
   remove: ['SetextHeading', 'IndentedCode', 'HTMLBlock', 'HTMLTag', 'LinkReference'],
   parseBlock: [
@@ -47,7 +63,7 @@ const language = (oneLine) =>
     base: markdownLanguage,
     addKeymap: false,
     completeHTMLTags: false,
-    extensions: [base, maths, colors, oneLine ? { remove: blocks } : []],
+    extensions: [base, maths, colors, wiki, oneLine ? { remove: blocks } : []],
   });
 const journal = language(),
   { parser } = journal.language;
@@ -101,6 +117,7 @@ function inside(node, text, from = node.from, to = node.to) {
 function shown(node, text) {
   const source = text.slice(node.from, node.to),
     name = node.name;
+  if (name === 'WikiLink') return esc(wikiParts(source).label);
   if (silent.test(name) || name === 'FontMark') return '';
   if (name === 'Font') return `<span style="color:${/^<font color="(#[0-9a-f]{6})">/i.exec(source)[1]}">${inside(node, text)}</span>`;
   if (name === 'TableCell' && node.parent.name === 'TableHeader') return `<th>${inside(node, text)}</th>`;
@@ -139,6 +156,38 @@ window.plainText = (text) =>
     .replace(/\n+/g, '\n')
     .trim();
 
+// Backlinks and the editor use the same Markdown tree so code examples do not count as links.
+window.wikiRefs = (text) => {
+  const refs = [];
+  if (text.includes('[[') || text.includes('](#pdf-')) parser.parse(text).iterate({
+    enter({ name, from, to, node }) {
+      if (name === 'WikiLink') refs.push({ from, to, key: wikiParts(text.slice(from, to)).key });
+      if (name === 'Link') {
+        const href = linkParts(node, text)?.href;
+        if (href && pdfPage(href)) refs.push({ from, to, key: 'paper:' + href.split('-')[1] });
+      }
+    },
+  });
+  return refs;
+};
+class WikiLink extends WidgetType {
+  constructor(source) {
+    super();
+    this.source = source;
+  }
+  eq(other) {
+    return this.source === other.source;
+  }
+  toDOM() {
+    const { key, label } = wikiParts(this.source), button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'mdA wikiLink';
+    button.dataset.wiki = key;
+    button.textContent = label;
+    button.title = label + ' 열기';
+    return button;
+  }
+}
 // Where code, tables and formulas begin and end. Their lines only make sense together.
 window.mdBlocks = (text) => {
   const out = [];
@@ -283,6 +332,7 @@ const shownLater = () =>
 // As in Obsidian, marks are hidden until the cursor comes to them: those of a heading or a quote with their line, those
 // around words with the words, and the dot, number or box of an item once the cursor goes left of its text.
 // `starts` maps the beginning of a line to where its own text begins, after its marks.
+const canLink = Facet.define({ combine: (values) => values.some(Boolean) });
 const isOutline = Facet.define({ combine: (v) => v.length > 0 }),
   structure = /^(ATXHeading\d|ListItem|Blockquote|FencedCode|Table|HorizontalRule|Escape|MathBlock)$/;
 function decorate(state, active) {
@@ -387,6 +437,8 @@ function decorate(state, active) {
           }
       } else if (name === 'HorizontalRule') {
         add(touched(from, to) ? syntax : Decoration.replace({ widget: new Rule() }), from, to);
+      } else if (name === 'WikiLink') {
+        if (state.facet(canLink)) add(Decoration.replace({ widget: new WikiLink(text.slice(from, to)) }), from, to);
       } else if (name === 'Font') {
         const color = /^<font color="(#[0-9a-f]{6})">/i.exec(text.slice(from, to))[1];
         add(Decoration.mark({ color, attributes: { style: `color:${color}` } }), from, to);
@@ -664,7 +716,7 @@ class MarkdownText extends HTMLElement {
     this.addEventListener('keydown', (e) => this.imeKey(e), true);
   }
   connectedCallback() {
-    this.view = new (this.closest('.outlineBody') ? Sheets : EditorView)({ parent: this, state: this.view?.state || this.fresh(this.defaultValue) });
+    this.view = new (this.hasAttribute('outline') && this.closest('.outlineBody, .inlineOutline') ? Sheets : EditorView)({ parent: this, state: this.view?.state || this.fresh(this.defaultValue) });
   }
   // The editor listens to the window, which would keep every box that the page once showed.
   disconnectedCallback() {
@@ -688,6 +740,7 @@ class MarkdownText extends HTMLElement {
         outlined ? [] : [pasting, oneLine ? language(true) : journal],
         look,
         replacing,
+        outlined || this.matches('#work,#learn,[id^="part-"]') ? canLink.of(true) : [],
         outlined ? [isOutline.of(true), outline] : [],
         afterMarks,
         history(),

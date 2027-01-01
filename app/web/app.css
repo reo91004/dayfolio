@@ -4651,6 +4651,8 @@ canvas.cut.on {
   font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Ubuntu Mono', monospace, Pret;
 }
 .outlineBox .cm-placeholder {
+  position: absolute;
+  pointer-events: none;
   color: var(--muted);
   font-size: 13.5px;
   font-weight: 400;
@@ -6037,4 +6039,41 @@ a[href^='#pdf-'] {
 }
 .inlineOutline .outlinePages {
   padding-block: 20px;
+}
+
+.wikiLink {
+  display: inline;
+  font: inherit;
+  text-align: left;
+}
+.modal.menu.wikiOptions {
+  position: fixed;
+  z-index: 225;
+  display: block;
+  visibility: hidden;
+  width: min(350px, calc(100vw - 16px));
+  max-height: min(265px, 42vh);
+}
+.wikiOptions .menuitem[aria-selected='true'] {
+  background: var(--press);
+  color: var(--accent);
+}
+.wikiOptions small {
+  max-width: 42%;
+}
+.wikiOptions .hint {
+  padding: 8px;
+}
+.refRow {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 3px;
+}
+.refRow span {
+  max-width: 100%;
+}
+@container pdfbar (max-width: 700px) {
+  .backLinks span {
+    display: none;
+  }
 }

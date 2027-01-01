@@ -384,6 +384,7 @@ const paste = EditorView.domEventHandlers({
       rows = given !== copied.given && raw.some(markdownBlock) ? markdownRows(raw) : raw.filter((r) => r.trim() || r.startsWith(bodyMark));
     if (!rows.length) return true;
     if (inside) {
+      if (!given.trim()) return true;
       act(view, state.replaceSelection(raw.join('\n' + bodyMark)), 'input.paste');
       return true;
     }
@@ -436,6 +437,9 @@ const typed = EditorView.inputHandler.of((view, from, to, text, insert) => {
   if (view.composing || from !== to) return false;
   const { state } = view, here = lineOf(state, from);
   if (here.cut || here.level === body || from < here.begin) return false;
+  // A lone # or - is itself a valid mark. Keep it in the words until the following space identifies the command.
+  if (!here.line.length && (text === '#' || text === '-'))
+    return act(view, { changes: { from, insert: mark(0) + text }, selection: { anchor: from + 3 } }, 'input.type');
   const written = state.sliceDoc(here.begin, from) + text;
   if (markdownBlock(written) && (/\s$/.test(written) || (/^\s*(?:`{3,}|~{3,}|\|)/.test(written) || /\|$/.test(written)))) {
     view.dispatch(insert());

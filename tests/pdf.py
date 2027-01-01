@@ -866,7 +866,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # A shared post's file opens without joining the journal, its bytes checked against its sha256.
     p.route('**/api/peek',lambda r:r.fulfill(body=paper,content_type='application/octet-stream'))
     p.evaluate("""([sha,size])=>{app.demo=false;setTeam({me:'me',people:{me:{id:'me',nick:'나'}},edges:[],rooms:{r:{id:'r',name:'공간',mode:'group',owner:'me',people:['me'],posts:[
-      {id:'p',date:selected,author:'me',created:new Date().toISOString(),files:[{id:'f',name:'shared.pdf',kind:'paper',size,sha256:sha}]}]}}});
+      {id:'p',date:dayNow(),author:'me',created:new Date().toISOString(),files:[{id:'f',name:'shared.pdf',kind:'paper',size,sha256:sha}]}]}}});
       view='spaces';spaceID='r';spaceTab='log';render()}""",[hashlib.sha256(paper).hexdigest(),len(paper)])
     shared=p.locator('[data-shared-pdf]');shared.hover();card.locator('canvas').wait_for();p.mouse.move(5,5);card.wait_for(state='detached')
     shared.click();p.locator('#pdfReader.cover .textLayer span').first.wait_for();shot('shared')

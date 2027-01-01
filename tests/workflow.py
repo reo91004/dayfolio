@@ -498,6 +498,8 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert cell(X).locator('.snip').count()==1 and cell(Y).locator('.snip').count()==0 and p.locator('#book .outside').count()==0
   click('day',Y,'.cal ');assert p.evaluate('filter')==k
   exists('‘달력’에 없는 날의 기록입니다');shot('calendar-project')
+  # The ring slides from the previous date in the old calendar's coordinates.
+  p.evaluate("Promise.all(document.querySelector('.cal .ring').getAnimations().map(a=>a.finished))")
   p.set_viewport_size({'width':640,'height':860});shot('calendar-project-640')
   # Let the calendar resize handler and the activity grid's ResizeObserver finish first.
   p.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))')

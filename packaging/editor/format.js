@@ -42,7 +42,7 @@ function letters(source, parser, offset, selection) {
   function visit(node, style) {
     const name = node.name;
     if (/^(EmphasisMark|FontMark)$/.test(name)) return;
-    if (/^(LinkMark|URL|InlineCode|Image|Math|Escape|CodeMark|ListMark|HeaderMark|QuoteMark|TaskMarker|TableDelimiter|HorizontalRule|FencedCode)$/.test(name)) {
+    if (/^(WikiLink|LinkMark|URL|InlineCode|Image|Math|Escape|CodeMark|ListMark|HeaderMark|QuoteMark|TaskMarker|TableDelimiter|HorizontalRule|FencedCode)$/.test(name)) {
       emit(node.from, node.to, style, true, /^(InlineCode|Image|Math|Escape)$/.test(name));
       return;
     }
