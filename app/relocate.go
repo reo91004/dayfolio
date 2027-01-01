@@ -496,8 +496,7 @@ func (db *Store) removeMoved() error {
 
 // folderDialog asks with the system's own chooser. ok is false when there is none; an empty path means
 // the user cancelled.
-var folderDialog = func(ctx context.Context) (path string, ok bool) {
-	const prompt = "일지를 옮길 폴더를 고르세요"
+var folderDialog = func(ctx context.Context, prompt string) (path string, ok bool, err error) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
@@ -509,13 +508,22 @@ var folderDialog = func(ctx context.Context) (path string, ok bool) {
 	default:
 		cmd = exec.CommandContext(ctx, "zenity", "--file-selection", "--directory", "--title="+prompt)
 	}
+	if _, e := exec.LookPath(cmd.Path); e != nil {
+		if errors.Is(e, exec.ErrNotFound) || errors.Is(e, os.ErrNotExist) {
+			return "", false, nil
+		}
+		return "", true, e
+	}
 	hideWindow(cmd)
 	var said strings.Builder
 	cmd.Stderr = &said
 	out, e := cmd.Output()
 	var exit *exec.ExitError
 	cancelled := errors.As(e, &exit) && (runtime.GOOS == "darwin" && strings.Contains(said.String(), "-128") || runtime.GOOS == "linux" && exit.ExitCode() == 1)
-	return strings.TrimRight(string(out), "\r\n"), e == nil || cancelled
+	if cancelled {
+		return "", true, nil
+	}
+	return strings.TrimRight(string(out), "\r\n"), true, e
 }
 
 // folderAPI is the button that moves the journal folder.
@@ -523,7 +531,10 @@ func (a *App) folderAPI(ctx context.Context, v Request) (Obj, error) {
 	chosen := v.Path
 	switch v.Op {
 	case "choose":
-		path, ok := folderDialog(ctx)
+		path, ok, e := folderDialog(ctx, "일지를 옮길 폴더를 고르세요")
+		if e != nil {
+			return nil, e
+		}
 		if !ok {
 			return Obj{"typed": true}, nil
 		}

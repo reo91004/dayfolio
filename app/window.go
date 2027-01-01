@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -157,6 +158,22 @@ func (a *App) download(v Request) (Obj, error) {
 		name, src = n, f
 	}
 	return toDownloads(name, src)
+}
+
+// exportOutline saves only to a folder chosen by the user, never a request path.
+func exportOutline(ctx context.Context, v Request) (Obj, error) {
+	dir, ok, e := folderDialog(ctx, "목차표 Markdown을 저장할 폴더를 고르세요")
+	if e != nil {
+		return nil, e
+	}
+	if !ok {
+		return Obj{"typed": true}, nil
+	}
+	if dir == "" {
+		return Obj{}, nil
+	}
+	path, e := saveCopy(dir, safeName(v.Title)+".md", strings.NewReader(v.Text))
+	return Obj{"path": path}, e
 }
 
 func downloads() (string, error) {

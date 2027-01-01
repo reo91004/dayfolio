@@ -342,7 +342,12 @@ func TestMoveRefused(t *testing.T) {
 		ok   bool
 		want string
 	}{{"", false, `{"typed":true}`}, {"", true, `{}`}} {
-		folderDialog = func(context.Context) (string, bool) { return c.path, c.ok }
+		folderDialog = func(_ context.Context, prompt string) (string, bool, error) {
+			if prompt != "일지를 옮길 폴더를 고르세요" {
+				t.Fatal(prompt)
+			}
+			return c.path, c.ok, nil
+		}
 		out, e := a.folderAPI(context.Background(), Request{Op: "choose"})
 		b, _ := json.Marshal(out)
 		if e != nil || string(b) != c.want {
