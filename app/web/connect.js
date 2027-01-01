@@ -579,18 +579,19 @@ async function importTextFiles(fs) {
   preview({ source: '작업 기록', text: arr.join('\n\n') });
 }
 function preview(p) {
+  if (p.text?.trim() && p.url && /^https:\/\/([a-z0-9-]+\.)*notion\.(so|site|com)\//i.test(p.url) && !p.text?.includes(p.url)) p = { ...p, text: p.text + '\n\n[Notion 원문 ↗](' + p.url + ')' };
   if (!p.text?.trim()) {
     toast('선택한 날짜에 가져올 텍스트가 없습니다.', true);
     return;
   }
   proposal = p;
   let d = p.date || selected,
-    match = taggable().find((z) => z.name.toLowerCase() === p.project?.toLowerCase());
+    match = taggable().find((z) => p.projectID ? z.id === p.projectID : z.name.toLowerCase() === p.project?.toLowerCase());
   modal(
     '일지에 추가할 내용 확인',
     `<div class="col"><div class="row wrap"><span class="tag">${esc(p.source)}</span><span class="muted sm">기존 기록 아래에 추가됩니다.</span></div>
- ${p.truncated ? '<p class="danger sm">긴 페이지의 일부만 표시됩니다.</p>' : ''}
- <div class="flex gap12 wrap">${input('dest', '기록 날짜', d, '', 'date')}<label class="control grow">프로젝트<select id="destProject" class="txt"><option value="">기존 분류 유지</option>${projectOptions(match?.id || filterTag(), taggable())}</select></label></div>
+ ${p.truncated ? '<p class="danger sm">일부 내용만 읽었습니다. 원문에서 빠진 내용을 확인하세요.</p>' : ''}
+ <div class="flex gap12 wrap">${input('dest', '기록 날짜', d, '', 'date')}<label class="control grow">프로젝트<select id="destProject" class="txt"><option value="">기존 분류 유지</option>${projectOptions(p.projectID ?? match?.id ?? filterTag(), taggable())}</select></label></div>
  <label class="control">${esc(titleFor('work'))}<textarea class="txt preview" id="addText">${esc(p.text)}</textarea></label>
  <label class="control">${esc(titleFor('learn'))}<textarea rows="2" class="txt" id="addLearn">${esc(p.learn)}</textarea></label>
  <label class="control">다음 할 일<textarea rows="2" class="txt" id="addTasks" placeholder="한 줄에 하나씩 입력">${esc((p.next || []).join('\n'))}</textarea></label></div>`,
@@ -984,6 +985,9 @@ async function connectActions(a, v, el) {
       drawCommands();
       toast(a === 'toolAdd' ? '연결했습니다. 도구를 다시 열어 주세요.' : '연결을 해제했습니다.');
       break;
+    case 'dailyDraft':
+      await dailyDraftBox();
+      break;
     case 'notionPages':
       modal('Notion 페이지 고르기', `<div class="col">${pagePicker()}</div>`, btn('닫기', 'close'));
       $('#npSearch').focus();
@@ -996,6 +1000,12 @@ async function connectActions(a, v, el) {
       break;
     }
     case 'notionChoose': {
+      if ($('#overlay #npDialog')) {
+        $('#npDialog').value = v;
+        $('#npChosen').textContent = el.querySelector('b').textContent;
+        $('#npResults').replaceChildren();
+        break;
+      }
       const title = el.querySelector('b').textContent,
         r = await api('notion-pick', { page: v, title });
       prefs = r.settings;

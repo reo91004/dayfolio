@@ -74,15 +74,16 @@ type State struct {
 	Accepted []string         `json:"accepted"`
 }
 type Prefs struct {
-	MeetingDay  *int   `json:"meetingDay,omitempty"`
-	GoalsFolded bool   `json:"goalsFolded,omitempty"`
-	Backup      string `json:"backup"`
-	Last        string `json:"last"`
-	Server      string `json:"server"`
-	Remote      string `json:"remote"`
-	Repo        string `json:"repo"`
-	Local       string `json:"local"`
-	Notion      string `json:"notion"`
+	MeetingDay    *int              `json:"meetingDay,omitempty"`
+	GoalsFolded   bool              `json:"goalsFolded,omitempty"`
+	Backup        string            `json:"backup"`
+	Last          string            `json:"last"`
+	Server        string            `json:"server"`
+	Remote        string            `json:"remote"`
+	Repo          string            `json:"repo"`
+	Local         string            `json:"local"`
+	Notion        string            `json:"notion"`
+	ResearchNotes map[string]string `json:"researchNotes,omitempty"`
 	// Folders are the research folders. Repo and Local are only read from settings of earlier versions.
 	Folders []Folder `json:"folders"`
 	// Off means the app never asks GitHub for a newer release by itself.

@@ -165,6 +165,7 @@ func (a *App) serveFile(w http.ResponseWriter, r *http.Request) {
 
 type Request struct {
 	GoalItem, KnownGoal                                                *Goal
+	Sources                                                            []DraftMaterial
 	Op, Ask, Revision, Password, Account                               string
 	Days                                                               []string
 	Shared                                                             File
@@ -220,6 +221,8 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		}
 	}
 	switch key {
+	case "daily-draft":
+		return a.dailyDraft(r.Context(), v)
 	case "assistant":
 		return a.assistant(r.Context(), v)
 	case "looks":
@@ -399,6 +402,9 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 	before := a.s.Entries[v.Date].Files
 	switch key {
 	case "save":
+		if v.Accept != "" && slices.Contains(a.s.Accepted, v.Accept) {
+			return nil, errors.New("이미 일지에 추가한 초안입니다")
+		}
 		if v.Base != nil {
 			v.Entry = a.rebase(v.Date, *v.Base, v.Entry)
 		}

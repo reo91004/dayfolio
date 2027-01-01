@@ -315,7 +315,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    p.wait_for_timeout(150);assert path.get_attribute('aria-activedescendant')==lit
    path.fill(str(home)+'/nowhere/');p.get_by_text('없거나 열 수 없는 폴더입니다').wait_for()
    p.fill('#folderPath',str(lab)+'/');p.fill('#folderName','실험 폴더');click('folderSave');exists('실험 폴더');shot('folders')
-   click('view','home','#side ');p.locator('#book [data-a=view][data-v=assistant]').click();p.locator('#ai').wait_for()
+   click('view','home','#side ');p.locator('#side [data-a=view][data-v=assistant]').click();p.locator('#ai').wait_for()
    p.select_option('#aiFolder',label='실험 폴더');p.locator('[data-ai=consent]').wait_for();assert p.locator('#aiText').count()==0
    p.locator('[data-ai=consent]').click();p.locator('#aiText').wait_for()
    work=p.locator('#work').evaluate('e=>e.value')

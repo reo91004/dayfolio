@@ -210,6 +210,9 @@ func notion(token, page, title, content string, write bool) (Obj, error) {
 	if write && v.URL == "" {
 		return nil, errors.New("생성 결과를 확인할 수 없습니다. 재시도 전 Notion을 확인하세요")
 	}
+	if !write {
+		v.URL = notionAddress(p)
+	}
 	return Obj{"text": v.Markdown, "url": v.URL, "truncated": v.Truncated}, nil
 }
 
