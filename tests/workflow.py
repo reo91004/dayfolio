@@ -499,7 +499,9 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   click('day',Y,'.cal ');assert p.evaluate('filter')==k
   exists('‘달력’에 없는 날의 기록입니다');shot('calendar-project')
   p.set_viewport_size({'width':640,'height':860});shot('calendar-project-640')
-  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+  # Let the calendar resize handler and the activity grid's ResizeObserver finish first.
+  p.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))')
+  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),p.evaluate('[innerWidth,document.documentElement.scrollWidth]')
   p.set_viewport_size({'width':1440,'height':940})
   assert state()['entries'][Y]['projects']==[]
   click('tagfilter');p.locator('#book .outside').wait_for(state='detached');saved()
@@ -672,7 +674,11 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   click('filter',s,'#side ');left=p.locator('.left .todo');assert left.count()>=4 and p.locator('.recent button').count()==2 and p.locator('.monthBox .now .marks .dot').count()>=1
   one=left.filter(has_text='남은 2');had=int(p.locator('.left h2 span').inner_text());one.locator('input').check();until(f"entry('{X}').tasks[1].done");until(f"+$('.left h2 span').textContent==={had-1}");assert one.count()==1 and '남은 2' in one.inner_text() and one.locator('input').is_checked()
   one.locator('input').uncheck();until(f"!entry('{X}').tasks[1].done");one.locator('input').check();until(f"entry('{X}').tasks[1].done")
-  click('month','-1','#study ');assert p.evaluate('[view,selected]')==['project',D] and p.locator('.monthBox .now').count()==0 and p.locator('.left .todo.done').count()==1;click('month','1','#study ')
+  # The previous month's last week can include today in a cell marked 'other'.
+  click('month','-1','#study ')
+  assert p.locator('.monthBox .cal').get_attribute('data-month')==str(first-datetime.timedelta(days=1))[:7]
+  assert p.evaluate('[view,selected]')==['project',D] and p.locator('.monthBox .now:not(.other)').count()==0 and p.locator('.left .todo.done').count()==1
+  click('month','1','#study ')
   p.set_viewport_size({'width':760,'height':420});p.evaluate('scrollTo(0,150)');before=p.evaluate("()=>{const at=[month,scrollY];$('.monthBox .link').click();return at}");p.locator('#book').wait_for();assert p.evaluate('[view,filter,scrollY]')==['home',s,0]
   click('projectpage','','#bar ');now=p.evaluate('[view,month,scrollY]');assert now==['project']+before and before[1]>0 and p.locator('.left .todo.done').count()==0,(now,before);p.set_viewport_size({'width':1440,'height':940})
   p.locator('.recent button',has_text='열흘 전').click();p.locator('#book').wait_for();assert p.evaluate('[view,filter,selected]')==['home',s,X]

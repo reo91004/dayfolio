@@ -76,7 +76,7 @@ func (s State) outlined(p Part) string {
 	return ""
 }
 
-var outlineItem = regexp.MustCompile(`^ *(?:\d+\.|-) `)
+var outlineItem = regexp.MustCompile(`^ *(?:\d+[.)]|-) `)
 
 // outlineMarkdown puts each body of an outline, whose lines begin with nine spaces, where Markdown wants it: after an empty
 // line and below the words that it belongs to.

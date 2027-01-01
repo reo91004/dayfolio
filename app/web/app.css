@@ -4313,16 +4313,37 @@ canvas.cut.on {
   min-width: 44px;
   font-weight: 650;
 }
-.outlineTools .across {
-  display: none;
-  margin: 0;
-}
-.outlineTools .across button {
+.outlineHead .across button {
   min-width: 26px;
   padding-inline: 6px;
 }
-.outlineBody .several .across {
-  display: flex;
+.outlineHead > :not(.outlinePick) {
+  flex-shrink: 0;
+}
+.outlineBox {
+  container: outline / inline-size;
+}
+@container outline (max-width: 410px) {
+  .outlineTools .segment button {
+    min-width: 29px;
+    padding-inline: 6px;
+  }
+  .outlineHead .quiet:not(.outlinePick) .ic,
+  .outlineTools .quiet .ic {
+    display: none;
+  }
+  .outlineHead, .outlineTools {
+    padding-inline: 5px;
+    gap: 2px;
+  }
+  .outlineBox .quiet {
+    padding-inline: 4px;
+  }
+}
+.outNarrow {
+  text-align: center;
+  background: var(--grey);
+  padding-top: 6px;
 }
 .outlineTools [data-level='0'],
 .outlineBox .out0 {
@@ -4375,7 +4396,9 @@ canvas.cut.on {
   box-shadow: var(--lift);
   overflow: auto;
 }
-.outlineMenu[data-shows='looks'] {
+.outlineMenu:is([data-shows='looks'], [data-shows='number']) {
+  top: 77px;
+  max-height: calc(100% - 85px);
   right: 8px;
   left: auto;
 }
@@ -4457,60 +4480,126 @@ canvas.cut.on {
     0 0 0 2px white,
     0 0 0 4px var(--tone);
 }
-/* The pages stand beside or below each other and scroll together. */
-.outlinePages {
+.outlineLooks input[type='number'] {
+  width: 76px;
+  padding: 4px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+.outlineLooks output {
+  min-width: 43px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.numberShapes {
   display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+  margin: 6px 0 12px;
+}
+.numberShapes button {
+  height: 32px;
+  border: 1px solid var(--line);
+  justify-content: center;
+  font-size: 14px;
+}
+.numberShapes [aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+.outFormat {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  max-width: calc(100% - 8px);
+  overflow-x: auto;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 9px;
+  background: white;
+  box-shadow: var(--lift);
+}
+.outFormat [style] {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--tone);
+}
+.outFormat [style]:hover {
+  outline: 1px solid var(--tone);
+  outline-offset: 1px;
+}
+.outFormat [data-format='strong'] {
+  background: #fff0c4;
+  color: #8a5800;
+}
+.outFormat [data-format='italic'] {
+  font-style: italic;
+}
+.outlinePages {
   flex: 1;
-  grid-template-columns: repeat(var(--across, 1), minmax(min(100%, 290px), 1fr));
-  grid-auto-rows: minmax(100%, auto);
   min-height: 0;
   overflow: auto;
 }
-.several .outlinePages {
-  grid-auto-rows: minmax(min(100%, 260px), auto);
-  gap: 10px;
-  padding: 10px;
-  background: var(--grey);
+.outlinePages md-text {
+  --top: 12px;
+  min-height: 100%;
+  padding: var(--top) 14px 40px;
+  line-height: var(--spacing);
 }
-.spread .outlinePages {
-  grid-auto-rows: minmax(100%, auto);
-}
-.outlinePage {
+.paperOutline .outlinePages {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  background: white;
 }
-.several .outlinePage {
-  border-radius: 6px;
-  box-shadow: 0 1px 4px rgb(16 45 41 / 14%);
-}
-.outlinePage > .row {
-  display: none;
-  padding: 5px 8px 0 16px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.several .outlinePage > .row {
-  display: flex;
-}
-.outlinePage:first-child [data-do] {
-  visibility: hidden;
-}
-.outlinePage md-text {
-  --top: 12px;
+.paperOutline md-text {
   flex: 1;
-  padding: var(--top) 16px 40px 14px;
+  min-height: 0;
 }
-.several .outlinePage md-text {
-  --top: 4px;
-  padding-bottom: 24px;
+.outlineBody .outlinePages {
+  background: var(--grey);
+  padding-block: 10px;
 }
-.outlineBox :is(.cm-editor, .cm-scroller) {
+.outlineBody md-text {
+  display: block;
+  margin: auto;
+  min-height: 0;
+  padding: 0;
+}
+.paperOutline :is(.cm-editor, .cm-scroller, .cm-content) {
   height: 100%;
 }
-.outlineBox .cm-content {
+.outlineBody md-text .cm-editor {
+  overflow: clip;
+  overflow-clip-margin: 5px;
+}
+.outlineBody .cm-editor .cm-content {
   min-height: 100%;
+}
+.outlineBody .cm-editor .cm-scroller {
+  overflow: visible;
+}
+.outlineBody .cm-content > * {
+  position: relative;
+  width: var(--wide);
+}
+.sheets > div {
+  position: absolute;
+  inset-inline: 0;
+  background: white;
+  border-radius: 3px;
+  box-shadow: 0 1px 4px rgb(16 45 41 / 16%);
+}
+.outlineBox .cm-line.outCut {
+  height: 0;
+  line-height: 0;
+  overflow: hidden;
+}
+.paperOutline .cm-line.outCut {
+  height: 20px;
+  background: linear-gradient(var(--edge), var(--edge)) center / 100% 1px no-repeat;
 }
 .outlineBox[data-font='serif'] .cm-content {
   -webkit-font-smoothing: auto; /* a font without a bold one would look the same in both */
@@ -4524,7 +4613,7 @@ canvas.cut.on {
   font-size: 13.5px;
   font-weight: 400;
   line-height: 1.6;
-  white-space: normal;
+  white-space: pre-wrap;
 }
 /* The words of a long line stand below each other, right of its number. */
 .outlineBox .outLine {
@@ -4533,31 +4622,22 @@ canvas.cut.on {
   font-weight: var(--weight);
   font-style: var(--style);
 }
-.outlineBox .outLine.out0 {
-  margin-top: 16px;
-  line-height: 1.45;
+.outlineBox .cm-line.outLine:not(.out4) {
+  padding-left: calc(min(35%, var(--out-depth) * var(--indent)) + min(40%, var(--number-space)));
 }
-.outlineBox .outLine.out0:first-child {
-  margin-top: 0;
+.outlineBox .outLine.out0:not(:first-child) {
+  padding-top: 16px;
 }
 .outlineBox .outLine.out1 {
-  padding: 3px 0 0 var(--first);
+  padding-top: 3px;
 }
-.outlineBox .outLine.out2 {
-  padding-left: calc(var(--first) + var(--indent));
+.outlineBox .out4 {
+  margin-left: min(35%, var(--out-depth) * var(--indent));
 }
-.outlineBox .outLine.out3 {
-  padding-left: calc(var(--first) + 1.75 * var(--indent));
-}
-/* A body begins below the words of its line, and so do a table and a formula in it. */
-.outlineBox .in1 {
-  margin-left: var(--first);
-}
-.outlineBox .in2 {
-  margin-left: calc(var(--first) + var(--indent));
-}
-.outlineBox .in3 {
-  margin-left: calc(var(--first) + 1.75 * var(--indent));
+.outlineBody .cm-content > .out4 {
+  --body-indent: min(calc(var(--wide) * 0.35), calc(var(--out-depth) * var(--indent)));
+  margin-left: var(--body-indent);
+  width: calc(var(--wide) - var(--body-indent));
 }
 .out4:is(.mdH1, .mdH2, .mdH3) {
   --scale: 1.09;
@@ -4579,24 +4659,20 @@ canvas.cut.on {
   color: var(--color4);
   font-size: var(--size4);
 }
-.outlineBox {
-  --first: max(26px, calc(2px + var(--indent)));
-}
 /* On ruled paper every row is as high as another, and the words of all sizes stand on one line. */
-.outlineBox:is([data-paper='lines'], [data-paper='grid']) md-text {
+.outlineBox:is([data-paper='lines'], [data-paper='grid']) :is(.sheets > div, .paperOutline md-text) {
   --rule: rgb(29 91 196 / 17%);
-  background: linear-gradient(var(--rule) 1px, transparent 1px) 0 calc(var(--top) + var(--row) / 2 + 10px) / 100% var(--row);
+  background: white linear-gradient(var(--rule) 1px, transparent 1px) 0 calc(var(--top) + var(--row) / 2 + 10px) / 100% var(--row);
 }
-.outlineBox[data-paper='grid'] md-text {
+.outlineBox[data-paper='grid'] :is(.sheets > div, .paperOutline md-text) {
   background:
     linear-gradient(var(--rule) 1px, transparent 1px) 0 calc(var(--top) + var(--row) / 2 + 10px) / 100% calc(var(--row) / 2),
-    linear-gradient(to right, var(--rule) 1px, transparent 1px) 0 0 / calc(var(--row) / 2) 100%;
+    linear-gradient(to right, var(--rule) 1px, transparent 1px) 0 0 / calc(var(--row) / 2) 100% white;
 }
 .outlineBox:is([data-paper='lines'], [data-paper='grid']) .outLine {
   position: relative;
-  top: calc((16px - var(--size)) * 0.35);
   margin-top: 0;
-  padding-top: 0;
+  padding-top: 0 !important;
   line-height: var(--row);
 }
 .outlineBox:is([data-paper='lines'], [data-paper='grid']) .cm-content {
@@ -4630,13 +4706,24 @@ canvas.cut.on {
 }
 .outNumber {
   display: inline-block;
-  min-width: 24px;
-  margin-left: -24px;
+  width: min(66%, var(--number-space, 1.5em));
+  margin-left: max(-66%, calc(-1 * var(--number-space, 1.5em)));
   font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  border-radius: 4px;
 }
-.out3 .outNumber {
-  min-width: 15px;
-  margin-left: -15px;
+.outNumber:hover {
+  background: var(--press);
+}
+.outNumber.circled {
+  width: max-content;
+  min-width: 1.3em;
+  padding-inline: 0.15em;
+  margin-right: 0.3em;
+  line-height: 1.2;
+  border-radius: 50%;
+  border: 1px solid;
+  text-align: center;
 }
 .outLine .mdB {
   padding: 0 3px;
