@@ -50,14 +50,12 @@ function fitBoard() {
     day = cal?.lastElementChild,
     board = cal?.parentElement;
   if (!cal) return;
-  if (board.id === 'board') {
-    cal.classList.toggle('tight', day.offsetHeight < 88);
-    return;
+  if (board.id !== 'board') {
+    board.classList.remove('tall');
+    board.style.setProperty('--day', Math.round(day.offsetWidth * 1.1) + 'px');
+    board.classList.toggle('tall', day.offsetHeight > day.offsetWidth * 1.4);
   }
-  board.classList.remove('tall');
-  board.style.setProperty('--day', Math.round(day.offsetWidth * 1.1) + 'px');
-  board.classList.toggle('tall', day.offsetHeight > day.offsetWidth * 1.4);
-  cal.classList.toggle('tight', day.offsetHeight < 88);
+  cal.classList.toggle('tight', day.offsetHeight < 90);
 }
 function miniGrass(shared = null, shown = month) {
   const el = $('#miniGrass');

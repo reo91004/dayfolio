@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
   add_goal('주간 연구 정리')
   tabs.last.click();add_goal('월간 발표 준비')
   add.click();box.fill('작성 중인 월간 목표')
-  tabs.first.click();l('.goalRow input').check();l('.goalRow.done').wait_for()
+  tabs.first.click();l('.goalRow input').click();l('.goalRow.done input:checked').wait_for()
   tabs.last.click();assert box.input_value()=='작성 중인 월간 목표'
   l('#meetingDay').select_option('2');p.wait_for_timeout(250)
   assert l('#meetingDay').input_value()=='2' and box.input_value()=='작성 중인 월간 목표'
@@ -40,14 +40,15 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
   assert l('.goalText').all_text_contents()==['월간 발표 준비']
   l('.goalText').click();l('#goalEdit').fill('수정한 발표 준비');l('#goalSave').click();l('.goalText',has_text='수정한 발표 준비').wait_for()
   l('.goalRow').hover();l('[data-goal-delete]').click();l('#goalSave').click();l('.modal').wait_for(state='detached');assert l('.goalText').count()==0
-  # Older tasks are checked at their source, then the recent list replaces the last task.
+  # Completing the last task removes its checkbox. Verify the saved day after the row disappears.
   p.evaluate('''async()=>{const d='2027-01-03',base=normalize(entry(d));state=(await api('save',{date:d,base,entry:{...base,tasks:[{text:'관측 일정 확인',done:false}]}})).state;refreshCalendar()}''')
   l('.recentWork .todo button').click();l('#work').wait_for()
   assert p.evaluate('selected')=='2027-01-03'
   l('.cal [data-v="2027-01-04"]').click()
-  l('.recentWork .todo input').check()
+  l('.recentWork .todo input').click()
   l('.recentWork .todo').wait_for(state='detached');l('.recentWork .entryLine').first.wait_for()
   assert p.evaluate("entry('2027-01-03').tasks[0].done && !entry('2027-01-04')")
+  assert json.loads((Path(tmp)/'journal.json').read_text(encoding='utf-8'))['entries']['2027-01-03']['tasks'][0]['done']
   # Save failure retains input.
   p.route('**/api/goals*',lambda route:route.fulfill(status=500,content_type='application/json',body=json.dumps({'error':'임시 저장 실패'})))
   add.click();l('.goalAdd input').first.fill('실패해도 남길 입력');l('.goalAdd input').first.press('Enter');l('.toast.err').wait_for();assert l('.goalAdd input').first.input_value()=='실패해도 남길 입력' and l('.goalAdd input').first.is_enabled()
@@ -58,6 +59,25 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),(w,h)
    assert p.evaluate("()=>{const a=$('.cal');return a.clientHeight>=a.scrollHeight-1}"),(w,h)
    if e:p.screenshot(path=str(Path(e)/f'goals-{engine}-{w}.png'),full_page=True)
+  # Stress the low rows with multiple projects and a two-digit attachment count.
+  p.evaluate("""()=>{
+    selected='2027-01-01';month='2027-01';
+    const day={work:'관측 결과를 비교하고 다음 연구 계획을 검토했다.',projects:taggable().map(p=>p.id).slice(0,4),files:Array.from({length:12},(_,i)=>({id:'example'+i,name:'자료.pdf',kind:'paper',size:30}))};
+    state.entries={[selected]:normalize(day),'2026-12-31':normalize({work:'회의 기록'})};
+    resetDraft();render();
+  }""")
+  for w,h in [(1180,775),(1200,1078),(1440,870),(1800,1078),(900,780),(640,775),(375,800)]:
+   p.set_viewport_size({'width':w,'height':h})
+   p.evaluate("async()=>{await new Promise(requestAnimationFrame);await Promise.allSettled(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished))}")
+   metrics=p.evaluate("""()=>{
+     const c=$('.cal .chosen'),r=c.getBoundingClientRect(),marks=c.querySelector('.marks'),paper=c.querySelector('.paperCount'),
+       drawn=[...marks.querySelectorAll('.dot,.paperCount')].filter(x=>x.offsetWidth).map(x=>x.getBoundingClientRect());
+     const dotSpace=drawn.every(x=>x.bottom<=r.bottom-1&&x.left>=r.left&&x.right<=r.right);
+     const fits=paper.offsetWidth ? paper.getBoundingClientRect().bottom<=r.bottom-3.5&&marks.scrollHeight<=marks.clientHeight+1 :
+       !c.querySelector('.snip').offsetHeight && (c.querySelector('.ring').offsetWidth>31 || marks.getBoundingClientRect().top>=c.querySelector('.ring').getBoundingClientRect().bottom+1);
+     return [drawn.length>0,dotSpace,fits,$('.recentWork').offsetHeight>0,document.documentElement.scrollWidth<=innerWidth]
+   }""")
+   assert all(metrics),(w,h,metrics)
   assert not errors,errors
   print('PASS goals UI',engine);b.close()
  finally:proc.terminate();proc.wait(timeout=8)
