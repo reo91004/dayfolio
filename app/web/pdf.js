@@ -374,7 +374,8 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', words = '', fr
   noteEvents(R, on);
   on('.pdfClose', 'click', closePdf);
   on('.pdfWide', 'click', () => {
-    prefs.paperWide = !prefs.paperWide;
+    prefs.paperWide = !R.el.classList.contains('cover');
+    outlineDetached = false;
     R.sheet = false;
     pdfPlace();
     savePrefs({ paperWide: prefs.paperWide }).catch((x) => toast(x.message, true));
@@ -463,7 +464,8 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', words = '', fr
   // Another view or project ends the reading. The same one was drawn anew, as after a change elsewhere.
   R.views = new MutationObserver(() => (view !== R.view || (view === 'project' && filter !== R.project) ? closePdf() : notesChanged()));
   R.views.observe($('#main'), { childList: true });
-  R.sizes = new ResizeObserver(pdfPlace);
+  // Folding the column changes the desk's height. Lay it out after resize delivery.
+  R.sizes = new ResizeObserver(() => requestAnimationFrame(() => reader === R && pdfPlace()));
   R.sizes.observe($('#desk'));
   pdfPlace();
   if (note) openNote(note, true);
@@ -735,7 +737,7 @@ function pdfPlace() {
   if (!R) return;
   const desk = $('#desk').getBoundingClientRect(),
     able = desk.width >= 900 && (view === 'home' || !R.paper.shared),
-    split = able && !prefs.paperWide,
+    split = able && !prefs.paperWide && !(outlineDetached && prefs.paperTab === 'outline'),
     fold = R.el.querySelector('.pdfWide'),
     notes = prefs.sizes?.notes
       ? between(prefs.sizes.notes, 320, desk.width - 380)

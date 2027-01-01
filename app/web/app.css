@@ -4486,7 +4486,11 @@ canvas.cut.on {
   border: 1px solid var(--edge);
   border-radius: 6px;
 }
+.outlineLooks .density small {
+  display: block;
+}
 .outlineLooks output {
+  white-space: nowrap;
   min-width: 43px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -4630,6 +4634,12 @@ canvas.cut.on {
 }
 .outlineBox .outLine.out1 {
   padding-top: 3px;
+}
+.outlineBox[data-compact='true'] .outLine.out0:not(:first-child) {
+  padding-top: 8px;
+}
+.outlineBox[data-compact='true'] .outLine.out1 {
+  padding-top: 2px;
 }
 .outlineBox .out4 {
   margin-left: min(35%, var(--out-depth) * var(--indent));

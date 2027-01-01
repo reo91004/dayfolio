@@ -4,7 +4,8 @@
 // levels, and a part of the day on which it was begun, outline-<project> or outline-all. The window has no code of its
 // own: this page draws both and is the only one that saves.
 let outlineOn = { id: 'outline-all', day: '', title: '' }, // the one that is shown. A day is given only from the row on that day
-  outlineWindow = null;
+  outlineWindow = null,
+  outlineDetached = false;
 const outlineName = '목차표',
   outlineLevels = [
     ['주제', '큰 주제'],
@@ -116,7 +117,7 @@ function fillOutline(box) {
   box.className = 'outlineBox';
   box.innerHTML = `<div class="outlineHead"><button class="quiet outlinePick" data-do="pick" aria-expanded="false" title="다른 목차표 열기, 새로 만들기, 이름 바꾸기"></button><span class="grow"></span>
   ${own ? `<span class="xs muted">단</span><div class="segment across" role="group" aria-label="단 수">${[1, 2, 3].map((n) => `<button data-across="${n}" title="${n}단"><span>${n}</span></button>`).join('')}</div>` : ''}
-  ${tool('page', 'file-plus-2', '쪽 나누기', '다음 단이나 쪽으로 넘깁니다 (Ctrl+Enter)')}${tool('copy', 'copy', '복사', 'Markdown으로 복사합니다')}${own ? '' : tool('window', 'app-window', '새 창', '논문 옆이나 다른 화면에 따로 띄웁니다')}</div>
+  ${tool('page', 'file-plus-2', '쪽 나누기', '다음 단이나 쪽으로 넘깁니다 (Ctrl+Enter)')}${tool('copy', 'copy', '복사', 'Markdown으로 복사합니다')}${own ? '' : tool('window', 'app-window', '새 창으로', '목차표를 새 창으로 옮기고 논문을 넓게 봅니다')}</div>
   <div class="outlineTools"><div class="segment" role="group" aria-label="단계">${outlineLevels.map(([t, title], i) => `<button class="out${i}" data-level="${i}" title="${title}"><span>${t}</span></button>`).join('')}</div>
   <button class="quiet" data-do="number" title="번호 모양과 시작 번호">번호</button>${tool('looks', 'palette', '모양', '색, 글꼴, 들여쓰기, 줄 간격, 용지')}</div>
   <div class="outlineMenu" tabindex="-1" hidden></div>
@@ -189,12 +190,25 @@ function fillOutline(box) {
   });
   box.addEventListener('input', (e) => {
     const { name, value } = e.target;
+    if (name === 'compact') {
+      const { view } = el,
+        { head } = view.state.selection.main,
+        scroll = own ? pages : view.scrollDOM,
+        bounds = scroll.getBoundingClientRect(),
+        before = view.coordsAtPos(head);
+      setLook(name);
+      // Changing density can move the current paragraph by several sheets.
+      if (before && before.bottom >= bounds.top && before.top <= bounds.bottom)
+        scroll.scrollTop += view.coordsAtPos(head).top - before.top;
+      drawLooks(box);
+      return;
+    }
     if (name === 'start' && e.target.validity.valid && value) {
       el.restart(+value);
       list.querySelector('output').textContent = el.numbering.current;
     }
     if (!e.target.matches('[type=range]')) return;
-    e.target.closest('label').querySelector('output').textContent = value + (name === 'spacing' ? '%' : 'px');
+    e.target.closest('label').querySelector('output').textContent = lookValue(name, +value, box.dataset.compact === 'true');
     e.target.style.setProperty('--at', value - e.target.min);
     setLook(name, +value);
   });
@@ -229,9 +243,10 @@ function fillOutline(box) {
       el.focus();
       if (act === 'paste') pasteWords(el);
       else box.ownerDocument.execCommand(act === 'cut' ? 'cut' : 'copy');
-    }
-    else if (act === 'window') openOutline();
-    else if (act === 'copy') copyOutline(at('[data-do]'));
+    } else if (act === 'window') {
+      openOutline();
+      if (outlineShown()) detachOutline();
+    } else if (act === 'copy') copyOutline(at('[data-do]'));
     else if (act === 'looks' || act === 'pick' || act === 'number') {
       const name = list.dataset.shows === act && !list.hidden ? '' : act;
       if (name === 'looks') drawLooks(box, pageIn(box).level);
@@ -347,7 +362,7 @@ function drawOutline() {
   if (outlineShown()) outlineWindow.document.title = [title, p?.name].filter(Boolean).join(' · ');
 }
 // How the levels look, for all outlines and on every computer. What was not changed is not kept.
-const plainLooks = { color0: '#c2311f', color1: '#1d5bc4', color2: '#1c2f2c', color3: '#5a696e', color4: '#1c2f2c', size0: 19, size1: 16, size2: 14.5, size3: 13.5, size4: 13.5, bold0: true, bold1: true, bold2: false, bold3: false, bold4: false, italic0: false, italic1: false, italic2: false, italic3: false, italic4: false, indent: 24, spacing: 150, columns: 1, shape0: '없음', shape1: '1.', shape2: '1)', shape3: '–', font: '', paper: '' },
+const plainLooks = { color0: '#c2311f', color1: '#1d5bc4', color2: '#1c2f2c', color3: '#5a696e', color4: '#1c2f2c', size0: 19, size1: 16, size2: 14.5, size3: 13.5, size4: 13.5, bold0: true, bold1: true, bold2: false, bold3: false, bold4: false, italic0: false, italic1: false, italic2: false, italic3: false, italic4: false, compact: false, indent: 24, spacing: 150, columns: 1, shape0: '없음', shape1: '1.', shape2: '1)', shape3: '–', font: '', paper: '' },
   lookColors = [
     ['#1c2f2c', '검정'],
     ['#5a696e', '회색'],
@@ -386,10 +401,24 @@ function saveLooks() {
     })
     .catch((e) => toast(e.message, true)));
 }
+// Compact mode changes only the display. A value already below a limit stays as small as the writer chose.
+function compactValue(name, value) {
+  if (name === 'indent') return Math.round(value * 0.6);
+  if (name === 'spacing') return Math.max(120, Math.round(value * 0.9));
+  return Math.min(value, Math.max(12.5, Math.round(value * 0.88 * 2) / 2));
+}
+function lookValue(name, value, compact) {
+  const shown = compact ? compactValue(name, value) : value;
+  return (shown === value ? value : `${value} → ${shown}`) + (name === 'spacing' ? '%' : 'px');
+}
 function wear(box) {
   if (box.wears === looksKept()) return;
   box.wears = looksKept();
   const l = looksNow();
+  box.dataset.compact = l.compact;
+  if (l.compact) {
+    for (const key of ['indent', 'spacing', 'size0', 'size1', 'size2', 'size3', 'size4']) l[key] = compactValue(key, l[key]);
+  }
   for (let i = 0; i < outlineLevels.length; i++) {
     const say = (name, v) => box.style.setProperty(`--${name}${i}`, v);
     say('color', l['color' + i]);
@@ -429,10 +458,11 @@ function drawLooks(box, level = +box.querySelector('.outlineMenu [data-look=leve
   const l = looksNow(),
     group = (name, label, list) => `<div class="line"><b>${label}</b><div class="segment" role="group" aria-label="${label}">${list.map(([v, t]) => `<button data-look="${name}" data-v="${v}" class="${v === (name === 'level' ? level : l[name]) ? 'current' : ''}" aria-pressed="${v === (name === 'level' ? level : l[name])}"><span>${t}</span></button>`).join('')}</div></div>`,
     toggle = (name, t) => `<button class="look-${name} ${l[name + level] ? 'current' : ''}" data-look="${name + level}" aria-pressed="${l[name + level]}"><span>${t}</span></button>`,
-    slide = (name, label, min, max, step) => `<label class="line"><b>${label}</b><span class="slider" style="--last:${max - min}"><input type="range" name="${name}" min="${min}" max="${max}" step="${step}" value="${l[name]}" style="--at:${l[name] - min}"></span><output>${l[name]}${name === 'spacing' ? '%' : 'px'}</output></label>`,
+    slide = (name, label, min, max, step) => `<label class="line"><b>${label}</b><span class="slider" style="--last:${max - min}"><input type="range" name="${name}" min="${min}" max="${max}" step="${step}" value="${l[name]}" style="--at:${l[name] - min}"></span><output>${lookValue(name, l[name], l.compact)}</output></label>`,
     list = box.querySelector('.outlineMenu'),
     at = [...list.querySelectorAll('button, input')].indexOf(box.ownerDocument.activeElement);
-  list.innerHTML = `<div class="outlineLooks">${group('level', '단계', outlineLevels.map(([t], i) => [i, t]))}
+  list.innerHTML = `<div class="outlineLooks"><label class="line density"><span class="grow"><b>촘촘하게 보기</b><small class="hint">${l.compact ? '설정값 → 적용값 · 끄면 원래대로' : '글자와 간격을 함께 줄입니다'}</small></span><input class="switch" type="checkbox" name="compact" ${l.compact ? 'checked' : ''}></label>
+  <hr>${group('level', '단계', outlineLevels.map(([t], i) => [i, t]))}
   <div class="line"><b>색</b><div class="swatches" role="group" aria-label="색">${lookColors.map(([c, name]) => `<button data-look="color${level}" data-v="${c}" style="--tone:${c}" title="${name}" aria-label="${name}" aria-pressed="${c === l['color' + level]}"></button>`).join('')}</div></div>
   <div class="line"><b>글자</b><div class="segment toggles">${toggle('bold', '굵게')}${toggle('italic', '기울임')}</div></div>${slide('size' + level, '크기', 11, 30, 0.5)}
   <hr>${slide('indent', '들여쓰기', 0, 60, 2)}${slide('spacing', '줄 간격', 120, 240, 5)}${group('font', '글꼴', [['', '고딕'], ['serif', '명조'], ['mono', '고정폭']])}${group('paper', '용지', [['', '무지'], ['lines', '줄'], ['grid', '모눈']])}
@@ -451,11 +481,31 @@ function openOutline(id, day = '') {
   outlineWindow = window.open('outline.html', 'dayfolioOutline', 'popup,width=480,height=720');
   if (!outlineWindow) toast('브라우저가 새 창을 막았습니다. 이 주소의 팝업을 허용해 주세요.', true);
 }
+// Fold the reader only once the popup is ready. Keep the saved reading width for when it closes.
+function detachOutline() {
+  const side = reader?.tab === 'outline' && reader.el.querySelector('.paperOutline md-text');
+  if (!side) return;
+  const { anchor, head } = side.view.state.selection.main,
+    editor = pageIn(outlineShown());
+  editor.view.dispatch({ selection: { anchor, head }, scrollIntoView: true });
+  outlineDetached = true;
+  reader.restoreOutlineSheet = reader.el.classList.contains('cover') && reader.sheet;
+  reader.sheet = false;
+  pdfPlace();
+  editor.focus();
+}
 // Called by outline.html. A project without its outline yet begins with the cursor in it.
 function outlineReady(win) {
   outlineWindow = win;
   fillOutline(win.document.body.firstElementChild);
-  pageIn(outlineShown()).focus();
+  if (reader?.tab === 'outline') detachOutline();
+  else pageIn(outlineShown()).focus();
+  win.addEventListener('pagehide', () => {
+    if (outlineWindow !== win || !outlineDetached) return;
+    outlineDetached = false;
+    if (reader?.restoreOutlineSheet && prefs.paperTab === 'outline') reader.sheet = true;
+    pdfPlace();
+  });
   // The keys of the app work here, too. What they open is in its own window. WebView2 sizes this one by itself.
   win.addEventListener('keydown', (e) => {
     const act = !e.defaultPrevented && !e.isComposing && !locked && (e.metaKey || e.ctrlKey) && keyed(e),

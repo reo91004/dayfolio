@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       for x in ks:k.press(x)
     def paste(s):p.evaluate("s=>{const d=new DataTransfer();d.setData('text/plain',s);document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))}",s)
     # Enter goes on at the same level, below a topic one further in, and in an empty line one level out. Tab moves a line.
-    start('');k.type('주제');keys('Enter');k.type('하나');keys('Enter');k.type('둘');keys('Enter','Tab');k.type('안');keys('Enter','Tab');k.type('더');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더')
+    start('');p.evaluate("new Promise(resolve=>requestAnimationFrame(()=>resolve()))");k.type('주제');keys('Enter');k.type('하나');keys('Enter');k.type('둘');keys('Enter','Tab');k.type('안');keys('Enter','Tab');k.type('더');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더')
     keys('Tab','Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n'+' '*9+'더');keys('Shift+Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더');keys('Enter','Enter','Enter','Enter');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더\n# ')
     assert p.evaluate("$$('#out .outNumber').map(e=>e.innerText)")==['1.','2.','1)','–'],p.evaluate("$$('#out .outNumber').map(e=>e.innerText)")
     # Backspace takes the number first, leaves children intact, then joins the lines.
@@ -143,7 +143,28 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     o.locator('.outlinePick').click();o.locator(f'.outlineMenu [data-of="{of}"]').click();assert o.evaluate("document.querySelector('md-text').value")==whole
     # Closed, its lines go to the end, which is said.
     o.close();until('outlineWindow.closed');p.locator('[data-beside=notes]').click();pick(0);p.keyboard.press('o');p.locator('.toast',has_text='목차표에 넣었습니다').wait_for();assert saved()==[whole+'\n1. Learning with Errors '+page] and side.locator('md-text').evaluate('e=>e.value')==saved()[0]
-    o=window(lambda:(p.locator('[data-beside=outline]').click(),side.locator('[data-do=window]').click()));w=o.keyboard;assert o.locator('.outSource').count()==3
+    # The outline moves to its own window without changing the saved reading width or losing the cursor.
+    p.locator('[data-beside=outline]').click()
+    side.locator('.outLine').nth(1).click();p.keyboard.press('End');p.keyboard.press('ArrowLeft')
+    pos=side.locator('md-text').evaluate('e=>e.view.state.selection.main.head')
+    width=p.locator('#pdfReader').bounding_box()['width']
+    p.evaluate("()=>{window.realOpen=window.open;window.open=()=>null}")
+    side.locator('[data-do=window]').click();assert side.is_visible() and p.evaluate("reader.tab==='outline'")
+    p.evaluate("()=>{window.open=window.realOpen}")
+    o=window(lambda:side.locator('[data-do=window]').click());w=o.keyboard;assert o.locator('.outSource').count()==3
+    until("reader.tab==='' && !prefs.paperWide")
+    assert side.is_hidden() and p.locator('#pdfReader').bounding_box()['width']>width
+    assert o.locator('md-text').evaluate('e=>e.view.state.selection.main.head')==pos
+    shot(p,'outlinedetached')
+    o.close();until("reader.tab==='outline'");assert side.is_visible()
+    p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for()
+    p.locator('.noteToggle').click();side.wait_for()
+    o=window(lambda:side.locator('[data-do=window]').click());until("reader.tab===''");assert side.is_hidden()
+    o.close();until("reader.tab==='outline'");assert side.is_visible()
+    p.set_viewport_size(dict(width=1360,height=860));p.locator('#pdfReader:not(.cover)').wait_for()
+    o=window(lambda:side.locator('[data-do=window]').click());w=o.keyboard
+    until("reader.tab===''");p.locator('.pdfWide').click();until("reader.tab==='outline'")
+    assert not o.is_closed() and side.is_visible()
 
     # One editor and undo history across manual and automatic breaks, also beside the paper.
     def value():return o.locator('md-text').evaluate('e=>e.value')
@@ -178,6 +199,13 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     o.set_viewport_size(dict(width=380,height=720));until("document.querySelector('[data-do=page]').innerText.includes('쪽 나누기')",o)
     assert len(set(r[0] for r in lines()))==1
     o.set_viewport_size(dict(width=480,height=720));o.locator('[data-across="1"]').click()
+    # Density reflows the document without scrolling away from the active paragraph.
+    o.locator('md-text').evaluate("e=>e.enter(e.value.indexOf('내용 49'))")
+    caret="()=>{const v=document.querySelector('md-text').view;return v.coordsAtPos(v.state.selection.main.head).top}"
+    until("("+caret+")()>75 && ("+caret+")()<innerHeight",o)
+    o.locator('[data-do=looks]').click();top=o.evaluate(caret)
+    o.locator('[name=compact]').check();assert abs(o.evaluate(caret)-top)<3,(top,o.evaluate(caret))
+    o.locator('[name=compact]').uncheck();w.press('Escape')
     # Number clicks affect one start. The shape belongs to every outline, including the tab.
     show('# 제목\n1. 처음\n1. 둘\n1. 셋');o.locator('.outNumber').nth(1).click();o.locator('[data-do=restart]').click()
     o.locator('[name=start]').fill('5');assert numbers()==['1.','5.','6.'] and '5) 둘' in saved()[0],(numbers(),value())
@@ -205,7 +233,15 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     rows=o.evaluate("[...document.querySelectorAll('.outLine')].map(e=>e.offsetHeight)");assert len(set(rows))==1,rows
     assert side.locator('.outLine').first.evaluate('e=>getComputedStyle(e).color')=='rgb(116, 64, 184)'
     until("looksText===null");assert p.evaluate("JSON.parse(app.sync.looks)")=={'color0':'#7440b8','italic0':True,'bold0':False,'size0':19.5,'paper':'lines'},p.evaluate("app.sync.looks")
-    o.locator('[data-look=plain]').click();o.keyboard.press('Escape');assert o.locator('.outlineMenu').is_hidden() and look('color')=='rgb(194, 49, 31)';until("looksText===null&&app.sync.looks==='{}'")
+    # Compact view keeps the custom sizes and changes the ruled row in both places.
+    compact=o.locator('[name=compact]');compact.check()
+    assert look('fontSize')=='17px' and look('lineHeight')=='26px', [look('fontSize'),look('lineHeight')]
+    assert side.locator('.outLine').first.evaluate('e=>getComputedStyle(e).fontSize')=='17px'
+    assert '19.5 → 17px' in o.locator('.outlineLooks').inner_text()
+    until("looksText===null");assert p.evaluate("JSON.parse(app.sync.looks).size0===19.5 && JSON.parse(app.sync.looks).compact")
+    compact.uncheck();assert look('fontSize')=='19.5px' and look('lineHeight')=='32px'
+    compact.check();shot(o,'outlinecompact')
+    o.locator('[data-look=plain]').click();assert not compact.is_checked();o.keyboard.press('Escape');assert o.locator('.outlineMenu').is_hidden() and look('color')=='rgb(194, 49, 31)';until("looksText===null&&app.sync.looks==='{}'")
     # What was chosen just before the window closes is kept, too, and what comes from elsewhere is seen without more ado.
     assert p.evaluate("async()=>{setLook('indent',40);const free=await readyToClose();return [free,looksText,app.sync.looks]}")==[True,None,'{"indent":40}'];p.evaluate("()=>{app.sync={...app.sync,looks:'{\"color0\":\"#1d5bc4\"}'};render()}");assert look('color')=='rgb(29, 91, 196)'
     p.evaluate("async()=>{setLook('plain');await saveLooks()}")
