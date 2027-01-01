@@ -42,8 +42,9 @@ const outlinesHere = () => (filter ? taggable().filter((p) => p.id === filter ||
 // One among the files of its project, with its first lines
 function outlineCard(p) {
   const lines = p.text.split('\n').filter((l) => outlineText(l) && plainText(outlineParts(l).words)).slice(0, 9);
-  return `<div class="material"><button data-outline="${p.id}"><span class="sheet outlineSheet"><span>${lines.map((l) => `<span class="out${outlineParts(l).level ?? 0}">${esc(plainText(outlineParts(l).words))}</span>`).join('')}</span></span><span class="name strong">${esc(outlineTitle(p))}</span></button>
- <div class="row">${lastDay(p.day)}<span class="truncate grow">· ${outlineName}</span><div class="outlineActions">${outlineActionIcons((act) => `data-outline-action="${act}" data-id="${p.id}" data-day="${p.day}"`)}<button class="quiet" data-outline-action="export" data-id="${p.id}" data-day="${p.day}" title="Markdown 내보내기…" aria-label="목차표 Markdown 내보내기">${ic('download', 14)}</button><button class="quiet" data-outline-action="window" data-id="${p.id}" data-day="${p.day}" title="${prefs.outlineInline ? '새 창으로' : '현재 창에서 열기'}" aria-label="목차표 ${prefs.outlineInline ? '새 창으로' : '현재 창에서 열기'}">${ic(prefs.outlineInline ? 'app-window' : 'panel-left', 14)}</button></div></div>${tree(filter).length ? `<span class="owners">${tag(outlineOwner(p.id))}</span>` : ''}</div>`;
+  const actions = `<div class="outlineActions">${outlineActionIcons((act) => `data-outline-action="${act}" data-id="${p.id}" data-day="${p.day}"`)}<button class="quiet" data-outline-action="export" data-id="${p.id}" data-day="${p.day}" title="Markdown 내보내기…" aria-label="목차표 Markdown 내보내기">${ic('download', 14)}</button><button class="quiet" data-outline-action="window" data-id="${p.id}" data-day="${p.day}" title="${prefs.outlineInline ? '새 창으로' : '현재 창에서 열기'}" aria-label="목차표 ${prefs.outlineInline ? '새 창으로' : '현재 창에서 열기'}">${ic(prefs.outlineInline ? 'app-window' : 'panel-left', 14)}</button></div>`;
+  return `<div class="material"><button data-outline="${p.id}" data-day="${p.day}" title="${esc(outlineTitle(p))}"><span class="sheet outlineSheet"><span>${lines.map((l) => `<span class="out${outlineParts(l).level ?? 0}">${esc(plainText(outlineParts(l).words))}</span>`).join('')}</span></span><span class="name strong">${esc(outlineTitle(p))}</span></button>
+ ${cardDetails(p.day, [outlineOf(p.id)], outlineName, actions)}</div>`;
 }
 const outlineNow = () => outlineEntry(outlineOn.id, outlineOn.day);
 function outlineEntry(id, date) {
@@ -76,8 +77,8 @@ const outlineBoxes = () => [outlineShown(), inlineOutline(), reader?.el.querySel
 function outlineOfHere() {
   if (!outlineBoxes().length) outlineOn = { id: lastOutline(outlineHere()) };
 }
-function turnOutline(id, title) {
-  outlineOn = { id, title };
+function turnOutline(id, title, day) {
+  outlineOn = { id, title, day };
   const of = outlineOf(id);
   if (lastOutline(of) !== id) {
     (prefs.outlines ||= {})[of] = id;
@@ -616,8 +617,7 @@ function showOutline(id, day = '', at, inline = prefs.outlineInline) {
     openOutline(id, day, at);
     if (outlineWindow && !outlineWindow.closed) return;
   }
-  if (day) outlineOn = { id, day };
-  else if (id) turnOutline(id);
+  if (id) turnOutline(id, undefined, day);
   else outlineOfHere();
   let box = inlineOutline();
   if (!box) {
@@ -662,8 +662,7 @@ function detachInlineOutline() {
 // The window belongs to this page and goes with it.
 function openOutline(id, day = '', at) {
   outlineJump = at;
-  if (day) outlineOn = { id, day };
-  else if (id) turnOutline(id);
+  if (id) turnOutline(id, undefined, day);
   else outlineOfHere();
   if (outlineWindow && !outlineWindow.closed) {
     drawOutline();
@@ -800,5 +799,5 @@ document.addEventListener('click', (e) => {
   const action = e.target.closest('[data-outline-action]');
   if (action) return outlineCardAction(action);
   const b = e.target.closest('[data-outline]');
-  if (b) showOutline(b.dataset.outline, b.closest('#dayNotes') ? selected : '');
+  if (b) showOutline(b.dataset.outline, b.dataset.day || selected);
 });
