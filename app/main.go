@@ -236,6 +236,8 @@ func (a *App) execute(key string, r *http.Request) (Obj, error) {
 		return a.openOutside(v)
 	case "download":
 		return a.download(v)
+	case "outline-export":
+		return exportOutline(r.Context(), v)
 	case "update":
 		return a.update(r.Context(), v)
 	case "host":

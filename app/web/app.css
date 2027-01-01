@@ -3953,6 +3953,32 @@ body:has(#pdfReader.away) #main {
   min-width: 0;
   padding: 0 4px;
 }
+.readerOutline {
+  display: flex;
+  align-items: center;
+  background: var(--grey);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.readerOutline .openOutline {
+  font-size: 12.5px;
+  height: 26px;
+  padding-inline: 7px;
+}
+.readerOutline .openOutline[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--pale);
+}
+.readerOutline .outlineWhere {
+  width: 23px;
+  height: 26px;
+  border-radius: 0 7px 7px 0;
+  justify-content: center;
+  color: var(--muted);
+}
+.readerOutline .outlineWhere:hover {
+  background: var(--press);
+}
 .pdfPages {
   gap: 5px;
   margin: 0 6px 0 auto;
@@ -4463,6 +4489,87 @@ canvas.cut.on {
 }
 .outlineLooks .slider {
   flex: 1;
+}
+/* Keep all three measurements on the same scale and value columns. */
+.outlineLooks .lookMeasure {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) 72px;
+  column-gap: 10px;
+  row-gap: 0;
+  padding-block: 4px;
+  border: 0;
+}
+.lookMeasures {
+  margin-top: 5px;
+}
+.outlineLooks .lookMeasure .slider {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  padding-bottom: 5px;
+}
+.lookTicks {
+  position: absolute;
+  inset: auto 9px 1px;
+  height: 4px;
+  pointer-events: none;
+}
+.lookTicks i {
+  position: absolute;
+  width: 1px;
+  height: 3px;
+  background: var(--edge);
+}
+.lookTicks .lookDefault {
+  width: 2px;
+  height: 5px;
+  top: -1px;
+  background: var(--accent);
+}
+.lookNumber {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  padding-right: 7px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.lookNumber > span {
+  flex: none;
+  white-space: nowrap;
+}
+.lookNumber:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.outlineLooks .lookNumber input[type='number'] {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 3px;
+  border: 0;
+  background: transparent;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+  outline: none;
+}
+.lookNumber input::-webkit-inner-spin-button,
+.lookNumber input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.outlineLooks .lookMeasure output {
+  grid-column: 2 / -1;
+  text-align: right;
+  color: var(--muted);
+  font-size: 11px;
+}
+.lookScaleHint {
+  display: block;
+  text-align: right;
+  font-size: 10px;
+  margin-top: 2px;
 }
 .swatches {
   display: flex;
@@ -5535,6 +5642,11 @@ tex-math.display > .marks {
 a[href^='#pdf-'] {
   text-decoration: underline;
 }
+@container pdfbar (max-width: 610px) {
+  .pdfBar .noteToggle span {
+    display: none;
+  }
+}
 @container pdfbar (max-width: 520px) {
   .barBtn span {
     display: none;
@@ -5550,9 +5662,20 @@ a[href^='#pdf-'] {
     min-width: 40px;
   }
 }
-@container pdfbar (max-width: 400px) {
+@container pdfbar (max-width: 458px) {
+  .pdfBar .barBtn {
+    padding-inline: 4px;
+  }
   .pdfZoom .icon {
     display: none;
+  }
+}
+@container pdfbar (max-width: 398px) {
+  .pdfBar .pdfName {
+    display: none;
+  }
+  .pdfBar .pdfPages, .pdfZoom {
+    margin: 0;
   }
 }
 @media (max-width: 700px) {
@@ -5920,6 +6043,30 @@ a[href^='#pdf-'] {
 }
 #study .btn.over {
   color: var(--accent);
+}
+.outlineFiles {
+  display: inline-flex;
+  align-items: center;
+}
+.outlineFiles .btn {
+  padding-inline: 9px;
+  white-space: nowrap;
+}
+.outlineFiles .btn:not(:first-child) {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  margin-left: -1px;
+}
+.outlineFiles .btn:not(:last-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.outlineFiles .btn:focus-visible {
+  z-index: 1;
+}
+#outlineCreate .flex {
+  justify-content: flex-end;
+  margin-top: 16px;
 }
 #study .tools {
   min-height: 30px;

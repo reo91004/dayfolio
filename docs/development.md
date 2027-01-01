@@ -89,6 +89,8 @@ cd packaging/editor && npm ci --ignore-scripts && npm run build
 
 [links.js](../app/web/links.js)는 일지와 목차표의 `[[이름]]` 입력을 처리합니다. 목록에서 선택한 대상은 `[[project:ID|이름]]` 또는 `[[paper:문서ID|파일명]]`으로 저장합니다. 백링크는 Markdown 파서가 찾은 링크를 현재 일지와 편집 중인 글에서 읽습니다. 코드 안의 예시는 제외합니다.
 
+[outline-file.js](../app/web/outline-file.js)는 목차표 한 편을 Markdown 사본으로 내보내거나 새 문서로 가져옵니다. `dayfolio:outline v1` 주석으로 시작하고 `dayfolio:body N` 주석 다음 N개 줄에서 본문 기호만 뺍니다. 내보내기는 앱의 자동 저장과 별개입니다. 데스크톱에서는 `outline-export`가 폴더 선택기를 열고 `saveCopy`로 새 파일을 만듭니다.
+
 목차표의 본문은 공백 아홉 칸으로 시작하는 줄입니다. 이어진 본문 줄은 따로 떼어 Markdown으로 읽으므로, 닫지 않은 코드가 있어도 아래 단계에 영향을 주지 않습니다. 본문 안에서는 일지의 키를 그 글에 적용한 다음 결과를 목차표에 옮깁니다(`inBody`). 다른 앱으로 복사하거나 백업의 Markdown을 만들 때는 위 줄의 글자가 시작하는 칸에 맞춥니다(`outlineMarkdown`).
 
 수식은 [math.js](../packaging/editor/math.js)가 찾고 [KaTeX](https://katex.org)가 그립니다. [app/web/katex](../app/web/katex)는 [packaging/math](../packaging/math)에서 묶은 것이며, 라이선스 파일 [katex.txt](../app/licenses/katex.txt)도 같은 명령이 만듭니다. 첫 수식이 나올 때 불러옵니다.
@@ -116,7 +118,7 @@ cd packaging/pdf && npm ci --ignore-scripts && npm run build
 - 목차표도 `parts`에 있습니다. `id`는 `outline-<프로젝트>`이고 프로젝트가 없으면 `outline-all`입니다. 같은 프로젝트의 다른 목차표는 끝에 `_<임의의 12자리>`가 붙습니다. `title`은 이름, `text`는 Markdown이며 줄 끝에 `[p.3](#pdf-<SHA>-3)`이 붙고 `---` 한 줄이 다음 단(한 단이면 다음 쪽)을 시작합니다. 한 목차표는 `<md-text>` 하나로 편집합니다. [sheets.js](../packaging/editor/sheets.js)는 앱 안의 목차표와 별도 창에서 문단 높이를 재서 단과 쪽에 배치합니다. 자동으로 넘어간 위치는 저장하지 않습니다. `1. `은 앞 번호에서 이어지고 `5) `은 5부터 시작합니다. [format.js](../packaging/editor/format.js)는 선택한 글의 서식을 바꾸며 글자색은 `<font color="#c2311f">글</font>`로 저장합니다. 모양은 바꾼 값만 JSON으로 적고, 논문의 번역처럼 `assistant/papers/000000000000/`에 두어 같은 길로 다른 컴퓨터에 보냅니다(`papersync.go`의 `looks`). 창(`outline.html`)에는 코드가 거의 없고, 창을 연 화면이 그리고 저장합니다. 화면을 다시 불러오면 창도 닫힙니다.
 - 주석과 목차표는 항목이 아니므로 `sections.go`의 `layout()`과 `app.js`의 `dayLayout()`이 뺍니다. 항목을 읽는 새 코드는 두 함수를 거치세요. 이것들까지 필요하면 `Entry.notes()`, `Entry.outlines()`와 `notesIn()`, `outlinesIn()`을 씁니다.
 - 가린 부분은 `id`가 `cut-`으로 시작하고 나머지 형식은 같습니다. `title`은 ‘가림’ 또는 ‘내 말’이고, 메모 자리에 있는 글이 원문 대신 보입니다. `own-`도 같은 정규식이 항목에서 빼지만 쓰지 않습니다.
-- 단축키는 [app.js](../app/web/app.js)의 `shortcutGroups` 한 표에 있습니다. 키는 `mod alt shift K` 꼴로 적고(`e.code` 기준), 바꾼 것만 설정의 `keys`에 동작별로 저장합니다(빈 문자열은 키 없음). 저장할 때는 바뀐 목록 전체를 보냅니다. ⌘·Ctrl 없는 키와 논문에서만 듣는 키는 페이지가 처리합니다. macOS 메뉴에 있는 동작은 `tellMenu`가 창에 알려 `keyEquivalent`를 바꾸고, 새 키를 받는 동안에는 모두 비웁니다.
+- 단축키는 [app.js](../app/web/app.js)의 `shortcutGroups` 한 표에 있습니다. 키는 `mod alt shift K` 꼴로 적고(`e.code` 기준), 바꾼 것만 설정의 `keys`에 동작별로 저장합니다(빈 문자열은 키 없음). 저장할 때는 바뀐 목록 전체를 보냅니다. ⌘·Ctrl 없는 키와 논문에서만 듣는 키, 양쪽 사이드바 키는 페이지가 처리합니다. 편집기에서 쓰는 ⌘B와 충돌하지 않도록 사이드바 메뉴에 이 키를 직접 등록하지 않습니다. macOS 메뉴에 있는 동작은 `tellMenu`가 창에 알려 `keyEquivalent`를 바꾸고, 새 키를 받는 동안에는 모두 비웁니다.
 - [cuts.js](../app/web/cuts.js)는 가린 자리를 화면에 그리고, 같은 그림으로 PDF 사본을 만듭니다. 사본은 PDF.js 편집기가 `annotationStorage`에 두는 형식(형광펜 9, 그림 13, 상자와 취소선 15)을 직접 채워 `saveDocument()`로 저장합니다. 여백 메모가 있는 쪽은 저장된 파일 끝에 새로 쓰인 쪽 객체의 `MediaBox`를 같은 바이트 수 안에서 고쳐 넓히고, 다시 열어 너비를 확인합니다. 넓어지지 않은 쪽은 원래 너비로 다시 만듭니다. 공개된 API가 아니므로 PDF.js 버전을 올리면 `tests/pdf.py`의 사본 확인을 꼭 돌리세요. macOS 미리보기는 그림의 비율을 지키고 형광펜의 불투명도를 무시하므로, 그림을 자리와 같은 크기로 만들고 색을 엷게 넣습니다.
 
 ### Word와 한글 문서 보기
@@ -187,7 +189,7 @@ python3 tests/mac.py dist/test/Dayfolio.app
 | --- | --- |
 | [workflow.py](../tests/workflow.py) | 일지, 첨부, 보고서, 백업 등 개인 일지의 흐름 |
 | [editor.py](../tests/editor.py) | Markdown 글 상자, 보고서로 옮긴 글, 화면 크기 버튼 |
-| [outline.py](../tests/outline.py) | 목차표의 글 상자, 창, 논문 옆의 탭. WebKit은 아래와 같이 확인합니다. |
+| [outline.py](../tests/outline.py) | 목차표의 글 상자, 창, 논문 옆 패널. WebKit은 아래와 같이 확인합니다. |
 | [formulas.py](../tests/formulas.py) | 수식의 입력, 읽기, 복사, 인쇄. WebKit은 아래와 같이 확인합니다. |
 | [pdf.py](../tests/pdf.py) | PDF 미리보기, 읽기 화면, 인용, 주석, 질문. `BROWSER_ENGINE=webkit`이면 WebKit으로 확인합니다. |
 | [documents.py](../tests/documents.py) | Word와 한글 문서의 읽기 화면, 인용, 악성 문서와 손상된 문서. WebKit은 위와 같이 확인합니다. |

@@ -92,17 +92,21 @@ function setupRefLinks(doc) {
       view.dispatch({ changes: { from, to: head, insert }, selection: { anchor: from + insert.length }, userEvent: 'input.link', scrollIntoView: true });
       el.focus();
     };
-    const menu = list;
+    place();
+  });
+  function place() {
+    if (!list) return;
+    const menu = list, el = editor, { view } = el;
     win.requestAnimationFrame(() => {
       if (list !== menu || !el.isConnected) return;
-      const r = view.coordsAtPos(head);
+      const r = view.coordsAtPos(view.state.selection.main.head);
       if (!r) return hide();
       const origin = menu.offsetParent?.closest('[aria-modal]')?.getBoundingClientRect();
       menu.style.left = Math.max(6, Math.min(r.left, win.innerWidth - menu.offsetWidth - 6)) - (origin?.left || 0) + 'px';
       menu.style.top = (r.bottom + menu.offsetHeight + 6 <= win.innerHeight ? r.bottom + 4 : Math.max(4, r.top - menu.offsetHeight - 4)) - (origin?.top || 0) + 'px';
       menu.style.visibility = 'visible';
     });
-  });
+  }
   doc.addEventListener('mousedown', (e) => {
     if (!list) return;
     if (!list.contains(e.target)) return hide();
@@ -124,7 +128,7 @@ function setupRefLinks(doc) {
     e.stopImmediatePropagation();
   }, true);
   doc.addEventListener('focusout', (e) => { if (editor?.contains(e.target)) hide(); });
-  win.addEventListener('resize', hide);
+  win.addEventListener('resize', place);
   doc.addEventListener('click', (e) => {
     const button = e.target.closest?.('.wikiLink');
     if (!button || locked) return;

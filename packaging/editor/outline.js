@@ -158,7 +158,7 @@ function rows(state) {
       owner = own;
     }
     const ancestors = parents.filter((p) => !['없음', '–', '•'].includes(shapes[p.level])).map((p) => p.n),
-      depth = parents.length,
+      depth = own === body ? owner + 1 : own,
       text = own === body ? '' : label(shapes[own], counts[own], ancestors);
     result.push({ line, ...p, own, owner, depth, text, circled: shapes[own] === '①' });
     if (own !== body) parents.push({ level: own, n: counts[own] });

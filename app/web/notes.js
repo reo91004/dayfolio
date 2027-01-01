@@ -366,6 +366,7 @@ function newLabel(button, id) {
 }
 // What stands beside the paper: its notes, the conversations about it, its translation, the outline, or the day.
 function showBeside(tab) {
+  reader.outlineSide = false;
   prefs.paperTab = tab === 'day' ? '' : tab;
   reader.sheet ||= reader.el.classList.contains('cover');
   pdfPlace();

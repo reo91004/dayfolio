@@ -409,7 +409,8 @@ func menuBar(_ app: App) -> NSMenu {
     page("다음 날", "dayby:1", "\u{F703}", [.command, .option]), page("남은 할 일", "todos", "t", [.command, .shift]),
     .separator(),
   ] + views.enumerated().map { page($1.0, "view:" + $1.1, String($0 + 1)) } + [
-    .separator(), page("사이드바 보기/가리기", "sidebar", "l"), side, .separator(),
+    .separator(), page("사이드바 보기/가리기", "sidebar"), side,
+    page("논문 오른쪽 패널 보기/가리기", "readerSide"), .separator(),
     page("실제 크기", "zoomReset", "0"), page("확대", "zoomIn", "+"), page("축소", "zoomOut", "-"), .separator(),
     item("전체 화면 시작", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
   ])

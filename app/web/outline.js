@@ -5,7 +5,6 @@
 // own: this page draws all editors and is the only one that saves.
 let outlineOn = { id: 'outline-all', day: '', title: '' }, // a specific day disambiguates copies of the same outline
   outlineWindow = null,
-  outlineDetached = false,
   outlineJump,
   lastInk = '#c2311f';
 const outlineName = '목차표',
@@ -44,7 +43,7 @@ const outlinesHere = () => (filter ? taggable().filter((p) => p.id === filter ||
 function outlineCard(p) {
   const lines = p.text.split('\n').filter((l) => outlineText(l) && plainText(outlineParts(l).words)).slice(0, 9);
   return `<div class="material"><button data-outline="${p.id}"><span class="sheet outlineSheet"><span>${lines.map((l) => `<span class="out${outlineParts(l).level ?? 0}">${esc(plainText(outlineParts(l).words))}</span>`).join('')}</span></span><span class="name strong">${esc(outlineTitle(p))}</span></button>
- <div class="row">${lastDay(p.day)}<span class="truncate grow">· ${outlineName}</span><div class="outlineActions">${outlineActionIcons((act) => `data-outline-action="${act}" data-id="${p.id}" data-day="${p.day}"`)}<button class="quiet" data-outline-action="window" data-id="${p.id}" data-day="${p.day}" title="${prefs.outlineInline ? '새 창으로' : '현재 창에서 열기'}" aria-label="목차표 ${prefs.outlineInline ? '새 창으로' : '현재 창에서 열기'}">${ic(prefs.outlineInline ? 'app-window' : 'panel-left', 14)}</button></div></div>${tree(filter).length ? `<span class="owners">${tag(outlineOwner(p.id))}</span>` : ''}</div>`;
+ <div class="row">${lastDay(p.day)}<span class="truncate grow">· ${outlineName}</span><div class="outlineActions">${outlineActionIcons((act) => `data-outline-action="${act}" data-id="${p.id}" data-day="${p.day}"`)}<button class="quiet" data-outline-action="export" data-id="${p.id}" data-day="${p.day}" title="Markdown 내보내기…" aria-label="목차표 Markdown 내보내기">${ic('download', 14)}</button><button class="quiet" data-outline-action="window" data-id="${p.id}" data-day="${p.day}" title="${prefs.outlineInline ? '새 창으로' : '현재 창에서 열기'}" aria-label="목차표 ${prefs.outlineInline ? '새 창으로' : '현재 창에서 열기'}">${ic(prefs.outlineInline ? 'app-window' : 'panel-left', 14)}</button></div></div>${tree(filter).length ? `<span class="owners">${tag(outlineOwner(p.id))}</span>` : ''}</div>`;
 }
 const outlineNow = () => outlineEntry(outlineOn.id, outlineOn.day);
 function outlineEntry(id, date) {
@@ -86,11 +85,77 @@ function turnOutline(id, title) {
   }
   drawOutline();
 }
-function newOutline(of) {
-  const names = outlinesOf(of).map(outlineTitle);
-  let n = 1;
-  while (names.includes(n > 1 ? `${outlineName} ${n}` : outlineName)) n++;
-  turnOutline(names.length ? `outline-${of}_${uid().replace(/-/g, '').slice(0, 12)}` : 'outline-' + of, n > 1 ? `${outlineName} ${n}` : '');
+function newOutline(of, title = outlineName) {
+  const names = new Set(outlinesOf(of).map(outlineTitle));
+  let name = title;
+  for (let n = 2; names.has(name); n++) {
+    const suffix = ' ' + n;
+    name = [...title].slice(0, 40 - suffix.length).join('') + suffix;
+  }
+  turnOutline(names.size ? `outline-${of}_${uid().replace(/-/g, '').slice(0, 12)}` : 'outline-' + of, name);
+}
+// One project can collect several outlines. An imported file always becomes a new document.
+function addProjectOutline(of, title, text = '') {
+  if (!of || !project(of)) return toast('프로젝트를 먼저 선택하세요.', true);
+  newOutline(of, title);
+  writeOutline(text);
+  if (view === 'project') {
+    archKind = '';
+    projectView();
+  }
+  showOutline(outlineOn.id);
+  if (text) toast(`‘${outlineNow().title}’ 목차표로 가져왔습니다.`);
+}
+function createOutline(of) {
+  modal('새 목차표', `<form id="outlineCreate"><label class="control">목차표 이름<input class="txt" name="title" maxlength="40" placeholder="예: 선행연구 정리" required autofocus></label>
+    <div class="flex"><button type="button" class="btn" data-a="close">취소</button><button type="submit" class="btn primary">만들기</button></div></form>`, '', 'compact');
+  $('#outlineCreate').onsubmit = (e) => {
+    e.preventDefault();
+    const title = e.target.elements.title.value.trim();
+    if (!title || /[\p{Cc}\u2028\u2029]/u.test(title)) {
+      toast('목차표 이름을 한 줄로 입력하세요.', true);
+      return e.target.elements.title.focus();
+    }
+    closeModal(true);
+    addProjectOutline(of, title);
+  };
+}
+function importOutline(of) {
+  const chooser = document.createElement('input');
+  chooser.type = 'file';
+  chooser.accept = '.md,.markdown';
+  chooser.onchange = async () => {
+    const file = chooser.files[0];
+    if (!file) return;
+    if (!/\.(md|markdown)$/i.test(file.name)) return toast('Markdown 파일(.md, .markdown)을 고르세요.', true);
+    // Every line is laid out at once in the outline editor.
+    if (file.size > 2 * 1024 * 1024) return toast('2 MB 이하의 Markdown 파일을 선택하세요.', true);
+    let source;
+    try {
+      source = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+      if (source.includes('\0')) throw Error();
+    } catch {
+      return toast('파일을 읽을 수 없습니다. UTF-8로 저장한 Markdown 파일인지 확인하세요.', true);
+    }
+    const title = file.name.normalize('NFC').replace(/\.(md|markdown)$/i, '').replace(/[\p{Cc}\u2028\u2029]/gu, ' ').trim();
+    let text;
+    try {
+      text = readOutlineFile(source);
+    } catch (e) {
+      return toast(e.message, true);
+    }
+    if (!outlineText(text)) return toast('가져올 글이 없는 파일입니다.', true);
+    addProjectOutline(of, [...title].slice(0, 40).join('') || outlineName, text);
+  };
+  chooser.click();
+}
+function exportOutline({ title, text }) {
+  const content = outlineFileText(text);
+  if (!native) return download(title + '.md', content);
+  copyJob(api('outline-export', { title, text: content }).then(({ path, typed }) => {
+    if (typed) return saveToDownloads({ title: title + '.md', text: content });
+    if (path) toast('Markdown 사본을 저장했습니다. ' + path);
+  }));
 }
 function renameOutline(id, day, title) {
   const v = dayDraft(day);
@@ -133,7 +198,7 @@ function fillOutline(box) {
   box.className = 'outlineBox';
   box.innerHTML = `<div class="outlineHead"><button class="quiet outlinePick" data-do="pick" aria-expanded="false" title="다른 목차표 열기, 새로 만들기, 이름 바꾸기"></button><span class="outlineTitleActions">${outlineActionIcons((act) => `data-do="${act}"`)}</span><span class="grow"></span>
   ${sheets ? `<span class="xs muted">단</span><div class="segment across" role="group" aria-label="단 수">${[1, 2, 3].map((n) => `<button data-across="${n}" title="${n}단"><span>${n}</span></button>`).join('')}</div>` : ''}
-  ${tool('page', 'file-plus-2', '쪽 나누기', '다음 단이나 쪽으로 넘깁니다 (Ctrl+Enter)')}${tool('copy', 'copy', '복사', 'Markdown으로 복사합니다')}${own ? '' : tool('window', 'app-window', '새 창으로', '목차표를 새 창으로 옮기고 논문을 넓게 봅니다')}</div>
+  ${tool('page', 'file-plus-2', '쪽 나누기', '다음 단이나 쪽으로 넘깁니다 (Ctrl+Enter)')}${tool('copy', 'copy', '복사', 'Markdown으로 복사합니다')}${own ? '' : tool('window', 'app-window', '새 창으로', '목차표를 별도 창에서 엽니다')}</div>
   <div class="outlineTools"><div class="segment" role="group" aria-label="단계">${outlineLevels.map(([t, title], i) => `<button class="out${i}" data-level="${i}" title="${title}"><span>${t}</span></button>`).join('')}</div>
   <button class="quiet" data-do="number" title="번호 모양과 시작 번호">번호</button>${tool('looks', 'palette', '모양', '색, 글꼴, 들여쓰기, 줄 간격, 용지')}</div>
   <div class="outlineMenu" tabindex="-1" hidden></div>
@@ -227,6 +292,28 @@ function fillOutline(box) {
     drawOutline();
     pageIn(box).focus();
   });
+  box.addEventListener('change', (e) => {
+    const field = e.target;
+    if (!field.matches('.lookMeasure [type=number]')) return;
+    if (field.value && field.validity.valid) setLook(field.name, field.valueAsNumber);
+    else field.value = looksNow()[field.name];
+    updateMeasure(field);
+  });
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing && e.target.matches('.lookMeasure [type=number]')) {
+      e.preventDefault();
+      list.focus();
+    }
+  });
+  function updateMeasure(field) {
+    const row = field.closest('.lookMeasure'),
+      range = row.querySelector('[type=range]'),
+      value = field.valueAsNumber;
+    if (field === range) row.querySelector('[type=number]').value = value;
+    else range.value = value;
+    range.style.setProperty('--at', value - range.min);
+    if (box.dataset.compact === 'true') row.querySelector('output').textContent = appliedValue(field.name, value);
+  }
   box.addEventListener('input', (e) => {
     const { name, value } = e.target;
     if (name === 'compact') {
@@ -246,10 +333,9 @@ function fillOutline(box) {
       el.restart(+value);
       list.querySelector('output').textContent = el.numbering.current;
     }
-    if (!e.target.matches('[type=range]')) return;
-    e.target.closest('label').querySelector('output').textContent = lookValue(name, +value, box.dataset.compact === 'true');
-    e.target.style.setProperty('--at', value - e.target.min);
-    setLook(name, +value);
+    if (!e.target.matches('.lookMeasure input') || !value || !e.target.validity.valid) return;
+    if (e.target.type === 'range') setLook(name, +value);
+    updateMeasure(e.target);
   });
   box.addEventListener('click', (e) => {
     const at = (s) => e.target.closest(s),
@@ -310,6 +396,7 @@ function fillOutline(box) {
       list.innerHTML = `<p>‘${esc(outlineNow().title)}’의 글을 모두 삭제합니다. 되돌릴 수 없습니다.</p><div class="flex"><span class="grow"></span><button class="btn" data-do="pick">취소</button><button class="btn warn" data-do="dropped">삭제</button></div>`;
       return;
     } else if (act === 'dropped') dropOutline(list.dataset.id, list.dataset.day);
+    else if (act === 'export') exportOutline(outlineNow());
     else if (act === 'new') newOutline(outlineOf(outlineOn.id));
     else if (to) turnOutline(to);
     else if (of) turnOutline(lastOutline(of));
@@ -353,7 +440,7 @@ function outlineList() {
     act = (name, icon, t) => `<button class="menuitem" data-do="${name}">${ic(icon, 14)}<span>${t}</span></button>`,
     others = taggable().filter((p) => p.id !== own);
   if (!all.some((p) => p.id === id)) all.push({ id, title });
-  return `${all.map((p) => row(`data-to="${p.id}"`, esc(outlineTitle(p)), p.id === id)).join('')}<hr>${act('new', 'plus', '새 목차표')}${act('rename', 'pencil', '이름 바꾸기')}${all.length > 1 || outlineNow().text ? act('drop', 'trash-2', '삭제') : ''}
+  return `${all.map((p) => row(`data-to="${p.id}"`, esc(outlineTitle(p)), p.id === id)).join('')}<hr>${act('new', 'plus', '새 목차표')}${act('export', 'download', 'Markdown 내보내기…')}${act('rename', 'pencil', '이름 바꾸기')}${all.length > 1 || outlineNow().text ? act('drop', 'trash-2', '삭제') : ''}
   <hr><h3 class="xs muted">다른 프로젝트</h3>${others.map((p) => row(`data-of="${p.id}"`, indent(p) + dot(p) + ' ' + esc(p.name))).join('')}${own === 'all' ? '' : row('data-of="all"', '프로젝트 없음')}`;
 }
 function showLevel(box) {
@@ -458,10 +545,7 @@ function compactValue(name, value) {
   if (name === 'spacing') return Math.max(120, Math.round(value * 0.9));
   return Math.min(value, Math.max(12.5, Math.round(value * 0.88 * 2) / 2));
 }
-function lookValue(name, value, compact) {
-  const shown = compact ? compactValue(name, value) : value;
-  return (shown === value ? value : `${value} → ${shown}`) + (name === 'spacing' ? '%' : 'px');
-}
+const appliedValue = (name, value) => `적용 ${compactValue(name, value)}${name === 'spacing' ? '%' : 'px'}`;
 function wear(box) {
   if (box.wears === looksKept()) return;
   box.wears = looksKept();
@@ -515,14 +599,14 @@ function drawLooks(box, level = +box.querySelector('.outlineMenu [data-look=leve
   const l = looksNow(),
     group = (name, label, list) => `<div class="line"><b>${label}</b><div class="segment" role="group" aria-label="${label}">${list.map(([v, t]) => `<button data-look="${name}" data-v="${v}" class="${v === (name === 'level' ? level : l[name]) ? 'current' : ''}" aria-pressed="${v === (name === 'level' ? level : l[name])}"><span>${t}</span></button>`).join('')}</div></div>`,
     toggle = (name, t) => `<button class="look-${name} ${l[name + level] ? 'current' : ''}" data-look="${name + level}" aria-pressed="${l[name + level]}"><span>${t}</span></button>`,
-    slide = (name, label, min, max, step) => `<label class="line"><b>${label}</b><span class="slider" style="--last:${max - min}"><input type="range" name="${name}" min="${min}" max="${max}" step="${step}" value="${l[name]}" style="--at:${l[name] - min}"></span><output>${lookValue(name, l[name], l.compact)}</output></label>`,
+    slide = (name, label, min, max, step, ticks) => `<div class="line lookMeasure" data-name="${name}"><b>${label}</b><span class="slider" style="--last:${max - min}"><input type="range" name="${name}" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${l[name]}" style="--at:${l[name] - min}"><span class="lookTicks" aria-hidden="true">${ticks.map((v) => `<i style="left:${(v - min) / (max - min) * 100}%"></i>`).join('')}<i class="lookDefault" style="left:${(plainLooks[name] - min) / (max - min) * 100}%" title="기본 ${plainLooks[name]}${name === 'spacing' ? '%' : 'px'}"></i></span></span><label class="lookNumber"><input type="number" name="${name}" aria-label="${label} 설정값" min="${min}" max="${max}" step="${step}" value="${l[name]}"><span>${name === 'spacing' ? '%' : 'px'}</span></label><output ${l.compact ? '' : 'hidden'}>${l.compact ? appliedValue(name, l[name]) : ''}</output></div>`,
     list = box.querySelector('.outlineMenu'),
     at = [...list.querySelectorAll('button, input')].indexOf(box.ownerDocument.activeElement);
-  list.innerHTML = `<div class="outlineLooks"><label class="line density"><span class="grow"><b>촘촘하게 보기</b><small class="hint">${l.compact ? '설정값 → 적용값 · 끄면 원래대로' : '글자와 간격을 함께 줄입니다'}</small></span><input class="switch" type="checkbox" name="compact" ${l.compact ? 'checked' : ''}></label>
+  list.innerHTML = `<div class="outlineLooks"><label class="line density"><span class="grow"><b>촘촘하게 보기</b><small class="hint">${l.compact ? '설정값 입력 · 아래는 적용값' : '글자와 간격을 함께 줄입니다'}</small></span><input class="switch" type="checkbox" name="compact" ${l.compact ? 'checked' : ''}></label>
   <hr>${group('level', '단계', outlineLevels.map(([t], i) => [i, t]))}
   <div class="line"><b>색</b><div class="swatches" role="group" aria-label="색">${inkButtons(level, l['color' + level])}</div></div>
-  <div class="line"><b>글자</b><div class="segment toggles">${toggle('bold', '굵게')}${toggle('italic', '기울임')}</div></div>${slide('size' + level, '크기', 11, 30, 0.5)}
-  <hr>${slide('indent', '들여쓰기', 0, 60, 2)}${slide('spacing', '줄 간격', 120, 240, 5)}${group('font', '글꼴', [['', '고딕'], ['serif', '명조'], ['mono', '고정폭']])}${group('paper', '용지', [['', '무지'], ['lines', '줄'], ['grid', '모눈']])}
+  <div class="line"><b>글자</b><div class="segment toggles">${toggle('bold', '굵게')}${toggle('italic', '기울임')}</div></div>
+  <div class="lookMeasures">${slide('size' + level, '크기', 11, 30, 0.5, [12, 16, 20, 24, 28])}${slide('indent', '들여쓰기', 0, 60, 1, [0, 12, 24, 36, 48, 60])}${slide('spacing', '줄 간격', 120, 240, 1, [120, 150, 180, 210, 240])}<span class="lookScaleHint hint">굵은 눈금은 기본값</span></div><hr>${group('font', '글꼴', [['', '고딕'], ['serif', '명조'], ['mono', '고정폭']])}${group('paper', '용지', [['', '무지'], ['lines', '줄'], ['grid', '모눈']])}
   <div class="flex"><span class="hint grow">모든 목차표에 적용합니다.</span><button class="quiet" data-look="plain">${ic('rotate-ccw', 14)}<span>처음으로</span></button></div></div>`;
   list.querySelectorAll('button, input')[at]?.focus();
 }
@@ -589,15 +673,14 @@ function openOutline(id, day = '', at) {
   outlineWindow = window.open('outline.html', 'dayfolioOutline', 'popup,width=480,height=720');
   if (!outlineWindow) toast('새 창이 차단되었습니다. 새 창을 사용하려면 팝업을 허용해 주세요.', true);
 }
-// Fold the reader only once the popup is ready. Keep the saved reading width for when it closes.
+// Return to the previous tab only once the popup has opened.
 function detachOutline() {
   const side = reader?.tab === 'outline' && reader.el.querySelector('.paperOutline md-text');
   if (!side) return;
   const { anchor, head } = side.view.state.selection.main,
     editor = pageIn(outlineShown());
   editor.view.dispatch({ selection: { anchor, head }, scrollIntoView: true });
-  outlineDetached = true;
-  reader.restoreOutlineSheet = reader.el.classList.contains('cover') && reader.sheet;
+  reader.outlineSide = false;
   reader.sheet = false;
   pdfPlace();
   editor.focus();
@@ -612,12 +695,6 @@ function outlineReady(win) {
   else pageIn(outlineShown()).focus();
   if (outlineJump !== undefined) pageIn(outlineShown()).enter(outlineJump);
   outlineJump = undefined;
-  win.addEventListener('pagehide', () => {
-    if (outlineWindow !== win || !outlineDetached) return;
-    outlineDetached = false;
-    if (reader?.restoreOutlineSheet && prefs.paperTab === 'outline') reader.sheet = true;
-    pdfPlace();
-  });
   // The keys of the app work here, too. What they open is in its own window. WebView2 sizes this one by itself.
   win.addEventListener('keydown', (e) => {
     const act = !e.defaultPrevented && !e.isComposing && !locked && (e.metaKey || e.ctrlKey) && keyed(e),
@@ -698,6 +775,7 @@ function toOutline() {
 // Card actions keep their own target while another editor can remain open.
 function outlineCardAction(button) {
   const { id, day, outlineAction: action } = button.dataset, target = outlineEntry(id, day);
+  if (action === 'export') return exportOutline(target);
   if (action === 'window') return showOutline(id, day, undefined, !prefs.outlineInline);
   if (action === 'rename') {
     modal('목차표 이름 바꾸기', `<form class="outlineRename flex"><input maxlength="40" aria-label="목차표 이름" value="${esc(target.title)}"><button class="btn primary">바꾸기</button></form>`, '', 'compact');

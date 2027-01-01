@@ -442,6 +442,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       pill=p.locator('.paperAsk .aiPill');pill.click();p.locator('.howMenu .stops span',has_text='medium').click();p.keyboard.press('Escape');assert p.evaluate("document.activeElement===$('#askText')") and pill.inner_text()=='Claude Sonnet · medium'
       # The body is locked, as by a dialog: with the root locked too, the top bar would leave its place while a dialog is open.
       scrolls="getComputedStyle(document.body).overflowY!=='hidden'";assert not p.evaluate(scrolls) and p.evaluate("getComputedStyle(document.documentElement).overflowY")=='visible';p.locator('.besideTabs [data-beside=day]').click();assert p.evaluate(scrolls);p.locator('.besideTabs [data-beside=ask]').click()
+      # The default outline window leaves the question and its draft in the reader.
+      ask.fill('질문 초안')
+      with p.expect_popup() as popup:reader.locator('.openOutline').click()
+      popup.value.locator('md-text .cm-content').wait_for()
+      assert ask.is_visible() and ask.input_value()=='질문 초안' and p.evaluate("reader.tab==='ask'")
+      popup.value.close()
       ask.fill('무엇을 고정했나?');ask.evaluate("e=>e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true}))");assert p.locator('.paperAsk .msg').count()==0
       ask.press('Escape');assert reader.count()==1 and p.evaluate("document.activeElement===$('.pdfScroll')");ask.press('Enter')
       answers.first.wait_for();until("!$('.paperAsk [data-ai=stop]')");assert p.locator('.aiAbout').count()==0 and '연구 방법' in p.locator('.msg.you .aiPassage').inner_text() and '연구 방법' in pinned.inner_text() and ask.get_attribute('placeholder')=='이 구절에 대해 이어서 질문하기'
@@ -492,7 +498,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       reader.locator('.pdfClose').click();line('scan.pdf').click();p.locator('.paperAsk .aiStart button').first.click();p.locator('.paperAsk',has_text='글자가 없는 PDF입니다').wait_for();assert len(told())==8;(bin/'go').touch()
       p.wait_for_timeout(300);reader.locator('.pdfClose').click();line('paper.pdf').click();until("$('.paperAsk .msg.reply')?.innerText.includes('기다리는 중 끝')");assert ask.input_value()=='쓰던 말'
       # Below 900 px it is in the sheet, and it is all there after a restart.
-      p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for();reader.locator('.noteToggle').click();ask.wait_for();assert p.locator('.besideTabs button:visible').all_inner_texts()==['주석','질문','번역','목차표'];shot('ask750')
+      p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for();reader.locator('.noteToggle').click();ask.wait_for();assert p.locator('.besideTabs button:visible').all_inner_texts()==['주석','질문','번역'];shot('ask750')
       # Escape closes the open choice, and not the sheet as well.
       pill.click();p.locator('.howMenu').wait_for();p.keyboard.press('Escape');assert p.locator('#overlay .howMenu').count()==0 and p.locator('#pdfReader.cover.listed').count()==1
       # However low the sheet and long the question, the button to send it stays in sight.

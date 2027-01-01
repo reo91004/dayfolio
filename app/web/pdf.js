@@ -322,8 +322,12 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', words = '', fr
    <span class="flex pdfPages"><input class="txt pdfPage" inputmode="numeric" aria-label="쪽 번호" value="1" disabled><span class="muted pdfCount">/ –</span></span>
    <span class="flex pdfZoom">${icon('minus', '', '축소', '', 'small out', 15)}<button class="quiet pop pdfScale" title="보기 배율" aria-label="보기 배율" aria-haspopup="dialog"><span>너비</span>${ic('chevrons-up-down', 12)}</button>${icon('plus', '', '확대', '', 'small in', 15)}</span>
    ${icon('search', '', '문서에서 찾기', '', 'small pdfFindBtn')}
-   <button class="barBtn noteToggle" title="주석, 질문, 번역, 목차표">${ic('sticky-note', 16)}<span>주석·질문·번역</span></button>
+   <button class="barBtn noteToggle" title="주석, 질문, 번역">${ic('sticky-note', 16)}<span>주석·질문·번역</span></button>
    <button class="barBtn pdfNotes" title="일지 쓰기">${ic('notebook-pen', 16)}<span>일지</span></button>
+   <div class="readerOutline" role="group" aria-label="목차표" ${app.demo || paper.shared ? 'hidden' : ''}>
+     <button class="barBtn openOutline" aria-label="목차표">${ic('list-tree', 16)}<span>목차표</span></button>
+     <button class="outlineWhere" aria-haspopup="dialog" aria-label="목차표 열 위치 선택" title="목차표 열 위치 선택">${ic('chevron-down', 13)}</button>
+   </div>
    ${icon('ellipsis', '', '더 보기', '', 'small pdfMore')}
    ${icon('panel-left', '', '', '', 'small pdfWide')}
    ${icon('x', '', '닫기', '', 'small pdfClose')}
@@ -336,7 +340,7 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', words = '', fr
   </div>
   <section class="paperNotes" aria-label="주석·질문·번역·목차표">
    ${grip.replace('"grip"', '"grip low"').replace('vertical', 'horizontal').replace('너비', '높이')}
-   <div class="segment besideTabs"><button data-beside="day"><span>일지</span></button><button data-beside="notes"><span>주석</span></button><button data-beside="ask"><span>질문</span></button><button data-beside="translation"><span>번역</span></button><button data-beside="outline"><span>${outlineName}</span></button></div>
+   <div class="segment besideTabs"><button data-beside="day"><span>일지</span></button><button data-beside="notes"><span>주석</span></button><button data-beside="ask"><span>질문</span></button><button data-beside="translation"><span>번역</span></button></div>
    ${icon('x', '', '닫기', '', 'small noteShut')}
    <div class="row noteHead"><b class="sm noteCount"></b></div>
    <div class="flex wrap noteFilter" role="group" aria-label="라벨로 고르기"></div>
@@ -374,12 +378,19 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', words = '', fr
   const on = (sel, type, fn) => el.querySelector(sel).addEventListener(type, fn);
   noteEvents(R, on);
   on('.pdfClose', 'click', closePdf);
-  on('.pdfWide', 'click', () => {
-    prefs.paperWide = !R.el.classList.contains('cover');
-    outlineDetached = false;
-    R.sheet = false;
-    pdfPlace();
-    savePrefs({ paperWide: prefs.paperWide }).catch((x) => toast(x.message, true));
+  on('.pdfWide', 'click', toggleReaderSide);
+  on('.openOutline', 'click', () => readerOutline(prefs.outlineInline));
+  on('.outlineWhere', 'click', (e) => {
+    const label = R.el.querySelector('.pdfWide').hidden ? '아래에서 열기' : '오른쪽에서 열기';
+    menu(e.currentTarget, '목차표 열기',
+      `<button class="menuitem" data-place="window">${ic('app-window', 16)}새 창에서 열기</button>
+       <button class="menuitem" data-place="side">${ic('panel-left', 16)}${label}</button>`);
+    $('#overlay .modal').onclick = (event) => {
+      const place = event.target.closest('[data-place]')?.dataset.place;
+      if (!place) return;
+      closeModal();
+      if (R === reader) readerOutline(place === 'side');
+    };
   });
   on('.pdfNotes', 'click', () => pdfAway(true));
   back.onclick = () => pdfAway(false);
@@ -733,12 +744,43 @@ function pdfAway(away) {
   reader.el.classList.toggle('away', away);
   pdfPlace();
 }
+function toggleReaderSide() {
+  const R = reader;
+  if (!R || R.el.classList.contains('away')) return;
+  if (R.el.querySelector('.pdfWide').hidden) {
+    R.sheet = !R.sheet;
+    return pdfPlace();
+  }
+  prefs.paperWide = !prefs.paperWide;
+  R.sheet = false;
+  pdfPlace();
+  savePrefs({ paperWide: prefs.paperWide }).catch((x) => toast(x.message, true));
+}
+
+// Keep the current conversation or translation behind the outline, including any unsent text.
+function readerOutline(side) {
+  const R = reader;
+  if (!side) {
+    openOutline();
+    if (outlineShown() && R.tab === 'outline') detachOutline();
+    return;
+  }
+  R.outlineSide = true;
+  const narrow = R.el.querySelector('.pdfWide').hidden;
+  if (!narrow && prefs.paperWide) toggleReaderSide();
+  else {
+    R.sheet = narrow;
+    pdfPlace();
+  }
+  const editor = R.el.querySelector('.paperOutline md-text');
+  editor?.focus();
+}
 function pdfPlace() {
   const R = reader;
   if (!R) return;
   const desk = $('#desk').getBoundingClientRect(),
     able = desk.width >= 900 && (view === 'home' || !R.paper.shared),
-    split = able && !prefs.paperWide && !(outlineDetached && prefs.paperTab === 'outline'),
+    split = able && !prefs.paperWide,
     fold = R.el.querySelector('.pdfWide'),
     notes = prefs.sizes?.notes
       ? between(prefs.sizes.notes, 320, desk.width - 380)
@@ -746,12 +788,18 @@ function pdfPlace() {
   document.body.classList.toggle('pdfSplit', split);
   R.el.classList.toggle('cover', !split);
   fold.hidden = !able;
-  fold.title = split ? '옆 화면 접고 넓게 읽기' : '옆 화면 펼치기';
+  const shortcut = keyText('readerSide');
+  fold.title = (split ? '옆 화면 접고 넓게 읽기' : '옆 화면 펼치기') + (shortcut ? ` (${shortcut})` : '');
   fold.setAttribute('aria-label', fold.title);
   fold.setAttribute('aria-pressed', !split);
   // The notes and the conversations stand in the place of the day, or below the paper. Outside the journal, as when a
   // project is studied, there is no day beside it.
-  const tab = split ? prefs.paperTab || (view === 'home' ? '' : 'notes') : R.sheet ? prefs.paperTab || 'notes' : '';
+  // Earlier versions stored the outline as a fifth tab.
+  const previous = prefs.paperTab === 'outline' ? '' : prefs.paperTab,
+    tab = split || R.sheet ? (R.outlineSide ? 'outline' : previous || (split && view === 'home' ? '' : 'notes')) : '',
+    outline = R.el.querySelector('.openOutline');
+  outline.setAttribute('aria-pressed', tab === 'outline');
+  outline.title = prefs.outlineInline ? (able ? '목차표를 오른쪽에서 열기' : '목차표를 아래에서 열기') : '목차표를 새 창에서 열기';
   R.el.classList.toggle('listed', !!tab);
   R.el.classList.toggle('asking', tab === 'ask');
   R.el.classList.toggle('translating', tab === 'translation');
@@ -835,6 +883,7 @@ function pdfKey(act) {
     const shown = [...R.el.querySelectorAll('.besideTabs button')].filter((b) => b.offsetParent);
     // With the sheet closed there are no tabs yet, so the first press opens it.
     if (!shown.length) R.el.querySelector('.noteToggle').click();
+    else if (R.tab === 'outline') shown[step > 0 ? 0 : shown.length - 1].click();
     else shown[shown.findIndex((b) => b.matches('.current')) + step]?.click();
   } else return;
   return true;
