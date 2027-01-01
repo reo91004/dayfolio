@@ -3181,7 +3181,7 @@ details[open] > summary {
     overflow: visible;
     z-index: 1;
   }
-  .board .cell > :not(.ring) {
+  .board .cell > :not(.ring, .previewDayTarget) {
     position: relative;
   }
   .board .ring {
@@ -5780,12 +5780,12 @@ a[href^='#pdf-'] {
   padding: 0;
 }
 .overview .todo button,
-.overview .recent button:not(.btn) {
+.overview .recent > :is(button:not(.btn), .previewDay) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.overview .recent button:not(.btn) {
+.overview .recent > :is(button:not(.btn), .previewDay) {
   display: flex;
   gap: 12px;
   width: 100%;
@@ -5796,7 +5796,7 @@ a[href^='#pdf-'] {
   line-height: 20px;
   text-align: left;
 }
-.overview .recent button:not(.btn):hover {
+.overview .recent > :is(button:not(.btn), .previewDay):hover {
   background: var(--press);
 }
 .overview .recent .btn {
@@ -6077,3 +6077,9 @@ a[href^='#pdf-'] {
     display: none;
   }
 }
+/* Separate diary and outline targets without nesting interactive controls. */
+.previewDay { position: relative; }
+.previewDay > :not(.previewDayTarget) { pointer-events: none; }
+.previewDay > .previewDayTarget { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; }
+.previewDay .outlinePreview { position: relative; pointer-events: auto; text-align: inherit; }
+.outlinePreview:hover { text-decoration: underline; }
