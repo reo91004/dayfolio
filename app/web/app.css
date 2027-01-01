@@ -3153,6 +3153,13 @@ details[open] > summary {
   .home > .board {
     container: board / inline-size;
   }
+  #board .timeline .empty {
+    min-height: 100%;
+    padding: 8px;
+  }
+  #board .cal {
+    min-height: calc(34px + 64px * var(--rows));
+  }
   .board .cal {
     flex: 1 1 0;
     grid-template-rows: 32px repeat(var(--rows), minmax(64px, 1fr));
@@ -6454,25 +6461,79 @@ a[href^='#pdf-'] {
 .meetingLine .pop { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font: inherit; padding: 0 3px; min-height: 26px; }
 .meetingDot { width: 6px; height: 6px; border-radius: 50%; background: #ba690e; flex: none; }
 .cell.meetingDay::after { content: ''; position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; background: #ba690e; border-radius: 50%; pointer-events: none; }
-.periodGoals { margin-top: 12px; padding: 10px 12px; flex: none; }
-.periodGoals summary { display: flex; align-items: center; gap: 7px; font-size: 12px; cursor: pointer; list-style: none; }
-.periodGoals summary::-webkit-details-marker { display: none; }
-.periodGoals summary > :last-child { margin-left: auto; }
-.periodGoals[open] summary > :last-child { transform: rotate(180deg); }
-.goalPeriods { display: grid; gap: 12px; margin-top: 12px; }
-.goalPeriod { min-width: 0; }
-.goalPeriod > .row { flex-wrap: wrap; gap: 4px 8px; font-size: 12px; }
-.goalPeriod small { font-size: 11px; }
-.goalList { max-height: 144px; overflow: auto; margin: 4px 0; }
-.goalRow { display: flex; align-items: start; gap: 6px; padding: 3px 0; font-size: 12px; }
-.goalRow input { flex: none; margin-top: 4px; }
-.goalText { flex: 1; min-width: 0; text-align: left; line-height: 1.55; overflow-wrap: anywhere; }
+/* One list at a time leaves room for the task even beside a narrow journal. */
+.periodGoals {
+  flex: none;
+  margin: 12px 2px 0;
+  container: goals / inline-size;
+}
+.goalHead, .goalRow, .goalAdd, .goalEmpty {
+  display: flex;
+  align-items: center;
+}
+.goalHead {
+  border-bottom: 1px solid var(--line);
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.goalHead [data-goal-tab] {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 7px 1px 9px;
+  margin: 0 15px -1px 0;
+  border-bottom: 2px solid transparent;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.goalHead [aria-pressed='true'] {
+  border-color: var(--ink);
+  font-weight: 680;
+  color: var(--ink);
+}
+.goalHead [data-goal-tab] span, .goalRange {
+  color: var(--muted);
+  font-weight: 460;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.goalRange { margin: 0 8px 0 auto; }
+.goalList { max-height: 140px; overflow: auto; }
+.goalRow, .goalEmpty, .goalAdd {
+  gap: 10px;
+  min-height: 35px;
+  font-size: 14px;
+  line-height: 1.5;
+  padding: 4px 1px;
+}
+.goalRow + .goalRow { border-top: 1px solid var(--grey); }
+.goalRow input[type='checkbox']:not(.switch) { width: 16px; height: 16px; border-radius: 4px; }
+.goalText {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
 .goalRow.done .goalText { color: var(--muted); text-decoration: line-through; }
-.goalRow .icon { flex: none; width: 22px; height: 22px; color: var(--muted); }
-.goalAdd { display: flex; align-items: center; gap: 4px; }
-.goalAdd .txt { flex: 1; min-width: 0; font-size: 12px; padding: 5px 7px; }
-.goalAdd .icon { flex: none; }
-@container board (min-width: 420px) { .goalPeriods { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } }
+@media (hover: hover) {
+  .goalRow:not(:hover, :focus-within) .icon { opacity: 0; }
+}
+.goalEmpty { color: var(--muted); font-size: 13px; }
+.goalEmpty:hover, .goalText:hover { color: var(--accent); }
+.goalAdd { border-bottom: 1px solid var(--accent); }
+.goalAdd input { flex: 1; min-width: 0; border: none; padding: 0; outline: none; font: inherit; }
+@container goals (max-width: 355px) {
+  .goalHead { flex-wrap: wrap; }
+  .goalHead [data-goal-tab] { font-size: 13px; gap: 3px; margin-right: 6px; }
+  .goalRange { order: 1; width: 100%; margin: 3px 0; font-size: 11px; }
+  .goalHead [data-goal-add] { margin-left: auto; }
+}
 .dailyDraftBox details > summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
 .dailyDraftBox .ddSource, .dailyDraftBox .ddCandidate { border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
 .dailyDraftBox textarea { width: 100%; margin-top: 8px; resize: vertical; max-height: 280px; }

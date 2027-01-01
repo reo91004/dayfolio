@@ -52,6 +52,9 @@ with tempfile.TemporaryDirectory(prefix='dayfolio-drafts-') as tmp, sync_playwri
         p.locator('[data-a=accept]').click();p.locator('.modal').wait_for(state='detached')
         assert '원래 한 일' in p.evaluate('draft.work') and '9/180' in p.evaluate('draft.work')
         assert 'https://www.notion.so/'+'3'*32 in p.evaluate('draft.work') and p.evaluate('draft.learn')=='나의 해석'
+        p.locator('#work .notionRefs').click();p.locator('#overlay .refRow').first.wait_for()
+        assert p.locator('#overlay .refRow').count()==1
+        p.locator('#overlay .refRow').click();p.locator('#overlay .modal').wait_for(state='detached')
         p.locator('[data-a=dailyDraft]').click();p.locator('#ddMake').click();p.locator('#addText').wait_for()
         p.locator('[data-a=accept]').click();p.locator('.toast.err').last.wait_for()
         assert p.evaluate('draft.work').count('9/180')==1
@@ -69,7 +72,11 @@ with tempfile.TemporaryDirectory(prefix='dayfolio-drafts-') as tmp, sync_playwri
             p.set_viewport_size({'width':width,'height':820})
             assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
         p.set_viewport_size({'width':1280,'height':820})
-        hold['page']=True;p.locator('summary',has_text='Notion 연구 기록').click();p.locator('#ddRead').click();assert pending
+        hold['page']=True;p.locator('summary',has_text='Notion 연구 기록').click();p.locator('#ddRead').click()
+        for _ in range(100):
+            if pending:break
+            p.wait_for_timeout(20)
+        assert pending
         p.locator('.modal [data-a=close]').last.click()
         pending[0].fulfill(json={'material':{'title':'추가 자료','url':'https://www.notion.so/'+'6'*32,'text':'닫은 뒤 자료'}})
         p.evaluate('async()=>{while(dailyDraft.running)await new Promise(resolve=>setTimeout(resolve,10))}')

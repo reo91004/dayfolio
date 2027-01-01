@@ -51,8 +51,13 @@ function fitBoard() {
     board = cal?.parentElement;
   if (!cal) return;
   board.classList.remove('tall');
-  board.style.setProperty('--day', Math.round(day.offsetWidth * 1.1) + 'px');
-  board.classList.toggle('tall', day.offsetHeight > day.offsetWidth * 1.4);
+  const rows = +cal.style.getPropertyValue('--rows'),
+    side = Math.round(day.offsetWidth * 1.1),
+    // Leave a full recent-entry row when the calendar shares its column with goals.
+    withList = Math.floor((cal.clientHeight - 32 - 122) / rows),
+    journal = board.id === 'board';
+  board.style.setProperty('--day', (journal ? Math.min(side, withList) : side) + 'px');
+  board.classList.toggle('tall', journal ? withList >= 64 && (board.clientWidth < 600 || day.offsetHeight > day.offsetWidth * 1.4) : day.offsetHeight > day.offsetWidth * 1.4);
   cal.classList.toggle('tight', day.offsetHeight < 88);
 }
 function miniGrass(shared = null, shown = month) {
