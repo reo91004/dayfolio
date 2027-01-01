@@ -329,7 +329,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.evaluate("goView('home')");until("saved===version")
     # When only an outline provides a day's preview, its words and its date lead to distinct destinations.
     p.evaluate("""()=>{filter='';draft=normalize({parts:[{id:'outline-all',title:'일지 연결',text:'# 오늘의 목차표'}]});mark();drawBook()}""")
-    until("saved===version");p.set_viewport_size(dict(width=1120,height=1090))
+    until("saved===version");p.set_viewport_size(dict(width=1320,height=1400))
     p.locator('.cal .now .outlinePreview').click();assert inside.locator('md-text').evaluate('e=>e.value')=='# 오늘의 목차표'
     p.keyboard.press('Escape');p.locator('.cal .now .previewDayTarget').click(position={'x':6,'y':6});assert not inside.is_visible()
     p.locator('.timeline .outlinePreview').first.click();inside.wait_for();p.keyboard.press('Escape')
