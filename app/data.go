@@ -93,6 +93,8 @@ type Prefs struct {
 	Sizes  map[string]int  `json:"sizes,omitempty"`
 	// Outlines is the table of contents that was open last, by project.
 	Outlines map[string]string `json:"outlines,omitempty"`
+	// OutlineInline opens project outlines in the current window; the default is a separate window.
+	OutlineInline bool `json:"outlineInline,omitempty"`
 	// DayFiles keeps the row of a day's files unfolded.
 	DayFiles bool `json:"dayFiles,omitempty"`
 	// QuoteTo is the item that takes quotes from papers, or empty for the one written in last.

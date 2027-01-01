@@ -6116,3 +6116,70 @@ a[href^='#pdf-'] {
     flex-basis: 100%;
   }
 }
+
+/* General settings share the app's controls, grouped into a compact reading column. */
+.generalSettings {
+  display: grid;
+  gap: 20px;
+  max-width: 660px;
+  width: 100%;
+  margin: 0 auto;
+}
+.generalIntro {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 4px 4px;
+}
+.generalIntro h2 {
+  font-size: 21px;
+  margin-bottom: 3px;
+}
+.generalIcon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  color: var(--accent);
+  background: var(--grey);
+  border: 1px solid var(--line);
+}
+.generalSettings .groupHead h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.generalSettings .groupHead .ic {
+  color: var(--muted);
+}
+.generalSettings .rows {
+  background: white;
+}
+.generalSettings .line > .grow {
+  min-width: 0;
+  flex-basis: 200px;
+}
+.generalSettings .path {
+  overflow-wrap: anywhere;
+}
+.generalButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.generalSettings .outlineOpening {
+  flex-shrink: 0;
+}
+.generalLicenses {
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.generalLicenses summary {
+  cursor: pointer;
+}
+.generalLicenses p {
+  margin-top: 8px;
+  line-height: 1.8;
+}

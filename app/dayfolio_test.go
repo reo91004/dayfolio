@@ -251,6 +251,36 @@ func TestRestoreWithLostOriginal(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+func TestOutlineOpeningPreference(t *testing.T) {
+	root := t.TempDir()
+	db, err := openStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if db.p.OutlineInline {
+		t.Fatal("new window must be the default")
+	}
+	a := &App{Store: db}
+	for _, inline := range []bool{true, false} {
+		value := "false"
+		if inline {
+			value = "true"
+		}
+		for _, body := range []string{`{"prefs":{"outlineInline":` + value + `}}`, `{"prefs":{"server":"lab"}}`} {
+			if _, err = a.execute("prefs", httptest.NewRequest("POST", "/", strings.NewReader(body))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		again, err := openStore(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again.p.OutlineInline != inline || again.p.Server != "lab" {
+			t.Fatal(again.p)
+		}
+	}
+}
+
 func TestSettingsMergeAcrossWindows(t *testing.T) {
 	db, e := openStore(t.TempDir())
 	if e != nil {
