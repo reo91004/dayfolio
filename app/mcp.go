@@ -16,14 +16,15 @@ import (
 )
 
 type Suggestion struct {
-	ID      string   `json:"id"`
-	Date    string   `json:"date"`
-	Source  string   `json:"source"`
-	Text    string   `json:"text"`
-	Learn   string   `json:"learn"`
-	Next    []string `json:"next"`
-	Project string   `json:"project"`
-	Created string   `json:"created"`
+	ProjectID *string  `json:"projectID,omitempty"`
+	ID        string   `json:"id"`
+	Date      string   `json:"date"`
+	Source    string   `json:"source"`
+	Text      string   `json:"text"`
+	Learn     string   `json:"learn"`
+	Next      []string `json:"next"`
+	Project   string   `json:"project"`
+	Created   string   `json:"created"`
 }
 
 func inbox(root string, accepted []string) []Suggestion {

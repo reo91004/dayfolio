@@ -315,7 +315,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    p.wait_for_timeout(150);assert path.get_attribute('aria-activedescendant')==lit
    path.fill(str(home)+'/nowhere/');p.get_by_text('없거나 열 수 없는 폴더입니다').wait_for()
    p.fill('#folderPath',str(lab)+'/');p.fill('#folderName','실험 폴더');click('folderSave');exists('실험 폴더');shot('folders')
-   click('view','home','#side ');p.locator('#book [data-a=view][data-v=assistant]').click();p.locator('#ai').wait_for()
+   click('view','home','#side ');p.locator('#side [data-a=view][data-v=assistant]').click();p.locator('#ai').wait_for()
    p.select_option('#aiFolder',label='실험 폴더');p.locator('[data-ai=consent]').wait_for();assert p.locator('#aiText').count()==0
    p.locator('[data-ai=consent]').click();p.locator('#aiText').wait_for()
    work=p.locator('#work').evaluate('e=>e.value')
@@ -346,7 +346,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    assert p.locator('#work').evaluate('e=>e.value')==work,'the assistant changed the journal'
    # An answer is as tall as what it says.
    assert p.evaluate("(()=>{const m=$('.msg.reply');return m.getBoundingClientRect().bottom-m.lastElementChild.getBoundingClientRect().bottom<30})()")
-   exists('읽은 것 3건');shot('assistant')
+   exists('도구 요청 3건');shot('assistant')
    for width in (756,480):
     p.set_viewport_size({'width':width,'height':860});assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),width;shot('assistant-%d'%width)
    assert p.locator('#ai').bounding_box()['y']<p.locator('#book').bounding_box()['y']
@@ -395,11 +395,15 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
      for edges in p.evaluate("[...document.querySelectorAll('.rows')].map(g=>[...new Set([...g.querySelectorAll(':scope>.line>:first-child:is(.grow,.control)~:last-child:is(.btn,.switch),:scope>.line>.control:last-child>input')].map(e=>Math.round(e.getBoundingClientRect().right)))])"):assert len(edges)<2,(width,view,edges)
    assert p.evaluate("$('#work .cm-scroller').clientHeight>=$('#work .cm-scroller').scrollHeight"),width
    if width>600:assert p.locator('#work').bounding_box()['y']<400,width
-  # In a tall window the days keep their shape, and the month's list stands below them.
-  for size,tall in (((1200,1077),True),((900,1077),True),((1440,860),False)):
-   p.set_viewport_size({'width':size[0],'height':size[1]})
-   p.wait_for_timeout(150);day=p.locator('.cal .cell').last.bounding_box();assert day['height']<day['width']*1.4+1,(size,day)
-   assert p.locator('.board .timeline').is_visible()==tall,size
+  # Period tasks sit above the whole calendar. The previous days' work is below it.
+  for width,height in ((1200,1077),(1800,1078),(900,1077),(885,1077),(1440,860)):
+   p.set_viewport_size({'width':width,'height':height})
+   p.evaluate("async()=>{await new Promise(requestAnimationFrame);await Promise.allSettled(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished))}")
+   layout=p.evaluate('''()=>{const rect=s=>document.querySelector(s).getBoundingClientRect();
+     return [rect('.periodGoals').bottom<=rect('.cal').top, rect('.cal .cell:last-child').bottom<=rect('.cal').bottom+1,
+             rect('.cal').bottom<=rect('.board .timeline').top, !document.querySelector('#miniGrass'),
+             rect('.cal .cell').height<=rect('.cal .cell').width*1.10+1]}''')
+   assert all(layout),(width,height,layout,p.evaluate("[innerWidth,$('#desk').clientWidth,$('#board').clientWidth,$('.cal .cell').getBoundingClientRect().toJSON()]"))
   p.set_viewport_size({'width':756,'height':860})
   p.locator('#bar [data-a=sidebar]').click();p.mouse.click(600,500);p.locator('.sideOpen').wait_for(state='detached')
   focus=lambda:p.evaluate("[!!document.activeElement.closest('#side'),!!document.activeElement.closest('#bar')]")
@@ -524,7 +528,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    click('addsection',None,'#book ');p.fill('#newSection',name)
    if every:p.check('#titleAll')
    p.press('#newSection','Enter');settle()
-  def titles():return [t.split(' · ')[0] for t in p.locator('#book [data-a=title] span').all_inner_texts()]
+  def titles():return [t.split(' · ')[0] for t in p.locator('#book [data-a=title]').evaluate_all("xs=>xs.map(x=>x.dataset.v==='files'?x.closest('.dayFiles').querySelector('.fileSum').dataset.name:x.innerText)")]
   def go(d):p.evaluate("d=>run(()=>goDate(d))",d);p.locator('.lock').wait_for(state='detached')
   def day(d):return state()['entries'].get(d,{})
   def parts(d):return {x['id']:x for x in day(d).get('parts',[])}
@@ -554,7 +558,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
   assert p.evaluate("summary(entry(selected))")=='새 항목의 할 일',p.evaluate("summary(entry(selected))")
   report=p.evaluate("weeklyText([selected])");assert '회의 메모' in report,report
   go(F);assert titles()==['오늘 한 일','읽은 것','다음 할 일','첨부 자료','회의 메모']
-  click('todos');p.locator('.todo',has_text='새 항목의 할 일').locator('input').check();p.locator('.lock').wait_for(state='detached')
+  click('todos');p.locator('#overlay .todo',has_text='새 항목의 할 일').locator('input').check();p.locator('.lock').wait_for(state='detached')
   assert parts(E)[own]['text']=='- [x] 새 항목의 할 일'
   p.keyboard.press('Escape')
   # What another window writes on a day while a menu or the dialog is open here.
@@ -562,7 +566,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    p.evaluate("([d,id,text])=>{const was=normalize(entry(d)),x=normalize(entry(d));setText(x,id,text);return api('save',{date:d,entry:x,base:was})}",[d,part,text])
   elsewhere(E,own,'- [ ] 전화');p.wait_for_timeout(700)
   click('todos');elsewhere(E,own,'참고 [1] 전화\n\n- [x] 전화 받기\n- [ ] 전화')
-  call=p.locator('.todo',has_text='전화').locator('input')
+  call=p.locator('#overlay .todo',has_text='전화').locator('input')
   call.check();p.locator('.lock').wait_for(state='detached');p.wait_for_timeout(300);assert parts(E)[own]['text']=='참고 [1] 전화\n\n- [x] 전화 받기\n- [x] 전화',parts(E)[own]
   call.uncheck();p.locator('.lock').wait_for(state='detached');p.wait_for_timeout(300);assert parts(E)[own]['text']=='참고 [1] 전화\n\n- [x] 전화 받기\n- [ ] 전화',parts(E)[own]
   p.keyboard.press('Escape');elsewhere(E,own,'- [x] 새 항목의 할 일');p.wait_for_timeout(700)

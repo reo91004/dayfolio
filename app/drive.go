@@ -525,7 +525,7 @@ func (db *Store) compact(ctx context.Context) error {
 	if s.Where != "google" || !s.On || s.Seq-s.Chain.Full < driveCompact {
 		return nil
 	}
-	list := []journalItem{{Projects: s.Projects, Sections: s.Sections}}
+	list := []journalItem{{Projects: s.Projects, Sections: s.Sections, Goals: s.Goals}}
 	for date, v := range s.Entries {
 		list = append(list, journalItem{Date: date, Entry: v}) // blank ones say that a day was deleted
 	}

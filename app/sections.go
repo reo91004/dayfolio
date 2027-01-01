@@ -366,16 +366,18 @@ func joinBase(untouched, a, b []Project) []Project {
 }
 
 // itemFormat marks what this version writes to the other computers.
-const itemFormat = 2
+const itemFormat = 3
 
 // syncFormat marks what this computer remembers of the others. An older one is fetched anew: 2 since the
-// journal has parents and parts, 3 since it has templates.
-const syncFormat = 3
+// journal has parents and parts, 3 since it has templates, 4 since it has period goals.
+const syncFormat = 4
 
-// restore gives back to an item of a version up to 1.8.2 what that version does not know and so dropped:
-// the parents of projects, the list of items and the day's parts.
+// restore gives back the fields an older writer did not know, using the local copy.
 func restore(v, known journalItem) journalItem {
-	if v.V >= itemFormat {
+	if v.V < 3 && v.Date == "" {
+		v.Goals = mergeGoals(nil, v.Goals, known.Goals)
+	}
+	if v.V >= 2 {
 		return v
 	}
 	if v.Date != "" {

@@ -427,7 +427,7 @@ async function extraActions(a, v) {
             ' 일지에 ' +
             (currentSlack.mode === 'all'
               ? '일반 첨부를 포함해 새로 올리는 모든 PPT'
-              : '‘발표 PPT 추가’로 새로 올린 PPT') +
+              : '‘발표 PPT’로 새로 올린 PPT') +
             '를 즉시 전송합니다. 해당 채널의 멤버가 다운로드할 수 있습니다.',
           'applySlack',
           '켜기',

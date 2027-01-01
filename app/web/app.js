@@ -748,7 +748,7 @@ function keepList(draw) {
   const shown = $('.cal')?.dataset.month,
     top = $('.timeline')?.scrollTop;
   draw();
-  if (top && $('.cal')?.dataset.month === shown) $('.timeline').scrollTop = top;
+  if (top && $('.cal')?.dataset.month === shown && $('.timeline')) $('.timeline').scrollTop = top;
 }
 // Redraws a calendar and lets the frame of the chosen day slide over from the old one.
 function moveDay(draw, book) {
@@ -942,10 +942,10 @@ function refreshCalendar() {
   put(
     $('#board'),
     `${calendarTools(month, mode)}
- ${calendarGrid()}${timeline(daysIn().reverse())}
- <section class="card activity"><div class="row"><div class="flex activityTitle">연구 활동</div><button data-a="view" data-v="stats" class="link">통계 보기</button></div><div id="miniGrass"></div></section>`,
+ ${meetingLine()}${goalsPanel()}${calendarGrid()}${mode === 'list' ? timeline(daysIn().reverse()) : recentWork()}`,
   );
-  miniGrass();
+  fitBoard();
+  bindGoals();
 }
 function calendarGrid(shown = month, chosen = selected, shared = null) {
   const first = shown + '-01',
@@ -963,7 +963,7 @@ function calendarGrid(shown = month, chosen = selected, shared = null) {
       source = v && summarySource(v),
       outline = !shared && source?.outline,
       cell = outline ? 'div' : 'button';
-    grid += `<${cell} class="cell ${outline ? 'previewDay' : ''} ${j % 7 === 0 ? 'sun' : j % 7 === 6 ? 'sat' : ''} ${d.startsWith(shown) ? '' : 'other'} ${d === chosen ? 'chosen' : ''} ${d === dayNow() ? 'now' : ''}" ${outline ? '' : attrs(shared ? 'roomDay' : 'day', d)} ${outline ? '' : `aria-pressed="${d === chosen}"`} aria-label="${esc(short(d) + ' ' + weekday(d) + (v ? ', ' + summary(v).slice(0, 60) + (count ? ', 첨부 ' + count + '개' : '') : ''))}" title="${esc(v ? summary(v).slice(0, 120) : d)}">${outline ? previewDayButton(d) : ''}${d === chosen ? '<i class="ring"></i>' : ''}<span class="num">${Number(d.slice(8))}</span>${
+    grid += `<${cell} class="cell ${outline ? 'previewDay' : ''} ${j % 7 === 0 ? 'sun' : j % 7 === 6 ? 'sat' : ''} ${d.startsWith(shown) ? '' : 'other'} ${d === chosen ? 'chosen' : ''} ${d === dayNow() ? 'now' : ''} ${!shared && dt(d).getDay() === meetingDay() ? 'meetingDay' : ''}" ${outline ? '' : attrs(shared ? 'roomDay' : 'day', d)} ${outline ? '' : `aria-pressed="${d === chosen}"`} aria-label="${esc(short(d) + ' ' + weekday(d) + (!shared && dt(d).getDay() === meetingDay() ? ', 랩미팅' : '') + (v ? ', ' + summary(v).slice(0, 60) + (count ? ', 첨부 ' + count + '개' : '') : ''))}" title="${esc(v ? summary(v).slice(0, 120) : d)}">${outline ? previewDayButton(d) : ''}${d === chosen ? '<i class="ring"></i>' : ''}<span class="num">${Number(d.slice(8))}</span>${
       v
         ? ` ${outline ? previewText(source, d, 'snip', 60) : `<span class="snip">${esc(source.text.slice(0, 60))}</span>`}<span class="flex marks">${
             shared
@@ -1045,7 +1045,7 @@ function sectionField(x) {
   if (x.id === 'lectures') return studyField(textTitle(x));
   if (x.id === 'files') return dayFiles(x);
   const standard = standardSections.find((s) => s.id === x.id)?.title === x.title;
-  return `<div class="field ${x.id === 'work' ? 'mainText' : ''}"><div class="row">${textTitle(x)}${x.id !== 'work' || view === 'assistant' ? '' : '<button class="link" data-a="view" data-v="assistant">연구 도우미</button>'}</div><md-text class="write" id="${x.id === 'work' || x.id === 'learn' ? x.id : 'part-' + x.id}" aria-label="${esc(x.title)}" placeholder="${standard ? hints[x.id] : ''}" value="${esc(textOf(draft, x.id))}"></md-text></div>`;
+  return `<div class="field ${x.id === 'work' ? 'mainText' : ''}"><div class="row">${textTitle(x)}${x.id !== 'work' || view === 'assistant' ? '' : '<button class="link" data-a="dailyDraft">초안 만들기</button>'}</div><md-text class="write" id="${x.id === 'work' || x.id === 'learn' ? x.id : 'part-' + x.id}" aria-label="${esc(x.title)}" placeholder="${standard ? hints[x.id] : ''}" value="${esc(textOf(draft, x.id))}"></md-text></div>`;
 }
 // The day that a file was just attached to shows its files, whatever was folded.
 let justAttached = '';
@@ -1054,12 +1054,14 @@ const projectChip = (id) => `<button ${attrs('openproject', id)} title="${esc(pr
 // says. Without the item of files (x) only the papers are left.
 function dayFiles(x) {
   const older = allFiles().some(({ f }) => !draft.files.some((x) => materialID(x) === materialID(f)));
-  const own = x
-    ? `<div class="row wrap">${textTitle(x)}${older ? '<button data-a="reuseBox" class="link">이전 자료에서 고르기</button>' : ''}</div>
- <div>${draft.files.map((f) => fileLine(selected, f)).join('')}</div>
- <div class="zoneRow"><div class="flex wrap"><button data-a="deck" class="link" title="${esc(deckStatus(selected))}">${ic('presentation', 15)}발표 PPT 추가</button></div></div>${slackHint()}`
+  const tools = x
+    ? `<div class="zoneRow"><div class="flex wrap">${older ? `<button data-a="reuseBox" class="link">${ic('files', 14)}이전 자료</button>` : ''}
+ <button data-a="deck" class="link" title="${esc(deckStatus(selected))}">${ic('presentation', 15)}발표 PPT</button></div></div>${slackHint()}`
     : '';
-  return `<div class="field dayFiles"><details ${prefs.dayFiles || justAttached === selected ? 'open' : ''}><summary>${ic('chevron-right', 14)}<span class="fileSum" data-name="${esc(x?.title || '')}"></span></summary>${own}<div id="dayNotes"></div></details>${x ? `<button class="link attach" data-a="upload">${ic('paperclip', 14)}첨부</button>` : ''}</div>`;
+  return `<div class="field dayFiles"><details ${prefs.dayFiles || justAttached === selected ? 'open' : ''}>
+ <summary>${ic('chevron-right', 14)}<span class="fileSum" data-name="${esc(x?.title || '')}"></span></summary>
+ ${x ? draft.files.map((f) => fileLine(selected, f)).join('') : ''}<div id="dayNotes"></div>${tools}</details>
+ ${x ? `<div class="fileActions flex">${icon('pencil', 'title', x.title + ' 항목 바꾸기', x.id, 'small', 13)}<button class="link attach" data-a="upload">${ic('paperclip', 14)}첨부</button></div>` : ''}</div>`;
 }
 function drawBook() {
   const outside = filter && !blank(entry(selected)) && !within(filter)(draft),
@@ -1072,7 +1074,7 @@ function drawBook() {
  <div class="editor"><div class="flex wrap projectLine">${draft.projects.map(projectChip).join('')}<button class="addTag flex" data-a="pickprojects">${ic('plus', 14)}${draft.projects.length ? '프로젝트' : '프로젝트 선택'}</button><span class="flex push">${templates().length ? `<select class="kindSelect" id="dayTemplate" aria-label="이날의 템플릿"><option value="">기본</option>${templates().map((t) => `<option value="${t.id}" ${t.id === templateOf(draft)?.id ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</select><button class="addTag" data-a="sections" data-v="${templateOf(draft)?.id || ''}" title="템플릿 편집">편집</button>` : `<button class="addTag flex" data-a="sections" title="일지 템플릿">${ic('list', 14)}<span>템플릿</span></button>`}</span></div>
  ${outside ? `<p class="hint outside">‘${esc(project(filter).name)}’에 없는 날의 기록입니다 ${isGroup(filter) ? '<button class="link" data-a="pickprojects">프로젝트 고르기</button>' : '<button class="link" data-a="tagfilter">이 프로젝트에 추가</button>'}</p>` : ''}
  ${layout.map(sectionField).join('')}${layout.some((x) => x.id === 'files') ? '' : dayFiles()}
- <div class="field"><button class="addTag flex" data-a="addsection">${ic('plus', 14)}항목 추가</button></div></div>
+ <div class="field"><button class="addTag flex" data-a="addsection">${ic('plus', 14)}일지 항목 추가</button></div></div>
  <div class="row editorFooter"><span id="saved"></span><button class="link push" data-a="shareDay">${ic('users', 15)}공동 공간에 공유</button><button class="link" data-a="dayreport">${ic('notebook-text', 15)}이날 보고서</button></div>`;
   // A box that still says the same stays, with its cursor and what can be undone.
   for (const was of old) {
@@ -1329,10 +1331,11 @@ const elsewhereOnly = (f) => (app.sync?.missing.includes(f.sha256) ? (f.size > a
 // A file of the open day, with what can be done with it there.
 function fileLine(d, f) {
   const about = [bytes(f.size), elsewhereOnly(f)].filter(Boolean).join(' · ') + linkInfo(f);
-  return `<div class="fileline">${fileName(d, f, `<span class="xs muted">${esc(about)}</span>`)}
- ${ownerPick(f)}
+  return `<div class="fileline dayFile">${fileName(d, f, '')}
+ <div class="fileMeta flex">${ownerPick(f)}
  <select class="kindSelect" aria-label="자료 분류" data-kind="${f.id}">${kindOptions(kindValue(draft, f), [...kindChoices(), ['+', '새 라벨…']])}</select>
- ${isDeck(f.name) ? icon('send', 'postDeck', 'Slack에 전송', f.id, 'small', 15) : ''}${download1(d, f)}${icon('x', 'rmfile', '첨부 해제', f.id, 'small', 15)}</div>`;
+ <span class="xs muted truncate" title="${esc(about)}">${esc(about)}</span></div>
+ <div class="fileTools flex">${isDeck(f.name) ? icon('send', 'postDeck', 'Slack에 전송', f.id, 'small', 15) : ''}${download1(d, f)}${icon('x', 'rmfile', '첨부 해제', f.id, 'small', 15)}</div></div>`;
 }
 // How far a file was studied (see materials), its owners, and the day it was last studied on.
 const studied = ({ f, notes }, more = []) => {
@@ -2160,7 +2163,7 @@ function pullEdge(e) {
     document.body.classList.remove('resizing');
     if (!to) return;
     saveSize(key, to);
-    if (view === 'home') miniGrass();
+    if (view === 'home') fitBoard();
   };
 }
 document.addEventListener('pointerdown', pullEdge);
@@ -2647,8 +2650,11 @@ window.addEventListener('DOMContentLoaded', async () => {
     new ResizeObserver(([e]) => {
       if (e.contentRect.width === width) return;
       width = e.contentRect.width;
-      if (view === 'spaces' && team && spaceTab === 'log' && roomNow()) roomGrass();
-      if (view === 'home') miniGrass();
+      // Changing the number of weeks can resize the observed container itself.
+      requestAnimationFrame(() => {
+        if (view === 'spaces' && team && spaceTab === 'log' && roomNow()) roomGrass();
+        if (view === 'home') fitBoard();
+      });
     }).observe($('#main'));
     window.addEventListener('resize', () => {
       fitBoard();

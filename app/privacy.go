@@ -17,6 +17,8 @@ var lockMessage = errors.New("외부 연동이 잠겨 있습니다. ‘외부 �
 
 func personalOutbound(key string, v Request) bool {
 	switch key {
+	case "daily-draft":
+		return v.Op != "create"
 	case "connect":
 		return v.Where != "google" // signing in there only starts syncing
 	case "notion", "notion-search", "slack-channels", "slack-send", "pull", "remote-read", "remote-file":

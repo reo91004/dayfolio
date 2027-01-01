@@ -59,6 +59,8 @@ jobs:
           ~/.local/bin/dayfolio version
           test ! -e ~/.local/bin/.dayfolio.new
       - run: pip install playwright
+      - run: python tests/goals.py
+      - run: python tests/drafts.py
       - run: python tests/workflow.py
         env:
           CHECK_GIT: 1
@@ -66,6 +68,7 @@ jobs:
       - run: python tests/outline.py
       - run: python tests/formulas.py
       - run: python tests/pdf.py
+      - run: python tests/paper-summary.py
       - run: python tests/documents.py
       - run: python tests/teams.py
       - run: python tests/login.py

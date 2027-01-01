@@ -87,7 +87,9 @@ const linkParts = (node, text) => {
 const formula = (node, text) => {
   let source = text.slice(node.from, node.to);
   for (let up = node.parent; up; up = up.parent) if (up.name === 'Blockquote') source = source.replace(/\n[ \t]*>/g, '\n');
-  return node.name === 'Math' || /\S\s*\$\$\s*$/.test(source.slice(2)) ? source.trim() : '';
+  source = source.trim();
+  if (node.name === 'Math') return source;
+  return source.endsWith(source.startsWith('\\[') ? '\\]' : '$$') && source.slice(2, -2).trim() ? source : '';
 };
 
 // Reading: Markdown as HTML.
@@ -156,20 +158,47 @@ window.plainText = (text) =>
     .replace(/\n+/g, '\n')
     .trim();
 
+// Titles, the workspace subdomain and the view query can change for the same Notion page.
+function notionKey(href) {
+  if (!/^https:\/\/(?:[a-z0-9-]+\.)*notion\.(?:so|com|site)\//i.test(href)) return '';
+  const id = href.split(/[?#]/)[0].replace(/-/g, '').match(/([a-f0-9]{32})\/?$/i);
+  return id ? 'notion:' + id[1].toLowerCase() : '';
+}
 // Backlinks and the editor use the same Markdown tree so code examples do not count as links.
 window.wikiRefs = (text) => {
   const refs = [];
-  if (text.includes('[[') || text.includes('](#pdf-')) parser.parse(text).iterate({
+  if (text.includes('[[') || text.includes('](#pdf-') || /notion\./i.test(text)) parser.parse(text).iterate({
     enter({ name, from, to, node }) {
       if (name === 'WikiLink') refs.push({ from, to, key: wikiParts(text.slice(from, to)).key });
       if (name === 'Link') {
         const href = linkParts(node, text)?.href;
         if (href && pdfPage(href)) refs.push({ from, to, key: 'paper:' + href.split('-')[1] });
+        const key = notionKey(href);
+        if (key) refs.push({ from, to, key });
       }
     },
   });
   return refs;
 };
+class NotionRefs extends WidgetType {
+  constructor(key) {
+    super();
+    this.key = key;
+  }
+  eq(other) {
+    return this.key === other.key;
+  }
+  toDOM() {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'wikiLink notionRefs';
+    button.dataset.wiki = this.key;
+    button.textContent = '↩';
+    button.title = '같은 Notion 페이지를 인용한 글';
+    button.setAttribute('aria-label', button.title);
+    return button;
+  }
+}
 class WikiLink extends WidgetType {
   constructor(source) {
     super();
@@ -428,7 +457,7 @@ function decorate(state, active) {
           near = active && state.selection.ranges.some((r) => r.from <= to && r.to >= from),
           source = !near && canDraw() && bare(formula(node, text));
         if (!canDraw()) shownLater();
-        if (source && (name === 'MathBlock' || (source.startsWith('$$') && to === start.to && !text.slice(start.from, from).trim()))) instead(new Formula(source, place), from, to);
+        if (source && (name === 'MathBlock' || (/^(?:\$\$|\\\[)/.test(source) && to === start.to && !text.slice(start.from, from).trim()))) instead(new Formula(source, place), from, to);
         else if (name === 'Math') add(source ? Decoration.replace({ widget: new Formula(source) }) : inlineMarks.InlineCode, from, to);
         else
           for (let line = start; line.from <= to; line = lineAt(line.to + 1)) {
@@ -456,6 +485,8 @@ function decorate(state, active) {
         add(Decoration.mark({ class: 'mdA', attributes: { 'data-href': link.href, title: pdfPage(link.href) ? 'PDF에서 보기' : link.href } }), link.from, link.to);
         add(seen(from, to), from, link.from);
         add(seen(from, to), link.to, to);
+        const key = state.facet(canLink) && notionKey(link.href);
+        if (key) found.push(Decoration.widget({ widget: new NotionRefs(key), side: 1 }).range(to));
         // The address itself needs no look of its own.
         for (let c = node.firstChild; c; c = c.nextSibling) if (c.name === 'URL') return;
       } else if (name === 'URL' && node.parent.name !== 'Link' && node.parent.name !== 'Image') {

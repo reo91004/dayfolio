@@ -102,7 +102,14 @@ api = async function (key, b = {}, bin = null, q = {}) {
       os: 'darwin',
     };
   if (key === 'inbox') return { items: demoItems };
-  if (key === 'projects') {
+  if (key === 'prefs') return { settings: { ...prefs, ...b.prefs } };
+  if (key === 'goals') {
+    const goals = (db.goals ||= []), index = goals.findIndex((g) => g.id === b.goalItem.id);
+    if (b.op === 'delete') {
+      if (index >= 0) goals.splice(index, 1);
+    } else if (index < 0) goals.push(b.goalItem);
+    else goals[index] = b.goalItem;
+  } else if (key === 'projects') {
     db.projects = b.projects;
     Object.assign(db.entries, b.left);
     for (const d in db.entries) {
@@ -177,6 +184,7 @@ document.addEventListener(
         'notionget',
         'notionpost',
         'daynotion',
+        'dailyDraft',
         'reportnotion',
         'pullbox',
         'folderDrop',

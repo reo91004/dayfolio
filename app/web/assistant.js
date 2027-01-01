@@ -23,19 +23,37 @@ function aiDraft(id) {
     ? `<div class="aiDraft"><div class="grow"><b>일지 초안 · ${esc(p.date)}</b><small>${esc(p.text.slice(0, 200))}</small></div>${btn('일지에 넣기', 'review', '', 'tiny primary', p.id)}</div>`
     : '<p class="hint">일지 초안은 처리했습니다.</p>';
 }
-// What was read for an answer, in words.
+// Tool requests are counted when they start, before their result is known.
 const stepLabel = { list_files: '파일 목록', read_file: '파일', search_text: '찾기', git_log: '커밋 기록', git_show: '커밋', read_journal: '일지', search_paper: '찾기', read_chats: '다른 대화 보기' };
 const stepWords = (s) => s.replace(/^read_pages (\d+)-(\d+)$/, (_, a, b) => (a === b ? a : a + '–' + b) + '쪽 읽기').replace(/^\w+/, (t) => stepLabel[t] || t);
 const turnTo = (n, label) => `<button class="link" data-turn="${n}">${label}</button>`;
 // An answer names pages as (p. 3) or (p. 4, 6-7). Each that the paper has becomes a button that turns to it. Links and
 // tags stay as they are.
 const pageLinks = (html, pages) =>
-  html.replace(/<a\b[^]*?<\/a>|<[^>]*>|\(pp?\.\s?\d+(?:\s?[-–,]\s?(?:pp?\.\s?)?\d+)*\)/g, (s) => {
+  html.replace(/<(?:code|pre|tex-math)\b[^]*?<\/(?:code|pre|tex-math)>|<a\b[^]*?<\/a>|<[^>]*>|\(pp?\.\s?\d+(?:\s?[-–,]\s?(?:pp?\.\s?)?\d+)*\)/g, (s) => {
     if (s[0] === '<') return s;
     const named = s.slice(1, -1).replace(/pp?\.\s?/g, '').replace(/\s?[-–]\s?/g, '–').split(/\s?,\s?/),
       there = (t) => t.split('–').every((n) => +n && +n <= pages);
     return named.some(there) ? named.map((t) => (there(t) ? turnTo(parseInt(t), 'p. ' + t) : 'p. ' + t)).join(' ') : s;
   });
+
+function evidenceSource(m) {
+  let text = [...(m.text || '')];
+  for (let i = (m.citations || []).length - 1; i >= 0; i--) {
+    const c = m.citations[i], label = '(p. ' + c.page + ')';
+    if (Number.isInteger(c.at) && c.at >= 0 && text.slice(c.at, c.at + label.length).join('') === label)
+      text.splice(c.at, label.length, '\uE000' + i + '\uE001');
+  }
+  return text.join('').replace(/【p\.\s*(\d+)\|[^【】]*】/g, '(p. $1)').replace(/【p\.[^】]*$/, '');
+}
+function evidenceLinks(html, citations, pages) {
+  return html.replace(/\uE000(\d+)\uE001/g, (_, index) => {
+    const c = citations[+index];
+    return c && Number.isInteger(c.page) && c.page > 0 && c.page <= pages && typeof c.text === 'string'
+      ? `<button class="link" data-turn="${c.page}" data-evidence="${esc(c.text)}">p. ${c.page}</button>` : '';
+  });
+}
+
 // What a translation puts beside its words: the original of a term, as 누설[leakage], stands back behind the Korean
 // sentence, an index as D_{x} stands low, and a caption or a footnote, which comes in italics, is set apart. Hangul
 // has no italics. Works that are cited, as [Kim et al., 2023], are no terms. The marks of an index stay in its words
@@ -53,16 +71,18 @@ const readable = (html) =>
 // pages is how many the paper has, in a conversation about one, and about the passage that was asked about.
 function aiMessage(m, i, pages, about) {
   if (m.role === 'you') return `<div class="msg you">${m.passage ? `<button class="aiQuote" data-ai="pinAt" data-v="${i}" title="이 구절 고정"><span class="aiPassage">${esc(m.passage)}</span></button>` : ''}${esc(m.text)}</div>`;
-  const text = readable(md(m.text || '')),
+  const text = readable(md(evidenceSource(m))),
+    coverage = m.coverage,
+    covered = coverage ? `<p class="aiSteps">${coverage.complete ? '전체 요약' : coverage.finished ? '부분 요약' : '요약 처리 중'} · 본문 전달 ${coverage.sent?.length || 0}/${coverage.total}쪽${coverage.empty?.length ? ' · 글자 없음 ' + coverage.empty.join(', ') + '쪽' : ''}</p>` : '',
     steps = (m.steps || []).map((x) => esc(stepWords(x))),
     act = (name, n, t) => `<button class="quiet" data-ai="${name}" data-v="${i}">${ic(n, 14)}${t}</button>`,
     read =
       steps.length > 1
-        ? `<details class="aiSteps"><summary>${ic('book-open', 14)}읽은 것 ${steps.length}건${ic('chevron-right', 12)}</summary>${steps.map((x) => `<div>${x}</div>`).join('')}</details>`
-        : steps.length && `<p class="aiSteps">${ic('book-open', 14)}${steps[0]}</p>`;
-  return `<div class="msg reply">${read || ''}<div class="md">${pages ? pageLinks(text, pages) : text}</div>
+        ? `<details class="aiSteps"><summary>${ic('book-open', 14)}도구 요청 ${steps.length}건${ic('chevron-right', 12)}</summary>${steps.map((x) => `<div>${x}</div>`).join('')}</details>`
+        : steps.length && `<p class="aiSteps">${ic('book-open', 14)}도구 요청 · ${steps[0]}</p>`;
+  return `<div class="msg reply">${covered}${read || ''}<div class="md">${pages ? evidenceLinks(pageLinks(text, pages), m.citations || [], pages) : text}</div>
  ${m.note ? `<p class="aiNote">${esc(m.note)}</p>` : ''}${(m.drafts || []).map(aiDraft).join('')}
- ${m.text && i !== undefined ? `<div class="aiActs">${act('copy', 'copy', '복사')}${pages ? (about ? act('leave', 'sticky-note', '옆에 남기기') : act('remember', 'bookmark-plus', '주석에 저장')) : ''}${act('keep', 'notebook-pen', '일지에 넣기')}</div>` : ''}</div>`;
+ ${m.text && i !== undefined ? `<div class="aiActs">${act('copy', 'copy', '복사')}${pages ? (about ? act('leave', 'sticky-note', '옆에 남기기') : act('remember', 'bookmark-plus', '주석에 저장')) : ''}${act('keep', 'notebook-pen', '일지에 넣기')}${pages && (text.includes('<tex-math>') || text.includes('수식은 원문 확인')) ? act('original', 'search', '원문 확대') : ''}</div>` : ''}</div>`;
 }
 function aiLive({ message: m }, pages) {
   const last = m.steps.length > 1 ? esc(stepWords(m.steps.at(-1))) + ' · ' : '';
@@ -271,6 +291,7 @@ async function askTool(question, live, arrived) {
       if (v.t === 'text') live.message.text += v.d;
       else if (v.t === 'again') live.message.text = v.d;
       else if (v.t === 'step') live.message.steps.push(v.d);
+      else if (v.t === 'coverage') live.message.coverage = v.coverage;
       else if (v.t === 'done') {
         items = v.items;
         if ($('#inboxBtn')) $('#inboxBtn').innerHTML = inboxButton();

@@ -86,6 +86,9 @@ if '기다려' in prompt.splitlines()[-1]:
   say('기다리는 중')
   while not os.path.exists(here+'/go'):time.sleep(.05)
   say(' 끝')
+elif '\nSOURCE\n' in prompt:
+  assert '--- p. 8 of 8 ---' in prompt and '--- p. 2 of 8 ---' in prompt
+  say('**연구 방법** 【p. 2|연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.】')
 elif '--mcp-config' not in sys.argv:
   if '--- the passage ---' in prompt:say('옮긴 구절: '+prompt.split('--- the passage ---\n')[1].strip())
   else:say('# 번역\n\n'+prompt.split('--- the page ---\n')[1].splitlines()[0]+' **옮김**\n\n정렬[alignment]은 [12]와 등[18]을 따라 D_{ℤ,x^{2}}로 한다. 앞선 연구[Kim et al., 2023] `a[b]`\n\n*¹ 각주[note]의 *p*값*')
@@ -455,7 +458,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       assert '“연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.”' in told()[0] and 'p. 2 of the paper' in told()[0] and '"paper.pdf" with 8 pages' in told()[0],told()
       assert not dialogs and answers.locator('img, [href^=javascript]').count()==0
       # The pages it names turn to them, and those that the paper has not do nothing.
-      assert answers.locator('[data-turn]').all_inner_texts()==['p. 2','p. 3','p. 8','p. 1'];answers.get_by_text('p. 8',exact=True).click();until("$('.pdfPage').value==='8'");shot('askanswer')
+      assert answers.locator('[data-turn]').all_inner_texts()==['p. 2','p. 3','p. 8'] and answers.locator('code').inner_text()=='(p. 1)';answers.get_by_text('p. 8',exact=True).click();until("$('.pdfPage').value==='8'");shot('askanswer')
       # A part of an answer about a passage becomes a note beside it, with the marks of a power that are not seen, and what is asked next brings it, also in another conversation.
       assert answers.locator('.md sup').evaluate('e=>[...e.childNodes].map(n=>n.getClientRects?.()[0]?.width)')==[0,None,0]
       p.evaluate("()=>{const b=$('.msg.reply .md b');getSelection().selectAllChildren(b)}");assert answers.locator('[data-ai=remember]').count()==0;answers.locator('[data-ai=leave]').click()
@@ -528,6 +531,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       p.locator('.paperAsk [data-ai=new]').click();ask.fill('쓰던 질문')
       # A question that was only begun stays with its own when another conversation is begun beside it.
       chats();assert talks.filter(has_text='새 대화').count()==1;p.locator('.paperAsk [data-ai=new]').click();assert ask.input_value()=='';ask.fill('쓰던 질문');p.locator('.paperAsk .aiStart button').first.click();until("$$('.paperAsk .msg.reply').length===1&&!$('.paperAsk [data-ai=stop]')");assert ask.input_value()=='쓰던 질문'
+      assert '8/8쪽' in answers.first.inner_text() and answers.first.locator('[data-evidence]').count()==1
       p.evaluate("getSelection().selectAllChildren($('.msg.reply .md b'))");(bin/'go').touch();until("talksOf(reader.paper.sha).chats.every(c=>!c.live)");assert '연구 방법' in p.evaluate('getSelection().toString()')
 
       # With the conversations shown, 질문 pins the passage in the open one. A card comes where they are not shown.
@@ -641,6 +645,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       field.fill('2');field.press('Enter');p.locator('.page[data-page-number="2"] .textLayer span').first.wait_for()
       turned=p.locator('.paperTranslation');p.locator('.besideTabs [data-beside=translation]').click();turned.filter(has_text='2쪽 번역하기').wait_for();shot('translate');had=len(told());turned.locator('[data-ai=translate]').click()
       turned.locator('.md b',has_text='옮김').wait_for();until("!$('[data-ai=translateStop]')");assert '연구 방법' in turned.inner_text() and len(told())==had+1 and '3 쪽의 실험 결과' in told()[-1].split('--- after the page')[1] and 'You answer questions' not in told()[-1];shot('translated')
+      assert 'LaTeX inside $...$' in told()[-1]
+      turned.locator('[data-ai=original]').click();original=p.locator('#overlay .originalPage canvas');original.wait_for()
+      width=original.bounding_box()['width'];original.click();assert original.bounding_box()['width']>width
+      p.keyboard.press('Escape');assert field.input_value()=='2' and turned.is_visible() and len(told())==had+1
       # Another window can change who translates, one thing at a time, and the button names it. It fits in half a window.
       p.set_viewport_size(dict(width=750,height=860));p.locator('#pdfReader.cover').wait_for()
       if not turned.is_visible():reader.locator('.noteToggle').click()

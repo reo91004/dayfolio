@@ -29,6 +29,7 @@ type JournalSync struct {
 	// The journal as this computer and the server last agreed on it.
 	Projects []Project
 	Sections []Section
+	Goals    []Goal
 	Entries  map[string]Entry
 	Plain    map[string]bool // days, and "" for the lists, whose copy there carries no format
 	// Requests without an answer yet. Each may still have changed the server's copy.
@@ -45,12 +46,13 @@ type journalPush struct {
 	Items []journalItem
 }
 
-// journalItem is one day, or the lists of projects and of items when it has no date.
+// journalItem is one day, or the projects, sections and period goals when it has no date.
 type journalItem struct {
 	Date     string
 	Entry    Entry
 	Projects []Project
 	Sections []Section
+	Goals    []Goal
 	V        int // itemFormat of the version that wrote it, none up to 1.8.2
 }
 
@@ -74,7 +76,7 @@ func (s JournalSync) copy() JournalSync {
 // format is what an item is sent with. One that 1.8.2 could have written, on top of a copy without
 // the format, goes without it too, so that a computer that knows more still completes it.
 func format(unmarked bool, v journalItem) int {
-	old := len(v.Entry.Parts) == 0 && len(v.Sections) == 0 && !slices.ContainsFunc(v.Projects, func(p Project) bool { return p.Parent != "" })
+	old := len(v.Goals) == 0 && len(v.Entry.Parts) == 0 && len(v.Sections) == 0 && !slices.ContainsFunc(v.Projects, func(p Project) bool { return p.Parent != "" })
 	if unmarked && old {
 		return 0
 	}
@@ -710,25 +712,26 @@ func (db *Store) pull(ctx context.Context, at journalChain) error {
 		mine, arrived := s.arrived(v.Date, v.pushes)
 		// What an old version dropped comes back from here. The server's copy still lacks it, so it is
 		// remembered as it is there and goes up again.
-		full := restore(v.journalItem, journalItem{Projects: n.Projects, Sections: n.Sections, Entry: n.Entries[v.Date]})
+		full := restore(v.journalItem, journalItem{Projects: n.Projects, Sections: n.Sections, Goals: n.Goals, Entry: n.Entries[v.Date]})
 		s.Plain[v.Date] = v.V < itemFormat
 		if v.Date == "" {
-			base, sections := s.Projects, s.Sections
+			base, sections, goals := s.Projects, s.Sections, s.Goals
 			if arrived {
-				base, sections = mine.Projects, mine.Sections
+				base, sections, goals = mine.Projects, mine.Sections, mine.Goals
 			} else if s.Vault == "" {
 				base = joinBase(db.untouchedProjects(), n.Projects, full.Projects)
 			}
 			n.Projects = mergeProjects(base, n.Projects, full.Projects)
 			n.Sections = mergeSections(sections, n.Sections, full.Sections)
-			s.Projects, s.Sections = v.Projects, v.Sections
+			n.Goals = mergeGoals(goals, n.Goals, full.Goals)
+			s.Projects, s.Sections, s.Goals = v.Projects, v.Sections, v.Goals
 			continue
 		}
 		base := s.Entries[v.Date]
 		if arrived {
 			base = mine.Entry
 		}
-		if v.V < itemFormat {
+		if v.V < 2 {
 			// The old version never had the parts, so their absence is no removal.
 			base.Parts = full.Entry.Parts
 		}
@@ -764,14 +767,14 @@ func (db *Store) untouchedProjects() []Project {
 	})
 }
 func sameState(a, b State) bool {
-	return slices.Equal(a.Projects, b.Projects) && slices.Equal(a.Sections, b.Sections) && maps.EqualFunc(a.Entries, b.Entries, sameEntry)
+	return slices.Equal(a.Goals, b.Goals) && slices.Equal(a.Projects, b.Projects) && slices.Equal(a.Sections, b.Sections) && maps.EqualFunc(a.Entries, b.Entries, sameEntry)
 }
 
 // unsent lists what the server does not have yet. Projects go alone and first, so that no other
 // device meets a day with a project it does not know. The caller holds the journal lock.
 func (db *Store) unsent() []journalItem {
-	if !slices.Equal(db.s.Projects, db.journal.Projects) || !slices.Equal(db.s.Sections, db.journal.Sections) {
-		return []journalItem{{Projects: db.s.Projects, Sections: db.s.Sections}}
+	if !slices.Equal(db.s.Goals, db.journal.Goals) || !slices.Equal(db.s.Projects, db.journal.Projects) || !slices.Equal(db.s.Sections, db.journal.Sections) {
+		return []journalItem{{Projects: db.s.Projects, Sections: db.s.Sections, Goals: db.s.Goals}}
 	}
 	out := []journalItem{}
 	for d, v := range db.s.Entries {
@@ -836,7 +839,7 @@ func (db *Store) push(ctx context.Context, at journalChain) (sent, late bool, e 
 		}
 		s.Seqs[name], s.Plain[v.Date] = n, v.V < itemFormat
 		if v.Date == "" {
-			s.Projects, s.Sections = v.Projects, v.Sections
+			s.Projects, s.Sections, s.Goals = v.Projects, v.Sections, v.Goals
 		} else {
 			s.Entries[v.Date] = v.Entry
 		}

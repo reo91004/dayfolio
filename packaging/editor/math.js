@@ -1,4 +1,4 @@
-// Mathematics. In Markdown: $…$ among words, $$…$$ on a line of its own or over several. Prices, shells, paths and regular
+// Mathematics. Both $…$ and \(…\) inline, $$…$$ and \[…\] for display. Prices, shells, paths and regular
 // expressions have such signs too. So the first has no space, sign of a sentence or slash after it and no letter or bracket
 // before it, and the next one ends the formula or there is none.
 const part = '(?:\\\\.|[^\\\\$`])',
@@ -13,6 +13,12 @@ export const maths = {
       name: 'Math',
       before: 'Escape',
       parse(cx, next, at) {
+        if (next === 92) {
+          // Read the pair before Markdown removes the backslashes as punctuation escapes.
+          const rest = cx.slice(at, cx.end),
+            found = /^\\\((?:\\(?!\)).|[^\\\n])+\\\)/.exec(rest) || /^\\\[(?:\\(?!\]).|[^\\\n])+\\\]/.exec(rest);
+          return found ? cx.addElement(cx.elt('Math', at, at + found[0].length)) : -1;
+        }
         if (next !== 36 || /[\w$\\\]}]/.test(cx.slice(at - 1, at))) return -1;
         const rest = cx.slice(at, cx.end),
           [found] = (!cx.slice(cx.offset, at).trim() && display.exec(rest)) || among.exec(rest) || inline.exec(rest) || [];
@@ -26,10 +32,13 @@ export const maths = {
       name: 'MathBlock',
       before: 'FencedCode',
       parse(cx, line) {
-        if (!/^\$\$[^$]*$/.test(line.text.slice(line.pos))) return false;
+        const first = line.text.slice(line.pos),
+          bracket = first.startsWith('\\[') && !first.includes('\\]');
+        if (!bracket && !/^\$\$[^$]*$/.test(first)) return false;
+        const end = bracket ? /\\\]\s*$/ : /\$\$\s*$/;
         const from = cx.lineStart + line.pos;
         while (cx.nextLine() && line.depth >= cx.depth && line.text.slice(line.pos).trim())
-          if (/\$\$\s*$/.test(line.text)) {
+          if (end.test(line.text)) {
             cx.nextLine();
             break;
           }
@@ -70,8 +79,8 @@ class Formula extends HTMLElement {
     if (this.done) return;
     this.done = true;
     const source = this.textContent,
-      display = source.startsWith('$$'),
-      signs = display ? 2 : 1,
+      display = source.startsWith('$$') || source.startsWith('\\['),
+      signs = display || source.startsWith('\\(') ? 2 : 1,
       shown = document.createElement('span');
     try {
       katex.render(source.slice(signs, -signs), shown, { displayMode: display, strict: 'ignore', maxSize: 20 });

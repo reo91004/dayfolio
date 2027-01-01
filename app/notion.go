@@ -201,5 +201,5 @@ func (db *Store) notionPage(ctx context.Context, page, title, content string, wr
 			text = strings.TrimSpace(body[:end])
 		}
 	}
-	return Obj{"text": text, "url": r.URL, "truncated": r.Truncated || strings.Contains(text, "<unknown ")}, nil
+	return Obj{"text": text, "url": notionAddress(p), "truncated": r.Truncated || strings.Contains(text, "<unknown ")}, nil
 }

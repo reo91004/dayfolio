@@ -430,8 +430,25 @@ async function openPdf(paper, { page = 0, quoted = '', note = '', words = '', fr
   });
   // A page that an answer names
   el.addEventListener('click', (e) => {
-    const n = e.target.closest('[data-turn]')?.dataset.turn;
-    if (n) pdfGo(+n);
+    const button = e.target.closest('[data-turn]'), n = +button?.dataset.turn;
+    if (!n || n > reader.doc.numPages) return;
+    clearTimeout(reader.evidenceTimer);
+    if (reader.evidenceFlash) {
+      const old = reader.evidenceFlash;
+      if (reader.sought === old) reader.sought = null;
+      if (reader.target === old) reader.target = null;
+      reader.evidenceFlash = null;
+      pdfMark(old.page);
+    }
+    if (button.dataset.evidence) {
+      const R = reader, text = button.dataset.evidence;
+      R.quoted = "";
+      R.sought = { text, page: n };
+      R.sought.asked = R.sought;
+      R.target = R.sought;
+      R.evidenceFlash = R.sought;
+      pdfGo(n);
+    } else pdfGo(n);
   });
   // A jump inside the paper is pdf.js's business. The app would open its address in the browser.
   el.addEventListener('click', (e) => {
@@ -1446,6 +1463,10 @@ function pdfMark(n) {
   layer.style.contentVisibility = 'visible';
   const ready = quotes.map((q) => {
     const found = passageOn(shape, q);
+    if (q === reader.evidenceFlash) {
+      const letters = pageLetters(layer).text, want = pdfLetters(q.text);
+      if (!want || letters.indexOf(want) !== letters.lastIndexOf(want)) return { q, found: { at: -1, rects: [] }, path: null };
+    }
     if (q.cut && found.rects.length) found.covered();
     return { q, found, path: (q.shape === 'box' || q.shape === 'line') && found.rects.length ? penPath(q, found) : null };
   });
@@ -1501,6 +1522,16 @@ function pdfMark(n) {
     reader.seek = 0;
     reader.target = '';
     jump.scrollIntoView({ block: 'center' });
+    if (reader.evidenceFlash) {
+      const R = reader, flash = R.evidenceFlash;
+      clearTimeout(R.evidenceTimer);
+      R.evidenceTimer = setTimeout(() => {
+        if (reader !== R || R.evidenceFlash !== flash) return;
+        if (R.sought === flash) R.sought = null;
+        R.evidenceFlash = null;
+        pdfMark(n);
+      }, 2500);
+    }
   }
   if (reader.places.size !== known) drawNotes();
   else placeNote();
