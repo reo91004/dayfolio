@@ -629,10 +629,13 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		c.Tool, c.Session = v.Tool, "" // a session belongs to its tool
 	}
 	full := v.Paper != "" && v.Passage == "" && (v.Summary || wantsSummary(v.Text))
-	args, e := a.toolArgs(ctx, v.Tool, path, config, subject, c.Session, v.Model, v.Effort)
-	if e != nil {
-		fail(e)
-		return
+	var args []string
+	if !full {
+		args, e = a.toolArgs(ctx, v.Tool, path, config, subject, c.Session, v.Model, v.Effort)
+		if e != nil {
+			fail(e)
+			return
+		}
 	}
 	history := c.Messages
 	at := time.Now().UnixMilli()
@@ -686,7 +689,8 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	} else if restarted {
 		c.Session = session // a new one did not open either, so something else was wrong
 	}
-	if e == nil && v.Paper != "" && strings.Contains(out.Text, "<<ccr:") {
+	if v.Paper != "" && strings.Contains(out.Text, "<<ccr:") {
+		out.Text = ""
 		e = errors.New("본문 대신 참조값이 전달되어 답변을 확인하지 못했습니다. 전체 요약으로 다시 요청해 주세요")
 	}
 	if e == nil {

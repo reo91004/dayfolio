@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -75,7 +76,8 @@ func paperPieces(pages []string) ([]paperPiece, []int) {
 		for len(runes) > 0 {
 			heading := fmt.Sprintf("\n--- p. %d of %d ---\n", i+1, len(pages))
 			overhead := len([]rune(heading)) + 1
-			if size+overhead >= 36000 {
+			// Keep an ordinary page intact rather than breaking its argument across two calls.
+			if size > 0 && size+overhead+len(runes) > 36000 {
 				pieces = append(pieces, current)
 				current = paperPiece{}
 				size = 0
@@ -137,7 +139,7 @@ func (a *App) summarizePaper(ctx context.Context, pages []string, question, tool
 		notes = append(notes, target.Text)
 		// A page split across pieces is counted only after its last piece succeeds.
 		for _, n := range piece.pages {
-			if i+1 == len(pieces) || !containsPage(pieces[i+1].pages, n) {
+			if i+1 == len(pieces) || !slices.Contains(pieces[i+1].pages, n) {
 				out.Coverage.Sent = append(out.Coverage.Sent, n)
 			}
 		}
@@ -152,8 +154,10 @@ func (a *App) summarizePaper(ctx context.Context, pages []string, question, tool
 				size += len([]rune(notes[end]))
 				end++
 			}
-			if end == start+1 && len(notes) > 1 {
-				end = min(start+2, len(notes))
+			if end == start+1 {
+				next = append(next, notes[start])
+				start = end
+				continue
 			}
 			target := &reply{emit: func(Obj) {}, daybreak: out.daybreak}
 			if start == 0 && end == len(notes) {
@@ -174,13 +178,4 @@ func (a *App) summarizePaper(ctx context.Context, pages []string, question, tool
 	out.Coverage.Complete = len(out.Coverage.Sent) == len(pages)
 	report()
 	return nil
-}
-
-func containsPage(pages []int, n int) bool {
-	for _, p := range pages {
-		if p == n {
-			return true
-		}
-	}
-	return false
 }

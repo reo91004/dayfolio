@@ -86,6 +86,9 @@ if '기다려' in prompt.splitlines()[-1]:
   say('기다리는 중')
   while not os.path.exists(here+'/go'):time.sleep(.05)
   say(' 끝')
+elif '\nSOURCE\n' in prompt:
+  assert '--- p. 8 of 8 ---' in prompt and '--- p. 2 of 8 ---' in prompt
+  say('**연구 방법** 【p. 2|연구 방법: 무작위 시드를 고정하고 다섯 번 반복한다.】')
 elif '--mcp-config' not in sys.argv:
   if '--- the passage ---' in prompt:say('옮긴 구절: '+prompt.split('--- the passage ---\n')[1].strip())
   else:say('# 번역\n\n'+prompt.split('--- the page ---\n')[1].splitlines()[0]+' **옮김**\n\n정렬[alignment]은 [12]와 등[18]을 따라 D_{ℤ,x^{2}}로 한다. 앞선 연구[Kim et al., 2023] `a[b]`\n\n*¹ 각주[note]의 *p*값*')
@@ -528,6 +531,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
       p.locator('.paperAsk [data-ai=new]').click();ask.fill('쓰던 질문')
       # A question that was only begun stays with its own when another conversation is begun beside it.
       chats();assert talks.filter(has_text='새 대화').count()==1;p.locator('.paperAsk [data-ai=new]').click();assert ask.input_value()=='';ask.fill('쓰던 질문');p.locator('.paperAsk .aiStart button').first.click();until("$$('.paperAsk .msg.reply').length===1&&!$('.paperAsk [data-ai=stop]')");assert ask.input_value()=='쓰던 질문'
+      assert '8/8쪽' in answers.first.inner_text() and answers.first.locator('[data-evidence]').count()==1
       p.evaluate("getSelection().selectAllChildren($('.msg.reply .md b'))");(bin/'go').touch();until("talksOf(reader.paper.sha).chats.every(c=>!c.live)");assert '연구 방법' in p.evaluate('getSelection().toString()')
 
       # With the conversations shown, 질문 pins the passage in the open one. A card comes where they are not shown.

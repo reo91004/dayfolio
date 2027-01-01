@@ -346,7 +346,7 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    assert p.locator('#work').evaluate('e=>e.value')==work,'the assistant changed the journal'
    # An answer is as tall as what it says.
    assert p.evaluate("(()=>{const m=$('.msg.reply');return m.getBoundingClientRect().bottom-m.lastElementChild.getBoundingClientRect().bottom<30})()")
-   exists('읽은 것 3건');shot('assistant')
+   exists('도구 요청 3건');shot('assistant')
    for width in (756,480):
     p.set_viewport_size({'width':width,'height':860});assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),width;shot('assistant-%d'%width)
    assert p.locator('#ai').bounding_box()['y']<p.locator('#book').bounding_box()['y']
