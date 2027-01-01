@@ -424,7 +424,7 @@ function recentWork() {
     recent = days().reverse().filter((d) => d <= selected).slice(0, 5);
   if (!recent.length) return '';
   return `<div class="timeline recentWork">
-    ${todos.length ? `<section class="todos"><div class="row"><h3>이어 할 일</h3><button class="link" data-a="todos">모두 보기</button></div>
+    ${todos.length ? `<section><div class="row"><h3>이어 할 일</h3><button class="link" data-a="todos">모두 보기</button></div>
       ${todos.map((t) => todoRow(t, true)).join('')}</section>` : ''}
     <section><div class="row"><h3>최근 기록</h3></div>${recent.map((d) => entryLine(d)).join('')}</section>
   </div>`;

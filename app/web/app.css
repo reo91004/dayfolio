@@ -686,21 +686,21 @@ kbd {
   font-weight: 475;
   color: var(--muted);
 }
-.todos .todo {
+:is(.todos, .recentWork) .todo {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   padding: 0 9px;
   border-radius: 6px;
 }
-.todos .todo:hover {
+:is(.todos, .recentWork) .todo:hover {
   background: var(--press);
 }
-.todos .todo input[type='checkbox'] {
+:is(.todos, .recentWork) .todo input[type='checkbox'] {
   flex: none;
   margin-top: 7px;
 }
-.todos .todo button {
+:is(.todos, .recentWork) .todo button {
   flex: 1;
   padding: 5px 0;
   text-align: left;
@@ -708,7 +708,7 @@ kbd {
   line-height: 20px;
   overflow-wrap: anywhere;
 }
-.todos .todo.done button {
+:is(.todos, .recentWork) .todo.done button {
   text-decoration: line-through;
   color: var(--muted);
 }
@@ -6579,7 +6579,7 @@ a[href^='#pdf-'] {
   #board .recentWork { display: block; }
 }
 @container board (min-width: 760px) {
-  #board .recentWork:has(.todos) {
+  #board .recentWork:has(section + section) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
