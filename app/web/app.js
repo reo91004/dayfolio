@@ -1900,20 +1900,10 @@ async function action(a, v, el) {
       closeModal();
       break;
     case 'rmfile':
-      confirmBox(
-        '첨부를 해제할까요?',
-        removeHint(draft.files.find((x) => x.id === v)),
-        'unbind',
-        '첨부 해제',
-        v,
-      );
+      confirmUnbind(v);
       break;
     case 'unbind':
-      draft.files = draft.files.filter((x) => x.id !== v);
-      version++;
-      await saveNow();
-      closeModal();
-      drawBook();
+      await unbindFile(v);
       break;
     default:
       if (

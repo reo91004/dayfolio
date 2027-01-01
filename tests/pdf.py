@@ -826,6 +826,42 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.evaluate("()=>{draft.projects=[state.projects[0].id];mark();return saveNow()}");p.evaluate("()=>{filter=state.projects[0].id;openProject()}");row=p.locator('#archive a:not(.icon)',has_text='narrow.pdf');row.locator('.sheet > img').wait_for();row.focus();p.keyboard.press('Enter');until('reader?.viewer?.pagesCount');p.keyboard.press('Escape')
     until("!reader&&document.activeElement.textContent.includes('narrow.pdf')");row.click();until('reader?.viewer?.pagesCount');p.evaluate("$$('#side [data-a=filter]')[[...$$('#side [data-a=filter]')].findIndex(b=>b.dataset.v===state.projects[1].id)].click()");until("!reader&&view==='project'&&filter===state.projects[1].id");p.evaluate("()=>{filter='';goView('home')}")
 
+    # Attachment removal keeps notes by default; opting in removes only this PDF's notes on every day.
+    first_day,second_day='2010-01-01','2010-01-02'
+    p.evaluate('d=>goDate(d)',first_day)
+    (tmp/'remove.pdf').write_bytes(pdf([['Optional annotation removal']]))
+    p.set_input_files('#files',str(tmp/'remove.pdf'));until('draft.files.length===1&&saved===version')
+    remove_file=p.evaluate('draft.files[0]');remove_sha=remove_file['sha256'][:12]
+    p.evaluate("async ([d,f])=>{state=(await api('reuse',{id:f.id,date:d,where:selected})).state}",[second_day,remove_file])
+    p.evaluate("""async ([d,s])=>{
+      for (const [i,day] of [selected,d].entries()) {
+        const v=dayDraft(day);
+        v.work='keep journal';
+        v.parts.push({id:`note-${s}-00000000000${i}`,title:'핵심',text:'PDF comment'},
+          {id:'memo',title:'별도 메모',text:'keep memo'},
+          {id:'outline-all',title:'목차',text:'keep outline'},
+          {id:'note-ffffffffffff-000000000001',title:'다른 PDF',text:'keep other PDF'});
+      }
+      version++;await saveNow();drawBook();
+    }""",[second_day,remove_sha])
+    p.locator('#book [data-a=rmfile]').click();choice=p.locator('#withFileNotes')
+    assert not choice.is_checked() and '주석 2개도 함께 삭제' in p.locator('.modal').inner_text()
+    assert '다른 날짜에 남은 같은 PDF에서도' in p.locator('.modal').inner_text()
+    choice.check();p.keyboard.press('Escape');assert p.evaluate('draft.files.length')==1
+    p.locator('#book [data-a=rmfile]').click();assert not choice.is_checked()
+    p.locator('.modal [data-a=unbind]').click();p.locator('.modal').wait_for(state='detached')
+    assert p.evaluate('f=>fileNotes(f).length',remove_file)==2 and p.evaluate('draft.files.length')==0
+    # Reattach, then preserve unsaved text on both dates while removing the PDF-specific notes.
+    p.evaluate("async ([d,f])=>{const other=entry(d).files.find(x=>materialID(x)===materialID(f));state=(await api('reuse',{id:other.id,date:selected,where:d})).state;resetDraft();drawBook()}",[second_day,remove_file])
+    p.evaluate("d=>{draft.work='unsaved journal';dayDraft(d).parts.find(p=>p.id==='memo').text='unsaved other day';version++}",second_day)
+    p.locator('#book [data-a=rmfile]').click();choice.check();p.locator('.modal [data-a=unbind]').click();p.locator('.modal').wait_for(state='detached')
+    result=p.evaluate("async ds=>{const s=(await api('status')).state;return ds.map(d=>s.entries[d])}",[first_day,second_day])
+    assert result[0]['work']=='unsaved journal' and not result[0].get('files')
+    assert len(result[1]['files'])==1 and result[1]['work']=='keep journal'
+    for i,v in enumerate(result):
+      parts={x['id']:x['text'] for x in v['parts']}
+      assert parts=={'memo':'unsaved other day' if i else 'keep memo','outline-all':'keep outline','note-ffffffffffff-000000000001':'keep other PDF'},parts
+
     # A shared post's file opens without joining the journal, its bytes checked against its sha256.
     p.route('**/api/peek',lambda r:r.fulfill(body=paper,content_type='application/octet-stream'))
     p.evaluate("""([sha,size])=>{app.demo=false;setTeam({me:'me',people:{me:{id:'me',nick:'나'}},edges:[],rooms:{r:{id:'r',name:'공간',mode:'group',owner:'me',people:['me'],posts:[

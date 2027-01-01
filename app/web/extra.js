@@ -22,17 +22,48 @@ const linkInfo = (f) => {
 };
 const uniqueFiles = (files) => [...new Map(files.map((f) => [materialID(f), f])).values()];
 const uniqueBytes = (fs) => uniqueFiles(fs).reduce((a, x) => a + x.size, 0);
+const fileNotes = (f) => journalDays().flatMap(([day, v]) => (v.parts || []).filter((p) => onPaper(p) && materialID(f).startsWith(p.id.split('-')[1])).map((p) => ({ day, ...p })));
 const removeHint = (f) => {
   const once = fileUses(f) <= 1,
-    notes = journalDays().flatMap(([d, v]) => notesIn(d, v)).filter((n) => (once || n.day === selected) && materialID(f).startsWith(n.sha)).length;
+    notes = fileNotes(f).filter((n) => isPdf(f.name) || once || n.day === selected).length;
   return (
     f.name +
     (once
       ? ' 파일은 이 날짜에만 있습니다. 빼면 앱에 저장된 사본도 삭제됩니다. 컴퓨터에 있던 원래 파일과 이전 백업은 그대로입니다.'
       : ' 파일을 이 날짜에서만 뺍니다. 다른 날짜에는 남아 있습니다.') +
-    (notes ? ` 이 문서에 쓴 주석 ${notes}개는 일지에 남습니다.` + (once ? ' 문서에서 다시 보려면 같은 파일을 첨부하세요.' : '') : '')
+    (notes ? ` ${isPdf(f.name) ? '기본으로 ' : ''}이 문서에 쓴 주석 ${notes}개는 일지에 남습니다.` + (once ? ' 문서에서 다시 보려면 같은 파일을 첨부하세요.' : '') : '')
   );
 };
+function confirmUnbind(id) {
+  const f = draft.files.find((x) => x.id === id);
+  if (!f) return;
+  confirmBox('첨부를 해제할까요?', removeHint(f), 'unbind', '첨부 해제', id);
+  const notes = isPdf(f.name) ? fileNotes(f) : [],
+    shared = journalDays().some(([d, v]) => d !== selected && v.files?.some((x) => materialID(x) === materialID(f)));
+  if (!notes.length) return;
+  $('#overlay .detail').insertAdjacentHTML('afterend',
+    `<label class="choice withDays"><input type="checkbox" id="withFileNotes"><span class="grow"><b>이 PDF의 주석 ${notes.length}개도 함께 삭제</b><small>모든 날짜의 이 PDF 주석과 그 안의 메모를 삭제하며, 동기화하는 다른 컴퓨터에도 반영됩니다.${shared ? ' 다른 날짜에 남은 같은 PDF에서도 주석이 사라집니다.' : ''} 목차와 대화는 남깁니다. 되돌릴 수 없습니다.</small></span></label>`);
+  $('#withFileNotes').notes = notes;
+}
+async function unbindFile(id) {
+  const f = draft.files.find((x) => x.id === id), choice = $('#withFileNotes');
+  if (!f) return;
+  if (choice?.checked) {
+    // Keep the confirmation's scope fixed when another window or an unsaved draft changes notes.
+    if (JSON.stringify(fileNotes(f)) !== JSON.stringify(choice.notes))
+      throw Error('주석이 변경되었습니다. 첨부 해제를 다시 열어 삭제할 내용을 확인하세요.');
+    for (const n of choice.notes) {
+      const v = dayDraft(n.day);
+      v.parts = v.parts.filter((p) => p.id !== n.id);
+    }
+  }
+  draft.files = draft.files.filter((x) => x.id !== id);
+  version++;
+  await saveNow();
+  closeModal();
+  drawBook();
+  notesChanged();
+}
 function storageOverview(fs) {
   const total = fs.reduce((a, x) => a + x.size, 0),
     count = uniqueFiles(fs).length,
