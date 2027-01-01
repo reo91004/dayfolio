@@ -8,7 +8,7 @@ const paperTalks = new Map(); // by paper: what is known about it, its conversat
 const newTalk = () => ({ id: uid(), tool: '', messages: [], input: '', about: null, live: null });
 const blankTalk = (c) => !c.messages.length && !c.input && !c.broken && (c.temp || !c.about);
 const paperStarters = [
-  ['요약', '이 논문이 푸는 문제, 방법, 결과를 처음 읽는 사람도 알 수 있게 요약해 줘.', 'file-text'],
+  ['전체 요약', '이 논문 전체의 문제, 방법, 결과와 한계를 모든 쪽을 확인해서 요약해 줘.', 'file-text'],
   ['핵심 기여와 한계', '이 논문의 핵심 기여와 한계를 나누어 정리해 줘. 저자가 밝힌 한계와 네가 본 한계를 구분해 줘.', 'lightbulb'],
   ['이해에 필요한 배경지식', '이 논문을 이해하려면 먼저 알아야 할 개념을 골라, 논문의 어디에서 쓰이는지와 함께 설명해 줘.', 'graduation-cap'],
 ];
@@ -152,7 +152,7 @@ function drawAskTab() {
     head: `<button class="quiet" data-ai="talks" aria-expanded="false" title="대화 모아 보기"><b class="truncate">${talksName(P)}</b>${ic('chevron-down', 13)}</button>${newTalkButton(c)}`,
     title: pin ? '이 구절에 대해 물어보세요' : '이 논문에 대해 물어보세요',
     ask: pin ? (c.messages.length ? '이 구절에 대해 이어서 질문하기' : '이 구절에 대해 질문하기') : '이 논문에 대해 질문하기',
-    hint: pin ? '' : '답변에 붙는 쪽 번호를 누르면 논문이 그 쪽으로 넘어갑니다. 내 주석도 참고합니다.',
+    hint: pin ? '' : '전체 요약은 모든 쪽의 본문을 선택한 AI에 보냅니다. 긴 문서는 나누어 처리해 시간이 더 걸릴 수 있습니다. 근거의 쪽 번호를 누르면 원문으로 이동합니다.',
     starters: c.messages.length ? [] : pin ? passageStarters.slice(0, 2) : paperStarters, // its translation is a switch over it
     about: '',
   });
@@ -374,7 +374,7 @@ async function paperText(paper, signal) {
 }
 // Where a conversation is on the screen: ask beside the paper, card on it, or nowhere.
 const talkPlace = (sha, c) => (reader?.paper.sha !== sha ? '' : reader.card === c ? 'card' : reader.tab === 'ask' && !talksOf(sha).list && talksOf(sha).open === c ? 'ask' : '');
-async function sendAsk(text, c) {
+async function sendAsk(text, c, summary = false) {
   const { paper } = reader,
     P = talksOf(paper.sha),
     { info } = P;
@@ -411,7 +411,7 @@ async function sendAsk(text, c) {
       live.abort.signal.throwIfAborted();
       c.sent = true;
       c.messages.push(
-        await askTool({ paper: paper.sha, chat: c.id, temp: !!c.temp, name: paper.name, ...askedAs('ask', c.tool), text, ...about }, live, () => {
+        await askTool({ paper: paper.sha, chat: c.id, temp: !!c.temp, name: paper.name, ...askedAs('ask', c.tool), text, summary, ...about }, live, () => {
           const name = talkPlace(paper.sha, c);
           if (name) drawAnswer(name, live, reader.doc?.numPages || Infinity);
         }),
@@ -762,7 +762,7 @@ async function askAction(b, v) {
     case 'send':
       return sendAsk(c.input, c);
     case 'starter':
-      return sendAsk((card || pin ? passageStarters : paperStarters)[v][1], c);
+      return sendAsk((card || pin ? passageStarters : paperStarters)[v][1], c, !card && !pin && +v === 0);
     case 'stop':
       return c.live?.abort.abort();
     case 'talks':

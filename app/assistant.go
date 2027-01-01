@@ -33,15 +33,17 @@ var efforts = []string{"low", "medium", "high", "xhigh", "max"}
 var models = map[string][]string{"claude": {"", "opus", "sonnet", "haiku"}, "codex": {"", "astra", "sol", "luna"}, "gemini": {"neon", "carbon", "helium", "hydrogen"}}
 
 type message struct {
-	Role    string   `json:"role"` // you or ai
-	Text    string   `json:"text"`
-	Passage string   `json:"passage,omitempty"` // of the paper that a question is about, with its page
-	Page    int      `json:"page,omitempty"`
-	Nth     int      `json:"nth,omitempty"`    // which of the same words on that page
-	Note    string   `json:"note,omitempty"`   // why the answer ended early
-	Steps   []string `json:"steps,omitempty"`  // what was read for it
-	Drafts  []string `json:"drafts,omitempty"` // journal drafts queued while answering
-	At      int64    `json:"at,omitempty"`     // in milliseconds; an answer has that of its question
+	Citations []citation     `json:"citations,omitempty"`
+	Coverage  *paperCoverage `json:"coverage,omitempty"`
+	Role      string         `json:"role"` // you or ai
+	Text      string         `json:"text"`
+	Passage   string         `json:"passage,omitempty"` // of the paper that a question is about, with its page
+	Page      int            `json:"page,omitempty"`
+	Nth       int            `json:"nth,omitempty"`    // which of the same words on that page
+	Note      string         `json:"note,omitempty"`   // why the answer ended early
+	Steps     []string       `json:"steps,omitempty"`  // tool requests started for it
+	Drafts    []string       `json:"drafts,omitempty"` // journal drafts queued while answering
+	At        int64          `json:"at,omitempty"`     // in milliseconds; an answer has that of its question
 }
 
 type chat struct {
@@ -494,6 +496,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		Folder, Paper, Chat, Name, Tool, Model, Effort, Text, Date, Passage string
 		Page, Nth                                                           int
 		Temp                                                                bool // a question by its passage, which is not kept for long
+		Summary                                                             bool
 		Translate                                                           bool // the page, or the passage, instead of a question
 		Daybreak                                                            bool // only for Codex
 	}
@@ -583,6 +586,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var folder Folder
+	var sourcePages []string
 	var kept []memo
 	brief, turn := "", ""
 	if v.Paper != "" {
@@ -591,10 +595,11 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 			fail(errors.New("논문의 글자를 읽지 못했습니다. 다시 보내 주세요"))
 			return
 		}
+		sourcePages = pages
 		a.Lock()
 		kept = a.s.memos(v.Paper)
 		a.Unlock()
-		brief, turn = fmt.Sprintf(paperBriefing, v.Name, len(pages)), about(v.Passage, v.Page)+v.Text
+		brief, turn = fmt.Sprintf(paperBriefing, v.Name, len(pages)), citationInstructions+"\n"+about(v.Passage, v.Page)+v.Text
 	} else {
 		var ok bool
 		if folder, _, ok = a.folder(v.Folder); !ok {
@@ -623,6 +628,7 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 	if c.Tool != v.Tool {
 		c.Tool, c.Session = v.Tool, "" // a session belongs to its tool
 	}
+	full := v.Paper != "" && v.Passage == "" && (v.Summary || wantsSummary(v.Text))
 	args, e := a.toolArgs(ctx, v.Tool, path, config, subject, c.Session, v.Model, v.Effort)
 	if e != nil {
 		fail(e)
@@ -659,19 +665,29 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		out := &reply{message: message{Role: "ai"}, daybreak: v.Daybreak, emit: emit}
 		return out, a.run(ctx, v.Tool, path, args, c.Session, v.Model, v.Effort, prompt, out)
 	}
-	out, e := attempt(args)
+	var out *reply
+	if full {
+		out = &reply{message: message{Role: "ai"}, daybreak: v.Daybreak, emit: emit}
+		e = a.summarizePaper(ctx, sourcePages, v.Text, v.Tool, path, v.Model, v.Effort, out)
+		c.Session = ""
+	} else {
+		out, e = attempt(args)
+	}
 	// A session that never opens is gone: the journal folder moved, or the tool's history was cleared.
 	session, restarted := c.Session, false
-	if e != nil && c.Session != "" && out.session == "" && ctx.Err() == nil {
+	if !full && e != nil && c.Session != "" && out.session == "" && ctx.Err() == nil {
 		c.Session, restarted = "", true
 		if args, e = a.toolArgs(ctx, v.Tool, path, config, subject, "", v.Model, v.Effort); e == nil {
 			out, e = attempt(args)
 		}
 	}
-	if out.session != "" && ident.MatchString(out.session) {
+	if !full && out.session != "" && ident.MatchString(out.session) {
 		c.Session = out.session
 	} else if restarted {
 		c.Session = session // a new one did not open either, so something else was wrong
+	}
+	if e == nil && v.Paper != "" && strings.Contains(out.Text, "<<ccr:") {
+		e = errors.New("본문 대신 참조값이 전달되어 답변을 확인하지 못했습니다. 전체 요약으로 다시 요청해 주세요")
 	}
 	if e == nil {
 		c.Told = told
@@ -683,6 +699,9 @@ func (a *App) ask(w http.ResponseWriter, r *http.Request) {
 		if !slices.Contains(before, id) {
 			out.Drafts = append(out.Drafts, id)
 		}
+	}
+	if v.Paper != "" {
+		evidence(&out.message, sourcePages)
 	}
 	out.At = at
 	c.Messages = append(c.Messages, out.message)
