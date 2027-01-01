@@ -360,6 +360,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     card.locator('[data-outline-action=drop]').click();assert '참고 목차' in p.locator('#overlay .modal').inner_text()
     p.keyboard.press('Escape');assert card.is_visible()
     o=window(lambda:card.locator('[data-outline-action=window]').click());o.keyboard.press('ControlOrMeta+End');o.keyboard.type(' [[기초')
+    # The popup can finish resizing after suggestions are already visible.
+    o.locator('#wikiOptions button').first.wait_for();o.set_viewport_size(dict(width=410,height=680))
     o.locator('#wikiOptions button').first.click();assert o.locator('.wikiLink').count()>=2
     o.close();until('outlineWindow.closed && saved===version')
     card.locator('[data-outline-action=drop]').click();p.locator('[data-outline-confirm]').click();until("!document.querySelector('#archive [data-outline]')")
