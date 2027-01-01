@@ -373,6 +373,54 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.keyboard.press('Escape');p.locator('.cal .now .previewDayTarget').click(position={'x':6,'y':6});assert not inside.is_visible()
     p.locator('.timeline .outlinePreview').first.click();inside.wait_for();p.keyboard.press('Escape')
     assert not errors,errors
+    # Project actions create separate named outlines and import files without replacing the current one.
+    p.locator('#side .projnav').nth(1).click();until("view==='project'")
+    assert p.evaluate('prefs.outlineInline')
+    p.locator('[data-a=outline]').click();inside.locator('.cm-content').wait_for()
+    p.keyboard.press('ControlOrMeta+a');p.keyboard.type('보존할 첫 목차')
+    original_outline=p.evaluate("({...outlineNow()})")
+    p.keyboard.press('Escape');inside.wait_for(state='detached');until('saved===version')
+    p.locator('[data-a=newOutline]').click()
+    p.locator('#outlineCreate input[name=title]').fill('별도 이름 목차')
+    p.locator('#outlineCreate button[type=submit]').click();inside.locator('.cm-content').wait_for()
+    second_outline=p.evaluate("({...outlineNow()})")
+    assert second_outline['id']!=original_outline['id'] and second_outline['title']=='별도 이름 목차',second_outline
+    assert p.evaluate('outlineOf(outlineNow().id)===filter')
+    p.keyboard.type('두 번째 내용');p.keyboard.press('Escape');inside.wait_for(state='detached');until('saved===version')
+    source=tmp/'사용자 목차.md'
+    source_text='# 가져온 제목\n1. 항목 [p.3](#pdf-0123456789ab-3)\n\n본문 문단\n\n```python\nvalue = 1\n```\n'
+    source.write_text(source_text,encoding='utf-8')
+    def import_outline(path):
+      with p.expect_file_chooser() as chooser:p.locator('[data-a=importOutline]').click()
+      chooser.value.set_files(str(path));inside.locator('.cm-content').wait_for()
+      until('saved===version')
+      return p.evaluate("({...outlineNow()})")
+    imported=import_outline(source)
+    assert imported['title']=='사용자 목차' and imported['id'] not in (original_outline['id'],second_outline['id']),imported
+    assert all(part in imported['text'] for part in ('# 가져온 제목','[p.3](#pdf-0123456789ab-3)','         본문 문단','         ```python','         value = 1')),imported['text']
+    p.keyboard.press('Escape');inside.wait_for(state='detached')
+    duplicate=import_outline(source)
+    assert duplicate['id']!=imported['id'] and duplicate['title']=='사용자 목차 2',duplicate
+    assert duplicate['text']==imported['text'] and source.read_text(encoding='utf-8')==source_text
+    inside.locator('[data-do=pick]').click()
+    with p.expect_download() as download:inside.locator('[data-do=export]').click()
+    exported=tmp/download.value.suggested_filename
+    assert exported.suffix.lower()=='.md',exported
+    download.value.save_as(str(exported))
+    markdown=exported.read_text(encoding='utf-8')
+    assert all(part in markdown for part in ('# 가져온 제목','본문 문단','```python','value = 1')),markdown
+    p.keyboard.press('Escape')
+    if inside.is_visible():p.keyboard.press('Escape')
+    inside.wait_for(state='detached')
+    roundtrip=import_outline(exported)
+    assert roundtrip['id'] not in (imported['id'],duplicate['id']) and roundtrip['text']==imported['text'],roundtrip
+    records=p.evaluate('outlinesOf(filter)')
+    assert len({row['id'] for row in records})==len(records)
+    assert len({row['title'] for row in records})==len(records)
+    assert next(row for row in records if row['id']==original_outline['id'])['text']==original_outline['text']
+    assert next(row for row in records if row['id']==second_outline['id'])['text']=='# 두 번째 내용'
+    p.keyboard.press('Escape');inside.wait_for(state='detached');until('saved===version')
+    assert not errors,errors
     # On another day than today a new one begins today, which has nothing yet. It is that of the project at hand.
     p.evaluate("()=>{state.entries={};others.clear();selected='2020-01-02';draft=normalize({});draftBase=normalize({});outlineOn={id:'outline-all'};filter=taggable()[2].id}");o=window(lambda:p.evaluate("openOutline()"));o.keyboard.type('처음 쓰는 목차',delay=15)
     assert p.evaluate("[outlineNow().id==='outline-'+taggable()[2].id,outlineNow().day===dayNow(),outlineNow().text]")==[True,True,'# 처음 쓰는 목차']
