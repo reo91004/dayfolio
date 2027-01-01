@@ -5,7 +5,8 @@
 // own: this page draws both and is the only one that saves.
 let outlineOn = { id: 'outline-all', day: '', title: '' }, // the one that is shown. A day is given only from the row on that day
   outlineWindow = null,
-  outlineDetached = false;
+  outlineDetached = false,
+  lastInk = '#c2311f';
 const outlineName = '목차표',
   outlineLevels = [
     ['주제', '큰 주제'],
@@ -123,7 +124,7 @@ function fillOutline(box) {
   <div class="outlineMenu" tabindex="-1" hidden></div>
   <div class="outFormat" role="group" aria-label="선택한 글 꾸미기" hidden>
   <button class="quiet" data-format="strong">강조</button><button class="quiet" data-format="italic">기울임</button>
-  ${lookColors.map(([c, name]) => `<button data-format="${c}" style="--tone:${c}" aria-label="${name}" title="글자색 · ${name}"></button>`).join('')}
+  <div class="swatches">${inkButtons()}</div>
   <button class="quiet" data-format="clear">기본</button></div>
   <div class="outNarrow xs muted" hidden></div>
   <div class="outlinePages"><md-text outline aria-label="목차표" placeholder="연구 주제&#10;1. 비교할 내용&#10;    1) 핵심 근거"></md-text></div>`;
@@ -149,6 +150,11 @@ function fillOutline(box) {
       if (main.empty) return;
       const r = el.view.coordsAtPos(main.head), b = box.getBoundingClientRect(), top = pages.getBoundingClientRect().top;
       if (!r || r.bottom < top || r.top > b.bottom) return;
+      const color = el.selectionColor;
+      bar.querySelectorAll('[data-format^="#"]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.format === color));
+      const picker = bar.querySelector('input');
+      picker.value = color || lastInk;
+      picker.parentNode.style.setProperty('--tone', color && !lookColors.some(([c]) => c === color) ? color : '');
       bar.hidden = false;
       bar.style.left = Math.max(4, Math.min(b.width - bar.offsetWidth - 4, r.left - b.left - bar.offsetWidth / 2)) + 'px';
       bar.style.top = (r.top - bar.offsetHeight - 6 < top ? r.bottom + 6 : r.top - bar.offsetHeight - 6) - b.top + 'px';
@@ -161,6 +167,24 @@ function fillOutline(box) {
   pages.addEventListener('scroll', selectionBar, true);
   pages.addEventListener('focusin', selectionBar);
   pages.addEventListener('focusout', selectionBar);
+  pages.addEventListener('keydown', (e) => {
+    if (!e.isComposing && (e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyH' && !el.view.state.selection.main.empty) {
+      e.preventDefault();
+      el.format(lastInk);
+    }
+  });
+  box.addEventListener('change', (e) => {
+    const input = e.target;
+    if (input.type !== 'color') return;
+    if (bar.contains(input)) {
+      lastInk = input.value;
+      el.format(lastInk);
+      el.focus();
+    } else {
+      setLook(input.name, input.value);
+      drawLooks(box);
+    }
+  });
   pages.addEventListener('contextmenu', (e) => {
     if (e.shiftKey) return;
     e.preventDefault();
@@ -225,8 +249,10 @@ function fillOutline(box) {
       drawNumbers(box);
       return open('number');
     }
-    if (format) el.format(format);
-    else if (level) el.level = +level;
+    if (format) {
+      if (format.startsWith('#')) lastInk = format;
+      el.format(format);
+    } else if (level) el.level = +level;
     else if (across) setLook('columns', +across);
     else if (look === 'level') return drawLooks(box, +v);
     else if (look) {
@@ -403,7 +429,7 @@ function saveLooks() {
 }
 // Compact mode changes only the display. A value already below a limit stays as small as the writer chose.
 function compactValue(name, value) {
-  if (name === 'indent') return Math.round(value * 0.6);
+  if (name === 'indent') return Math.round(value * 2 / 3);
   if (name === 'spacing') return Math.max(120, Math.round(value * 0.9));
   return Math.min(value, Math.max(12.5, Math.round(value * 0.88 * 2) / 2));
 }
@@ -453,6 +479,12 @@ function drawNumbers(box) {
   <hr><div class="line"><b>줄 이동</b><button class="quiet" data-do="up">↑ 위로</button><button class="quiet" data-do="down">↓ 아래로</button></div></div>`;
   list.focus();
 }
+function inkButtons(level, color = '') {
+  const local = level === undefined, name = local ? '선택한 글' : '이 단계',
+    picked = color && !lookColors.some(([c]) => c === color);
+  return lookColors.map(([c, label]) => `<button ${local ? `data-format="${c}"` : `data-look="color${level}" data-v="${c}"`} style="--tone:${c}" title="${local ? '글자색 · ' : ''}${label}" aria-label="${name} · ${label}" aria-pressed="${c === color}"></button>`).join('') +
+    `<label class="ownInk" title="${name} 색상 직접 고르기" ${picked ? `style="--tone:${esc(color)}"` : ''}><input type="color" name="${local ? 'ink' : 'color' + level}" aria-label="${name} 색상 직접 고르기" value="${esc(color || lastInk)}"></label>`;
+}
 // What the looks are changed with: buttons and sliders, first for a level and then for all.
 function drawLooks(box, level = +box.querySelector('.outlineMenu [data-look=level].current').dataset.v) {
   const l = looksNow(),
@@ -463,7 +495,7 @@ function drawLooks(box, level = +box.querySelector('.outlineMenu [data-look=leve
     at = [...list.querySelectorAll('button, input')].indexOf(box.ownerDocument.activeElement);
   list.innerHTML = `<div class="outlineLooks"><label class="line density"><span class="grow"><b>촘촘하게 보기</b><small class="hint">${l.compact ? '설정값 → 적용값 · 끄면 원래대로' : '글자와 간격을 함께 줄입니다'}</small></span><input class="switch" type="checkbox" name="compact" ${l.compact ? 'checked' : ''}></label>
   <hr>${group('level', '단계', outlineLevels.map(([t], i) => [i, t]))}
-  <div class="line"><b>색</b><div class="swatches" role="group" aria-label="색">${lookColors.map(([c, name]) => `<button data-look="color${level}" data-v="${c}" style="--tone:${c}" title="${name}" aria-label="${name}" aria-pressed="${c === l['color' + level]}"></button>`).join('')}</div></div>
+  <div class="line"><b>색</b><div class="swatches" role="group" aria-label="색">${inkButtons(level, l['color' + level])}</div></div>
   <div class="line"><b>글자</b><div class="segment toggles">${toggle('bold', '굵게')}${toggle('italic', '기울임')}</div></div>${slide('size' + level, '크기', 11, 30, 0.5)}
   <hr>${slide('indent', '들여쓰기', 0, 60, 2)}${slide('spacing', '줄 간격', 120, 240, 5)}${group('font', '글꼴', [['', '고딕'], ['serif', '명조'], ['mono', '고정폭']])}${group('paper', '용지', [['', '무지'], ['lines', '줄'], ['grid', '모눈']])}
   <div class="flex"><span class="hint grow">모든 목차표에 적용합니다.</span><button class="quiet" data-look="plain">${ic('rotate-ccw', 14)}<span>처음으로</span></button></div></div>`;

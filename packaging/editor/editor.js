@@ -389,7 +389,7 @@ function decorate(state, active) {
         add(touched(from, to) ? syntax : Decoration.replace({ widget: new Rule() }), from, to);
       } else if (name === 'Font') {
         const color = /^<font color="(#[0-9a-f]{6})">/i.exec(text.slice(from, to))[1];
-        add(Decoration.mark({ attributes: { style: `color:${color}` } }), from, to);
+        add(Decoration.mark({ color, attributes: { style: `color:${color}` } }), from, to);
         for (const m of node.getChildren('FontMark')) add(texts ? hidden : seen(from, to), m.from, m.to);
       } else if (inlineMarks[name]) {
         add(inlineMarks[name], from, to);
@@ -605,13 +605,23 @@ const eraseStyled = (back) => (view) => {
   view.dispatch({ changes: { from: line.from + a, to: line.from + b }, userEvent: back ? 'delete.backward' : 'delete.forward', scrollIntoView: true });
   return true;
 };
+// Keep the nine-space Markdown prefix out of ordinary indentation.
+const indentBody = inBody(indentMore);
+const dedentBody = inBody((v) => {
+  const { from, to } = v.state.selection.main, { doc } = v.state;
+  for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++)
+    if (/^[ \t]/.test(doc.line(n).text)) return indentLess(v);
+  return false;
+});
 const bodyKeys = [
   // On an empty line Enter leads out of the body, but not out of code.
   { key: 'Enter', run: inBody((v) => (lineHere(v).trim() || inCode(v.state, v.state.selection.main.head)) && (openCode(v) || goOn(v) || insertNewlineAndIndent(v))) },
   // At the beginning of a line outline.js knows what to do.
   { key: 'Backspace', run: inBody((v) => plain(v) || (/[^\n]$/.test(v.state.sliceDoc(0, v.state.selection.main.from)) && v.state.selection.main.empty && deleteCharBackward(v))) },
   { key: 'ArrowLeft', run: inBody(left) },
-  { key: 'Tab', run: inBody(inList(indentMore)), shift: inBody((v) => /^\s/.test(lineHere(v)) && inList(indentLess)(v)) },
+  { key: 'Tab', run: indentBody, shift: dedentBody },
+  { key: 'Mod-]', run: indentBody },
+  { key: 'Mod-[', run: dedentBody },
 ];
 // As in Notion, `[]` and a space begin a to-do.
 function beginTodo({ state, dispatch }) {
@@ -786,6 +796,14 @@ class MarkdownText extends HTMLElement {
   }
   addLine(words, link) {
     addLine(this.view, words, link);
+  }
+  get selectionColor() {
+    const { state } = this.view, { from, to } = state.selection.main;
+    let color = '';
+    state.field(look).shown.between(from, to, (a, b, mark) => {
+      if (a <= from && b >= to && mark.spec.color) color = mark.spec.color;
+    });
+    return color;
   }
   format(kind) {
     return format(this.view, kind, parser, this.hasAttribute('outline'));

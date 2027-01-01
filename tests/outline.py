@@ -41,8 +41,14 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     def paste(s):p.evaluate("s=>{const d=new DataTransfer();d.setData('text/plain',s);document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))}",s)
     # Enter goes on at the same level, below a topic one further in, and in an empty line one level out. Tab moves a line.
     start('');p.evaluate("new Promise(resolve=>requestAnimationFrame(()=>resolve()))");k.type('주제');keys('Enter');k.type('하나');keys('Enter');k.type('둘');keys('Enter','Tab');k.type('안');keys('Enter','Tab');k.type('더');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더')
-    keys('Tab','Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n'+' '*9+'더');keys('Shift+Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더');keys('Enter','Enter','Enter','Enter');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더\n# ')
+    keys('Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n'+' '*9+'더');keys('Shift+Tab');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더');keys('Enter','Enter','Enter','Enter');text('# 주제\n1. 하나\n1. 둘\n   1. 안\n      - 더\n# ')
     assert p.evaluate("$$('#out .outNumber').map(e=>e.innerText)")==['1.','2.','1)','–'],p.evaluate("$$('#out .outNumber').map(e=>e.innerText)")
+    # Plain body lines use the same two spaces as lists, without changing the nine-space body prefix.
+    b=' '*9
+    start(f'# 제목\n{b}가\n{b}나');keys('Shift+ArrowUp','Shift+Home','Tab');text(f'# 제목\n{b}  가\n{b}  나')
+    keys('Shift+Tab');text(f'# 제목\n{b}가\n{b}나')
+    start('# 제목\n1. 줄\n   1. 자식',8);keys('ControlOrMeta+]');text('# 제목\n   1. 줄\n      - 자식')
+    keys('ControlOrMeta+[');text('# 제목\n1. 줄\n   1. 자식')
     # Backspace takes the number first, leaves children intact, then joins the lines.
     start('# 주제\n1. 하나\n   1. 안',7);keys('Home');k.type('X');keys('Home','Backspace');text('# 주제\n         X하나\n   1. 안');keys('Backspace');text('# 주제X하나\n   1. 안');keys('ControlOrMeta+z','ControlOrMeta+z');text('# 주제\n1. X하나\n   1. 안')
     # The page of a line stays at its end, whatever is written or split before it.
@@ -223,12 +229,21 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     o.locator('[data-format="#7440b8"]').click();assert value().count('<font')==2 and '#c2311f' not in value(),value()
     o.locator('[data-format=clear]').click();assert value()==original,value()
     w.press('End');w.press('Shift+Home');o.locator('[data-format=italic]').click();assert value().endswith(b+'*본문*'),value()
+    o.locator('[data-format="#7440b8"]').click()
+    o.locator('[data-format="#7440b8"][aria-pressed=true]').wait_for();shot(o,'outlineink')
+    w.press('ControlOrMeta+Shift+h');assert value().endswith(b+'*본문*'),value()
+    o.locator('.outFormat input[type=color]').fill('#a12c3f')
+    until("document.querySelector('md-text').value.includes('#a12c3f')",o)
+    assert value().endswith(b+'*<font color="#a12c3f">본문</font>*'),value()
+    w.press('ControlOrMeta+z');w.press('ControlOrMeta+z');w.press('ControlOrMeta+z')
     o.locator('.outLine').first.click(button='right');o.locator('[data-do=undo]').click();assert value()==original,value()
     show('# 가\n---\n# 나\n---\n# 다')
 
     # --- the looks: at once in every place, and only what was changed is kept
     look=lambda prop,i=0:o.evaluate("([p,i])=>getComputedStyle(document.querySelectorAll('.outLine')[i])[p]",[prop,i])
-    o.locator('[data-do=looks]').click();o.locator('.outlineMenu [data-look=level][data-v="0"]').click();o.locator('[title="보라"]').click();o.locator('[data-look=italic0]').click();o.locator('[data-look=bold0]').click();size=o.locator('[name=size0]');size.focus();o.keyboard.press('ArrowRight');o.locator('[data-look=paper][data-v=lines]').click();shot(o,'outlinelooks')
+    o.locator('[data-do=looks]').click();o.locator('.outlineMenu [data-look=level][data-v="0"]').click()
+    o.locator('.outlineMenu input[type=color]').fill('#127856');assert look('color')=='rgb(18, 120, 86)'
+    o.locator('[title="보라"]').click();o.locator('[data-look=italic0]').click();o.locator('[data-look=bold0]').click();size=o.locator('[name=size0]');size.focus();o.keyboard.press('ArrowRight');o.locator('[data-look=paper][data-v=lines]').click();shot(o,'outlinelooks')
     assert [look(x) for x in ('color','fontStyle','fontWeight','fontSize')]==['rgb(116, 64, 184)','italic','400','19.5px'],[look(x) for x in ('color','fontStyle','fontWeight','fontSize')]
     rows=o.evaluate("[...document.querySelectorAll('.outLine')].map(e=>e.offsetHeight)");assert len(set(rows))==1,rows
     assert side.locator('.outLine').first.evaluate('e=>getComputedStyle(e).color')=='rgb(116, 64, 184)'

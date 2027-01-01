@@ -190,7 +190,7 @@ export function drawOutline(state) {
     inBody = own === body;
     const range = { from: line.from + (inBody ? from : 0), to: Math.min(line.to + 1, doc.length) };
     if (range.from < range.to) (inBody ? texts.at(-1).ranges : levels).push(range);
-    found.push(Decoration.line({ class: `outLine out${own}${inBody ? ' in' + owner : ''}`, attributes: { style: `--out-depth:${depth};--number-space:${text ? `max(1.5em, ${0.65 * text.length + 0.5}em)` : '0px'}` } }).range(line.from));
+    found.push(Decoration.line({ class: `outLine out${own}${inBody ? ' in' + owner : ''}`, attributes: { style: `--out-depth:${depth};--number-space:${text ? `max(min(var(--indent, 24px), 24px), ${0.62 * text.length + 0.35}em)` : '0px'}` } }).range(line.from));
     if (from) found.push(Decoration.replace(text ? { widget: new Number(text, circled) } : {}).range(line.from, line.from + from));
     if (link) found.push(Decoration.replace({ widget: new Source(link) }).range(line.from + to, line.to));
   }
@@ -456,13 +456,17 @@ export function split(view) {
   return cut({ changes: { from: head, to: line.to, insert }, selection: { anchor: head + line.to - end + prefix.length } });
 }
 
+const deeper = (view) => relevel(view, (l) => l + 1);
+const shallower = (view) => relevel(view, (l) => l - 1);
 export const outlineKeys = [
   { key: 'Mod-Enter', run: split },
   { key: 'Ctrl-Enter', run: split },
   { key: 'Enter', run: enter, shift: enter },
   { key: 'Backspace', run: back },
   { key: 'Delete', run: forward },
-  { key: 'Tab', run: (view) => relevel(view, (l) => l + 1), shift: (view) => relevel(view, (l) => l - 1) },
+  { key: 'Tab', run: deeper, shift: shallower },
+  { key: 'Mod-]', run: deeper },
+  { key: 'Mod-[', run: shallower },
   { key: 'ArrowLeft', run: across(-1), shift: across(-1, true) },
   { key: 'ArrowRight', run: across(1), shift: across(1, true) },
   { key: 'Alt-ArrowUp', run: move(-1) },

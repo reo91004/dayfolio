@@ -4469,13 +4469,30 @@ canvas.cut.on {
   flex: 1;
   justify-content: space-between;
 }
-.swatches button {
+.swatches :is(button, .ownInk) {
   width: 20px;
   height: 20px;
   border-radius: 50%;
   background: var(--tone);
 }
-.swatches [aria-pressed='true'] {
+.swatches .ownInk {
+  position: relative;
+  background: var(--tone, conic-gradient(#e5575a, #e8b93a, #55b85a, #35a3cc, #7a6ad8, #d65fa8, #e5575a));
+}
+.ownInk input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.ownInk:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.swatches [aria-pressed='true'], .swatches .ownInk[style*='--tone'] {
   box-shadow:
     0 0 0 2px white,
     0 0 0 4px var(--tone);
@@ -4525,16 +4542,37 @@ canvas.cut.on {
   background: white;
   box-shadow: var(--lift);
 }
-.outFormat [style] {
-  width: 17px;
-  height: 17px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--tone);
+.outFormat .swatches {
+  gap: 5px;
+  margin-inline: 4px;
 }
-.outFormat [style]:hover {
+.outFormat .swatches > * {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.swatches button:hover {
   outline: 1px solid var(--tone);
   outline-offset: 1px;
+}
+@container outline (max-width: 410px) {
+  .outFormat {
+    flex-wrap: wrap;
+    justify-content: space-around;
+    width: 270px;
+    padding-block: 4px 9px;
+    row-gap: 7px;
+  }
+  .outFormat .swatches {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+@container outline (max-width: 360px) {
+  .outlineLooks .swatches > * {
+    width: 16px;
+    height: 16px;
+  }
 }
 .outFormat [data-format='strong'] {
   background: #fff0c4;
