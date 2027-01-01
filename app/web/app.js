@@ -748,7 +748,7 @@ function keepList(draw) {
   const shown = $('.cal')?.dataset.month,
     top = $('.timeline')?.scrollTop;
   draw();
-  if (top && $('.cal')?.dataset.month === shown) $('.timeline').scrollTop = top;
+  if (top && $('.cal')?.dataset.month === shown && $('.timeline')) $('.timeline').scrollTop = top;
 }
 // Redraws a calendar and lets the frame of the chosen day slide over from the old one.
 function moveDay(draw, book) {
@@ -942,10 +942,9 @@ function refreshCalendar() {
   put(
     $('#board'),
     `${calendarTools(month, mode)}
- ${meetingLine()}${calendarGrid()}${goalsPanel()}${timeline(daysIn().reverse())}
- <section class="card activity"><div class="row"><div class="flex activityTitle">연구 활동</div><button data-a="view" data-v="stats" class="link">통계 보기</button></div><div id="miniGrass"></div></section>`,
+ ${meetingLine()}${goalsPanel()}${calendarGrid()}${mode === 'list' ? timeline(daysIn().reverse()) : recentWork()}`,
   );
-  miniGrass();
+  fitBoard();
   bindGoals();
 }
 function calendarGrid(shown = month, chosen = selected, shared = null) {
@@ -2164,7 +2163,7 @@ function pullEdge(e) {
     document.body.classList.remove('resizing');
     if (!to) return;
     saveSize(key, to);
-    if (view === 'home') miniGrass();
+    if (view === 'home') fitBoard();
   };
 }
 document.addEventListener('pointerdown', pullEdge);
@@ -2651,8 +2650,11 @@ window.addEventListener('DOMContentLoaded', async () => {
     new ResizeObserver(([e]) => {
       if (e.contentRect.width === width) return;
       width = e.contentRect.width;
-      if (view === 'spaces' && team && spaceTab === 'log' && roomNow()) roomGrass();
-      if (view === 'home') miniGrass();
+      // Changing the number of weeks can resize the observed container itself.
+      requestAnimationFrame(() => {
+        if (view === 'spaces' && team && spaceTab === 'log' && roomNow()) roomGrass();
+        if (view === 'home') fitBoard();
+      });
     }).observe($('#main'));
     window.addEventListener('resize', () => {
       fitBoard();

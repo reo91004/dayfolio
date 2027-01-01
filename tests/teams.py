@@ -62,6 +62,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         personal_view=a.locator('.cal .cell').evaluate_all('(els)=>els.map(e=>e.dataset.v)')
         a.evaluate('Promise.all(document.getAnimations().map((x)=>x.finished))') # on the last day of a month the calendar has just moved
         bounds=a.locator('.cal').bounding_box()
+        assert a.locator('.periodGoals').is_visible() and not a.locator('#miniGrass').count()
         click(a,'view','spaces')
         shot(a,'setup')
         click(a,'hostBox')
@@ -74,7 +75,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
         click(a,'createSpace')
         assert a.locator('.spaceTitle').inner_text()=='선형대수 스터디'
         assert a.locator('.cal .cell').evaluate_all('(els)=>els.map(e=>e.dataset.v)')==personal_view
-        assert a.locator('.cal').bounding_box()==bounds
+        # The private checklist takes space above its calendar, never in a shared room.
+        shared=a.locator('.cal').bounding_box()
+        assert shared['x']==bounds['x'] and shared['y']<bounds['y']
+        assert a.evaluate("()=>{const c=$('.cal'),b=$('.board');return c.offsetWidth===b.clientWidth && c.scrollHeight<=c.clientHeight+1}")
+        assert not a.locator('.periodGoals, .meetingLine, .recentWork').count()
         assert 'personal note' not in a.locator('#main').inner_text()
         assert '선형대수 4강' not in a.locator('#main').inner_text()
         assert not a.locator('#miniGrass [data-a=day]').count()

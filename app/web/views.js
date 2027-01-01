@@ -50,14 +50,13 @@ function fitBoard() {
     day = cal?.lastElementChild,
     board = cal?.parentElement;
   if (!cal) return;
+  if (board.id === 'board') {
+    cal.classList.toggle('tight', day.offsetHeight < 88);
+    return;
+  }
   board.classList.remove('tall');
-  const rows = +cal.style.getPropertyValue('--rows'),
-    side = Math.round(day.offsetWidth * 1.1),
-    // Leave a full recent-entry row when the calendar shares its column with goals.
-    withList = Math.floor((cal.clientHeight - 32 - 122) / rows),
-    journal = board.id === 'board';
-  board.style.setProperty('--day', (journal ? Math.min(side, withList) : side) + 'px');
-  board.classList.toggle('tall', journal ? withList >= 64 && (board.clientWidth < 600 || day.offsetHeight > day.offsetWidth * 1.4) : day.offsetHeight > day.offsetWidth * 1.4);
+  board.style.setProperty('--day', Math.round(day.offsetWidth * 1.1) + 'px');
+  board.classList.toggle('tall', day.offsetHeight > day.offsetWidth * 1.4);
   cal.classList.toggle('tight', day.offsetHeight < 88);
 }
 function miniGrass(shared = null, shown = month) {
@@ -105,7 +104,7 @@ function drawOverview() {
     box,
     `<section class="monthBox"><div class="row"><h2><button data-a="jump">${monthLabel(month)}</button></h2><div class="pager">${icon('chevron-left', 'month', '이전 달', '-1')}${icon('chevron-right', 'month', '다음 달', '1')}</div></div>
   ${calendarGrid(month, '')}<button class="link" data-a="projectpage" data-v="calendar">${ic('calendar-days', 15)}달력 크게 보기</button></section>
- <section class="left todos"><div class="row"><h2>남은 할 일 <span class="muted">${todos.length || ''}</span></h2>${todos.length > 3 ? '<button class="link" data-a="todos">모두 보기</button>' : ''}</div>${todos.slice(0, 6).map(todoRow).join('') || '<p class="hint">남은 할 일이 없습니다.</p>'}</section>
+ <section class="left todos"><div class="row"><h2>남은 할 일 <span class="muted">${todos.length || ''}</span></h2>${todos.length > 3 ? '<button class="link" data-a="todos">모두 보기</button>' : ''}</div>${todos.slice(0, 6).map((t) => todoRow(t)).join('') || '<p class="hint">남은 할 일이 없습니다.</p>'}</section>
  <section class="recent"><h2>최근 기록</h2>${
    written
      .slice(0, 6)
@@ -416,8 +415,20 @@ function openTodos() {
       ];
     });
 }
-const todoRow = (t) =>
-  `<div class="todo"><input type="checkbox" aria-label="완료" data-todo="${esc(JSON.stringify(t))}"><button ${attrs('day', t.d)} title="${long(t.d)}">${esc(plainText('- [ ] ' + t.text) || t.text)}</button></div>`;
+function todoRow(t, dated = false) {
+  const words = esc(plainText('- [ ] ' + t.text) || t.text);
+  return `<div class="todo"><input type="checkbox" aria-label="완료" data-todo="${esc(JSON.stringify(t))}"><button ${attrs('day', t.d)} title="${long(t.d)}">${dated ? `<span class="truncate">${words}</span><span class="muted xs">${short(t.d)}</span>` : words}</button></div>`;
+}
+function recentWork() {
+  const todos = openTodos().filter((t) => t.d < selected).slice(0, 4),
+    recent = days().reverse().filter((d) => d <= selected).slice(0, 5);
+  if (!recent.length) return '';
+  return `<div class="timeline recentWork">
+    ${todos.length ? `<section class="todos"><div class="row"><h3>이어 할 일</h3><button class="link" data-a="todos">모두 보기</button></div>
+      ${todos.map((t) => todoRow(t, true)).join('')}</section>` : ''}
+    <section><div class="row"><h3>최근 기록</h3></div>${recent.map((d) => entryLine(d)).join('')}</section>
+  </div>`;
+}
 function countTodos() {
   const b = $('#todoBtn'),
     list = openTodos(),
@@ -478,6 +489,7 @@ async function checkTodo({ d, k, at, text }, done) {
     state = (await api('save', { date: d, entry: x, base: normalize(entry(d)) })).state;
   });
   countTodos();
+  if (view === 'home') refreshCalendar();
   if (view === 'project') drawOverview();
   if (!sameDay(entry(selected), draftBase)) {
     elsewhere = true;
