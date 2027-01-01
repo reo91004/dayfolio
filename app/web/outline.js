@@ -43,7 +43,7 @@ const outlinesHere = () => (filter ? taggable().filter((p) => p.id === filter ||
 function outlineCard(p) {
   const lines = p.text.split('\n').filter((l) => outlineText(l) && plainText(outlineParts(l).words)).slice(0, 9);
   return `<div class="material"><button data-outline="${p.id}"><span class="sheet outlineSheet"><span>${lines.map((l) => `<span class="out${outlineParts(l).level ?? 0}">${esc(plainText(outlineParts(l).words))}</span>`).join('')}</span></span><span class="name strong">${esc(outlineTitle(p))}</span></button>
- <div class="row">${lastDay(p.day)}<span class="truncate grow">· ${outlineName}</span><div class="outlineActions">${outlineActionIcons((act) => `data-outline-action="${act}" data-id="${p.id}" data-day="${p.day}"`)}<button class="quiet" data-outline-action="window" data-id="${p.id}" data-day="${p.day}" title="${prefs.outlineInline ? '새 창으로' : '현재 창에서 열기'}" aria-label="목차표 ${prefs.outlineInline ? '새 창으로' : '현재 창에서 열기'}">${ic(prefs.outlineInline ? 'app-window' : 'panel-left', 14)}</button></div></div>${tree(filter).length ? `<span class="owners">${tag(outlineOwner(p.id))}</span>` : ''}</div>`;
+ <div class="row">${lastDay(p.day)}<span class="truncate grow">· ${outlineName}</span><div class="outlineActions">${outlineActionIcons((act) => `data-outline-action="${act}" data-id="${p.id}" data-day="${p.day}"`)}<button class="quiet" data-outline-action="export" data-id="${p.id}" data-day="${p.day}" title="Markdown 내보내기…" aria-label="목차표 Markdown 내보내기">${ic('download', 14)}</button><button class="quiet" data-outline-action="window" data-id="${p.id}" data-day="${p.day}" title="${prefs.outlineInline ? '새 창으로' : '현재 창에서 열기'}" aria-label="목차표 ${prefs.outlineInline ? '새 창으로' : '현재 창에서 열기'}">${ic(prefs.outlineInline ? 'app-window' : 'panel-left', 14)}</button></div></div>${tree(filter).length ? `<span class="owners">${tag(outlineOwner(p.id))}</span>` : ''}</div>`;
 }
 const outlineNow = () => outlineEntry(outlineOn.id, outlineOn.day);
 function outlineEntry(id, date) {
@@ -85,11 +85,77 @@ function turnOutline(id, title) {
   }
   drawOutline();
 }
-function newOutline(of) {
-  const names = outlinesOf(of).map(outlineTitle);
-  let n = 1;
-  while (names.includes(n > 1 ? `${outlineName} ${n}` : outlineName)) n++;
-  turnOutline(names.length ? `outline-${of}_${uid().replace(/-/g, '').slice(0, 12)}` : 'outline-' + of, n > 1 ? `${outlineName} ${n}` : '');
+function newOutline(of, title = outlineName) {
+  const names = new Set(outlinesOf(of).map(outlineTitle));
+  let name = title;
+  for (let n = 2; names.has(name); n++) {
+    const suffix = ' ' + n;
+    name = [...title].slice(0, 40 - suffix.length).join('') + suffix;
+  }
+  turnOutline(names.size ? `outline-${of}_${uid().replace(/-/g, '').slice(0, 12)}` : 'outline-' + of, name);
+}
+// One project can collect several outlines. An imported file always becomes a new document.
+function addProjectOutline(of, title, text = '') {
+  if (!of || !project(of)) return toast('프로젝트를 먼저 선택하세요.', true);
+  newOutline(of, title);
+  writeOutline(text);
+  if (view === 'project') {
+    archKind = '';
+    projectView();
+  }
+  showOutline(outlineOn.id);
+  if (text) toast(`‘${outlineNow().title}’ 목차표로 가져왔습니다.`);
+}
+function createOutline(of) {
+  modal('새 목차표', `<form id="outlineCreate"><label class="control">목차표 이름<input class="txt" name="title" maxlength="40" placeholder="예: 선행연구 정리" required autofocus></label>
+    <div class="flex"><button type="button" class="btn" data-a="close">취소</button><button type="submit" class="btn primary">만들기</button></div></form>`, '', 'compact');
+  $('#outlineCreate').onsubmit = (e) => {
+    e.preventDefault();
+    const title = e.target.elements.title.value.trim();
+    if (!title || /[\p{Cc}\u2028\u2029]/u.test(title)) {
+      toast('목차표 이름을 한 줄로 입력하세요.', true);
+      return e.target.elements.title.focus();
+    }
+    closeModal(true);
+    addProjectOutline(of, title);
+  };
+}
+function importOutline(of) {
+  const chooser = document.createElement('input');
+  chooser.type = 'file';
+  chooser.accept = '.md,.markdown';
+  chooser.onchange = async () => {
+    const file = chooser.files[0];
+    if (!file) return;
+    if (!/\.(md|markdown)$/i.test(file.name)) return toast('Markdown 파일(.md, .markdown)을 고르세요.', true);
+    // Every line is laid out at once in the outline editor.
+    if (file.size > 2 * 1024 * 1024) return toast('2 MB 이하의 Markdown 파일을 선택하세요.', true);
+    let source;
+    try {
+      source = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+      if (source.includes('\0')) throw Error();
+    } catch {
+      return toast('파일을 읽을 수 없습니다. UTF-8로 저장한 Markdown 파일인지 확인하세요.', true);
+    }
+    const title = file.name.normalize('NFC').replace(/\.(md|markdown)$/i, '').replace(/[\p{Cc}\u2028\u2029]/gu, ' ').trim();
+    let text;
+    try {
+      text = readOutlineFile(source);
+    } catch (e) {
+      return toast(e.message, true);
+    }
+    if (!outlineText(text)) return toast('가져올 글이 없는 파일입니다.', true);
+    addProjectOutline(of, [...title].slice(0, 40).join('') || outlineName, text);
+  };
+  chooser.click();
+}
+function exportOutline({ title, text }) {
+  const content = outlineFileText(text);
+  if (!native) return download(title + '.md', content);
+  copyJob(api('outline-export', { title, text: content }).then(({ path, typed }) => {
+    if (typed) return saveToDownloads({ title: title + '.md', text: content });
+    if (path) toast('Markdown 사본을 저장했습니다. ' + path);
+  }));
 }
 function renameOutline(id, day, title) {
   const v = dayDraft(day);
@@ -330,6 +396,7 @@ function fillOutline(box) {
       list.innerHTML = `<p>‘${esc(outlineNow().title)}’의 글을 모두 삭제합니다. 되돌릴 수 없습니다.</p><div class="flex"><span class="grow"></span><button class="btn" data-do="pick">취소</button><button class="btn warn" data-do="dropped">삭제</button></div>`;
       return;
     } else if (act === 'dropped') dropOutline(list.dataset.id, list.dataset.day);
+    else if (act === 'export') exportOutline(outlineNow());
     else if (act === 'new') newOutline(outlineOf(outlineOn.id));
     else if (to) turnOutline(to);
     else if (of) turnOutline(lastOutline(of));
@@ -373,7 +440,7 @@ function outlineList() {
     act = (name, icon, t) => `<button class="menuitem" data-do="${name}">${ic(icon, 14)}<span>${t}</span></button>`,
     others = taggable().filter((p) => p.id !== own);
   if (!all.some((p) => p.id === id)) all.push({ id, title });
-  return `${all.map((p) => row(`data-to="${p.id}"`, esc(outlineTitle(p)), p.id === id)).join('')}<hr>${act('new', 'plus', '새 목차표')}${act('rename', 'pencil', '이름 바꾸기')}${all.length > 1 || outlineNow().text ? act('drop', 'trash-2', '삭제') : ''}
+  return `${all.map((p) => row(`data-to="${p.id}"`, esc(outlineTitle(p)), p.id === id)).join('')}<hr>${act('new', 'plus', '새 목차표')}${act('export', 'download', 'Markdown 내보내기…')}${act('rename', 'pencil', '이름 바꾸기')}${all.length > 1 || outlineNow().text ? act('drop', 'trash-2', '삭제') : ''}
   <hr><h3 class="xs muted">다른 프로젝트</h3>${others.map((p) => row(`data-of="${p.id}"`, indent(p) + dot(p) + ' ' + esc(p.name))).join('')}${own === 'all' ? '' : row('data-of="all"', '프로젝트 없음')}`;
 }
 function showLevel(box) {
@@ -708,6 +775,7 @@ function toOutline() {
 // Card actions keep their own target while another editor can remain open.
 function outlineCardAction(button) {
   const { id, day, outlineAction: action } = button.dataset, target = outlineEntry(id, day);
+  if (action === 'export') return exportOutline(target);
   if (action === 'window') return showOutline(id, day, undefined, !prefs.outlineInline);
   if (action === 'rename') {
     modal('목차표 이름 바꾸기', `<form class="outlineRename flex"><input maxlength="40" aria-label="목차표 이름" value="${esc(target.title)}"><button class="btn primary">바꾸기</button></form>`, '', 'compact');

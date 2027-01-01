@@ -2217,6 +2217,8 @@ document.addEventListener('click', (e) => {
   }
   if (a === 'previewOutline') return showOutline(v, b.dataset.day);
   if (a === 'outline') return showOutline(lastOutline(filterTag()));
+  if (a === 'newOutline') return createOutline(filterTag());
+  if (a === 'importOutline') return importOutline(filterTag());
   if (a === 'upload') {
     uploadKind = v;
     $('#files').click();

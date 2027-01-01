@@ -89,6 +89,8 @@ cd packaging/editor && npm ci --ignore-scripts && npm run build
 
 [links.js](../app/web/links.js)는 일지와 목차표의 `[[이름]]` 입력을 처리합니다. 목록에서 선택한 대상은 `[[project:ID|이름]]` 또는 `[[paper:문서ID|파일명]]`으로 저장합니다. 백링크는 Markdown 파서가 찾은 링크를 현재 일지와 편집 중인 글에서 읽습니다. 코드 안의 예시는 제외합니다.
 
+[outline-file.js](../app/web/outline-file.js)는 목차표 한 편을 Markdown 사본으로 내보내거나 새 문서로 가져옵니다. `dayfolio:outline v1` 주석으로 시작하고 `dayfolio:body N` 주석 다음 N개 줄에서 본문 기호만 뺍니다. 내보내기는 앱의 자동 저장과 별개입니다. 데스크톱에서는 `outline-export`가 폴더 선택기를 열고 `saveCopy`로 새 파일을 만듭니다.
+
 목차표의 본문은 공백 아홉 칸으로 시작하는 줄입니다. 이어진 본문 줄은 따로 떼어 Markdown으로 읽으므로, 닫지 않은 코드가 있어도 아래 단계에 영향을 주지 않습니다. 본문 안에서는 일지의 키를 그 글에 적용한 다음 결과를 목차표에 옮깁니다(`inBody`). 다른 앱으로 복사하거나 백업의 Markdown을 만들 때는 위 줄의 글자가 시작하는 칸에 맞춥니다(`outlineMarkdown`).
 
 수식은 [math.js](../packaging/editor/math.js)가 찾고 [KaTeX](https://katex.org)가 그립니다. [app/web/katex](../app/web/katex)는 [packaging/math](../packaging/math)에서 묶은 것이며, 라이선스 파일 [katex.txt](../app/licenses/katex.txt)도 같은 명령이 만듭니다. 첫 수식이 나올 때 불러옵니다.

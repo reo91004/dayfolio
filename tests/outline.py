@@ -421,6 +421,17 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     assert next(row for row in records if row['id']==second_outline['id'])['text']=='# 두 번째 내용'
     p.keyboard.press('Escape');inside.wait_for(state='detached');until('saved===version')
     assert not errors,errors
+    # The card exports its own document even when another one was open last.
+    with p.expect_download() as copy:
+      p.locator(f'[data-outline-action=export][data-id="{second_outline["id"]}"]').click()
+    file_copy=tmp/'card.md';copy.value.save_as(str(file_copy))
+    assert p.evaluate("s=>readOutlineFile(s)",file_copy.read_text(encoding='utf-8'))=='# 두 번째 내용'
+    # Bad encoding or a damaged structure must not replace or create an outline.
+    for binary, reason in [(b'\xff\x00','UTF-8'), (b'<!-- dayfolio:outline v1 -->\n<!-- dayfolio:body 17 -->\nx','본문 줄 수')]:
+      broken=tmp/'broken.md';broken.write_bytes(binary)
+      with p.expect_file_chooser() as chooser:p.locator('[data-a=importOutline]').click()
+      chooser.value.set_files(str(broken));p.locator('.toast',has_text=reason).first.wait_for()
+      assert not inside.is_visible() and p.evaluate('outlinesOf(filter)')==records
     # On another day than today a new one begins today, which has nothing yet. It is that of the project at hand.
     p.evaluate("()=>{state.entries={};others.clear();selected='2020-01-02';draft=normalize({});draftBase=normalize({});outlineOn={id:'outline-all'};filter=taggable()[2].id}");o=window(lambda:p.evaluate("openOutline()"));o.keyboard.type('처음 쓰는 목차',delay=15)
     assert p.evaluate("[outlineNow().id==='outline-'+taggable()[2].id,outlineNow().day===dayNow(),outlineNow().text]")==[True,True,'# 처음 쓰는 목차']

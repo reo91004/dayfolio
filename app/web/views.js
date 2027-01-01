@@ -85,7 +85,7 @@ function projectView() {
   const choices = [...kindChoices(), ['outline', outlineName]].filter(([k]) => held.has(k));
   if (!held.has(archKind)) archKind = '';
   $('#main').innerHTML =
-    `<div id="study"><div class="overview"></div><div class="row wrap tools"><h2>자료 <span class="muted"></span></h2>${choices.length > 1 ? kindTabs(choices) : ''}${filterTag() ? `<span class="grow"></span>${app.demo ? '' : `<button class="btn" data-a="outline" title="여러 자료를 넘나들며 내 말로 쓰는 목차">${ic('list-tree', 16)}목차표</button>`}<button class="btn" data-a="upload">${ic('plus', 16)}자료 추가</button>` : ''}</div><section class="shelf" id="archive"></section></div>`;
+    `<div id="study"><div class="overview"></div><div class="row wrap tools"><h2>자료 <span class="muted"></span></h2>${choices.length > 1 ? kindTabs(choices) : ''}${filterTag() ? `<span class="grow"></span>${app.demo ? '' : `<div class="outlineFiles" role="group" aria-label="목차표"><button class="btn" data-a="outline" title="최근에 쓴 목차표 열기">${ic('list-tree', 16)}목차표</button><button class="btn" data-a="newOutline" title="새 목차표 만들기">${ic('plus', 15)}새 목차표</button><button class="btn" data-a="importOutline" aria-label="Markdown 목차표 가져오기" title="Markdown 파일을 새 목차표로 가져오기">${ic('import', 16)}</button></div>`}<button class="btn" data-a="upload">${ic('plus', 16)}자료 추가</button>` : ''}</div><section class="shelf" id="archive"></section></div>`;
   drawOverview();
   drawArchive();
   showBacklinks($('#study .tools h2'), 'project:' + filter);

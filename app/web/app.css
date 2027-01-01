@@ -6044,6 +6044,30 @@ a[href^='#pdf-'] {
 #study .btn.over {
   color: var(--accent);
 }
+.outlineFiles {
+  display: inline-flex;
+  align-items: center;
+}
+.outlineFiles .btn {
+  padding-inline: 9px;
+  white-space: nowrap;
+}
+.outlineFiles .btn:not(:first-child) {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  margin-left: -1px;
+}
+.outlineFiles .btn:not(:last-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.outlineFiles .btn:focus-visible {
+  z-index: 1;
+}
+#outlineCreate .flex {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
 #study .tools {
   min-height: 30px;
 }
