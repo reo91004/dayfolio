@@ -325,6 +325,31 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     # --- the day on which it was begun names it, and is no day of the journal by it once it is empty. It goes with its page.
     p.locator('.pdfClose').click();card=p.locator('#archive [data-outline]');assert card.count()==1 and '공개키 암호' in card.inner_text();shot(p,'outlinecard');card.click();assert inside.locator('md-text').evaluate('e=>e.value')==start;shot(p,'inlineoutline')
     inside.locator('[data-a=close]').click();inside.wait_for(state='detached')
+    # A prior empty copy must not redirect the card to a different day. Long names and the
+    # four outline actions share a shelf with papers, even at the narrow two-column width.
+    p.evaluate("""()=>{
+      const id='outline-'+filter,old=normalize({parts:[{id,title:'목차표',text:''}]});
+      others.set('2019-01-01',{now:old,base:old});
+      state.projects.push({id:'sub',parent:filter,name:'실험 방법과 관찰 자료 정리',color:'#236345'});
+      state.entries['2020-12-31']={projects:[filter,'sub'],files:[{id:'old',name:'자료.txt',kind:'note',size:3}],
+        parts:[{id:'outline-sub',title:'여러 가지 연구 자료를 함께 살펴보는 긴 제목의 목차표',text:'# 비교'}]};
+      render()
+    }""")
+    for width in (1200,376):
+      p.set_viewport_size(dict(width=width,height=940))
+      checks=p.evaluate("""()=>[...document.querySelectorAll('.shelf .material')].map(c=>{
+        const rect=e=>e.getBoundingClientRect(), card=rect(c),day=rect(c.querySelector('.lastDay')),tag=rect(c.querySelector('.tag'));
+        return [card.top,day.top,Math.abs(day.top-tag.top)<1 && tag.left>day.right &&
+          [...c.querySelectorAll('button,.tag,a[download]')].every(e=>rect(e).right<=card.right+1 && rect(e).left>=card.left-1)]
+      })""")
+      assert len(checks)==4 and all(ok for _,_,ok in checks),checks
+      for top,day_y,_ in checks:assert all(abs(y-day_y)<1 for t,y,_ in checks if abs(t-top)<1),checks
+      shot(p,'shelf-'+str(width))
+    p.set_viewport_size(dict(width=1360,height=860))
+    card.filter(has_text='공개키 암호').click()
+    assert inside.locator('md-text').evaluate('e=>e.value')==start and p.evaluate("outlineNow().day===dayNow()")
+    p.keyboard.press('Escape')
+    p.evaluate("()=>{others.delete('2019-01-01');delete state.entries['2020-12-31'];state.projects.pop();render()}")
     # The journal keeps an outline with a name and no words without a field for these.
     p.evaluate("()=>{state.entries['2020-01-03']={parts:[{id:'outline-'+filter+'_0123456789ab',title:'빈 것'}]};render()}");assert card.count()==2 and '빈 것' in card.first.inner_text();p.evaluate("()=>{delete state.entries['2020-01-03'];render()}")
     p.evaluate("goView('home')");row=p.locator('#dayNotes [data-outline]');assert row.count()==2 and '목차표' in p.locator('.dayFiles').inner_text();shot(p,'outlineday')

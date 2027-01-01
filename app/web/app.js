@@ -1339,13 +1339,21 @@ const studied = ({ f, notes }, more = []) => {
   const page = isPdf(f.name) && prefs.pdfPages?.[materialID(f).slice(0, 12)];
   return esc([page && `${page}쪽까지`, notes.length && `주석 ${notes.length}개`, elsewhereOnly(f), ...more].filter(Boolean).join(' · '));
 };
-const ownerTags = (d, f) => `<span class="owners">${ownersOf(entry(d), f).map((p) => tag(project(p))).join('')}</span>`;
+function ownerTags(ids) {
+  const owners = ids.map(project).filter(Boolean);
+  return `<span class="owners" title="${esc(owners.map((p) => p.name).join(', '))}">${owners.map(tag).join('')}</span>`;
+}
 const lastDay = (d) => `<button class="link lastDay" ${attrs('day', d)} title="${long(d)} 일지 보기">${d.slice(0, 4) === dayNow().slice(0, 4) ? short(d) : long(d)}</button>`;
+// Keep the date and the projects together, separate from the card's actions.
+function cardDetails(day, owners, detail, actions) {
+  return `<div class="cardDate">${lastDay(day)}${tree(filter).length ? ownerTags(owners) : ''}</div>
+    <div class="cardActions"><span class="truncate grow" title="${detail}">${detail}</span>${actions}</div>`;
+}
 // A row of 자료 보관함: one file, however many days it is attached to.
 function materialLine(m) {
   const { d, f, last, words } = m;
   return `<div class="fileline material">${fileName(d, f, `<span class="xs muted">${studied(m, [kindName(entry(d), f), bytes(f.size) + linkInfo(f)])}</span>${words ? `<span class="xs latest truncate">${esc(words)}</span>` : ''}`)}
- ${ownerTags(d, f)}${lastDay(last)}${download1(d, f)}</div>`;
+ ${ownerTags(ownersOf(entry(d), f))}${lastDay(last)}${download1(d, f)}</div>`;
 }
 // The same on a project's page, below the top of its first page (drawCovers in pdf.js).
 function materialCard(m) {
@@ -1353,7 +1361,8 @@ function materialCard(m) {
     { sign, link } = fileSign(d, f),
     about = studied(m);
   return `<div class="material"><a ${link}><span class="sheet" data-sheet="${materialID(f)}">${covers.has(materialID(f)) ? `<img alt="" src="${covers.get(materialID(f))}">` : sign}</span><span class="name strong">${esc(f.name)}</span></a>
- <div class="row">${lastDay(last)}<span class="truncate grow">${about && '· ' + about}</span>${download1(d, f)}</div>${words && `<span class="xs latest truncate" title="${esc(words)}">${esc(words)}</span>`}${tree(filter).length ? ownerTags(d, f) : ''}</div>`;
+ ${cardDetails(last, ownersOf(entry(d), f), about || esc(kindName(entry(d), f)), download1(d, f))}
+ ${words && `<span class="xs latest truncate" title="${esc(words)}">${esc(words)}</span>`}</div>`;
 }
 const listDate = (d) =>
   `<span class="miniDate"><span>${+d.slice(5, 7)}월 </span><span class="day">${+d.slice(8)}일</span><small>${d.slice(0, 4)} · ${weekday(d)}</small></span>`;
