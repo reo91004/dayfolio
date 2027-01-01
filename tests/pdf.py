@@ -847,6 +847,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as api:
     p.locator('#book [data-a=rmfile]').click();choice=p.locator('#withFileNotes')
     assert not choice.is_checked() and '주석 2개도 함께 삭제' in p.locator('.modal').inner_text()
     assert '다른 날짜에 남은 같은 PDF에서도' in p.locator('.modal').inner_text()
+    shot('remove-with-notes')
     choice.check();p.keyboard.press('Escape');assert p.evaluate('draft.files.length')==1
     p.locator('#book [data-a=rmfile]').click();assert not choice.is_checked()
     p.locator('.modal [data-a=unbind]').click();p.locator('.modal').wait_for(state='detached')
