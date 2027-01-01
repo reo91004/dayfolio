@@ -165,7 +165,8 @@ func (a *App) paperChats(v Request) (Obj, error) {
 			if e != nil {
 				return nil, e
 			}
-			a.talksLater()
+			// Never wait for the journal while holding the lock on active answers.
+			go a.talksLater()
 			// An answer on its way is saved there, too.
 			if x := a.answers[temp]; x != nil {
 				delete(a.answers, temp)
@@ -181,7 +182,7 @@ func (a *App) paperChats(v Request) (Obj, error) {
 		if e := a.dropTalk(v.Paper, v.ID); e != nil {
 			return nil, e
 		}
-		a.talksLater()
+		go a.talksLater()
 		return Obj{}, nil
 	}
 	a.talks.Lock()

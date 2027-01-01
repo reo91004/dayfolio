@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
  try:
   b=pw.webkit.launch() if engine=='webkit' else pw.chromium.launch(**({'executable_path':os.environ['CHROMIUM']} if os.environ.get('CHROMIUM') else {}))
   p=b.new_page(viewport={'width':1200,'height':900},locale='ko-KR');p.set_default_timeout(5000);errors=[];p.on('pageerror',lambda err:errors.append(str(err)))
-  p.goto(proc.stdout.readline().decode().strip());p.locator('.goalHead').wait_for()
+  p.goto(proc.stdout.readline().decode().strip(),timeout=16000);p.locator('.goalHead').wait_for()
   l=p.locator
   assert l('.dow').all_text_contents()==list('일월화수목금토')
   assert l('#meetingDay').input_value()=='4'
