@@ -158,20 +158,47 @@ window.plainText = (text) =>
     .replace(/\n+/g, '\n')
     .trim();
 
+// Titles, the workspace subdomain and the view query can change for the same Notion page.
+function notionKey(href) {
+  if (!/^https:\/\/(?:[a-z0-9-]+\.)*notion\.(?:so|com|site)\//i.test(href)) return '';
+  const id = href.split(/[?#]/)[0].replace(/-/g, '').match(/([a-f0-9]{32})\/?$/i);
+  return id ? 'notion:' + id[1].toLowerCase() : '';
+}
 // Backlinks and the editor use the same Markdown tree so code examples do not count as links.
 window.wikiRefs = (text) => {
   const refs = [];
-  if (text.includes('[[') || text.includes('](#pdf-')) parser.parse(text).iterate({
+  if (text.includes('[[') || text.includes('](#pdf-') || /notion\./i.test(text)) parser.parse(text).iterate({
     enter({ name, from, to, node }) {
       if (name === 'WikiLink') refs.push({ from, to, key: wikiParts(text.slice(from, to)).key });
       if (name === 'Link') {
         const href = linkParts(node, text)?.href;
         if (href && pdfPage(href)) refs.push({ from, to, key: 'paper:' + href.split('-')[1] });
+        const key = notionKey(href);
+        if (key) refs.push({ from, to, key });
       }
     },
   });
   return refs;
 };
+class NotionRefs extends WidgetType {
+  constructor(key) {
+    super();
+    this.key = key;
+  }
+  eq(other) {
+    return this.key === other.key;
+  }
+  toDOM() {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'wikiLink notionRefs';
+    button.dataset.wiki = this.key;
+    button.textContent = '↩';
+    button.title = '같은 Notion 페이지를 인용한 글';
+    button.setAttribute('aria-label', button.title);
+    return button;
+  }
+}
 class WikiLink extends WidgetType {
   constructor(source) {
     super();
@@ -458,6 +485,8 @@ function decorate(state, active) {
         add(Decoration.mark({ class: 'mdA', attributes: { 'data-href': link.href, title: pdfPage(link.href) ? 'PDF에서 보기' : link.href } }), link.from, link.to);
         add(seen(from, to), from, link.from);
         add(seen(from, to), link.to, to);
+        const key = state.facet(canLink) && notionKey(link.href);
+        if (key) found.push(Decoration.widget({ widget: new NotionRefs(key), side: 1 }).range(to));
         // The address itself needs no look of its own.
         for (let c = node.firstChild; c; c = c.nextSibling) if (c.name === 'URL') return;
       } else if (name === 'URL' && node.parent.name !== 'Link' && node.parent.name !== 'Image') {

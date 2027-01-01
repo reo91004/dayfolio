@@ -6291,6 +6291,13 @@ a[href^='#pdf-'] {
   font: inherit;
   text-align: left;
 }
+.notionRefs {
+  padding: 0 4px;
+  margin-left: 3px;
+  color: var(--accent);
+  border-radius: 4px;
+  background: var(--pale);
+}
 .modal.menu.wikiOptions {
   position: fixed;
   z-index: 225;

@@ -20,6 +20,10 @@ function resolveRef(targets, key) {
   if (same.length === 1) return same[0];
 }
 function openRef(key) {
+  if (key.startsWith('notion:')) {
+    raise(window);
+    return openBacklinks(key);
+  }
   const target = resolveRef(refTargets(), key);
   if (!target) return toast('연결할 대상을 찾을 수 없거나 이름이 겹칩니다. [[ 를 입력해 목록에서 다시 고르세요.', true);
   const [kind, id] = target.key.split(':');
@@ -145,7 +149,7 @@ function refsTo(key) {
   for (const [day, v] of journalDays()) {
     const sources = [...dayTexts(v), ...outlinesIn(v).map((p) => ({ outline: p.id, title: outlineTitle(p), text: p.text }))];
     for (const source of sources) {
-      const ref = wikiRefs(source.text).find((r) => r.key === key || (!/^(project|paper):/.test(r.key) && resolveRef(targets, r.key)?.key === key));
+      const ref = wikiRefs(source.text).find((r) => r.key === key || (!/^(project|paper|notion):/.test(r.key) && resolveRef(targets, r.key)?.key === key));
       if (!ref) continue;
       const start = source.text.lastIndexOf('\n', ref.from) + 1;
       rows.push({ ...source, day, at: ref.from, excerpt: plainText(source.text.slice(start).split('\n')[0]) });
@@ -166,9 +170,12 @@ function showBacklinks(after, key) {
   button.title = `연결된 글 ${rows.length}개`;
   button.setAttribute('aria-label', button.title);
   after.after(button);
-  button.onclick = () => run(() => {
+  button.onclick = () => openBacklinks(key);
+}
+function openBacklinks(key) {
+  run(() => {
     const now = refsTo(key);
-    modal('연결된 글', now.map((r, i) => `<button class="menuitem refRow" data-source="${i}"><span class="xs muted">${r.day} · ${r.outline ? '목차표 · ' : ''}${esc(r.title)}</span><span class="truncate">${esc(r.excerpt)}</span></button>`).join('') || '<p>연결된 글이 없습니다.</p>', '', 'compact');
+    modal(key.startsWith('notion:') ? '같은 Notion 페이지를 인용한 글' : '연결된 글', now.map((r, i) => `<button class="menuitem refRow" data-source="${i}"><span class="xs muted">${r.day} · ${r.outline ? '목차표 · ' : ''}${esc(r.title)}</span><span class="truncate">${esc(r.excerpt)}</span></button>`).join('') || '<p>연결된 글이 없습니다.</p>', '', 'compact');
     $('#overlay .modalBody').onclick = (e) => {
       const r = now[e.target.closest('[data-source]')?.dataset.source];
       if (!r || locked) return;
