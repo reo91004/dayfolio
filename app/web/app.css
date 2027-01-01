@@ -3075,6 +3075,19 @@ details[open] > summary {
   .board {
     height: calc(100vh - var(--bar) - 34px);
   }
+  #board {
+    container: compactCalendar / inline-size;
+  }
+  #board .cal {
+    grid-template-rows: 24px repeat(var(--rows), clamp(35px, 15cqi, 42px));
+  }
+  #board .cell {
+    padding-top: 3px;
+    gap: 1px;
+  }
+  #board .ring {
+    top: 0;
+  }
   .monthbar h2 {
     font-size: 17px;
   }
@@ -3157,8 +3170,8 @@ details[open] > summary {
     height: calc(100vh - var(--bar) - 34px);
   }
   #board .cal {
-    /* Each day is at most 1.05 times its width. The list takes the remaining height. */
-    flex: 0 1 calc(34px + var(--rows) * min(15cqi, 132px));
+    /* Keep dates close to square on tall screens. The list takes the remaining height. */
+    flex: 0 1 calc(34px + var(--rows) * min(14cqi, 132px));
     min-height: calc(34px + 64px * var(--rows));
   }
   #board .recentWork {
@@ -6550,7 +6563,7 @@ a[href^='#pdf-'] {
 }
 .recentWork section + section { margin-top: 14px; }
 .recentWork h3 { font-size: 14px; font-weight: 650; }
-.recentWork section > .row { border-bottom: 1px solid var(--line); padding: 0 0 8px; }
+.recentWork section > .row { min-height: 34px; border-bottom: 1px solid var(--line); }
 .recentWork .todo { padding: 2px 1px; gap: 10px; }
 .recentWork .todo button { display: flex; min-width: 0; align-items: baseline; gap: 8px; }
 .recentWork .todo .muted { margin-left: auto; white-space: nowrap; }
@@ -6558,9 +6571,10 @@ a[href^='#pdf-'] {
 .recentWork .entryLine { padding: 7px 5px; font-size: 13px; gap: 10px; }
 .recentWork .entryLine .miniDate { min-width: 65px; font-size: 13px; }
 .recentWork .entryLine .miniDate small { display: none; }
-.recentWork .entryLine .xs { flex-wrap: nowrap; }
-.recentWork .entryLine .tag { max-width: 55%; }
-.recentWork .entryLine .tag .truncate { min-width: 0; }
+.recentWork .entryLine .grow { display: flex; align-items: center; gap: 8px; }
+.recentWork .entryLine .strong { flex: 1; text-align: left; }
+.recentWork .entryLine .xs { flex-wrap: nowrap; max-width: 35%; margin: 0; overflow: hidden; }
+.recentWork .entryLine .tag { min-width: 0; }
 @container desk (min-width: 600px) {
   #board .recentWork { display: block; }
 }

@@ -396,14 +396,14 @@ with tempfile.TemporaryDirectory(prefix="dayfolio-ui-") as tmp, sync_playwright(
    assert p.evaluate("$('#work .cm-scroller').clientHeight>=$('#work .cm-scroller').scrollHeight"),width
    if width>600:assert p.locator('#work').bounding_box()['y']<400,width
   # Period tasks sit above the whole calendar. The previous days' work is below it.
-  for width,height in ((1200,1077),(1800,1078),(900,1077),(1440,860)):
+  for width,height in ((1200,1077),(1800,1078),(900,1077),(885,1077),(1440,860)):
    p.set_viewport_size({'width':width,'height':height})
-   p.wait_for_timeout(180)
+   p.evaluate("async()=>{await new Promise(requestAnimationFrame);await Promise.allSettled(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished))}")
    layout=p.evaluate('''()=>{const rect=s=>document.querySelector(s).getBoundingClientRect();
      return [rect('.periodGoals').bottom<=rect('.cal').top, rect('.cal .cell:last-child').bottom<=rect('.cal').bottom+1,
              rect('.cal').bottom<=rect('.board .timeline').top, !document.querySelector('#miniGrass'),
              rect('.cal .cell').height<=rect('.cal .cell').width*1.10+1]}''')
-   assert all(layout),(width,height,layout)
+   assert all(layout),(width,height,layout,p.evaluate("[innerWidth,$('#desk').clientWidth,$('#board').clientWidth,$('.cal .cell').getBoundingClientRect().toJSON()]"))
   p.set_viewport_size({'width':756,'height':860})
   p.locator('#bar [data-a=sidebar]').click();p.mouse.click(600,500);p.locator('.sideOpen').wait_for(state='detached')
   focus=lambda:p.evaluate("[!!document.activeElement.closest('#side'),!!document.activeElement.closest('#bar')]")
